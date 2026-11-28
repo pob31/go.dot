@@ -294,7 +294,7 @@ Go.dot has an Android app for a tablet or a phone. It stays connected in the bac
 | *Running* | Everything that is playing: stop, kill (a long swipe or the menu), advance, skip a member of a round, drag the playhead, and a large trim fader for each sound |
 | *Surface* | The show's surfaces, strips and all: a D700 that is not plugged in works from the tablet. *This tablet* gives a fader for each DCA. *EQ*, *Dynamics* (new) and *Sends* pages for the selected sound |
 | *Cart* | Every cart's cues as pads: touch one to fire it, as hard as where your finger lands; a cue that plays while held stops when you let go. There while the show has a cart |
-| *Mapping* | Each video output's warp and zones: drag a point or nudge it, change the grid of points, a zone's opacity and blend, **Identify** the projector, and **Grid**, which shows a grid on the projector bent by the warp |
+| *Mapping* | Each video output's warp and zones: drag a point or nudge it with the arrow keys (Shift: ten times as far), Ctrl+arrow (⌘ on a Mac) to pick the next point that way, round to the other side at an edge, change the grid of points, a zone's opacity and blend, **Identify** the projector, and **Grid**, which shows a grid on the projector bent by the warp |
 | *Script* | Choufleur's script page, once its address is set (below) |
 | *Connections* | The computers, a main and its backup together with their *Take over* buttons; the tablet's name; Find this tablet; Choufleur and its wrist buzzer; *Quit the remote* |
 

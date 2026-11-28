@@ -107,8 +107,12 @@ namespace wfg::client::ui
             opacityLabel.setText ("Opacity %", juce::dontSendNotification);
             pointLabel.setText ("Point x, y", juce::dontSendNotification);
             hint.setJustificationType (juce::Justification::topLeft);
-            hint.setText ("Click a point to pick it, then drag it, or move it with the arrow keys (Shift: ten times"
-                          " as far). The projector follows.", juce::dontSendNotification);
+            hint.setText (juce::String ("Click a point to pick it, then drag it, or move it with the arrow keys (Shift: ten times"
+                                        " as far). ")
+                              + ((juce::SystemStats::getOperatingSystemType() & juce::SystemStats::MacOSX) != 0 ? "Cmd" : "Ctrl")
+                              + "+arrow picks the next point that way, round to the other side at an edge."
+                                " The projector follows.",
+                          juce::dontSendNotification);
 
             addZone.setTooltip ("A further canvas on this output, through a warp of its own, over what it shows");
             removeZone.setTooltip ("Take the picked zone away");
@@ -404,6 +408,42 @@ namespace wfg::client::ui
 
         bool keyPressed (const juce::KeyPress& key) override
         {
+            /*  CTRL (CMD ON THE MAC) + AN ARROW PICKS THE NEIGHBOUR that way (the
+                author, 2026-11-28): along its row or up and down its column,
+                wrapping round to the other side at an edge (his). Picking moves nothing,
+                so it works on a locked show too; with no point picked it starts
+                at the top left. */
+            const auto left = key.isKeyCode (juce::KeyPress::leftKey), right = key.isKeyCode (juce::KeyPress::rightKey);
+            const auto up = key.isKeyCode (juce::KeyPress::upKey), down = key.isKeyCode (juce::KeyPress::downKey);
+
+            if (key.getModifiers().isCommandDown() && (left || right || up || down) && pickedLayer < layers.size())
+            {
+                const auto& grid = layers[pickedLayer].warp;
+                const auto count = grid.x.size();
+
+                if (grid.columns < 1 || count == 0)
+                    return false;
+
+                const auto columns = static_cast<std::size_t> (grid.columns);
+                const auto rows = std::max<std::size_t> (1, count / columns);
+                auto at = std::min (pickedPoint.value_or (0), count - 1);
+                auto column = at % columns, row = at / columns;
+
+                if (pickedPoint.has_value())
+                {
+                    if (left)       column = (column + columns - 1) % columns;
+                    else if (right) column = (column + 1) % columns;
+                    else if (up)    row = (row + rows - 1) % rows;
+                    else            row = (row + 1) % rows;
+                }
+
+                pickedPoint = std::min (row * columns + column, count - 1);
+                dragging = false;
+                fillControls();
+                repaint();
+                return true;
+            }
+
             if (! pickedPoint.has_value() || pickedLayer >= layers.size() || locked)
                 return false;
 
