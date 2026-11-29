@@ -37842,7 +37842,9 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   first two held sound. Tracktion's `WaveNodeRealTime` took the per-channel state of the node it replaced whatever
   its size and cleared every channel past it, so a clip built on the two-channel placeholder and then pointed at a
   wider file played two channels of it; mended in our patch 0002 (the state is taken only when it is large enough),
-  and upstreamable. With it, no voice is made wider for a mixdown. Tests: `mixdown: off, the voice is not touched by
+  and upstreamable: the author reported it on the JUCE forum, 2026-11-29,
+  https://forum.juce.com/t/wavenoderealtime-silences-a-clips-extra-channels-after-its-source-file-is-changed-for-a-wider-one/70045
+  (look there for a reply before the Tracktion pin moves; a fix upstream retires that hunk). With it, no voice is made wider for a mixdown. Tests: `mixdown: off, the voice is not touched by
   a bit` and the five beside it (`CueMixdownTests.cpp`), `mixdown: a six-channel file on a voice built for two is
   handed whole to the voice's head, and heard mixed down`.
 - **MC.4** (2026-11-29). `media/layout`, `media/mixdownWidth`, `media/mixdown`; `cue/Mixdown.h` - the layouts with
