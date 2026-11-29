@@ -1301,6 +1301,13 @@ namespace wfg::import::als
                     else if (std::abs (sound.pan) > 0.005 && (channels == 1 || channels == 2))
                         write ("/godot/send/" + sendId + "/" + (channels == 1 ? "pan" : "balance"),
                                number (std::round (sound.pan * 100.0) / 100.0, 2), step.scene);
+
+                    /*  AND THE TRACK'S PAN ENVELOPE (namespace draft 152, BLA), as
+                        this send's pan lane - an offset on the lean just written,
+                        heard as the pan or the balance the send's shape leans by. A
+                        send whose own path set its pan keeps that alone. */
+                    if (! send.pan.has_value() && ! sound.panLane.empty())
+                        write ("/godot/send/" + sendId + "/panLane", laneText (sound.panLane), step.scene);
                 }
             }
 

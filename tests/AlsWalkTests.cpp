@@ -1120,6 +1120,41 @@ TEST_CASE ("walk: a track's pan rides into its sound, said as approximated, and 
     CHECK (walk (set).steps[0].sounds[0].pan == doctest::Approx (0.0));
 }
 
+TEST_CASE ("walk: a clip's envelope on its track's pan is the sound's pan lane, the curve whole; one that holds still is the pan (152)")
+{
+    auto set = setOf (1);
+    auto source = trackOf ("1", "1", 1, 2);
+    source.sends[0] = 1.0;
+    source.pan = -0.25;
+    source.slots[0].clip = clipOf ("rain", 0.0, 8.0);
+
+    //  Hard left to hard right over the clip's eight beats.
+    source.slots[0].clip->envelopes.push_back (envelope ("1", Parameter::pan, { { 0.0, -1.0 }, { 8.0, 1.0 } }));
+    set.tracks.push_back (source);
+
+    auto walked = walk (set);
+    REQUIRE (walked.steps.at (0).sounds.size() == 1u);
+    const auto& sound = walked.steps[0].sounds[0];
+
+    REQUIRE (sound.panLane.size() >= 2u);
+    CHECK (sound.pan == doctest::Approx (0.0));                     // the send at the centre, the curve whole
+    CHECK (sound.panLane.front().db == doctest::Approx (-1.0));
+    CHECK (sound.panLane.back().db == doctest::Approx (1.0));
+    CHECK (sound.panLane.back().seconds > sound.panLane.front().seconds);
+
+    //  Not said as dropped any more.
+    const auto dropped = std::any_of (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+    {
+        return note.kind == Note::Kind::dropped && note.text.find ("pan") != std::string::npos;
+    });
+    CHECK_FALSE (dropped);
+
+    //  A pan envelope that holds still is the pan, and no lane.
+    set.tracks[0].slots[0].clip->envelopes.back() = envelope ("1", Parameter::pan, { { 0.0, 0.5 }, { 8.0, 0.5 } });
+    walked = walk (set);
+    CHECK (walked.steps[0].sounds[0].panLane.empty());
+}
+
 TEST_CASE ("walk: a return sending into another is an aux, its send its own, a mix's fader folded into it")
 {
     auto set = setOf (1);

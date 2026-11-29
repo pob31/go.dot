@@ -20,6 +20,7 @@
 
 #include <wfg/client/model/Fader.h>
 #include <wfg/client/model/Gestures.h>
+#include <wfg/client/model/Lane.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/client/ui/Look.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -145,6 +146,12 @@ namespace wfg::client::ui
 
         const auto key = model::laneKeyOfRide (strip.target);
         return key.has_value() ? lanes.faderOf (*key) : nullptr;
+    }
+
+    const model::LaneFaderReading* SurfacePanelComponent::panLaneOf (const model::StripRow& strip) const
+    {
+        const auto* lane = laneOf (strip);
+        return lane != nullptr && lane->key != "level" ? lane : nullptr;
     }
 
     void SurfacePanelComponent::show (const std::vector<model::SurfaceRow>& surfacesNow,
@@ -308,7 +315,9 @@ namespace wfg::client::ui
 
         /*  A DCA STRIP HAS A KNOB ABOVE ITS FADER, as a desk's strip does
             (namespace draft §50): the picture's curve or the sound's offset. */
-        if (strips[column].role == "dca")
+        /*  AND A FLIPPED SEND'S STRIP, its knob the send's lean (namespace
+            draft 152, BLB) - as the knob above a desk's flipped strip. */
+        if (strips[column].role == "dca" || panLaneOf (strips[column]) != nullptr)
         {
             parts.knob = area.removeFromTop (scaled (52));
             area.removeFromTop (scaled (4));
@@ -551,7 +560,46 @@ namespace wfg::client::ui
             is, and under it what it turns and the value, as a desk's third row
             says it; dim with nothing playing under the DCA. The hand's value
             while a hand is on it, as the fader's. */
-        if (! parts.knob.isEmpty())
+        /*  A FLIPPED SEND'S KNOB (152, BLB): the lean from the top, its words
+            the pan pages' - "L 30", "C", "R 30" - or "no pan" where the send has
+            none to ride. */
+        if (const auto* pan = panLaneOf (strip); ! parts.knob.isEmpty() && pan != nullptr)
+        {
+            const auto* held = knobOn (strip.id);
+            const auto lean = held != nullptr ? held->wanted : pan->lean;
+
+            auto area = parts.knob;
+            const auto said = area.removeFromBottom (scaled (14));
+            const auto side = static_cast<float> (juce::jmin (area.getWidth(), area.getHeight()) - scaled (4));
+            const auto dial = area.toFloat().withSizeKeepingCentre (side, side);
+
+            g.setColour (Look::colour (theme, "panel-high"));
+            g.fillEllipse (dial);
+            g.setColour (Look::colour (theme, "rule"));
+            g.drawEllipse (dial, 1.0f);
+
+            if (pan->hasLean)
+            {
+                constexpr auto sweep = juce::MathConstants<float>::pi * 0.75f;
+                const auto angle = static_cast<float> (std::clamp (lean, -1.0, 1.0)) * sweep;
+                const auto radius = side * 0.5f - 2.0f;
+
+                juce::Path arc;
+                arc.addCentredArc (dial.getCentreX(), dial.getCentreY(), radius, radius, 0.0f, 0.0f, angle, true);
+
+                g.setColour (Look::colour (theme, held != nullptr ? "picked" : "ink"));
+                g.strokePath (arc, juce::PathStrokeType (3.0f));
+
+                const auto tip = dial.getCentre() + juce::Point<float> (std::sin (angle), -std::cos (angle)) * radius;
+                g.drawLine (juce::Line<float> (dial.getCentre(), tip), 1.5f);
+            }
+
+            g.setFont (Look::font (theme, 10.0f));
+            g.setColour (Look::colour (theme, pan->hasLean ? "ink" : "ink-off"));
+            g.drawFittedText (pan->hasLean ? juce::String (model::leanText (lean)) : juce::String ("no pan"), said,
+                              juce::Justification::centred, 1, 0.7f);
+        }
+        else if (! parts.knob.isEmpty())
         {
             const auto mode = knobModeOf (strip);
             auto reading = surface::knobReading (strip.dcaMarks, mode);
@@ -981,6 +1029,24 @@ namespace wfg::client::ui
         if (knobOn (strip.id) != nullptr)
             return false;
 
+        //  A flipped send's knob: its lean, where it has one to ride (152).
+        if (const auto* pan = panLaneOf (strip))
+        {
+            if (! pan->hasLean)
+                return false;
+
+            KnobGrab taken;
+            taken.strip = strip.id;
+            taken.any = true;
+            taken.heldValue = pan->lean;
+            taken.wanted = pan->lean;
+            taken.panRide = "/godot/bus/" + pan->key + "/panRide";
+            knobGrabs.emplace (pointer, std::move (taken));
+
+            canvas.repaint();
+            return true;
+        }
+
         if (strip.role != "dca" || strip.dca.empty())
             return false;
 
@@ -1003,6 +1069,22 @@ namespace wfg::client::ui
 
     void SurfacePanelComponent::clickKnob (std::size_t column)
     {
+        /*  A FLIPPED SEND'S KNOB CLICKED is its lean back to the centre (152),
+            touched and let go round the one write, as a turn is. */
+        if (column < strips.size())
+            if (const auto* pan = panLaneOf (strips[column]); pan != nullptr)
+            {
+                if (pan->hasLean && send)
+                {
+                    const auto ride = "/godot/bus/" + pan->key + "/panRide";
+                    send (gesture::touchNode (ride));
+                    send (gesture::setNode (ride, "0"));
+                    send (gesture::releaseNode (ride));
+                }
+
+                return;
+            }
+
         if (column >= strips.size() || strips[column].role != "dca")
             return;
 
@@ -1029,6 +1111,25 @@ namespace wfg::client::ui
             return;
 
         knob.steps = steps;
+
+        /*  A LEAN, two hundredths a detent (BCI), WRITTEN AS IT TURNS: a pass
+            records the hand from its first move, as a fader's (152, BLB). */
+        if (! knob.panRide.empty())
+        {
+            knob.wanted = std::clamp (std::round ((knob.heldValue + 0.02 * steps) * 100.0) / 100.0, -1.0, 1.0);
+
+            if (send)
+            {
+                if (knob.touched.insert (knob.panRide).second)
+                    send (gesture::touchNode (knob.panRide));
+
+                send (gesture::setNode (knob.panRide, osc::formatDouble (knob.wanted)));
+            }
+
+            canvas.repaint();
+            return;
+        }
+
         knob.wanted = surface::knobTurned (knob.mode, knob.heldValue, steps, knob.heldPlace);
         knob.unsent = true;
         canvas.repaint();

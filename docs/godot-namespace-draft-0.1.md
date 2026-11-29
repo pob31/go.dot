@@ -37406,8 +37406,8 @@ Mine *(proposed)*:
 
 ### 152.2 Not in this round
 
-Live's pan envelopes into the pan lane (§113 BCH drops them still), a width lane, pan on the window's
-virtual panel (it has no knob but a DCA's), the Stream Deck+ dials during a flip.
+A width lane. *(Live's pan envelopes, the panel's knob and the Stream Deck+ were not in the first round
+either; the author asked for them the same day - 152.4.)*
 
 ### 152.3 As built (2026-11-29)
 
@@ -37428,3 +37428,29 @@ SendLaneTests, GoTests, LaneRecordTests, SurfaceBridgeTests, ClientTests, RunPan
 Owed: the author's try on the D700 and the X-Touch - the ring, the screen's *L 30*, the half second before a
 knob lets go - and his words: *Send to … - pan* / *- balance*, *no pan*, the toggles' dots and tooltips, the
 guides' new row, all mine.
+
+### 152.4 Live's pan envelopes, the panel's knob, the Stream Deck+
+
+The author, 2026-11-29, after the first round: *"You can add Live pan automation import. Add the know of the
+virtual panel too and Streamdeck+."*
+
+- **BLA** *(proposed)* **A clip's envelope on its own track's pan is the pan lane of every send the track's pan
+  rides into** (BCH): sampled over the file as the volume's is, thinned to a quarter of a detent. A curve that
+  holds still is the pan, as before; one that moves is written WHOLE as the lane, the send's pan or balance
+  left at the centre - an offset on the track's fixed pan could not reach the far side from it, and the
+  envelope is where Live's pan is anyway. Said as approximated for the law's 3 dB. Another track's pan - a
+  carrier's, a group's - is still only noted; a fade's carrier moving a pan still says Go.dot does not follow it.
+- **BLB** *(proposed)* **The window's virtual panel has a knob above each flipped send fader**, as the D700
+  has: a drag turns the lean two hundredths a detent and writes the ride as it turns - a pass records it
+  live - touched before its first value and let go with the hand; a click puts it at the centre. It reads
+  *L 30* / *C* / *R 30*, or *no pan*; the level's column has none.
+- **BLC** *(proposed)* **The Stream Deck+'s Pan pages ride the flipped cue's knob rides** while the faders are
+  flipped, whatever is aimed: the Send key walks to them as before, their title says *Pan rec*, a dial's
+  first turn touches the ride, half a second quiet lets go, a press centres. Flipped back, the Pan pages are
+  the aimed cue's written pans again. The deck has no knob above a fader, so its pages, not its show page,
+  are where its dials go.
+
+Built 2026-11-29: `Sound::panLane`, `envelopeValue` (AlsWalk), the send's `panLane` written by AlsImport;
+`SurfacePanelComponent::panLaneOf` and the knob's `panRide`; `DeckBridge::flippedCue`, `rideWrite`,
+`letGoOfRides`. Tests, C and fr_FR: AlsWalkTests, DeckBridgeTests, RunPaneUiTests. Words owed: *Pan rec*,
+*no pan* on the panel.

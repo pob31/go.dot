@@ -71,6 +71,33 @@ namespace wfg::import::als
             return decibels (value, laws);
         }
 
+        /*  AN ENVELOPE'S OWN NUMBER at a beat of its clip, straight between its
+            points and held beyond its ends - a pan's -1..1 (namespace draft 152). */
+        double envelopeValue (const Envelope& envelope, double beats)
+        {
+            const auto& points = envelope.points;
+
+            if (points.empty())
+                return 0.0;
+
+            if (beats <= points.front().beats)
+                return points.front().value;
+
+            for (std::size_t at = 1; at < points.size(); ++at)
+            {
+                const auto& a = points[at - 1];
+                const auto& b = points[at];
+
+                if (beats > b.beats)
+                    continue;
+
+                const auto span = b.beats - a.beats;
+                return span > 0.0 ? a.value + (b.value - a.value) * (beats - a.beats) / span : b.value;
+            }
+
+            return points.back().value;
+        }
+
         /*  The envelope's level at a beat of its clip, by the law that joins its
             points (QU): before its first point the first's, after its last the
             last's. */
@@ -1308,14 +1335,15 @@ namespace wfg::import::als
                     for (const auto& envelope : clip.envelopes)
                         if (moves (envelope)
                               && (envelope.target.what == Parameter::unknown || envelope.target.what == Parameter::otherModulation
-                                    || envelope.target.what == Parameter::pan
+                                    || (envelope.target.what == Parameter::pan && envelope.target.trackId != track.id)
                                     || (envelope.target.relative && envelope.target.what != Parameter::modulation)))
                             ++unread;
 
+                    /*  Its own track's pan is read since 152 (BLA): into its sends' pan lanes. */
                     if (unread > 0)
                         note (Note::Kind::dropped, std::to_string (unread) + " envelope(s) on the clip move something "
-                                                   "the import does not read - a pan (Go.dot has no pan lanes yet), a "
-                                                   "modulation other than the volume's, or a parameter the set does not name");
+                                                   "the import does not read - another track's pan, a modulation other "
+                                                   "than the volume's, or a parameter the set does not name");
                 }
 
                 if (clip.pitchCoarse != 0 || std::abs (clip.pitchFine) > 0.01)
@@ -1667,6 +1695,38 @@ namespace wfg::import::als
                     exact: Live's pan is constant-power, 3 dB down at the
                     centre, and Go.dot's is full there. */
                 sound.pan = std::abs (track.pan) > 0.005 ? std::clamp (track.pan, -1.0, 1.0) : 0.0;
+
+                /*  AND WHERE ITS CLIP MOVES THAT PAN (namespace draft 152, BLA): the
+                    envelope sampled over the file as the volume's is, thinned to a
+                    quarter of a detent. A curve that holds still is that pan, and no
+                    lane; one that moves is the lane whole, on a send left at the
+                    centre - an offset on a written pan could not reach the far side
+                    from it, and the envelope is where Live's pan is anyway. */
+                if (const auto* panEnvelope = envelopeOn (clip, track.id, Parameter::pan);
+                    panEnvelope != nullptr && moves (*panEnvelope))
+                {
+                    Source source;
+                    source.envelope = panEnvelope;
+
+                    std::vector<std::pair<double, double>> panByBeat;
+
+                    for (const auto beat : sampleBeats ({ source }, from, to, false))
+                        panByBeat.emplace_back (beat, std::clamp (envelopeValue (*panEnvelope, beat), -1.0, 1.0));
+
+                    auto lean = thin (onFile (clip, panByBeat), 0.005);
+
+                    if (flat (lean, 0.005))
+                    {
+                        sound.pan = lean.empty() ? sound.pan : std::clamp (lean.front().db, -1.0, 1.0);
+                    }
+                    else
+                    {
+                        sound.pan = 0.0;
+                        sound.panLane = std::move (lean);
+                        note (Note::Kind::approximated, "its pan moves in Live: its sends carry the curve as a pan lane, "
+                                                        "full at the centre where Live's is 3 dB down");
+                    }
+                }
 
                 if (std::abs (track.pan) > 0.01)
                     note (Note::Kind::approximated, "panned " + osc::formatDouble (std::round (track.pan * 100.0) / 100.0)

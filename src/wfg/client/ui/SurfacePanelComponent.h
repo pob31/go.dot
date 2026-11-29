@@ -263,7 +263,16 @@ namespace wfg::client::ui
                 first write until it lets go, so two knobs turned at once are
                 one undo step. */
             std::set<std::string> touched;
+
+            /*  A FLIPPED SEND'S KNOB (namespace draft 152, BLB): the ride it
+                turns - `/godot/bus/<mix>/panRide` - written as it turns, since
+                a pass records it live; empty for a DCA's knob. */
+            std::string panRide;
         };
+
+        /*  The send lane a flipped strip rides with a lean for its knob, or null:
+            the level's strip and a mix with no lean have none. */
+        const model::LaneFaderReading* panLaneOf (const model::StripRow&) const;
 
         surface::KnobMode knobModeOf (const model::StripRow& strip) const;
         bool takeKnob (std::size_t column, int pointer);

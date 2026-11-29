@@ -869,6 +869,71 @@ TEST_CASE ("stream deck bridge: the Send page has the auxes after the mix channe
     CHECK (desk.submitted[0].args[1].getString() == "RCH00002");
 }
 
+TEST_CASE ("stream deck bridge: with the faders flipped, the Pan page rides the flipped cue's knob rides, touched and let go (152)")
+{
+    /*  Namespace draft 152, BLC: while the faders are flipped to a cue, the
+        Pan page shows THAT cue's sends whatever is aimed, and each dial turns
+        the knob's ride, /godot/bus/<mix>/panRide - touched before its first
+        write, let go after half a second without a turn, a press its centre -
+        so a pass records the dials as it records a D700's knobs. */
+    Desk desk ("plus");
+    desk.fake.text ("/godot/audio/mixes", "BUS00001 BUS00002");
+    desk.fake.text ("/godot/bus/BUS00001/name", "Foldback");
+    desk.fake.text ("/godot/bus/BUS00002/name", "Mix 2");
+    desk.fake.text ("/godot/surface/aim", "CUE00009");             // another cue aimed
+    desk.fake.text ("/godot/surface/lane", "CUE00001");            // the faders on this one
+    desk.fake.text ("/godot/cue/CUE00001/sends", "SND00002");
+    desk.fake.text ("/godot/send/SND00002/bus", "BUS00002");
+    desk.fake.number ("/godot/send/SND00002/level", 0.0);
+    desk.fake.flag ("/godot/send/SND00002/on", true);
+    desk.fake.text ("/godot/send/SND00002/placement", "pan");
+    desk.fake.number ("/godot/send/SND00002/pan", -0.3);
+    desk.fake.number ("/godot/bus/BUS00002/panRide", -0.3);
+    desk.step();
+
+    const auto pressSend = [&desk]
+    {
+        desk.host.keysDown ("AL12K1A00001", { 0 });
+        desk.step();
+        desk.host.keysDown ("AL12K1A00001", {});
+        desk.step();
+    };
+
+    pressSend();
+    REQUIRE (desk.table.pageOf ("SURF0001").word == "pan");
+    CHECK (desk.host.zones[0].value == "no send");          // Foldback: the flipped cue does not send there
+    CHECK (desk.host.zones[1].label == "Mix 2");
+    CHECK (desk.host.zones[1].value == "L 30");
+
+    desk.submitted.clear();
+    surface::DeckInput turn;
+    turn.kind = surface::DeckInput::Kind::dialTurns;
+    turn.detents = { 0, 5, 0, 0 };
+    desk.host.input ("AL12K1A00001", turn);
+    desk.step();
+
+    REQUIRE (desk.submitted.size() == 2);
+    CHECK (desk.submitted[0].command == "node.touch");
+    CHECK (desk.submitted[0].args[0].getString() == "/godot/bus/BUS00002/panRide");
+    CHECK (desk.submitted[1].command == "node.set");
+    CHECK (desk.submitted[1].args[0].getString() == "/godot/bus/BUS00002/panRide");
+    CHECK (desk.submitted[1].args[1].asDouble() == doctest::Approx (-0.2));
+
+    //  Quiet: let go, once.
+    desk.submitted.clear();
+
+    for (int n = 0; n < 40; ++n)
+        desk.step();
+
+    REQUIRE (desk.submitted.size() == 1);
+    CHECK (desk.submitted[0].command == "node.release");
+
+    //  Flipped back, the Pan page is the aimed cue's sends' written pans again.
+    desk.fake.text ("/godot/surface/lane", "");
+    desk.step();
+    CHECK (desk.host.zones[1].value != "L 30");
+}
+
 TEST_CASE ("stream deck bridge: the Send key walks the levels, the pans and the widths, and the key says which (§113)")
 {
     /*  Namespace draft §113, the author's pick (no key being free): Send

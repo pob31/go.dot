@@ -222,6 +222,13 @@ namespace wfg::import::als
             stereo - Live's stereo pan is a balance too. Nought at centre. */
         double pan = 0.0;
 
+        /*  AND ITS PAN ENVELOPE (namespace draft 152, BLA): the clip's curve on
+            its own track's pan, over the FILE's seconds, the lean within -1..1
+            (`CurvePoint::db` holds it) - written as the pan lane of every send it
+            carries the pan on, `pan` then nought. Empty for a pan that holds
+            still, which is `pan` itself. */
+        std::vector<CurvePoint> panLane;
+
         /*  The EQ Eights on its path, as Live has them, for the translation to
             fit onto the cue's EQ, and the other devices by name for its notes. */
         std::vector<const Device*> eqs;

@@ -318,6 +318,10 @@ namespace wfg::surface
             std::string loopInAt, loopOutAt, loopLengthAt;
             std::string dynOnAt;            // the aimed cue's dynOn, on the Dynamics pages (§141)
 
+            /*  THE KNOB RIDES A DIAL HOLDS while the faders are flipped (namespace
+                draft 152, BLC): a turn is a touch, half a second quiet lets go. */
+            std::map<std::string, std::int64_t> panHeld;
+
             void forgetShown()
             {
                 shownKeys.assign (model.has_value() ? static_cast<std::size_t> (model->keys) : 0, std::nullopt);
@@ -1068,9 +1072,17 @@ namespace wfg::surface
 
         /*  THE CONTROLS UNDER THE DIALS, made again when the page, its index,
             the aim, the mixes, the sends or the inserts move. */
+        /*  THE CUE THE FADERS ARE FLIPPED TO (namespace draft 152, BLC), whose
+            sends a Pan page shows whatever is aimed, riding their knobs' rides. */
+        std::string flippedCue() const
+        {
+            return std::string (textAt (at(), "/godot/surface/lane"));
+        }
+
         void compose (Deck& deck)
         {
-            const auto& aim = aimNow();
+            const auto flipped = deck.page == Page::pan ? flippedCue() : std::string {};
+            const auto aim = flipped.empty() ? std::string (aimNow()) : flipped;
             const auto base = aim.empty() ? std::string {} : "/godot/cue/" + aim + "/";
             //  The mix channels, then the auxes (§145): one dial each.
             const auto targets = isSendKind (deck.page) ? sendTargetsOf (rowText (at())) : std::vector<SendTarget> {};
@@ -1078,7 +1090,8 @@ namespace wfg::surface
             const auto sends = base.empty() ? std::string {} : textAt (at(), base + "sends");
             const auto fxPages = deck.page == Page::fx ? fxPagesOf (aim) : std::vector<FxPage> {};
 
-            std::string key = aim + "|" + pageTitleOf (deck.page) + "|" + std::to_string (deck.pageIndex) + "|";
+            std::string key = aim + "|" + pageTitleOf (deck.page) + "|" + std::to_string (deck.pageIndex) + "|"
+                                + (flipped.empty() ? "" : "flipped|");
 
             if (isSendKind (deck.page))
                 key += mixes + "|" + sends;
@@ -1160,7 +1173,11 @@ namespace wfg::surface
 
                         if (deck.page == Page::pan)
                         {
-                            if (shapeWord == "pan")
+                            /*  FLIPPED, THE KNOB'S RIDE (152, BLC): the lean as
+                                heard, which a pass records from the first turn. */
+                            if (! flipped.empty() && (shapeWord == "pan" || shapeWord == "stereo" || shapeWord == "fold"))
+                                control.controlAt = "/godot/bus/" + control.busId + "/panRide";
+                            else if (shapeWord == "pan")
                                 control.controlAt = sendBase + "pan";
                             else if (shapeWord == "stereo" || shapeWord == "fold")
                                 control.controlAt = sendBase + "balance";
@@ -1395,6 +1412,53 @@ namespace wfg::surface
                 write (deck, submit, control.controlAt, osc::Value::float64 (next));
         }
 
+        static bool isPanRide (const std::string& address)
+        {
+            constexpr std::string_view leaf = "/panRide";
+            return address.size() > leaf.size() && address.compare (address.size() - leaf.size(), leaf.size(), leaf) == 0;
+        }
+
+        /*  A DIAL ON A KNOB'S RIDE (namespace draft 152, BLC): touched before
+            its first write, held while it turns, the press its centre. */
+        void rideWrite (Deck& deck, const Control& control, int steps, bool pressed, const Submit& submit,
+                        std::int64_t tick) const
+        {
+            const auto current = numberAt (at(), control.controlAt);
+
+            if (! current.has_value())
+                return;
+
+            auto next = pressed ? 0.0 : *current;
+
+            if (steps != 0)
+                next = turned (Law::pan, next, steps, placeLeanMin, placeLeanMax, FaderLaw::generic);
+
+            if (deck.panHeld.count (control.controlAt) == 0)
+                submit (commandFrom (deck.origin, "node.touch", { osc::Value::string (control.controlAt) }));
+
+            deck.panHeld[control.controlAt] = tick;
+
+            if (std::abs (next - *current) >= 1.0e-9)
+                write (deck, submit, control.controlAt, osc::Value::float64 (next));
+        }
+
+        /*  And let go of the rides no dial has turned for half a second. */
+        void letGoOfRides (Deck& deck, const Submit& submit, std::int64_t tick, bool all) const
+        {
+            for (auto held = deck.panHeld.begin(); held != deck.panHeld.end();)
+            {
+                if (all || tick - held->second > TickClock::rateHz / 2)
+                {
+                    submit (commandFrom (deck.origin, "node.release", { osc::Value::string (held->first) }));
+                    held = deck.panHeld.erase (held);
+                }
+                else
+                {
+                    ++held;
+                }
+            }
+        }
+
         void fxWrite (Deck& deck, const Control& control, int steps, bool pressed, const Submit& submit) const
         {
             const auto current = numberAt (at(), control.controlAt);
@@ -1484,12 +1548,14 @@ namespace wfg::surface
         /*  THE TICK'S DIAL WRITES, one per dial that turned or clicked: the
             control under it turned by its law from what the tree last said,
             or switched - SurfaceBridge's `flushPageWrites`, word for word. */
-        void flushDials (Deck& deck, const Submit& submit)
+        void flushDials (Deck& deck, const Submit& submit, std::int64_t tick)
         {
+            letGoOfRides (deck, submit, tick, ! deck.open || deck.page != Page::pan || flippedCue().empty());
+
             if (! deck.open || ! deck.model.has_value() || ! hasDials (*deck.model))
                 return;
 
-            if (aimNow().empty())
+            if (aimNow().empty() && (deck.page != Page::pan || flippedCue().empty()))
             {
                 for (auto& dial : deck.dials)
                 {
@@ -1520,6 +1586,12 @@ namespace wfg::surface
                     case Page::dyn:  eqWrite (deck, control, steps, pressed, submit);   break;
                     case Page::send: sendWrite (deck, control, steps, pressed, submit); break;
                     case Page::pan:
+                        if (isPanRide (control.controlAt))
+                        {
+                            rideWrite (deck, control, steps, pressed, submit, tick);
+                            break;
+                        }
+                        [[fallthrough]];
                     case Page::width: placeWrite (deck, control, steps, pressed, submit); break;
                     case Page::fx:   fxWrite (deck, control, steps, pressed, submit);   break;
                     case Page::loop: loopWrite (deck, control, steps, pressed, submit); break;
@@ -1766,9 +1838,12 @@ namespace wfg::surface
         std::vector<ZonePicture> zonePictures (const Deck& deck) const
         {
             std::vector<ZonePicture> out (static_cast<std::size_t> (zones));
-            const auto& aim = aimNow();
 
-            std::string title = pageTitleOf (deck.page);
+            //  The flipped cue on a Pan page, as `compose` lays it out (152, BLC).
+            const auto flipped = deck.page == Page::pan ? flippedCue() : std::string {};
+            const auto aim = flipped.empty() ? std::string (aimNow()) : flipped;
+
+            std::string title = pageTitleOf (deck.page) + (flipped.empty() ? "" : " rec");
 
             if (deck.pageCount > 1)
                 title += " " + std::to_string (deck.pageIndex + 1) + "/" + std::to_string (deck.pageCount);
@@ -2231,7 +2306,7 @@ namespace wfg::surface
 
         for (auto& deck : s.decks)
         {
-            s.flushDials (deck, submit);
+            s.flushDials (deck, submit, tick);
 
             if (s.table.set (deck.spec.id, s.statusOf (deck)))
                 changed = true;

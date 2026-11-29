@@ -1648,6 +1648,81 @@ TEST_CASE ("surface panel: with the faders flipped, a column's pad is its lane's
         CHECK (event.command != "lane.rec");
 }
 
+TEST_CASE ("surface panel: with the faders flipped, a send's column has a knob riding its lean, written as it turns, a click its centre (152)")
+{
+    /*  Namespace draft 152, BLB: the panel's knob above a flipped SEND fader
+        rides /godot/bus/<mix>/panRide, two hundredths a detent, touched
+        before its first value and written as it turns - a pass records it
+        live - and let go with the hand; a click centres it. The level's
+        column has no lean, and no knob. */
+    std::vector<wfg::Event> sent;
+
+    ui::SurfacePanelComponent panel (model::Theme {},
+                                     [&sent] (wfg::Event event) { sent.push_back (std::move (event)); });
+    panel.setSize (600, 420);
+
+    model::SurfaceRow desk;
+    desk.id = "SRF00001";
+    desk.name = "Desk";
+    desk.profile = "virtual";
+    desk.strips = 2;
+    desk.connected = true;
+
+    model::StripRow level;
+    level.id = "STP00002";
+    level.surface = desk.id;
+    level.index = 0;
+    level.role = "sampler";
+    level.endpoint = "absolute";
+    level.target = "/godot/surface/laneRide";
+    level.word = "lane";
+    level.cue = "CUE00001";
+    level.hasLevel = true;
+
+    model::StripRow face = level;
+    face.id = "STP00003";
+    face.index = 1;
+    face.target = "/godot/bus/SN000010/laneRide";
+    face.word = "rec";
+
+    model::LaneRecordReading lanes;
+    lanes.cue = "CUE00001";
+    lanes.flipped = true;
+    lanes.faders = { { "level", "Level", false, true, 0.0 },
+                     { "SN000010", "Face", true, true, -12.0, true, 0.1 } };
+
+    panel.show ({ desk }, { level, face }, lanes);
+
+    //  The level's column: no lean to turn.
+    panel.turnKnob (0, 3);
+    CHECK (sent.empty());
+
+    //  Face's: touched, then written at each detent as it turns.
+    panel.turnKnob (1, 2);
+    REQUIRE (sent.size() == 2u);
+    CHECK (sent[0].command == "node.touch");
+    CHECK (sent[0].args[0].getString() == "/godot/bus/SN000010/panRide");
+    CHECK (sent[1].command == "node.set");
+    CHECK (wfg::osc::parseDouble (sent[1].args[1].getString()).value_or (9.0) == doctest::Approx (0.14));
+
+    panel.turnKnob (1, 3);
+    REQUIRE (sent.size() == 3u);
+    CHECK (wfg::osc::parseDouble (sent[2].args[1].getString()).value_or (9.0) == doctest::Approx (0.16));
+
+    //  Let go with the hand.
+    panel.endKnob (1);
+    REQUIRE (sent.size() == 4u);
+    CHECK (sent[3].command == "node.release");
+
+    //  A click: the centre, touched and let go round it.
+    sent.clear();
+    panel.clickKnob (1);
+    REQUIRE (sent.size() == 3u);
+    CHECK (sent[1].command == "node.set");
+    CHECK (sent[1].args[1].getString() == "0");
+    CHECK (sent[2].command == "node.release");
+}
+
 TEST_CASE ("waveform: with the faders flipped every lane has its REC on the head row, and a send's pan lane is picked and drawn (152)")
 {
     /*  Namespace draft 152. BKS: a REC toggle a lane - the level, then each
