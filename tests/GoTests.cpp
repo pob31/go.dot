@@ -15895,6 +15895,40 @@ TEST_CASE ("send lane: a looping slice hears the same stretch of the send's lane
     CHECK (rig.sentNow (id) == doctest::Approx (gainOfDb (-10.0)));
 }
 
+TEST_CASE ("send lane: a pan lane leans the send over the file - a stereo cue's balance, its level untouched (152)")
+{
+    SendLaneRig rig;
+
+    /*  BKU: a stereo cue into a stereo mix leans by its balance, and the
+        lane is an offset on it (BKW): from the centre over to the right
+        across two seconds - which lowers the left, full at centre (BCC). */
+    REQUIRE (rig.document.setAttribute ("/godot/send/" + rig.sendId + "/panLane", "0 0 2 1").ok);
+
+    const auto id = rig.launch();
+    CHECK (SendLaneRig::gainInto (rig.armed.routing, 4) == doctest::Approx (1.0));
+
+    rig.hearAt (id, 1.0);
+    CHECK (rig.runs.find (id)->sendLaneDb.at (cue::panLaneKeyOf (rig.foldback)) == doctest::Approx (0.5));
+    CHECK (rig.sentNow (id) == doctest::Approx (0.5));          // the left, half of the way down
+    CHECK (rig.directNow (id) == doctest::Approx (1.0));        // the direct out is not the send's
+
+    /*  Hard right at the end: the left of the mix hears nothing of it. */
+    rig.hearAt (id, 3.0);
+    CHECK (rig.sentNow (id) <= 1.0e-9);                         // silent, or no coefficient at all
+
+    /*  An offset on the balance as written, the sum held to a side: written
+        hard left, the lane's full right is the centre. */
+    REQUIRE (rig.document.setAttribute ("/godot/send/" + rig.sendId + "/balance", "-1").ok);
+    rig.hearAt (id, 3.5);
+    CHECK (rig.sentNow (id) == doctest::Approx (1.0));
+
+    /*  And its level lane beside it is its own: -6 on the level, the lean as
+        it was. */
+    REQUIRE (rig.document.setAttribute ("/godot/send/" + rig.sendId + "/levelLane", "0 -6").ok);
+    rig.hearAt (id, 4.0);
+    CHECK (rig.sentNow (id) == doctest::Approx (gainOfDb (-6.0)));
+}
+
 //==============================================================================
 /*  A CUE'S SPEED, AS THE RUNNER KEEPS IT (namespace draft §22.4): read at the
     arm, placed on the voice at the launch and a horizon ahead of every change,

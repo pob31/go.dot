@@ -17,8 +17,10 @@
 #include <wfg/engine/cue/LaneCommands.h>
 
 #include <wfg/engine/Engine.h>
+#include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/LaneTable.h>
 #include <wfg/engine/cue/Runner.h>
+#include <wfg/engine/cue/SendPlacement.h>
 #include <wfg/engine/cue/ShowWalk.h>
 #include <wfg/engine/document/LevelLane.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -56,6 +58,33 @@ namespace wfg::cue
             out.push_back (std::move (id));
 
         return out;
+    }
+
+    std::string placementWordForSend (const juce::ValueTree& send)
+    {
+        static const Reader schema;
+        const auto audio = send.getRoot().getChildWithName ("Audio");
+        const auto busId = send[juce::Identifier ("bus")].toString();
+        int width = 0;
+
+        for (const auto& bus : audio)
+            if (bus.hasType ("Bus") && bus[idProperty].toString() == busId)
+                width = schema.integer (bus, "bus", "width");
+
+        if (width == 0)
+            for (const auto& channel : audio.getChildWithName ("Rack"))
+                if (channel.hasType ("Channel") && channel[idProperty].toString() == busId)
+                    width = sourceChannelsOf (channel);
+
+        return std::string (placementWordOf (sourceChannelsOf (send.getParent()), width));
+    }
+
+    std::string leanRowOfSend (const juce::ValueTree& send)
+    {
+        const auto word = placementWordForSend (send);
+        return word == "pan" ? std::string ("pan")
+             : word == "stereo" || word == "fold" ? std::string ("balance")
+                                                  : std::string {};
     }
 
     namespace
@@ -216,8 +245,9 @@ namespace wfg::cue
             written: every lane or none. */
         registry.add ({ "lane.write",
                         "Writes the lanes a pass rode on a media cue, in one step of undo: for each,"
-                        " its key - level, or a mix's identifier - its text, and the send it is on,"
-                        " a mix the cue does not send to being given a send at nought.",
+                        " its key - level, a mix's identifier, or <mix>/pan for that send's pan lane -"
+                        " its text, and the send it is on, a mix the cue does not send to being given"
+                        " a send at nought.",
                         { { "cue", 's', false }, { "lanes", 's', false, true } },
                         true,
                         [&document, &runner] (CommandContext&, const std::vector<osc::Value>& args)
@@ -243,9 +273,20 @@ namespace wfg::cue
                             {
                                 const auto key = args[at].getString();
 
-                                if (! isLaneOf (document, key)
+                                /*  A PAN LANE (namespace draft 152) is its mix's,
+                                    judged as a lean, and never makes a send: one
+                                    written before it in this record may have. */
+                                const auto pan = isPanLaneKey (key);
+                                const auto judged = pan ? doc::readPanLane (args[at + 1].getString())
+                                                        : doc::readLevelLane (args[at + 1].getString());
+
+                                if (! isLaneOf (document, pan ? mixOfPanLane (key) : key) || key == panLaneKeyOf (levelLaneKey)
                                       || std::find (seen.begin(), seen.end(), key) != seen.end()
-                                      || ! doc::readLevelLane (args[at + 1].getString()).problem.empty())
+                                      || ! judged.problem.empty())
+                                    return Outcome::rejected (reason::badValue);
+
+                                if (pan && ! sendInto (cue, mixOfPanLane (key)).isValid()
+                                      && std::find (seen.begin(), seen.end(), mixOfPanLane (key)) == seen.end())
                                     return Outcome::rejected (reason::badValue);
 
                                 seen.push_back (key);
@@ -262,6 +303,16 @@ namespace wfg::cue
                                 if (key == levelLaneKey)
                                 {
                                     address = "/godot/cue/" + cueId + "/levelLane";
+                                }
+                                else if (isPanLaneKey (key))
+                                {
+                                    const auto sendId = sendInto (cue, mixOfPanLane (key))[idProperty].toString().toStdString();
+
+                                    if (sendId.empty())
+                                        return Outcome::rejected (reason::badValue);
+
+                                    said[at + 2] = osc::Value::string (sendId);
+                                    address = "/godot/send/" + sendId + "/panLane";
                                 }
                                 else
                                 {

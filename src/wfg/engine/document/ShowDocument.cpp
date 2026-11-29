@@ -1734,9 +1734,11 @@ namespace wfg::doc
             /*  And a send's, by the same judge (namespace §28, PX) - on a media
                 cue's send only: a mic cue has no file for a lane to follow (QA),
                 so an empty list, which is no lane, is the only one it takes. */
-            if (target.attribute->element == "Send" && name == "levelLane")
+            if (target.attribute->element == "Send" && (name == "levelLane" || name == "panLane"))
             {
-                if (! readLevelLane (canonical).problem.empty())
+                /*  A pan lane by its own judge (namespace draft 152, BKW): offsets
+                    on the send's lean, within the pan's own range. */
+                if (! (name == "panLane" ? readPanLane (canonical) : readLevelLane (canonical)).problem.empty())
                     return EditResult::failed (reason::badValue);
 
                 if (! canonical.empty() && ! target.node.getParent().hasType ("Media"))
@@ -5067,15 +5069,19 @@ namespace wfg::doc
             if (! child.hasType ("Send"))
                 continue;
 
-            const auto text = child["levelLane"].toString().toStdString();
+            //  Its level lane and its pan lane (namespace draft 152), on one clock.
+            for (const char* row : { "levelLane", "panLane" })
+            {
+                const auto text = child[row].toString().toStdString();
 
-            if (text.empty())
-                continue;
+                if (text.empty())
+                    continue;
 
-            if (const auto moved = carryLaneText (text, runs); moved != text)
-                if (const auto written = setAttribute ("/godot/send/" + child[idProperty].toString().toStdString() + "/levelLane",
-                                                       moved); ! written.ok)
-                    return written;
+                if (const auto moved = carryLaneText (text, runs); moved != text)
+                    if (const auto written = setAttribute ("/godot/send/" + child[idProperty].toString().toStdString()
+                                                             + "/" + row, moved); ! written.ok)
+                        return written;
+            }
         }
 
         return EditResult::succeeded (cueId);
@@ -6820,15 +6826,18 @@ namespace wfg::doc
                                 if (const auto curve = readLane (canonical, range); ! curve.problem.empty())
                                     problems.push_back (here + ": \"points\" " + curve.problem);
                         }
-                        else if ((elementName == "Media" || elementName == "Send") && attributeName == "levelLane")
+                        else if (((elementName == "Media" || elementName == "Send") && attributeName == "levelLane")
+                                   || (elementName == "Send" && attributeName == "panLane"))
                         {
-                            const auto lane = readLevelLane (canonical);
+                            const auto lane = attributeName == "panLane" ? readPanLane (canonical)
+                                                                         : readLevelLane (canonical);
+                            const auto quoted = ": \"" + attributeName + "\" ";
 
                             if (! lane.problem.empty())
-                                problems.push_back (here + ": \"levelLane\" " + lane.problem);
+                                problems.push_back (here + quoted + lane.problem);
                             else if (elementName == "Send" && ! canonical.empty()
                                        && ! node.getParent().hasType ("Media"))
-                                problems.push_back (here + ": \"levelLane\" on a send of a cue that plays no "
+                                problems.push_back (here + quoted + "on a send of a cue that plays no "
                                                            "file, which has nothing for a lane to follow");
                         }
 

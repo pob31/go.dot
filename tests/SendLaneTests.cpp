@@ -179,3 +179,51 @@ TEST_CASE ("send lane: a file holding a send lane that is not one does not open,
     auto document = opened (showWith (" levelLane=\"0 -6 4 0\"", ""));
     CHECK (document.getAttribute ("/godot/send/SN000003/levelLane") == std::string ("0 -6 4 0"));
 }
+
+TEST_CASE ("send lane: a send's pan lane takes offsets on its lean, judged within the pan's range (152)")
+{
+    auto document = opened (showWith ("", ""));
+    const std::string lane = "/godot/send/SN000003/panLane";
+
+    CHECK (document.getAttribute (lane) == std::string (""));
+
+    /*  Across from the left to the right and back to where it is written. */
+    REQUIRE (document.setAttribute (lane, "2 -1 6.5 1 9 0").ok);
+    CHECK (document.getAttribute (lane) == std::string ("2 -1 6.5 1 9 0"));
+    CHECK (document.validate().empty());
+
+    struct Case { const char* text; const char* why; };
+
+    const Case cases[] = {
+        { "2 0 4",       "an odd count" },
+        { "2 0 2 0.5",   "two points at one second" },
+        { "4 1.5",       "a lean beyond a side" },
+        { "4 -6",        "a level, not a lean" },
+    };
+
+    for (const auto& c : cases)
+    {
+        INFO (c.why << ": \"" << c.text << "\"");
+        CHECK (document.setAttribute (lane, c.text).reason == std::string (reason::badValue));
+        CHECK (document.getAttribute (lane) == std::string ("2 -1 6.5 1 9 0"));
+    }
+
+    CHECK (doc::CanonicalXml::write (document).find ("panLane=\"2 -1 6.5 1 9 0\"") != std::string::npos);
+
+    /*  A mic cue's send has no file to follow (QA), for its pan as its level. */
+    CHECK (document.setAttribute ("/godot/send/SN000005/panLane", "0 0.5").reason == std::string (reason::badValue));
+    CHECK (document.setAttribute ("/godot/send/SN000005/panLane", "").ok);
+}
+
+TEST_CASE ("send lane: a file whose pan lane leans past a side does not open quietly (152)")
+{
+    doc::ShowDocument document;
+    const auto result = doc::CanonicalXml::read (showWith (" panLane=\"0 2\"", ""), document);
+    bool named = false;
+
+    for (const auto& problem : result.problems)
+        named = named || (problem.find ("panLane") != std::string::npos && problem.find ("outside -1..1") != std::string::npos);
+
+    CHECK_FALSE (result.ok);
+    CHECK (named);
+}

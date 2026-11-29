@@ -916,21 +916,7 @@ namespace wfg::tree
             and the word is `none`. */
         std::string placementWordFor (const juce::ValueTree& send)
         {
-            static const cue::Reader schema;
-            const auto audio = send.getRoot().getChildWithName ("Audio");
-            const auto busId = send[juce::Identifier ("bus")].toString();
-            int width = 0;
-
-            for (const auto& bus : audio)
-                if (bus.hasType ("Bus") && bus[idProperty].toString() == busId)
-                    width = schema.integer (bus, "bus", "width");
-
-            if (width == 0)
-                for (const auto& channel : audio.getChildWithName ("Rack"))
-                    if (channel.hasType ("Channel") && channel[idProperty].toString() == busId)
-                        width = cue::sourceChannelsOf (channel);
-
-            return std::string (cue::placementWordOf (cue::sourceChannelsOf (send.getParent()), width));
+            return cue::placementWordForSend (send);
         }
 
         void collectAux (const juce::ValueTree& channel, std::vector<Node>& out, const cue::LiveEdits* live)
@@ -3320,7 +3306,7 @@ namespace wfg::tree
                             claim. */
                         /*  A FLIPPED FADER'S RIDE is the runtime half's: it
                             moves every tick (namespace draft §34). */
-                        if (name == "laneRide")
+                        if (name == "laneRide" || name == "panRide")
                             continue;
 
                         /*  AND ITS TRIM as a locked show rides it (§109, BBN). */
@@ -5342,6 +5328,30 @@ namespace wfg::tree
                                                    ? std::string (godot) + "/surface/laneRide"
                                                    : std::string (godot) + "/bus/" + key + "/laneRide",
                                                  *row, osc::formatDouble (std::round (db * 100.0) / 100.0)));
+
+                /*  AND THE KNOB'S, A SEND'S LEAN (namespace draft 152, BKX):
+                    only where the cue sends into this mix with a shape that
+                    leans - absent, the knob turns nothing. */
+                if (key == cue::levelLaneKey)
+                    continue;
+
+                if (const auto* panRow = rowNamed ("bus", "panRide"); panRow != nullptr)
+                    for (const auto& child : flippedCue)
+                    {
+                        if (! child.hasType ("Send") || child[juce::Identifier ("bus")].toString().toStdString() != key)
+                            continue;
+
+                        if (! cue::leanRowOfSend (child).empty())
+                        {
+                            const auto pan = lanes->rides.find (cue::panLaneKeyOf (key));
+                            const auto lean = pan != lanes->rides.end() ? pan->second.rideDb : 0.0;
+
+                            runtime.push_back (makeLeaf (std::string (godot) + "/bus/" + key + "/panRide",
+                                                         *panRow, osc::formatDouble (std::round (lean * 1000.0) / 1000.0)));
+                        }
+
+                        break;
+                    }
             }
 
         for (const auto& strip : declaredStrips)

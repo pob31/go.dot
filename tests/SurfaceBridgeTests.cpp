@@ -907,6 +907,97 @@ TEST_CASE ("surface bridge: a touch holds the strip's target, and reaches the qu
     CHECK (desk.submitted.empty());
 }
 
+TEST_CASE ("surface bridge: with the faders flipped a send's knob touches and turns its lean, a press centres it, and quiet lets go (152)")
+{
+    /*  Namespace draft 152, BKV-BKY: the V-pot above a flipped SEND fader
+        rides that send's lean at /godot/bus/<mix>/panRide, two hundredths a
+        detent; its first turn touches the ride, half a second without one
+        lets go; a press asks for the centre and never fires the strip. The
+        level's strip has no lean: its knob turns nothing. A Mackie here; the
+        D700 is decoded by the same hands. */
+    Desk desk;
+    desk.forward = false;
+
+    cue::LaneTable lanes;
+    desk.parameters.setLanes (&lanes);
+
+    const auto mcu = desk.makeSurface ("mcu", "Desk");
+    const auto& strips = desk.strips[mcu];
+    const auto list = desk.document.createList ("Sound").id;
+    const auto bed = desk.document.createCue (list, 0, "media", "Bed").id;
+    desk.document.findById (bed).setProperty (juce::Identifier ("channels"), 1, nullptr);
+
+    const auto face = desk.document.createBus ("mix", 2);
+    REQUIRE (face.ok);
+    REQUIRE (desk.document.createSend (bed, face.id, {}, "0").ok);
+
+    desk.declare ({ desk.spec (mcu, "mcu", { "PORTMCU1" }) }, { { "PORTMCU1", plugged ("Desk port") } });
+    desk.ticks (3);
+
+    lanes.flip (bed);
+    desk.ticks (2);
+
+    const auto ride = "/godot/bus/" + face.id + "/panRide";
+    REQUIRE (desk.published ("/godot/slot/" + strips[1] + "/target") == "/godot/bus/" + face.id + "/laneRide");
+    REQUIRE (desk.published (ride) == "0");
+
+    //  TWO DETENTS CLOCKWISE on the second strip's V-pot: touched, then set.
+    desk.clear();
+    desk.arrive ("PORTMCU1", { 0xb0, 0x11, 0x02 });
+    desk.tickOnce();
+
+    REQUIRE (desk.submitted.size() == 2u);
+    CHECK (desk.submitted[0].command == "node.touch");
+    CHECK (desk.submitted[0].args[0].getString() == ride);
+    CHECK (desk.submitted[1].command == "node.set");
+    CHECK (desk.submitted[1].args[0].getString() == ride);
+    CHECK (desk.submitted[1].args[1].getFloat64() == doctest::Approx (0.04));
+
+    //  Turned again soon after, no second touch.
+    desk.clear();
+    desk.arrive ("PORTMCU1", { 0xb0, 0x11, 0x01 });
+    desk.tickOnce();
+    REQUIRE (desk.submitted.size() == 1u);
+    CHECK (desk.submitted[0].command == "node.set");
+
+    //  QUIET FOR HALF A SECOND: let go.
+    desk.clear();
+    desk.ticks (40);
+    REQUIRE (desk.submitted.size() == 1u);
+    CHECK (desk.submitted[0].command == "node.release");
+    CHECK (desk.submitted[0].args[0].getString() == ride);
+
+    //  ITS RING SHOWS THE LEAN from the centre, as the Pan page's does.
+    lanes.rideOf (cue::panLaneKeyOf (face.id)).rideDb = 0.3;
+    desk.clear();
+    desk.ticks (2);
+    const auto ring = surface::mcuRingFor (surface::Law::pan, 0.3, -1.0, 1.0, surface::FaderLaw::generic);
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::ringMcu (1, ring.value, ring.mode, false)));
+
+    //  PRESSED: the centre asked for, and the strip never fired.
+    desk.clear();
+    desk.arrive ("PORTMCU1", { 0x90, 0x21, 0x7f });
+    desk.arrive ("PORTMCU1", { 0x90, 0x21, 0x00 });
+    desk.tickOnce();
+
+    for (const auto& event : desk.submitted)
+    {
+        CHECK (event.command != "strip.press");
+        CHECK (event.command != "strip.release");
+    }
+
+    REQUIRE (desk.submitted.size() == 2u);
+    CHECK (desk.submitted[1].command == "node.set");
+    CHECK (desk.submitted[1].args[1].getFloat64() == doctest::Approx (0.0));
+
+    //  THE LEVEL'S STRIP HAS NO LEAN: its knob turns nothing.
+    desk.ticks (40);
+    desk.clear();
+    desk.arrive ("PORTMCU1", { 0xb0, 0x10, 0x02 });
+    desk.tickOnce();
+    CHECK (desk.submitted.empty());
+}
+
 TEST_CASE ("surface bridge: with the faders flipped a strip's REC arms its lane, a touch holds its ride, and Rec runs the pass")
 {
     /*  Namespace draft §34. UI: the faders flip to a cue, strip k riding lane

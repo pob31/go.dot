@@ -78,6 +78,11 @@ namespace wfg::doc
           from that row rather than written here a second time. */
     LevelLane readLevelLane (std::string_view text);
 
+    /*  A SEND'S PAN LANE (namespace draft 152, BKW): the same pairs, judged by
+        the same rules, the values an offset on the send's lean held to the
+        range `send,pan` declares (-1..1), read from that row too. */
+    LevelLane readPanLane (std::string_view text);
+
     /*  The offset the lane asks for at a second of the file: straight in dB
         between two points, the first point's level before it, the last one's
         after it, and nought for an empty lane. `points` is a lane as

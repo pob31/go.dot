@@ -40,6 +40,8 @@
 
 #include <wfg/engine/command/CommandRegistry.h>
 
+#include <juce_data_structures/juce_data_structures.h>
+
 #include <string>
 #include <vector>
 
@@ -57,6 +59,17 @@ namespace wfg::cue
         same for every cue: a mix the cue does not send to is a lane it can be
         given (UQ). */
     std::vector<std::string> flippedLanes (const doc::ShowDocument& document);
+
+    /*  A SEND'S SHAPE (namespace draft §113): `none`, `pan`, `stereo` or
+        `fold`, from the cue's channel count and the bus's width - a mix bus's
+        `width`, an aux's class - read as the Runner reads them. The tree
+        publishes it as `send/placement`; a pass reads it for a pan lane. */
+    std::string placementWordForSend (const juce::ValueTree& send);
+
+    /*  THE ROW A SEND'S PAN LANE LEANS (namespace draft 152, BKU): `pan` for
+        a mono cue into two, `balance` for a stereo cue or a fold, and empty
+        where the shape has no lean. */
+    std::string leanRowOfSend (const juce::ValueTree& send);
 
     void registerLaneCommands (CommandRegistry& registry, Engine& engine, Runner& runner,
                                doc::ShowDocument& document, LaneTable& lanes);

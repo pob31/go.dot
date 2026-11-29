@@ -4383,6 +4383,12 @@ namespace wfg::cue
                 segment, so a punch-in after a punch-out is not joined to it by
                 a straight line over the stretch between (UP). */
             bool wasTouched = false;
+
+            /*  A SEND'S PAN LANE (namespace draft 152), keyed `<mix>/pan`: its
+                numbers are a lean within -1..1 rather than decibels, `written`
+                the send's pan or balance as its shape hears it, and a mix the
+                cue does not send to, or a send with no lean, has none. */
+            bool pan = false;
         };
 
         LaneTable* lanes = nullptr;

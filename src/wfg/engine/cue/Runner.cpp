@@ -220,11 +220,20 @@ namespace wfg::cue
                 if (! child.hasType ("Send"))
                     continue;
 
+                const auto bus = child[juce::Identifier ("bus")].toString().toStdString();
                 auto points = doc::readLevelLane (child[juce::Identifier ("levelLane")].toString().toStdString())
                                   .points;
 
                 if (! points.empty())
-                    out[child[juce::Identifier ("bus")].toString().toStdString()] = std::move (points);
+                    out[bus] = std::move (points);
+
+                /*  AND ITS PAN LANE (namespace draft 152), by the bus and
+                    `panLaneSuffix`: an offset on the lean, read on the same
+                    clock and the same glide ahead, kept in the same maps. */
+                auto lean = doc::readPanLane (child[juce::Identifier ("panLane")].toString().toStdString()).points;
+
+                if (! lean.empty())
+                    out[panLaneKeyOf (bus)] = std::move (lean);
             }
 
             return out;
@@ -7027,7 +7036,7 @@ namespace wfg::cue
         /*  A SEND'S PLACE (namespace draft §113): the show's rows, under what
             the lock is riding. A send made live has no <Send>, so its rows are
             the layer's alone; one with neither is at rest. */
-        const auto placementOf = [moved] (const juce::ValueTree& destination, const LiveEdits::Send* riding,
+        const auto placementOf = [moved, laneOffsets] (const juce::ValueTree& destination, const LiveEdits::Send* riding,
                                           const std::string& busId) -> SendPlace
         {
             SendPlace place;
@@ -7073,6 +7082,18 @@ namespace wfg::cue
                 if (const auto held = moved->find ("place/" + busId + "/balance"); held != moved->end())
                     place.balance = held->second;
             }
+
+            /*  AND ITS PAN LANE (namespace draft 152, BKW): an offset on the
+                lean after the lock's ride and the fade's, the sum held to the
+                lean's range. On both the pan and the balance, since a shape
+                hears one of them only - the mono cue its pan, the stereo cue
+                and the fold their balance - so the other moves nothing. */
+            if (laneOffsets != nullptr)
+                if (const auto lane = laneOffsets->find (panLaneKeyOf (busId)); lane != laneOffsets->end())
+                {
+                    place.pan = std::clamp (place.pan + lane->second, -1.0, 1.0);
+                    place.balance = std::clamp (place.balance + lane->second, -1.0, 1.0);
+                }
 
             return place;
         };
@@ -7282,7 +7303,8 @@ namespace wfg::cue
         if (laneOffsets != nullptr)
             for (const auto& [busId, offset] : *laneOffsets)
             {
-                if (std::find (sentTo.begin(), sentTo.end(), busId) != sentTo.end())
+                //  A pan lane's term (152) rides a send that is there, never makes one.
+                if (isPanLaneKey (busId) || std::find (sentTo.begin(), sentTo.end(), busId) != sentTo.end())
                     continue;
 
                 const auto bus = sendTargetNamed (busId);
@@ -24787,7 +24809,11 @@ namespace wfg::cue
             {
                 const auto was = run->sendLaneDb.find (bus);
 
-                if (was == run->sendLaneDb.end() || std::abs (was->second - db) > 0.01)
+                /*  A hundredth of a decibel, or a five-hundredth of a lean
+                    (152): a pan lane's offsets live in the same map. */
+                const auto worth = isPanLaneKey (bus) ? panLaneStep : 0.01;
+
+                if (was == run->sendLaneDb.end() || std::abs (was->second - db) > worth)
                     changed = true;
             }
 
@@ -25704,6 +25730,25 @@ namespace wfg::cue
                                            .value_or (0.0);
                         book.lane = doc::readLevelLane (document.getAttribute (base + "levelLane")
                                                             .value_or (std::string {})).points;
+
+                        /*  AND ITS PAN LANE'S BOOK (namespace draft 152), where
+                            the send's shape has a lean to ride: the pan or the
+                            balance as written, and the lane on it. */
+                        if (const auto lean = leanRowOfSend (child); ! lean.empty())
+                        {
+                            const auto panKey = panLaneKeyOf (key);
+                            auto pan = std::move (laneBooks[panKey]);
+
+                            pan.pan = true;
+                            pan.sends = true;
+                            pan.sendId = book.sendId;
+                            pan.written = osc::parseDouble (document.getAttribute (base + lean).value_or ("0"))
+                                              .value_or (0.0);
+                            pan.lane = doc::readPanLane (document.getAttribute (base + "panLane")
+                                                             .value_or (std::string {})).points;
+                            read[panKey] = std::move (pan);
+                        }
+
                         break;
                     }
                 }
@@ -25716,15 +25761,21 @@ namespace wfg::cue
 
         /*  WHAT A LANE SOUNDS AT, a second of the file: the number as written
             and its lane on it, as a flipped fader shows it (UK). */
-        const auto heardAt = [] (const LaneBook& book, double seconds)
+        /*  Within the lane's own range: a level's decibels, a lean's sides (152). */
+        const auto held = [] (const LaneBook& book, double value)
         {
-            return std::clamp (book.written + doc::laneLevelDb (book.lane, seconds), silenceDb, 12.0);
+            return book.pan ? std::clamp (value, -1.0, 1.0) : std::clamp (value, silenceDb, 12.0);
+        };
+
+        const auto heardAt = [held] (const LaneBook& book, double seconds)
+        {
+            return held (book, book.written + doc::laneLevelDb (book.lane, seconds));
         };
 
         /*  WHAT A LANE SOUNDS AT IN A RUN OF THE CUE: the number as written and
             the run's own term for it this tick - its level lane, or its send's
             offset - which is the curve where the file is. */
-        const auto followed = [] (const LaneBook& book, const std::string& key, const Run& playing)
+        const auto followed = [held] (const LaneBook& book, const std::string& key, const Run& playing)
         {
             if (key == levelLaneKey)
                 return std::clamp (book.written + playing.laneDb, silenceDb, 12.0);
@@ -25733,8 +25784,7 @@ namespace wfg::cue
                 return silenceDb;
 
             const auto offset = playing.sendLaneDb.find (key);
-            return std::clamp (book.written + (offset != playing.sendLaneDb.end() ? offset->second : 0.0),
-                               silenceDb, 12.0);
+            return held (book, book.written + (offset != playing.sendLaneDb.end() ? offset->second : 0.0));
         };
 
         /*  OUTSIDE A PASS, EACH FADER SITS WHERE ITS LANE STARTS (DG): at the
@@ -25848,7 +25898,18 @@ namespace wfg::cue
                 auto to = std::numeric_limits<double>::lowest();
                 auto judged = true;
 
+                /*  In strip order, a mix's pan lane after its level (152). */
+                std::vector<std::string> order;
+
                 for (const auto& key : flippedLanes (document))
+                {
+                    order.push_back (key);
+
+                    if (laneBooks.count (panLaneKeyOf (key)) != 0)
+                        order.push_back (panLaneKeyOf (key));
+                }
+
+                for (const auto& key : order)
                 {
                     const auto found = laneBooks.find (key);
 
@@ -25856,13 +25917,16 @@ namespace wfg::cue
                         continue;
 
                     const auto& book = found->second;
-                    const auto text = laneText (spliceRide (book.lane, book.ride, 0.05, 0.1));
+
+                    /*  A lean thinned to a quarter of a detent, a level to a
+                        tenth of a decibel (DL). */
+                    const auto text = laneText (spliceRide (book.lane, book.ride, 0.05, book.pan ? 0.005 : 0.1));
 
                     /*  JUDGED BEFORE IT IS SENT: a lane the door would refuse is a
                         ride lost with nothing to show for it, and the refusal is
                         worth a record of its own rather than a surprise - the
                         pass ends `dropped`, nothing written, every lane or none. */
-                    const auto written = doc::readLevelLane (text);
+                    const auto written = book.pan ? doc::readPanLane (text) : doc::readLevelLane (text);
 
                     if (! written.problem.empty())
                     {
@@ -25952,12 +26016,16 @@ namespace wfg::cue
         {
             auto& ride = lanes->rideOf (key);
             const auto isLevel = key == levelLaneKey;
-            const auto address = isLevel ? std::string ("/godot/surface/laneRide")
-                                         : "/godot/bus/" + key + "/laneRide";
-            const auto armed = lanes->isArmed (key);
-            const auto held = touches != nullptr && ! touches->holdersOf (address).empty();
 
-            if (armed && held && ! ride.touched)
+            /*  A pan lane's ride is the knob's (152, BKX), armed by its mix's
+                REC (BKT); a knob's first turn touches it (BKY). */
+            const auto address = isLevel ? std::string ("/godot/surface/laneRide")
+                               : book.pan ? "/godot/bus/" + mixOfPanLane (key) + "/panRide"
+                                          : "/godot/bus/" + key + "/laneRide";
+            const auto armed = lanes->records (key);
+            const auto hand = touches != nullptr && ! touches->holdersOf (address).empty();
+
+            if (armed && hand && ! ride.touched)
             {
                 ride.touched = true;
 
@@ -25983,14 +26051,13 @@ namespace wfg::cue
                 heldBuses.erase (key);
 
                 const auto offset = run->sendLaneDb.find (key);
-                ride.rideDb = book.sends ? std::clamp (book.written + (offset != run->sendLaneDb.end() ? offset->second
-                                                                                                       : 0.0),
-                                                       silenceDb, 12.0)
+                ride.rideDb = book.sends ? held (book, book.written + (offset != run->sendLaneDb.end() ? offset->second
+                                                                                                         : 0.0))
                                          : silenceDb;
                 continue;
             }
 
-            const auto offset = std::clamp (ride.handDb - book.written, silenceDb, 12.0);
+            const auto offset = held (book, ride.handDb - book.written);
             ride.rideDb = ride.handDb;
 
             if (isLevel)
@@ -26006,7 +26073,7 @@ namespace wfg::cue
 
                 const auto was = run->sendLaneDb.find (key);
 
-                if (was == run->sendLaneDb.end() || std::abs (was->second - offset) > 0.01)
+                if (was == run->sendLaneDb.end() || std::abs (was->second - offset) > (book.pan ? panLaneStep : 0.01))
                 {
                     run->sendLaneDb[key] = offset;
                     ++sendLaneRevision;

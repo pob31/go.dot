@@ -178,7 +178,12 @@ namespace wfg::doc
         return from.levelDb + share * (to.levelDb - from.levelDb);
     }
 
-    LevelLane readLevelLane (std::string_view text)
+    namespace
+    {
+    /*  A LANE WHOSE VALUES ONE ROW BOUNDS: the level lanes' `Media/level`,
+        a pan lane's `Send/pan` (namespace draft 152). */
+    LevelLane readBounded (std::string_view text, const char* element, const char* row,
+                           const char* word, const char* unit)
     {
         /*  XSD's list form, as Schema::parseList reads it: whitespace between,
             leading and trailing ignored, and nothing at all is zero values. */
@@ -218,7 +223,7 @@ namespace wfg::doc
         /*  THE CUE'S OWN LEVEL ROW, because an offset of the lane's is a level
             the cue could have been written at: a lane asking for +40 dB would
             be the typo §3.3's ranges exist to catch. */
-        const auto* level = Schema::instance().attribute ("Media", "level");
+        const auto* level = Schema::instance().attribute (element, row);
 
         LevelLane out;
         out.points.reserve (values.size() / 2);
@@ -239,13 +244,24 @@ namespace wfg::doc
                                 + " does not come after " + osc::formatDouble (out.points.back().seconds));
 
             if (level != nullptr && ! level->isInRange (point.levelDb))
-                return refused ("point " + index + ": level " + osc::formatDouble (point.levelDb)
-                                + " dB is outside " + rangeText (*level));
+                return refused ("point " + index + ": " + word + " " + osc::formatDouble (point.levelDb)
+                                + unit + " is outside " + rangeText (*level));
 
             out.points.push_back (point);
         }
 
         return out;
+    }
+    }
+
+    LevelLane readLevelLane (std::string_view text)
+    {
+        return readBounded (text, "Media", "level", "level", " dB");
+    }
+
+    LevelLane readPanLane (std::string_view text)
+    {
+        return readBounded (text, "Send", "pan", "offset", "");
     }
 
     double laneLevelDb (const std::vector<LanePoint>& points, double seconds) noexcept

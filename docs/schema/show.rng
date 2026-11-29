@@ -5270,6 +5270,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="panLane">
+          <a:documentation>A curve over the file that this send-s LEAN follows - its pan for a mono cue, its balance for a stereo one, as send/placement says - as (seconds, offset) pairs: seconds of the FILE from its start, as levelLane, and an offset within -1..1. An OFFSET on the written pan or balance, beside what the lock is riding and what a fade moved it to tonight, the sum held within -1..1: nought is the send as written. Straight between two points; before the first it holds the first, after the last the last. Silent where the send has no lean to give. A media cue-s send only. Empty, the default, is no lane (namespace draft 152).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="swap">
           <a:documentation>Whether a STEREO cue-s sides are exchanged on the way into a STEREO mix channel, before its width and balance apply. Read when the cue and the bus are both two channels; kept and silent otherwise.</a:documentation>
           <choice>

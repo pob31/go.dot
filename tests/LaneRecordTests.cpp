@@ -793,6 +793,91 @@ TEST_CASE ("lane record: the level and a send ridden in one pass, each as heard,
     CHECK (rig.laneOfSend (send).empty());
 }
 
+TEST_CASE ("lane record: a send's knob rides its lean, armed by the mix's REC, written as its pan lane in the same step (152)")
+{
+    /*  BKT, BKU, BKW, BKX: a stereo cue into a stereo mix leans by its
+        balance; the mix's REC arms the pan with the level, and only what a
+        hand moves is written - here the knob alone, so the send's level lane
+        stays empty. The ride is the lean as heard, the lane its difference
+        from the written balance. */
+    Rig rig;
+    const auto face = rig.mix ("Face");
+    const auto send = rig.sendTo (face, "0");
+    rig.set ("/godot/send/" + send + "/balance", "-0.2");
+
+    const auto panRide = "/godot/bus/" + face + "/panRide";
+    const auto panKey = cue::panLaneKeyOf (face);
+
+    const auto runId = rig.startPass ({ face });
+    rig.play (20);
+
+    //  Published while flipped, at the lean as written; nothing written yet.
+    CHECK (osc::parseDouble (rig.published (panRide)).value_or (9.0) == doctest::Approx (-0.2));
+
+    rig.send ("node.touch", { osc::Value::string (panRide) }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string (panRide), osc::Value::float64 (0.5) }, "surface:PANEL");
+    rig.play (25);
+
+    REQUIRE (rig.runs.find (runId)->sendLaneDb.count (panKey) == 1u);
+    CHECK (rig.runs.find (runId)->sendLaneDb.at (panKey) == doctest::Approx (0.7));
+    CHECK (rig.lanes.rides[panKey].touched);
+    CHECK_FALSE (rig.lanes.rides[face].touched);            // the fader is its own
+
+    rig.send ("node.release", { osc::Value::string (panRide) }, "surface:PANEL");
+    rig.play (10);
+    CHECK (rig.runs.find (runId)->sendLaneDb.at (panKey) == doctest::Approx (0.7));    // latched (DH)
+
+    rig.document.beginTransaction ("lane.stop", rig.tick, "window", {});
+    rig.send ("lane.stop", {}, "window");
+    rig.tickOnce();
+
+    const auto pan = doc::readPanLane (rig.document.getAttribute ("/godot/send/" + send + "/panLane").value_or (""));
+    REQUIRE (pan.problem.empty());
+    REQUIRE_FALSE (pan.points.empty());
+    CHECK (doc::laneLevelDb (pan.points, 0.2) == doctest::Approx (0.0));
+    CHECK (doc::laneLevelDb (pan.points, 0.7) == doctest::Approx (0.7));
+    CHECK (rig.laneOfSend (send).empty());                  // the level was not ridden
+
+    const auto fields = fieldsOf (rig.published ("/godot/surface/lanePass"));
+    REQUIRE (fields.size() == 7u);
+    CHECK (fields[2] == "kept");
+    CHECK (fields[6] == panKey);
+
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.document.getAttribute ("/godot/send/" + send + "/panLane").value_or ("x").empty());
+}
+
+TEST_CASE ("lane record: a pan lane needs a send that leans - no knob ride without one, no pan written onto nothing (152)")
+{
+    Rig rig;
+    const auto face = rig.mix ("Face");
+
+    rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }, "window");
+    rig.tickOnce();
+
+    //  No send into the mix: the knob has nothing to ride (BKX).
+    CHECK (rig.published ("/godot/bus/" + face + "/panRide").empty());
+
+    //  And lane.write refuses a pan lane on a send that is not there.
+    const auto refused = rig.send ("lane.write", { osc::Value::string (rig.mediaId),
+                                                   osc::Value::string (cue::panLaneKeyOf (face)),
+                                                   osc::Value::string ("0 0.5"),
+                                                   osc::Value::string ("") }, "engine");
+    CHECK (refused.applied == 0);
+
+    //  A lean is judged as a lean, a level as a level.
+    const auto send = rig.sendTo (face, "0");
+    CHECK (rig.send ("lane.write", { osc::Value::string (rig.mediaId),
+                                     osc::Value::string (cue::panLaneKeyOf (face)),
+                                     osc::Value::string ("0 -6"),
+                                     osc::Value::string (send) }, "engine").applied == 0);
+    CHECK (rig.send ("lane.write", { osc::Value::string (rig.mediaId),
+                                     osc::Value::string (cue::panLaneKeyOf (face)),
+                                     osc::Value::string ("0 0.5"),
+                                     osc::Value::string (send) }, "engine").applied == 1);
+    CHECK (rig.document.getAttribute ("/godot/send/" + send + "/panLane").value_or ("") == std::string ("0 0.5"));
+}
+
 TEST_CASE ("lane record: a mix the cue does not send to, ridden, becomes a send at nought holding the ride over silence")
 {
     /*  §34, UQ: heard during the pass as a send of the run alone, and given a

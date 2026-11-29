@@ -87,6 +87,23 @@ namespace wfg::surface
             return std::string (target.substr (bus.size(), target.size() - bus.size() - leaf.size()));
         }
 
+        /** A flipped SEND fader's ride - a mix's, not the level's. */
+        bool isSendLaneRide (std::string_view target)
+        {
+            return isLaneRide (target) && target != laneRideAddress;
+        }
+
+        /*  THE KNOB'S RIDE ABOVE A FLIPPED SEND FADER (namespace draft 152,
+            BKX): the same mix's `panRide`, beside its `laneRide`. */
+        std::string panRideOf (std::string_view target)
+        {
+            return "/godot/bus/" + laneKeyOf (target) + "/panRide";
+        }
+
+        /*  HOW LONG A KNOB HOLDS ITS RIDE AFTER ITS LAST TURN (BKY): half a
+            second, a knob having no touch to let go of. */
+        constexpr std::int64_t panLetGoTicks = TickClock::rateHz / 2;
+
         /*  THE DEVICE ID ON EVERY SYSEX, whatever the surface says it is: both
             of the D700's banks accept 0x14 (protocol §2.1), and the bank is the
             port a message goes to, never the id inside it. */
@@ -626,6 +643,17 @@ namespace wfg::surface
             bool knobPress = false;
             int knobMode = -1;
             std::int64_t knobFlashUntil = -1;
+
+            /*  THE KNOB ABOVE A FLIPPED SEND'S FADER (namespace draft 152):
+                what the hand did this tick, the ride it holds - a turn is a
+                touch (BKY) - the tick it last turned, so a quiet half second
+                lets go, and until when the screen shows the lean it turned to,
+                or that there is nothing to turn. */
+            int panSteps = 0;
+            bool panPress = false;
+            std::string panHeld;
+            std::int64_t panTurnedAt = -1;
+            std::int64_t panShownUntil = -1;
         };
 
         /*  One port of a surface: a bank of eight. */
@@ -871,6 +899,10 @@ namespace wfg::surface
                 strip.pending = Write {};
                 strip.knobSteps = 0;
                 strip.knobPress = false;
+                touchedAny = touchedAny || ! strip.panHeld.empty();
+                strip.panSteps = 0;
+                strip.panPress = false;
+                strip.panHeld.clear();
             }
 
             if (touchedAny)
@@ -1717,6 +1749,8 @@ namespace wfg::surface
                     {
                         if (box.paging.page != Page::show)
                             strip->pageSteps += event.value;
+                        else if (isSendLaneRide (textAt (published.get(), strip->targetAt)))
+                            strip->panSteps += event.value;     // a flipped send's lean (152)
                         else if (textAt (published.get(), strip->roleAt) == "dca")
                             strip->knobSteps += event.value;
                     }
@@ -2113,6 +2147,17 @@ namespace wfg::surface
                 return;
             }
 
+            /*  A FLIPPED STRIP'S KNOB PRESSED (namespace draft 152, BKY): a
+                send's lean back to the centre, and never the strip fired - the
+                faders are the cue's mixer while they are flipped. */
+            if (const auto& target = textAt (published.get(), strip.targetAt); isLaneRide (target))
+            {
+                if (isSendLaneRide (target))
+                    strip.panPress = true;
+
+                return;
+            }
+
             if (textAt (published.get(), strip.roleAt) == "dca")
             {
                 strip.knobPress = true;
@@ -2373,6 +2418,79 @@ namespace wfg::surface
             const auto& all = dcaMarksNow();
             const auto found = all.find (dcaId);
             return found != all.end() ? found->second : none;
+        }
+
+        /*  THE KNOBS OF A FLIPPED SEND'S STRIP (namespace draft 152, BKV-BKY):
+            a send's lean, on the D700's knobs and a Mackie's V-pots alike. A
+            turn moves the knob's ride two hundredths a detent (BCI) from where
+            it reads - the lean as heard - and the first one TOUCHES it, which
+            latches the lane in a pass whose mix's REC is armed (BKT); half a
+            second with no turn lets go, the lean held (DH). A press sends the
+            lean to the centre. A mix the cue does not send to, or a send with
+            no lean, has no ride: the screen says so for a second, and nothing
+            is written. */
+        void flushPanRides (const Submit& submit, std::int64_t tick)
+        {
+            const auto* at = published.get();
+
+            for (auto& box : surfaces)
+                for (auto& strip : box.strips)
+                {
+                    const auto steps = std::exchange (strip.panSteps, 0);
+                    const auto pressed = std::exchange (strip.panPress, false);
+                    const auto& target = textAt (at, strip.targetAt);
+                    const auto address = isSendLaneRide (target) ? panRideOf (target) : std::string {};
+
+                    const auto letGo = [&]
+                    {
+                        if (strip.panHeld.empty())
+                            return;
+
+                        submit (commandFrom (box.origin, "node.release", { osc::Value::string (strip.panHeld) }));
+                        strip.panHeld.clear();
+                    };
+
+                    //  Flipped back, or onto another lane: what the knob held is let go.
+                    if (strip.panHeld != address)
+                        letGo();
+
+                    if (address.empty() || (steps == 0 && ! pressed))
+                    {
+                        if (! strip.panHeld.empty() && tick - strip.panTurnedAt > panLetGoTicks)
+                            letGo();
+
+                        continue;
+                    }
+
+                    const auto current = numberAt (at, address);
+
+                    if (! current.has_value())
+                    {
+                        strip.panShownUntil = tick + knobFlashTicks;
+                        continue;
+                    }
+
+                    auto next = *current;
+
+                    if (pressed)
+                        next = 0.0;
+
+                    if (steps != 0)
+                        next = turned (Law::pan, next, steps, placeLeanMin, placeLeanMax, box.topology.faderLaw);
+
+                    if (strip.panHeld.empty())
+                    {
+                        submit (commandFrom (box.origin, "node.touch", { osc::Value::string (address) }));
+                        strip.panHeld = address;
+                    }
+
+                    strip.panTurnedAt = tick;
+                    strip.panShownUntil = tick + knobFlashTicks;
+
+                    if (std::abs (next - *current) > 1.0e-9)
+                        submit (commandFrom (box.origin, "node.set",
+                                             { osc::Value::string (address), osc::Value::float64 (next) }));
+                }
         }
 
         /*  THE TICK'S KNOB WRITES (namespace draft §50, ABK, ABP): a press
@@ -3503,6 +3621,21 @@ namespace wfg::surface
                 else
                     levelScratch.assign (word);
 
+                /*  A FLIPPED SEND'S KNOB, A SECOND AFTER IT TURNED (namespace
+                    draft 152, BKY): the lean it rides - "L 30", "C", "R 30" -
+                    or that the send has none to ride. */
+                const auto sendLane = isSendLaneRide (textAt (at, strip.targetAt));
+                const auto lean = sendLane ? numberAt (at, panRideOf (textAt (at, strip.targetAt)))
+                                           : std::optional<double> {};
+
+                if (sendLane && tick < strip.panShownUntil)
+                {
+                    if (lean.has_value())
+                        valueText (Law::pan, *lean, false, levelScratch);
+                    else
+                        levelScratch.assign ("no pan");
+                }
+
                 if (changed (strip.rows[1], levelScratch))
                     send (port, d700DisplayRow (element, 1, levelScratch));
 
@@ -3581,7 +3714,19 @@ namespace wfg::surface
                     moves, and again whenever the strip is painted whole. Above
                     a DCA strip with something playing under it, the knob's own
                     ring instead (namespace draft §50). */
-                if (! knob.ring)
+                //  A FLIPPED SEND'S RING IS ITS LEAN, from the centre (152, BKY).
+                if (lean.has_value())
+                {
+                    const auto ring = d700RingFor (Law::pan, *lean, placeLeanMin, placeLeanMax, box.topology.faderLaw);
+
+                    if (ring.value != strip.ring || ring.mode != strip.ringMode)
+                    {
+                        send (port, d700Ring (element, ring.value, ring.mode));
+                        strip.ring = ring.value;
+                        strip.ringMode = ring.mode;
+                    }
+                }
+                else if (! knob.ring)
                 {
                     const auto ring = progressOf (strip, word, d700RingSteps);
 
@@ -3612,7 +3757,22 @@ namespace wfg::surface
                 const auto onLane = isLaneRide (textAt (at, strip.targetAt));
                 const auto knob = isDca && ! onLane ? knobShown (strip, tick) : KnobShown {};
 
-                if (knob.words)
+                //  A flipped send's V-pot: its lean a second after a turn, and its ring (152).
+                const auto sendLane = isSendLaneRide (textAt (at, strip.targetAt));
+                const auto lean = sendLane ? numberAt (at, panRideOf (textAt (at, strip.targetAt)))
+                                           : std::optional<double> {};
+
+                if (sendLane && tick < strip.panShownUntil)
+                {
+                    if (lean.has_value())
+                        valueText (Law::pan, *lean, true, levelScratch);
+                    else
+                        levelScratch.assign ("no pan");
+
+                    if (changed (strip.rows[1], levelScratch))
+                        send (port, lcdCell (deviceId, 1, element, levelScratch));
+                }
+                else if (knob.words)
                 {
                     levelScratch = knobWords (knob.mode, knob.reading, 7);
 
@@ -3625,7 +3785,18 @@ namespace wfg::surface
                 }
 
                 //  The knob's ring from its centre, else the clip's progress in MCU's eleven steps.
-                if (knob.ring)
+                if (lean.has_value())
+                {
+                    const auto ring = mcuRingFor (Law::pan, *lean, placeLeanMin, placeLeanMax, box.topology.faderLaw);
+
+                    if (ring.value != strip.ring || ring.mode != strip.ringMode)
+                    {
+                        send (port, ringMcu (element, ring.value, ring.mode, false));
+                        strip.ring = ring.value;
+                        strip.ringMode = ring.mode;
+                    }
+                }
+                else if (knob.ring)
                 {
                     const auto ring = mcuParameterRing (knobRingFraction (knob.mode, knob.reading.value), true);
 
@@ -4580,6 +4751,7 @@ namespace wfg::surface
         s.flushPageWrites (to);
         s.flushDialWrites (to);
         s.flushKnobWrites (to, tick);
+        s.flushPanRides (to, tick);
         return s.tableMoved;
     }
 

@@ -37354,3 +37354,57 @@ cue?", then "Update the QLab import with the hold last frame."
 
 And to the author's question the same day - "Can the scripts and Pure Data cues be added to the permanent
 section?" - yes: the engine asserted them already (§51, §66), and the band takes them since BKL (151.2).
+
+## 152. Every lane's REC on the waveform, and a send's pan ridden by its knob
+
+The author, 2026-11-29, after a try that recorded nothing he could see (the pass of 25 Nov had written
+two send lanes, which an undo over section edits then took away; two faders had been ridden with their
+REC still blinking; the pass of 27 Nov heard nothing from the D700 at all): *"In the automation recording
+mode instead of having to switch to each channel to arm, could we keep the drop down menu to display the
+curve and show rec toggles for each sends at once? Could we also record the pan through the rotaries?"*
+
+What it is, before its names: while the faders are flipped to a cue (§34), the waveform's first row
+carries one REC toggle per lane - the level, then each mix - so every lane is armed from the window
+without the surface, and the picker goes on choosing which curve is drawn. And each send gains a
+second lane, its **pan lane**: a curve of where the send leans against the file's time, ridden in a pass
+by the knob above that mix's flipped fader, on a D700 or a Mackie.
+
+### 152.1 Decisions
+
+The author's, the options and their wording mine:
+
+- **BKS** **The REC toggles sit on the waveform's first row**, to the right of its left-hand block
+  (transport, the automation button, the picker), *"if there's room, otherwise skip to the line below"*
+  (his words). A toggle per lane in strip order, named as the strip's first row names it, lit while
+  armed and in the recording colour while a pass writes it; a click is `lane.rec` from the window.
+- **BKT** **A send's REC arms its level and its pan** (offered as "Same REC as the send", recommended).
+  Only what a hand moves is written - the fader, the knob, or both - so arming both costs nothing.
+- **BKU** **On a stereo cue the knob rides the balance** (offered as "Balance", recommended): one lane,
+  the send's lean - its pan for a mono cue, its balance for a stereo one or a fold, as `send/placement`
+  says (§113). The width has no lane.
+- **BKV** **The knobs are the D700's and a Mackie's V-pots** (offered as "D700 + Mackie V-pots", over my
+  recommendation of the D700 alone). One decoder serves both, so it is one build.
+
+Mine *(proposed)*:
+
+- **BKW** **`send/panLane`**, (seconds, offset) pairs as `send/levelLane` (§28 PX), the offset within
+  -1..1 on the written lean - beside the lock's ride and a fade's moved value, the sum held within -1..1
+  - so nought is the send as written (CZ, PY). Read one coefficient glide ahead (PZ). A media cue's send
+  only (QA). Silent where the send has no lean (placement `none`), and kept, as §113 keeps every row.
+- **BKX** **The knob's ride is `/godot/bus/<mix>/panRide`**, published while flipped for a mix the cue
+  sends to with a lean; absent otherwise, and the knob then turns nothing and its screen says *no send* or
+  *mono*, as the Pan page does. The lane's key in `lane.write` and `lanePass` is `<mix>/pan`; its REC is
+  the mix's.
+- **BKY** **A turn is a touch.** A knob has no touch sense: its first detent touches the ride and latches
+  it (DH), a press centres the lean, and half a second without a turn lets go - the lean held, as a fader
+  let go holds its level. Two hundredths a detent (BCI). The ring shows the lean from the centre; the
+  D700's middle row reads *L 30* / *C* / *R 30* for a second after a turn. A V-pot press on a flipped strip
+  never fires the strip.
+- **BKZ** **The picker lists a send's pan lane after its level**: *Send to Reverb - pan* (*- balance* on
+  a stereo cue), drawn on its own axis - left at the top, the centre a dim line - and edited with the
+  level lane's gestures, the centre where nought snaps. One lane drawn at a time still (QB).
+
+### 152.2 Not in this round
+
+Live's pan envelopes into the pan lane (§113 BCH drops them still), a width lane, pan on the window's
+virtual panel (it has no knob but a DCA's), the Stream Deck+ dials during a flip.

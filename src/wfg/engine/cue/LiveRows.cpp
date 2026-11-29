@@ -79,7 +79,8 @@ namespace wfg::cue
 
             const auto trim = row == "trim" && (owner == "run" || owner == "dca");
             const auto point = owner == "slot" && (row == "loopIn" || row == "loopOut");
-            const auto sendRide = owner == "bus" && row == "laneRide";
+            //  And the knob's, a send's lean (namespace draft 152, BKX).
+            const auto sendRide = owner == "bus" && (row == "laneRide" || row == "panRide");
 
             if (! trim && ! point && ! sendRide)
                 return std::nullopt;
@@ -147,16 +148,20 @@ namespace wfg::cue
                 its mix. With no pass, or on a lane whose REC is off, it is a
                 fader a hand is moving and nothing is recorded - applied, and
                 ignored (DG, UL). */
-            if (live->owner == "surfaces" || (live->owner == "bus" && live->row == "laneRide"))
+            if (live->owner == "surfaces" || (live->owner == "bus" && (live->row == "laneRide" || live->row == "panRide")))
             {
-                const auto decibels = parseNumber (live->owner, "laneRide", text);
+                /*  A lean for the knob's ride (152), by its own row's range;
+                    its lane is the mix's pan, armed by the mix's REC (BKT). */
+                const auto decibels = parseNumber (live->owner, live->row, text);
 
                 if (! decibels.has_value())
                     return Outcome::rejected (reason::typeMismatch);
 
-                const auto key = live->owner == "bus" ? live->id : std::string (levelLaneKey);
+                const auto key = live->owner != "bus"      ? std::string (levelLaneKey)
+                               : live->row == "panRide"    ? panLaneKeyOf (live->id)
+                                                           : live->id;
 
-                if (lanes != nullptr && lanes->recording && lanes->isArmed (key))
+                if (lanes != nullptr && lanes->recording && lanes->records (key))
                 {
                     auto& ride = lanes->rideOf (key);
                     ride.handDb = *decibels;

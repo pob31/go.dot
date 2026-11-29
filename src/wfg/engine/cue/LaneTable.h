@@ -41,11 +41,38 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 
 namespace wfg::cue
 {
     /** The key of a cue's own level lane; every other key is a mix's identifier. */
     inline constexpr const char* levelLaneKey = "level";
+
+    /*  A SEND'S PAN LANE (namespace draft 152, BKX) is keyed by its mix and
+        this: `<mix>/pan`, in a run's lane maps, `lane.write` and `lanePass`.
+        Its REC is the mix's (BKT), so `armed` never holds one. */
+    inline constexpr std::string_view panLaneSuffix = "/pan";
+
+    inline bool isPanLaneKey (std::string_view key) noexcept
+    {
+        return key.size() > panLaneSuffix.size() && key.substr (key.size() - panLaneSuffix.size()) == panLaneSuffix;
+    }
+
+    /** The mix a pan lane's key names. */
+    inline std::string mixOfPanLane (std::string_view key)
+    {
+        return std::string (key.substr (0, key.size() - panLaneSuffix.size()));
+    }
+
+    inline std::string panLaneKeyOf (std::string_view mix)
+    {
+        return std::string (mix) + std::string (panLaneSuffix);
+    }
+
+    /*  The smallest move of a lean worth rebuilding a matrix for, and how
+        finely a ridden lean is kept: a five-hundredth of the way from centre
+        to a side - a tenth of a detent (BCI). */
+    inline constexpr double panLaneStep = 0.002;
 
     class LaneTable
     {
@@ -95,11 +122,20 @@ namespace wfg::cue
 
             armed.erase (key);
 
-            if (const auto found = rides.find (key); found != rides.end())
-            {
-                found->second.touched = false;
-                found->second.handSeen = false;
-            }
+            //  And its pan's, which the mix's REC arms with it (152, BKT).
+            for (const auto& let : { key, panLaneKeyOf (key) })
+                if (const auto found = rides.find (let); found != rides.end())
+                {
+                    found->second.touched = false;
+                    found->second.handSeen = false;
+                }
+        }
+
+        /*  WHETHER A LANE RECORDS IF RIDDEN: its own REC, or for a pan lane its
+            mix's (152, BKT). */
+        bool records (const std::string& key) const
+        {
+            return isArmed (isPanLaneKey (key) ? mixOfPanLane (key) : key);
         }
 
         const std::set<std::string>& armedKeys() const noexcept { return armed; }
