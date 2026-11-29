@@ -58,6 +58,9 @@ namespace wfg::client::model
         //  What a cue is.
         memo, media, mic, video, fade, start, osc, midi, process, script, timecode, group, range, trigger,
 
+        //  A sound cue whose file is mixed down or sent to the matrix (namespace draft 156).
+        multichannel,
+
         //  What a transport cue does, by its verb.
         stop, stopFade, stopAfter, advance, record, loop, overdub, clear, enable, jump,
 

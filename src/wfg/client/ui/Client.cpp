@@ -5007,6 +5007,15 @@ namespace wfg::client
                     which way it plays is not overruled. */
                 auto wide = juce::String {};
 
+                /*  CHOSEN FROM THE MULTICHANNEL LINE: to the matrix, whatever
+                    it is - a mono or a stereo file too (BMI). A show with no
+                    matrix says so on the cue. */
+                if (matrixWanted.erase (name) > 0)
+                {
+                    send (gesture::setNode ("/godot/cue/" + cueId + "/multichannel", "matrix"));
+                    return {};
+                }
+
                 if (reader->numChannels > 2
                       && (latest == nullptr
                             || model::text (*latest, "/godot/cue/" + cueId + "/multichannel").empty()
@@ -6409,7 +6418,12 @@ namespace wfg::client
 
                 if (kind == "media")
                 {
-                    chooseMedia (parent, index);
+                    /*  The multichannel line (namespace draft 156): the same
+                        chooser, and what is chosen is sent to the matrix. */
+                    const auto toMatrix = std::any_of (bornWith.begin(), bornWith.end(), [] (const auto& setting)
+                                                       { return setting.first == "multichannel"; });
+
+                    chooseMedia (parent, index, {}, toMatrix);
                     return;
                 }
 
@@ -6589,7 +6603,13 @@ namespace wfg::client
                 cue would have gone; nothing is made when the dialogue is
                 cancelled. Several files make several cues, in the order
                 chosen, exactly as a drop of several does. */
-            void chooseMedia (const std::string& parent, int index, const std::string& cueTemplate = {})
+            /*  THE FILES CHOSEN FROM THE MULTICHANNEL LINE (namespace draft
+                156), by the name each lands under: sent to the matrix when
+                their cue is routed, whatever their channel count (BMI). */
+            std::set<std::string> matrixWanted;
+
+            void chooseMedia (const std::string& parent, int index, const std::string& cueTemplate = {},
+                              bool toMatrix = false)
             {
                 juce::AudioFormatManager formats;
                 formats.registerBasicFormats();
@@ -6604,7 +6624,7 @@ namespace wfg::client
                                         | juce::FileBrowserComponent::canSelectFiles
                                         | juce::FileBrowserComponent::canSelectMultipleItems,
                                       [safe = juce::Component::SafePointer<ui::MainWindow> (window.get()),
-                                       this, parent, index, cueTemplate] (const juce::FileChooser& answered)
+                                       this, parent, index, cueTemplate, toMatrix] (const juce::FileChooser& answered)
                                       {
                                           if (safe == nullptr)
                                               return;
@@ -6617,6 +6637,10 @@ namespace wfg::client
 
                                           if (files.isEmpty())
                                               return;
+
+                                          if (toMatrix)
+                                              for (const auto& file : files)
+                                                  matrixWanted.insert (wfg::audio::playableNameFor (file.toStdString()));
 
                                           rememberMediaFolder (juce::File (files[0]));
                                           importMedia (parent, index, files, cueTemplate);

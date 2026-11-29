@@ -37849,6 +37849,10 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   six-channel Dolby Digital Plus stream comes in as a WAV of six`; a 5.1 TrueHD stream made by the same FFmpeg was
   read back by hand. **Not tried: a real Atmos file** - FFmpeg makes none - and no sound-only `.mp4` or `.mkv`,
   which the list still takes for a movie (below).
+- **MC.5**, in part (2026-11-29): the cue's word in the list ("multi") and its mark (`Icon::multichannel`, three
+  channels of a sound's bars), in the inspector's head too; `Row::multichannel`; its line among the new audio cues,
+  "Multichannel files...", whose files are sent to the matrix whatever their width (BMI). Its panel - the grid and the
+  graph - waits for the author's word on its layout.
 - **MC.7**, in part (2026-11-29): the web page's rows for a sound cue in their order, the way it plays first.
 
 Owed: the author's ear - a real 5.1 or a first-order file dropped on a show with matrix outputs, GO, and each

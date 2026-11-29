@@ -449,6 +449,13 @@ namespace wfg::client::model
         std::vector<Choice> choices;
         choices.push_back ({ "Files...", "chosen from the disk, a cue each", "media", {}, {}, false, false, {} });
 
+        /*  A MULTICHANNEL CUE (namespace draft 156, BMG, BMI): its own line,
+            for any file - a file wider than stereo becomes one by itself
+            from the line above, and this is how a mono or a stereo one is
+            sent to the matrix. The same chooser; born sent to the matrix. */
+        choices.push_back ({ "Multichannel files...", "chosen from the disk, a cue each, sent to the matrix",
+                             "media", { { "multichannel", "matrix" } }, {}, false, false, {} });
+
         for (const auto& row : readCueTemplates (snapshot))
         {
             if (row.kind != "media")

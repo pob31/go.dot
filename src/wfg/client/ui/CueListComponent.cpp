@@ -1154,6 +1154,7 @@ namespace wfg::client::ui
         g.drawText (entry.isGroup && ! entry.mode.empty() ? juce::String (model::groupModeWord (entry.mode))
                       : ! entry.verb.empty()               ? juce::String (model::verbWord (entry.verb, entry.andGo))
                       : entry.followsMovie                 ? juce::String ("sound")
+                      : ! entry.multichannel.empty()       ? juce::String ("multi")
                       : entry.kind == "timecode"           ? juce::String (model::formatWord (entry.format))
                                                            : juce::String (model::kindWord (entry.kind)),
                     kindCell, juce::Justification::centredRight, true);
@@ -1290,7 +1291,8 @@ namespace wfg::client::ui
             if (! entry.runsNow() || entry.derived)
                 tint = tint.withMultipliedAlpha (0.45f);
 
-            icons::draw (g, model::iconFor (entry.kind, entry.mode, entry.verb),
+            icons::draw (g, entry.multichannel.empty() ? model::iconFor (entry.kind, entry.mode, entry.verb)
+                                                        : model::Icon::multichannel,
                          iconCell.toFloat().withSizeKeepingCentre (side, side), tint);
 
             //  And a little air between the picture and the name.

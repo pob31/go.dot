@@ -3760,10 +3760,19 @@ TEST_CASE ("client: cue templates are offered in the Add lists, and a cue is bor
         list has two lines now, and placed before the timecode part rather
         than under it, where it would read as being about the code. */
     auto choices = model::mediaChoices (*rig.publish (tick));
-    REQUIRE (choices.size() == 2);
+    REQUIRE (choices.size() == 3);
     CHECK (choices[0].cueTemplate.empty());
-    CHECK (choices[1].kind == "timecode");
+
+    /*  AND THE MULTICHANNEL LINE (namespace draft 156, BMG, BMI): a sound
+        cue's own, under the files - the same chooser, what is chosen born
+        sent to the matrix. */
+    CHECK (choices[1].label == "Multichannel files...");
+    CHECK (choices[1].kind == "media");
+    CHECK (choices[1].settings == model::Settings { { "multichannel", "matrix" } });
     CHECK (choices[1].cueTemplate.empty());
+
+    CHECK (choices[2].kind == "timecode");
+    CHECK (choices[2].cueTemplate.empty());
 
     {
         const auto lines = model::mediaMenu (choices, "at the end");
@@ -3790,10 +3799,10 @@ TEST_CASE ("client: cue templates are offered in the Add lists, and a cue is bor
     CHECK (templates[0].carriesWords().find ("level") != std::string::npos);
 
     choices = model::mediaChoices (*snapshot);
-    REQUIRE (choices.size() == 3);
-    CHECK (choices[1].cueTemplate == templates[0].id);
-    CHECK (choices[1].section == "From a template");
-    CHECK (choices[2].kind == "timecode");
+    REQUIRE (choices.size() == 4);
+    CHECK (choices[2].cueTemplate == templates[0].id);
+    CHECK (choices[2].section == "From a template");
+    CHECK (choices[3].kind == "timecode");
 
     //  A template now, so no word on how one is made.
     for (const auto& line : model::mediaMenu (choices, "at the end"))
@@ -9248,6 +9257,17 @@ TEST_CASE ("client: a multichannel cue says which way it plays above its direct 
 
     CHECK (rowIn (panel, "directOut")->applies);
     CHECK_FALSE (rowIn (panel, "matrixStart")->applies);
+
+    //  And its row in the list knows which way it plays, for its word and its mark there.
+    {
+        model::ShowModel show;
+        REQUIRE (show.refresh (*snapshot, "7K2QM9X4"));
+
+        const auto& rows = show.rows();
+        const auto found = std::find_if (rows.begin(), rows.end(), [&media] (const model::Row& row) { return row.id == media.id; });
+        REQUIRE (found != rows.end());
+        CHECK (found->multichannel == "mixdown");
+    }
 
     //  And the start channel is one of the matrix's outputs, counted from one.
     CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + media.id + "/matrixStart", "0").ok);

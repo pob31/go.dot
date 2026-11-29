@@ -178,6 +178,11 @@ namespace wfg::client::model
             row below is this movie's sound. A sound locked to a movie that is
             there is never a place to park - its movie's GO fires it. */
         std::string lockedTo;
+
+        /*  WHICH WAY A MULTICHANNEL CUE PLAYS (namespace draft 156):
+            "mixdown" or "matrix", empty for an audio cue that is neither - a
+            type of its own on screen, a sound cue underneath (BMG). */
+        std::string multichannel;
         bool followsMovie = false;
         bool soundOfAbove = false;
         bool soundBelow = false;

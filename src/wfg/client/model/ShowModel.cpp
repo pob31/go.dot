@@ -440,6 +440,10 @@ namespace wfg::client::model
         if (row.kind == "media")
         {
             row.lockedTo = attribute (snapshot, cueId, "lockedTo");
+
+            if (const auto way = attribute (snapshot, cueId, "multichannel"); way == "mixdown" || way == "matrix")
+                row.multichannel = way;
+
             row.rate = attribute (snapshot, cueId, "rate");
             row.rateMode = attribute (snapshot, cueId, "rateMode");
 

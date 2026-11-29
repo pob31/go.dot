@@ -781,7 +781,10 @@ namespace wfg::client::ui
             return std::string {};
         };
 
-        const auto icon = model::iconFor (inspection.kind, valueOf ("mode"), valueOf ("verb"));
+        const auto way = valueOf ("multichannel");
+        const auto icon = way == "mixdown" || way == "matrix"
+                            ? model::Icon::multichannel
+                            : model::iconFor (inspection.kind, valueOf ("mode"), valueOf ("verb"));
         const auto accent = model::accentFor (inspection.kind, valueOf ("mode"));   // a time group's own (§60)
         const auto colour = valueOf ("colour");
 

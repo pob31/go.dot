@@ -113,6 +113,17 @@ namespace wfg::client::ui
                     line (l, 20.0f, 10.5f, 20.0f, 13.5f);
                     break;
 
+                case model::Icon::multichannel:
+                    //  A sound's bars, three channels of them one above another.
+                    for (const auto y : { 5.5f, 12.0f, 18.5f })
+                    {
+                        line (l, 5.0f, y - 1.0f, 5.0f, y + 1.0f);
+                        line (l, 9.5f, y - 2.5f, 9.5f, y + 2.5f);
+                        line (l, 14.0f, y - 1.5f, 14.0f, y + 1.5f);
+                        line (l, 18.5f, y - 2.5f, 18.5f, y + 2.5f);
+                    }
+                    break;
+
                 case model::Icon::mic:
                     l.addRoundedRectangle (9.0f, 3.0f, 6.0f, 11.0f, 3.0f);
                     l.startNewSubPath (6.0f, 11.0f);
