@@ -229,6 +229,22 @@ namespace wfg::import::als
             still, which is `pan` itself. */
         std::vector<CurvePoint> panLane;
 
+        /*  AND WHERE ITS CLIP MOVES ITS OWN EQ EIGHT OR DYNAMICS (namespace draft
+            154, BLL): each envelope on one of the devices the cue's EQ or
+            Dynamics is made from, by the device and Live's parameter path -
+            `Bands.3/ParameterA/Gain`, `Threshold` - its points over the FILE's
+            seconds in Live's own numbers (`CurvePoint::db` holds the value).
+            The build turns each into the row it became's lane. A curve that
+            holds still is not kept: the device's value already says it. */
+        struct DeviceCurve
+        {
+            const Device* device = nullptr;
+            std::string path;
+            std::vector<CurvePoint> points;
+        };
+
+        std::vector<DeviceCurve> deviceCurves;
+
         /*  The EQ Eights on its path, as Live has them, for the translation to
             fit onto the cue's EQ, and the other devices by name for its notes. */
         std::vector<const Device*> eqs;

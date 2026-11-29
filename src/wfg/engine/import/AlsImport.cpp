@@ -19,6 +19,7 @@
 #include <wfg/engine/cue/RangeEnd.h>
 #include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/document/Ids.h>
+#include <wfg/engine/document/Schema.h>
 #include <wfg/engine/document/Sequence.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -264,6 +265,125 @@ namespace wfg::import::als
             }
 
             return fit;
+        }
+
+        /*  A LIVE DEVICE'S CURVE ONTO THE ROW IT BECAME (namespace draft 154,
+            BLL-BLN): the cue's EQ or dynamics row an EQ Eight band's frequency,
+            gain or Q, a Compressor's, Glue Compressor's or Gate's number turned
+            into, and that number in the row's own units - an amplitude made
+            decibels, a Glue Compressor's knob step its value. Empty where the
+            row has no such number (a cut's gain, a sidechain's filter): the
+            caller says so. */
+        struct CurveRow
+        {
+            std::string row;
+            double (*convert) (double) = nullptr;
+        };
+
+        double asIs (double value) { return value; }
+        double amplitudeToDb (double value) { return value > 1.0e-6 ? 20.0 * std::log10 (value) : -120.0; }
+
+        double glueRatio (double step)
+        {
+            static constexpr double ratios[] = { 2.0, 4.0, 10.0 };
+            return ratios[std::clamp (static_cast<int> (std::lround (step)), 0, 2)];
+        }
+
+        double glueAttack (double step)
+        {
+            static constexpr double attacks[] = { 0.01, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 };
+            return attacks[std::clamp (static_cast<int> (std::lround (step)), 0, 6)];
+        }
+
+        double glueRelease (double step)
+        {
+            static constexpr double releases[] = { 100.0, 200.0, 400.0, 600.0, 800.0, 1200.0, 400.0 };
+            return releases[std::clamp (static_cast<int> (std::lround (step)), 0, 6)];
+        }
+
+        CurveRow curveRowOf (const Sound& sound, const std::map<int, std::string>* bandRow, const Sound::DeviceCurve& curve)
+        {
+            const auto& path = curve.path;
+            const auto leaf = path.substr (path.find_last_of ('/') + 1);
+
+            if (! sound.eqs.empty() && curve.device == sound.eqs.front() && curve.device->kind == "Eq8")
+            {
+                if (bandRow == nullptr || path.rfind ("Bands.", 0) != 0)
+                    return {};
+
+                const auto band = static_cast<int> (osc::parseDouble (path.substr (6, 1)).value_or (-1.0));
+                const auto stem = bandRow->find (band);
+
+                if (stem == bandRow->end())
+                    return {};
+
+                //  A cut has a frequency and nothing else.
+                if (stem->second == "eqHpf" || stem->second == "eqLpf")
+                    return leaf == "Freq" ? CurveRow { stem->second + "Freq", asIs } : CurveRow {};
+
+                if (leaf == "Freq" || leaf == "Gain" || leaf == "Q")
+                    return { stem->second + leaf, asIs };
+
+                return {};
+            }
+
+            if (curve.device == sound.dyn.compressor && curve.device->kind == "Compressor2")
+            {
+                if (path == "Threshold") return { "dynThreshold", amplitudeToDb };
+                if (path == "Ratio")     return { "dynRatio", asIs };
+                if (path == "Attack")    return { "dynAttack", asIs };
+                if (path == "Release")   return { "dynRelease", asIs };
+                if (path == "Knee")      return { "dynKnee", asIs };
+                if (path == "Gain")      return { "dynMakeup", asIs };
+                return {};
+            }
+
+            if (curve.device == sound.dyn.compressor)     // a Glue Compressor
+            {
+                if (path == "Threshold") return { "dynThreshold", asIs };
+                if (path == "Makeup")    return { "dynMakeup", asIs };
+                if (path == "Ratio")     return { "dynRatio", glueRatio };
+                if (path == "Attack")    return { "dynAttack", glueAttack };
+                if (path == "Release")   return { "dynRelease", glueRelease };
+                return {};
+            }
+
+            if (curve.device == sound.dyn.gate)
+            {
+                if (path == "Threshold") return { "dynGateThreshold", amplitudeToDb };
+                if (path == "Gain")      return { "dynGateRange", asIs };
+                if (path == "Attack")    return { "dynGateAttack", asIs };
+                if (path == "Hold")      return { "dynGateHold", asIs };
+                if (path == "Release")   return { "dynGateRelease", asIs };
+                return {};
+            }
+
+            return {};
+        }
+
+        /*  A ROW'S LANE AS TEXT (154): its values in its own range - not the
+            level lanes' -120..12 `laneText` keeps to - a hundredth apart. */
+        std::string paramLaneText (const std::string& row, const std::vector<CurvePoint>& points, double (*convert) (double))
+        {
+            const auto* attribute = doc::Schema::instance().attribute ("Media", row);
+            const auto low = attribute != nullptr && attribute->row->hasMin ? attribute->row->minimum : -1.0e9;
+            const auto high = attribute != nullptr && attribute->row->hasMax ? attribute->row->maximum : 1.0e9;
+            std::string out;
+            double last = -1.0;
+
+            for (const auto& point : points)
+            {
+                const auto seconds = std::round (std::max (0.0, point.seconds) * 1.0e4) / 1.0e4;
+
+                if (seconds <= last)
+                    continue;
+
+                last = seconds;
+                out += (out.empty() ? "" : " ") + osc::formatDouble (seconds) + " "
+                         + number (std::clamp (convert (point.db), low, high), 3);
+            }
+
+            return out;
         }
 
         //  EQ EIGHT ONTO THE CUE'S EQ (QL).
@@ -1268,6 +1388,41 @@ namespace wfg::import::als
 
                     if (const auto key = keyWord (sound.dyn.key, step.scene, sound.trackName); ! key.empty())
                         write ("/godot/cue/" + cueId + "/dynKey", key, step.scene);
+                }
+
+                /*  --- Its EQ's and dynamics' curves (namespace draft 154, BLL) ---
+                    each envelope on its own EQ Eight, Compressor, Glue Compressor
+                    or Gate, as the lane of the row it became - the value itself,
+                    as Go.dot's lanes are (153). A number Go.dot's stage has no row
+                    for is said, and left. */
+                if (! sound.deviceCurves.empty())
+                {
+                    const auto fit = eqOf.find (sound.key);
+                    const auto* bandRow = fit != eqOf.end() ? &fit->second.bandRow : nullptr;
+                    int carried = 0;
+
+                    for (const auto& curve : sound.deviceCurves)
+                    {
+                        const auto target = curveRowOf (sound, bandRow, curve);
+                        const auto device = curve.device->name.empty() ? curve.device->kind : curve.device->name;
+
+                        if (target.row.empty())
+                        {
+                            said (Note::Kind::dropped, step.scene, sound.trackName,
+                                  "its " + device + " " + curve.path + " moves in Live; the cue's "
+                                  + (curve.device->kind == "Eq8" ? "EQ" : "Dynamics") + " has no such number to follow it");
+                            continue;
+                        }
+
+                        write ("/godot/cue/" + cueId + "/" + target.row + "Lane",
+                               paramLaneText (target.row, curve.points, target.convert), step.scene);
+                        ++carried;
+                    }
+
+                    if (carried > 0)
+                        said (Note::Kind::approximated, step.scene, sound.trackName,
+                              std::to_string (carried) + " of its EQ or dynamics numbers move in Live: carried as lanes, "
+                              "straight between Live's points");
                 }
 
                 //  --- Its sends ---------------------------------------------------

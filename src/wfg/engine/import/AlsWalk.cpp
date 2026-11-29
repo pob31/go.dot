@@ -1728,6 +1728,48 @@ namespace wfg::import::als
                     }
                 }
 
+                /*  AND WHERE IT MOVES ITS OWN EQ EIGHT OR DYNAMICS (namespace draft
+                    154, BLL): an envelope on one of the devices the cue's EQ or
+                    Dynamics is made from, on its own track, its breakpoints moved
+                    onto the file's seconds; the build says which row each became.
+                    Another device's - one Go.dot does not carry, or a group's -
+                    is left to the notes it already has. */
+                for (const auto& envelope : clip.envelopes)
+                {
+                    if (envelope.target.trackId != track.id || envelope.target.what != Parameter::device
+                          || envelope.switches || ! moves (envelope))
+                        continue;
+
+                    const auto index = static_cast<std::size_t> (envelope.target.deviceIndex);
+
+                    if (envelope.target.deviceIndex < 0 || index >= track.devices.size())
+                        continue;
+
+                    const auto* device = &track.devices[index];
+                    const auto carried = (! sound.eqs.empty() && sound.eqs.front() == device)
+                                           || sound.dyn.compressor == device || sound.dyn.gate == device;
+
+                    if (! carried)
+                        continue;
+
+                    Source source;
+                    source.envelope = &envelope;
+
+                    std::vector<std::pair<double, double>> byBeat;
+
+                    for (const auto beat : sampleBeats ({ source }, from, to, false))
+                        byBeat.emplace_back (beat, envelopeValue (envelope, beat));
+
+                    auto points = onFile (clip, byBeat);
+                    const auto still = std::all_of (points.begin(), points.end(), [&points] (const CurvePoint& point)
+                    {
+                        return std::abs (point.db - points.front().db) <= 1.0e-9 * std::max (1.0, std::abs (point.db));
+                    });
+
+                    if (points.size() >= 2 && ! still)
+                        sound.deviceCurves.push_back ({ device, envelope.target.path, std::move (points) });
+                }
+
                 if (std::abs (track.pan) > 0.01)
                     note (Note::Kind::approximated, "panned " + osc::formatDouble (std::round (track.pan * 100.0) / 100.0)
                                                     + " in Live: its sends carry it as a pan (a mono file) or a balance "

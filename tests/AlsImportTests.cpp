@@ -33,6 +33,7 @@
 #include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/Ids.h>
+#include <wfg/engine/document/LevelLane.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/import/AlsImport.h>
 
@@ -361,6 +362,96 @@ TEST_CASE ("als import: into a folder that already holds a show, nothing is writ
     CHECK (root.getChildFile ("show.xml").loadFileAsString() == "<Show/>");
 
     root.deleteRecursively();
+}
+
+TEST_CASE ("als import: a clip's envelopes on its own EQ Eight and Compressor are the lanes of the rows they became (154)")
+{
+    /*  Namespace draft 154, the author's "add the import script for the Live
+        EQ and compressor automations": the rain (track 14) has an EQ Eight
+        whose low shelf becomes band 1 (QL); its clip now moves that shelf's
+        gain, and a Compressor's threshold - an amplitude, made decibels - and
+        a parameter the stage has no row for, which is said and left. */
+    auto set = sessionFixture();
+    auto track = std::find_if (set.tracks.begin(), set.tracks.end(), [] (const Track& one) { return one.id == "14"; });
+    REQUIRE (track != set.tracks.end());
+
+    int eqIndex = -1, shelf = -1;
+
+    for (std::size_t at = 0; at < track->devices.size(); ++at)
+        if (track->devices[at].kind == "Eq8")
+        {
+            eqIndex = static_cast<int> (at);
+
+            for (std::size_t band = 0; band < track->devices[at].bands.size(); ++band)
+                if (track->devices[at].bands[band].on && track->devices[at].bands[band].mode == 2)
+                    shelf = static_cast<int> (band);
+        }
+
+    REQUIRE (eqIndex >= 0);
+    REQUIRE (shelf >= 0);
+
+    Device comp;
+    comp.kind = "Compressor2";
+    comp.values["Threshold"] = 0.5;
+    track->devices.push_back (comp);
+    const auto compIndex = static_cast<int> (track->devices.size()) - 1;
+
+    Clip* clip = nullptr;
+
+    for (auto& slot : track->slots)
+        if (slot.clip.has_value() && clip == nullptr)
+            clip = &*slot.clip;
+
+    REQUIRE (clip != nullptr);
+
+    const auto deviceEnvelope = [] (int device, const std::string& path, std::vector<EnvelopePoint> points)
+    {
+        Envelope out;
+        out.target.trackId = "14";
+        out.target.what = Parameter::device;
+        out.target.deviceIndex = device;
+        out.target.path = path;
+        out.points.push_back ({ -63072000.0, points.front().value });
+        out.points.insert (out.points.end(), points.begin(), points.end());
+        return out;
+    };
+
+    clip->envelopes.push_back (deviceEnvelope (eqIndex, "Bands." + std::to_string (shelf) + "/ParameterA/Gain",
+                                               { { 0.0, -6.0 }, { 4.0, 6.0 } }));
+    clip->envelopes.push_back (deviceEnvelope (compIndex, "Threshold", { { 0.0, 1.0 }, { 4.0, 0.1 } }));
+    clip->envelopes.push_back (deviceEnvelope (compIndex, "DryWet", { { 0.0, 1.0 }, { 4.0, 0.5 } }));
+
+    WalkOptions options;
+    options.scenes = { 0, 1, 2 };
+    const auto walked = walk (set, options);
+
+    std::map<std::string, std::pair<std::string, int>> media;
+
+    for (const auto& step : walked.steps)
+        for (const auto& sound : step.sounds)
+            media[sound.key] = { sound.file.name, 2 };
+
+    doc::ShowDocument document;
+    const auto shown = build (set, walked, "Session", media, document);
+    CHECK (document.validate().empty());
+
+    const auto rain = idFor ("sound:37:14");
+
+    const auto gain = doc::readParamLane ("eqB1Gain", at (document, "/godot/cue/" + rain + "/eqB1GainLane"));
+    REQUIRE (gain.problem.empty());
+    REQUIRE (gain.points.size() >= 2u);
+    CHECK (gain.points.front().levelDb == doctest::Approx (-6.0));
+    CHECK (gain.points.back().levelDb == doctest::Approx (6.0));
+
+    const auto threshold = doc::readParamLane ("dynThreshold", at (document, "/godot/cue/" + rain + "/dynThresholdLane"));
+    REQUIRE (threshold.problem.empty());
+    REQUIRE (threshold.points.size() >= 2u);
+    CHECK (threshold.points.front().levelDb == doctest::Approx (0.0));
+    CHECK (threshold.points.back().levelDb == doctest::Approx (-20.0));
+
+    //  The one with no row: said as dropped, by its name.
+    CHECK (std::any_of (shown.notes.begin(), shown.notes.end(), [] (const Note& note)
+                        { return note.kind == Note::Kind::dropped && note.text.find ("DryWet") != std::string::npos; }));
 }
 
 TEST_CASE ("als import: a return carrying devices is an aux - its own output, level, EQ and plugin, its sends heard")
