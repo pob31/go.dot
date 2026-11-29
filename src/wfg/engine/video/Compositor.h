@@ -84,6 +84,19 @@ namespace wfg::video
         return valueAt (layer.ring (property), sample, before, [] (const Point&) { return true; });
     }
 
+    /*  ITS GRADE AT `sample`: the four numbers where their points say, the
+        written grade's until they say (namespace draft §155); the curves are
+        the written ones, baked. */
+    inline Grade gradeAt (const region::LayerReading& layer, std::int64_t sample) noexcept
+    {
+        auto grade = layer.grade;
+        grade.contrast = valueOf (layer, Property::contrast, sample, grade.contrast);
+        grade.saturation = valueOf (layer, Property::saturation, sample, grade.saturation);
+        grade.gamma = valueOf (layer, Property::gamma, sample, grade.gamma);
+        grade.hue = valueOf (layer, Property::hue, sample, grade.hue);
+        return grade;
+    }
+
     /*  How solid one layer is at `sample`: nothing once its removal has come,
         else what its opacity's points say, times what the DCAs above its cue
         leave of it (namespace draft 37.5, WE) - all of it until they say. */
@@ -270,8 +283,8 @@ namespace wfg::video
 
             applyKey (layer.key, layer.paint, gr, gg, gb, alpha);
 
-            if (layer.key.mode != KeyMode::matte && ! layer.grade.isIdentity())
-                applyGrade (layer.grade, gr, gg, gb);
+            if (const auto grade = gradeAt (layer, sample); layer.key.mode != KeyMode::matte && ! grade.isIdentity())
+                applyGrade (grade, gr, gg, gb);
 
             r = gr * 255.0;
             g = gg * 255.0;

@@ -65,10 +65,17 @@ namespace wfg::video
         rotation = 4,   ///< degrees, clockwise
         time = 5,       ///< a movie's playhead: seconds of the file (namespace draft 37, VZ)
         dca = 6,        ///< 0..1, what the DCAs above the cue leave of its opacity (37.5, WE)
-        blur = 7        ///< canvas px, a blur cue's radius (namespace draft 61, AKN)
+        blur = 7,       ///< canvas px, a blur cue's radius (namespace draft 61, AKN)
+
+        /*  THE GRADE'S FOUR NUMBERS, moved by a fade (namespace draft §155):
+            in the rows' own units. The curves stay the cue's. */
+        contrast = 8,   ///< % about mid-grey
+        saturation = 9, ///< % of the colour kept
+        gamma = 10,     ///< the gamma, 0.1..10
+        hue = 11        ///< degrees round the colour wheel
     };
 
-    constexpr int propertyCount = 8;
+    constexpr int propertyCount = 12;
 
     /*  One layer: what a video run puts on a canvas. A VALUE, carrying no
         document reference, for `ArmRequest`'s reason - it is read on the other
@@ -106,7 +113,8 @@ namespace wfg::video
         double blur = 20.0;
 
         /*  ITS GRADE (§36, VP, VU): a picture's and a movie's, the curves
-            already baked. Does not move (VV). */
+            already baked. Its four numbers are where a moving value starts
+            (namespace draft §155, lifting VV); the curves do not move. */
         Grade grade;
 
         /*  WHETHER ITS OWN ALPHA IS READ, and its key (namespace draft 61,

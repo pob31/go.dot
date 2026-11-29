@@ -1634,7 +1634,7 @@ namespace wfg::video
                         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                         pictureUniform->set (0);
                         opacityUniform->set (static_cast<GLfloat> (a));
-                        setGrade (pictureGrade, *layer);
+                        setGrade (pictureGrade, *layer, sample);
                         drawQuad (placementOf (*layer, sample, canvasWidth, canvasHeight,
                                                static_cast<double> (held.width), static_cast<double> (held.height)),
                                   uMax, vMin);
@@ -1980,8 +1980,9 @@ namespace wfg::video
             }
 
             /*  A PROGRAM'S GRADE UNIFORMS, and setting them for one layer: its
-                numbers, and its baked tables on texture unit one - made once a
-                layer, since a layer's grade does not move (VV). */
+                numbers where they are at the sample (namespace draft §155), and
+                its baked tables on texture unit one - made once a layer, since
+                its curves do not move. */
             struct GradeUniforms
             {
                 void make (juce::OpenGLShaderProgram& program)
@@ -2002,14 +2003,14 @@ namespace wfg::video
                 std::unique_ptr<juce::OpenGLShaderProgram::Uniform> gamma, contrast, saturation, hue, curves, tables;
             };
 
-            void setGrade (GradeUniforms& uniforms, const region::LayerReading& layer)
+            void setGrade (GradeUniforms& uniforms, const region::LayerReading& layer, std::int64_t sample)
             {
                 using namespace juce::gl;
 
                 if (uniforms.gamma == nullptr)
                     return;
 
-                const auto& grade = layer.grade;
+                const auto grade = gradeAt (layer, sample);
                 const auto turn = grade.hue * 3.14159265358979323846 / 180.0;
 
                 uniforms.gamma->set (static_cast<GLfloat> (std::max (0.01, grade.gamma)));
@@ -2113,7 +2114,7 @@ namespace wfg::video
                 (q ? movieQProgram : movieProgram)->use();
                 (q ? movieQUniform : movieUniform)->set (0);
                 (q ? movieQOpacity : movieOpacity)->set (static_cast<GLfloat> (a));
-                setGrade (q ? movieQGrade : movieGrade, layer);
+                setGrade (q ? movieQGrade : movieGrade, layer, sample);
 
                 /*  THE BLOCKS RUN FROM THE TOP ROW: the picture's top is the
                     texture's first row, its bottom `height` rows down. */

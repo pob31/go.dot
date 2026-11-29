@@ -6180,6 +6180,10 @@ namespace wfg::cue
             job.rowSeen[static_cast<std::size_t> (video::Property::offsetY)] = job.spec.offsetY;
             job.rowSeen[static_cast<std::size_t> (video::Property::rotation)] = job.spec.rotation;
             job.rowSeen[static_cast<std::size_t> (video::Property::blur)] = job.spec.blur;
+            job.rowSeen[static_cast<std::size_t> (video::Property::contrast)] = job.spec.grade.contrast;
+            job.rowSeen[static_cast<std::size_t> (video::Property::saturation)] = job.spec.grade.saturation;
+            job.rowSeen[static_cast<std::size_t> (video::Property::gamma)] = job.spec.grade.gamma;
+            job.rowSeen[static_cast<std::size_t> (video::Property::hue)] = job.spec.grade.hue;
 
             const auto movieCue = job.movie ? job.cue : std::string {};
 
@@ -13868,7 +13872,8 @@ namespace wfg::cue
     namespace
     {
         /*  THE `video` PAIRS A FADE MOVES ON THE PICTURE SIDE, by name (§36,
-            VS) - a movie's `rate` is the Runner's, and not among them. */
+            VS; the grade's four numbers since §155) - a movie's `rate` is the
+            Runner's, and not among them. */
         std::optional<video::Property> pictureProperty (const std::string& name)
         {
             if (name == "opacity")  return video::Property::opacity;
@@ -13877,6 +13882,10 @@ namespace wfg::cue
             if (name == "offsetY")  return video::Property::offsetY;
             if (name == "rotation") return video::Property::rotation;
             if (name == "blur")     return video::Property::blur;
+            if (name == "contrast")   return video::Property::contrast;
+            if (name == "saturation") return video::Property::saturation;
+            if (name == "gamma")      return video::Property::gamma;
+            if (name == "hue")        return video::Property::hue;
             return std::nullopt;
         }
 
@@ -13890,6 +13899,10 @@ namespace wfg::cue
                 case video::Property::offsetY:  return "offsetY";
                 case video::Property::rotation: return "rotation";
                 case video::Property::blur:     return "blur";
+                case video::Property::contrast:   return "contrast";
+                case video::Property::saturation: return "saturation";
+                case video::Property::gamma:      return "gamma";
+                case video::Property::hue:        return "hue";
                 case video::Property::time:
                 case video::Property::dca:
                     break;
@@ -22348,6 +22361,10 @@ namespace wfg::cue
                         : property == video::Property::offsetY  ? job.spec.offsetY
                         : property == video::Property::rotation ? job.spec.rotation
                         : property == video::Property::blur     ? job.spec.blur
+                        : property == video::Property::contrast   ? job.spec.grade.contrast
+                        : property == video::Property::saturation ? job.spec.grade.saturation
+                        : property == video::Property::gamma      ? job.spec.grade.gamma
+                        : property == video::Property::hue        ? job.spec.grade.hue
                         : property == video::Property::dca      ? 1.0
                                                                 : 0.0;
 
@@ -22496,6 +22513,10 @@ namespace wfg::cue
             else if (name == "offsetY")  job.to.push_back ({ video::Property::offsetY, *value });
             else if (name == "rotation") job.to.push_back ({ video::Property::rotation, *value });
             else if (name == "blur")     job.to.push_back ({ video::Property::blur, std::clamp (*value, 0.0, 500.0) });
+            else if (name == "contrast")   job.to.push_back ({ video::Property::contrast, std::clamp (*value, 0.0, 400.0) });
+            else if (name == "saturation") job.to.push_back ({ video::Property::saturation, std::clamp (*value, 0.0, 400.0) });
+            else if (name == "gamma")      job.to.push_back ({ video::Property::gamma, std::clamp (*value, 0.1, 10.0) });
+            else if (name == "hue")        job.to.push_back ({ video::Property::hue, std::clamp (*value, -180.0, 180.0) });
         }
 
         /*  THE RUN IT MOVES is the target cue's live one, found when the fade
@@ -22830,6 +22851,12 @@ namespace wfg::cue
         look.rotation = job.spec.rotation;
         look.blur = job.spec.blur;
 
+        //  And the grade's four numbers, which a fade moves (§155); the curves are the look's.
+        look.grade.contrast = job.spec.grade.contrast;
+        look.grade.saturation = job.spec.grade.saturation;
+        look.grade.gamma = job.spec.grade.gamma;
+        look.grade.hue = job.spec.grade.hue;
+
         auto restate = ! sameLook (look, job.spec);
         job.spec = look;
         job.editWaiting = false;
@@ -22841,7 +22868,11 @@ namespace wfg::cue
             { video::Property::offsetX, now.offsetX },
             { video::Property::offsetY, now.offsetY },
             { video::Property::rotation, now.rotation },
-            { video::Property::blur, now.blur } };
+            { video::Property::blur, now.blur },
+            { video::Property::contrast, now.grade.contrast },
+            { video::Property::saturation, now.grade.saturation },
+            { video::Property::gamma, now.grade.gamma },
+            { video::Property::hue, now.grade.hue } };
 
         for (const auto& [property, wanted] : moving)
         {
@@ -22868,6 +22899,10 @@ namespace wfg::cue
                 else if (property == video::Property::offsetX)  job.spec.offsetX = wanted;
                 else if (property == video::Property::offsetY)  job.spec.offsetY = wanted;
                 else if (property == video::Property::blur)     job.spec.blur = wanted;
+                else if (property == video::Property::contrast)   job.spec.grade.contrast = wanted;
+                else if (property == video::Property::saturation) job.spec.grade.saturation = wanted;
+                else if (property == video::Property::gamma)      job.spec.grade.gamma = wanted;
+                else if (property == video::Property::hue)        job.spec.grade.hue = wanted;
                 else                                            job.spec.rotation = wanted;
 
                 restate = true;
@@ -22975,9 +23010,14 @@ namespace wfg::cue
                                                   : std::clamp (static_cast<double> (tick - fade.startTick)
                                                                   / static_cast<double> (fade.ticks), 0.0, 1.0);
 
+            /*  EACH IN ITS DOMAIN: a gamma in its logarithm, so a fade spends
+                as long brightening as darkening (§155, PA's rule); the rest
+                straight. */
             for (const auto& [property, value] : fade.to)
                 placeVideoPoint (*job, property, { at, moveValueAt (fade.from[static_cast<std::size_t> (property)],
-                                                                   value, progress, fade.sCurve, MoveDomain::linear) });
+                                                                   value, progress, fade.sCurve,
+                                                                   property == video::Property::gamma ? MoveDomain::logarithm
+                                                                                                      : MoveDomain::linear) });
 
             if (fade.movesRate)
                 job->rate = moveValueAt (fade.rateFrom, fade.rateTo, progress, fade.sCurve, MoveDomain::linear);

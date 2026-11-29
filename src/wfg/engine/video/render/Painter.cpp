@@ -813,7 +813,7 @@ namespace wfg::video::render
                     sg_apply_pipeline (pipeline (Program::picture, Lay::normal, format));
                     bindPicture (held->view, layer);
                     apply (UB_video_corners, quadOf (whole, 1.0, 1.0, 0.0));
-                    apply (UB_video_grade, gradeOf (layer, 1.0));
+                    apply (UB_video_grade, gradeOf (layer, sample, 1.0));
                     sg_draw (0, 4, 1);
                 }
             }
@@ -829,7 +829,7 @@ namespace wfg::video::render
                     bindPicture (held->view, layer);
                     apply (UB_video_corners, quadOf (whole, static_cast<double> (held->width) / held->paddedWidth,
                                                   static_cast<double> (held->height) / held->paddedHeight, 0.0));
-                    apply (UB_video_grade, gradeOf (layer, 1.0));
+                    apply (UB_video_grade, gradeOf (layer, sample, 1.0));
                     sg_draw (0, 4, 1);
                 }
             }
@@ -858,7 +858,7 @@ namespace wfg::video::render
                     sg_apply_pipeline (pipeline (Program::movie, Lay::normal, format));
                     bindPicture (found->second.view, layer);
                     apply (UB_video_corners, quadOf (whole, 1.0, 1.0, 0.0));
-                    apply (UB_video_grade, gradeOf (layer, 1.0));
+                    apply (UB_video_grade, gradeOf (layer, sample, 1.0));
                     sg_draw (0, 4, 1);
                 }
             }
@@ -871,9 +871,9 @@ namespace wfg::video::render
             its key (namespace draft 61): its own alpha unread when the switch
             is off - a capture's already folded with its input's by the engine
             (AKF) - and the key's numbers 0..1, a matte's colour its paint. */
-        static video_grade_t gradeOf (const region::LayerReading& layer, double opacity) noexcept
+        static video_grade_t gradeOf (const region::LayerReading& layer, std::int64_t sample, double opacity) noexcept
         {
-            const auto& grade = layer.grade;
+            const auto grade = gradeAt (layer, sample);
             const auto turn = grade.hue * 3.14159265358979323846 / 180.0;
 
             video_grade_t uniforms {};
@@ -1153,7 +1153,7 @@ namespace wfg::video::render
                     apply (UB_video_corners, quadOf (placementOf (*layer, sample, canvasWidth, canvasHeight,
                                                                static_cast<double> (held->width), static_cast<double> (held->height)),
                                                   1.0, 1.0, 0.0));
-                    apply (UB_video_grade, gradeOf (*layer, a));
+                    apply (UB_video_grade, gradeOf (*layer, sample, a));
                     sg_draw (0, 4, 1);
                 }
                 else if (layer->source == region::Source::movie)
@@ -1178,7 +1178,7 @@ namespace wfg::video::render
                                                                static_cast<double> (held->width), static_cast<double> (held->height)),
                                                   static_cast<double> (held->width) / held->paddedWidth,
                                                   static_cast<double> (held->height) / held->paddedHeight, 0.0));
-                    apply (UB_video_grade, gradeOf (*layer, a));
+                    apply (UB_video_grade, gradeOf (*layer, sample, a));
                     sg_draw (0, 4, 1);
                 }
                 else if (layer->source == region::Source::capture)
@@ -1200,7 +1200,7 @@ namespace wfg::video::render
                     apply (UB_video_corners, quadOf (placementOf (*layer, sample, canvasWidth, canvasHeight,
                                                                static_cast<double> (in.width), static_cast<double> (in.height)),
                                                   1.0, 1.0, 0.0));
-                    apply (UB_video_grade, gradeOf (*layer, a));
+                    apply (UB_video_grade, gradeOf (*layer, sample, a));
                     sg_draw (0, 4, 1);
                 }
                 else if (layer->source == region::Source::text)

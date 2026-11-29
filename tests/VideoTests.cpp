@@ -1765,6 +1765,93 @@ TEST_CASE ("video: a cue's grade reaches the picture side, its curves baked")
     CHECK (grade.tables[1][255] == 255);
 }
 
+TEST_CASE ("video: a fade moves a picture's grade - its contrast, saturation, gamma and hue - from where it is, the gamma in its logarithm (§155)")
+{
+    VideoRig rig;
+
+    REQUIRE (rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/VD000002/saturation"),
+                                              osc::Value::float64 (50.0) }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("cue.create", { osc::Value::string ("VD000001"), osc::Value::int32 (2),
+                                                osc::Value::string ("fade"), osc::Value::string ("Warm"),
+                                                osc::Value::string ("VD000050"),
+                                                osc::Value::string ("target"), osc::Value::string ("VD000002"),
+                                                osc::Value::string ("duration"), osc::Value::string ("1"),
+                                                osc::Value::string ("video"),
+                                                osc::Value::string ("contrast:150 gamma:4 hue:-30 saturation:0") }).applied >= 1);
+
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000002") });
+    rig.ticks (60);
+
+    const auto id = rig.runOf ("VD000002")->id;
+    CHECK (rig.sink.geometry[id][video::Property::saturation].empty());
+
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000050") });
+    rig.ticks (70);
+
+    /*  EACH FROM THE CUE'S OWN NUMBER TO THE FADE'S, on its own points, and
+        the fade's run ended where it arrived. */
+    const auto& saturation = rig.sink.geometry[id][video::Property::saturation];
+    REQUIRE (saturation.size() > 40);
+    CHECK (saturation.front().value == doctest::Approx (50.0).epsilon (0.05));
+    CHECK (saturation.back().value == doctest::Approx (0.0));
+    CHECK (rig.sink.geometry[id][video::Property::contrast].back().value == doctest::Approx (150.0));
+    CHECK (rig.sink.geometry[id][video::Property::hue].back().value == doctest::Approx (-30.0));
+
+    /*  THE GAMMA IN ITS LOGARITHM: from one to four, half way is two - not
+        the two and a half a straight line would give. */
+    const auto& gamma = rig.sink.geometry[id][video::Property::gamma];
+    REQUIRE (gamma.size() > 40);
+    CHECK (gamma.back().value == doctest::Approx (4.0));
+    const auto middle = std::find_if (gamma.begin(), gamma.end(), [] (const video::Point& p) { return p.value >= 2.0; });
+    REQUIRE (middle != gamma.end());
+    CHECK (std::distance (gamma.begin(), middle) == doctest::Approx (static_cast<double> (gamma.size()) / 2.0).epsilon (0.1));
+
+    CHECK (rig.runOf ("VD000050")->isFinished());
+    CHECK_FALSE (rig.runs.find (id)->isFinished());
+
+    /*  AN EDIT AFTER THE FADE steps from where the fade left it, a horizon
+        ahead, rather than restating the layer underneath it. */
+    REQUIRE (rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/VD000002/contrast"),
+                                              osc::Value::float64 (80.0) }).applied >= 1);
+    rig.ticks (2);
+    CHECK (rig.sink.geometry[id][video::Property::contrast].back().value == doctest::Approx (80.0));
+}
+
+TEST_CASE ("video: Doh! puts back a grade a GO's fade moved (§155, AWL)")
+{
+    VideoRig rig;
+
+    REQUIRE (rig.submitAndTick ("cue.create", { osc::Value::string ("VD000001"), osc::Value::int32 (1),
+                                                osc::Value::string ("fade"), osc::Value::string ("Grey"),
+                                                osc::Value::string ("VD000050"),
+                                                osc::Value::string ("target"), osc::Value::string ("VD000002"),
+                                                osc::Value::string ("duration"), osc::Value::string ("1"),
+                                                osc::Value::string ("video"),
+                                                osc::Value::string ("hue:90 saturation:0") }).applied >= 1);
+
+    REQUIRE (rig.submitAndTick ("list.focus", { osc::Value::string ("VD000001") }).applied >= 1);
+    rig.submitAndTick ("go");
+    rig.ticks (80);
+
+    const auto picture = rig.runOf ("VD000002")->id;
+
+    rig.submitAndTick ("go");
+    REQUIRE (rig.runOf ("VD000050") != nullptr);
+    rig.ticks (70);
+
+    const auto& saturation = rig.sink.geometry[picture][video::Property::saturation];
+    const auto& hue = rig.sink.geometry[picture][video::Property::hue];
+    REQUIRE (saturation.back().value == doctest::Approx (0.0));
+    REQUIRE (hue.back().value == doctest::Approx (90.0));
+
+    rig.submitAndTick ("go.doh");
+    rig.ticks (70);
+
+    CHECK (saturation.back().value == doctest::Approx (100.0));
+    CHECK (hue.back().value == doctest::Approx (0.0));
+    CHECK_FALSE (rig.runs.find (picture)->isFinished());
+}
+
 TEST_CASE ("video: a mask cue's outline, feather and inversion reach the picture side")
 {
     VideoRig rig;

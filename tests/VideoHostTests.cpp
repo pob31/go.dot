@@ -2213,6 +2213,41 @@ TEST_CASE ("video compositor: a picture's grade applied where it is sampled, and
     CHECK (video::colourAt (video::stackOf (layers, "C2"), 10, 1920.0, 1080.0, 0.0, 0.0, nullptr) == 0xFF0000u);
 }
 
+TEST_CASE ("video compositor: a grade's numbers move on their own points, from the written grade, the curves kept (§155)")
+{
+    Memory memory;
+    video::RegionSink sink { *memory.region };
+    const TwoHalves sampler;
+
+    //  Written as nothing at all: a fade's points alone make it grade.
+    auto layer = picture ("RUN00001", 1);
+    video::bakeCurves (layer.grade, {}, {});
+    sink.show (layer);
+    sink.opacity ("RUN00001", { 0, 1.0 });
+    sink.move ("RUN00001", video::Property::saturation, { 0, 100.0 });
+    sink.move ("RUN00001", video::Property::saturation, { 1000, 0.0 });
+
+    const auto layers = layersOf (*memory.region);
+    REQUIRE (layers.size() == 1);
+
+    //  Before its points, at the written grade; the red half still red.
+    CHECK (video::gradeAt (layers[0], -10).saturation == doctest::Approx (100.0));
+    const auto red = video::colourAt (video::stackOf (layers, "C1"), 0, 1920.0, 1080.0, -400.0, 0.0, &sampler);
+    CHECK ((red >> 16) > 250u);
+    CHECK (((red >> 8) & 0xffu) < 5u);
+
+    //  Half way, half the colour; at the end, grey at red's luma.
+    CHECK (video::gradeAt (layers[0], 500).saturation == doctest::Approx (50.0));
+    const auto grey = video::colourAt (video::stackOf (layers, "C1"), 1000, 1920.0, 1080.0, -400.0, 0.0, &sampler);
+    CHECK ((grey >> 16) == ((grey >> 8) & 0xffu));
+    CHECK ((grey >> 16) == doctest::Approx (54.0).epsilon (0.05));
+
+    //  The other three numbers stay where the cue wrote them.
+    CHECK (video::gradeAt (layers[0], 1000).contrast == doctest::Approx (100.0));
+    CHECK (video::gradeAt (layers[0], 1000).gamma == doctest::Approx (1.0));
+    CHECK (video::gradeAt (layers[0], 1000).hue == doctest::Approx (0.0));
+}
+
 TEST_CASE ("video key: brightness as opacity, a hard edge, turned round, and nothing when there is no key (§61)")
 {
     video::Key key;

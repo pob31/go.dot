@@ -99,7 +99,8 @@ namespace wfg::cue
     bool isMovableVideoRow (const std::string& row)
     {
         return row == "opacity" || row == "scale" || row == "offsetX" || row == "offsetY"
-            || row == "rotation" || row == "rate" || row == "blur";
+            || row == "rotation" || row == "rate" || row == "blur"
+            || row == "contrast" || row == "saturation" || row == "gamma" || row == "hue";
     }
 
     void videoRowRange (const std::string& row, double& lowest, double& highest)
@@ -109,6 +110,9 @@ namespace wfg::cue
         else if (row == "offsetX" || row == "offsetY")     { lowest = -1000.0; highest = 1000.0; }
         else if (row == "rotation")                        { lowest = -3600.0; highest = 3600.0; }
         else if (row == "rate")                            { lowest = -20.0;   highest = 20.0; }
+        else if (row == "contrast" || row == "saturation") { lowest = 0.0;     highest = 400.0; }
+        else if (row == "gamma")                           { lowest = 0.1;     highest = 10.0; }
+        else if (row == "hue")                             { lowest = -180.0;  highest = 180.0; }
         else                                               { lowest = 0.0;     highest = 500.0; }
     }
 

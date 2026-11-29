@@ -95,8 +95,9 @@ namespace wfg::cue
 
     /*  THE PICTURE'S ROWS A FADE MOVES (namespace draft §36, VS; §94): the
         `video` pairs - opacity, scale, offsetX, offsetY, rotation, a movie's
-        rate and a blur cue's blur - and the range each takes, in the row's
-        own units (godot-parameters.csv, the video rows). */
+        rate, a blur cue's blur, and the grade's contrast, saturation, gamma
+        and hue (§155) - and the range each takes, in the row's own units
+        (godot-parameters.csv, the video rows). */
     bool isMovableVideoRow (const std::string& row);
     void videoRowRange (const std::string& row, double& lowest, double& highest);
 

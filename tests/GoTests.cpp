@@ -22755,9 +22755,22 @@ TEST_CASE ("fade moves: the door sets a picture's pair and a send into an aux, a
     REQUIRE (write (fade + "video/rate", "")->applied);
     CHECK (pairs() == "opacity:0 scale:150");
 
-    //  Refused: a row a fade does not move, one out of its range.
-    CHECK_FALSE (write (fade + "video/contrast", "1")->applied);
+    //  The grade's four numbers (§155), each in its own range.
+    REQUIRE (write (fade + "video/contrast", "150")->applied);
+    REQUIRE (write (fade + "video/gamma", "0.5")->applied);
+    REQUIRE (write (fade + "video/hue", "-30")->applied);
+    REQUIRE (write (fade + "video/saturation", "0")->applied);
+    CHECK (pairs() == "contrast:150 gamma:0.5 hue:-30 opacity:0 saturation:0 scale:150");
+    CHECK_FALSE (write (fade + "video/gamma", "20")->applied);
+    CHECK_FALSE (write (fade + "video/hue", "200")->applied);
+    CHECK_FALSE (write (fade + "video/contrast", "500")->applied);
+
+    for (const auto* row : { "contrast", "gamma", "hue", "saturation" })
+        REQUIRE (write (fade + "video/" + row, "")->applied);
+
+    //  Refused: a row a fade does not move - a switch, a curve - one out of its range.
     CHECK_FALSE (write (fade + "video/flipH", "1")->applied);
+    CHECK_FALSE (write (fade + "video/curveRed", "1")->applied);
     CHECK_FALSE (write (fade + "video/opacity", "150")->applied);
     CHECK_FALSE (write (fade + "video/blur", "-1")->applied);
     CHECK (pairs() == "opacity:0 scale:150");

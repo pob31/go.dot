@@ -2798,7 +2798,7 @@ namespace wfg::doc::generated
           nullptr, 0,
           "", 50.0, false, "park",
           "",
-          "What the fade moves a video cue to, as row:value pairs space-separated, sorted - opacity, scale, offsetX, offsetY and rotation, a movie's rate, and a blur cue's blur (namespace draft 61), in the rows' own units (namespace draft 36, VS). Each moves from where the picture is to its value over the duration, along the curve; a row not listed is left where it is. stopWhenDone takes the picture away where the fade arrives." },
+          "What the fade moves a video cue to, as row:value pairs space-separated, sorted - opacity, scale, offsetX, offsetY and rotation, a movie's rate, a blur cue's blur (namespace draft 61), and a picture's, a movie's or a capture's contrast, saturation, gamma and hue (namespace draft 155; the curves are not moved), in the rows' own units (namespace draft 36, VS). A gamma moves straight in its logarithm, the rest straight. Each moves from where the picture is to its value over the duration, along the curve; a row not listed is left where it is. stopWhenDone takes the picture away where the fade arrives." },
         { "fade", "places",
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, "",
