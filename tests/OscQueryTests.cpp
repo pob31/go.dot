@@ -1455,6 +1455,16 @@ TEST_CASE ("oscquery: a disconnect takes its subscriptions and its touches with 
 
     REQUIRE (waitUntil ([&rig] { return rig.server.connectionCount() == 0; }));
 
+    /*  The count reaches nought when the subscriptions are dropped, a step
+        BEFORE the touches are forgotten, on the server's thread: wait for the
+        forgetting too, or the test can look between the two (it did, on the
+        NUC, 2026-11-29). */
+    REQUIRE (waitUntil ([&rig]
+    {
+        const std::lock_guard<std::mutex> lock { rig.nameSpace.mutex };
+        return ! rig.nameSpace.forgotten.empty();
+    }));
+
     const std::lock_guard<std::mutex> lock { rig.nameSpace.mutex };
     REQUIRE_FALSE (rig.nameSpace.forgotten.empty());
     CHECK (rig.nameSpace.forgotten.front().rfind ("ws:", 0) == 0);
