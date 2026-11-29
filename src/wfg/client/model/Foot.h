@@ -171,6 +171,22 @@ namespace wfg::client::model
         double writtenLean = 0.0;
     };
 
+    /*  ONE OF THE CUE'S EQ OR DYNAMICS ROWS THAT TAKES A LANE (namespace draft
+        153): its row, its family - `eq` or `dyn`, the REC that arms it - its
+        name in the menu, its unit and range as the tree publishes the row,
+        whether it is a frequency, its value as written and its curve. */
+    struct ParamLaneReading
+    {
+        std::string row;
+        std::string family;
+        std::string name;
+        std::string unit;
+        double low = 0.0, high = 1.0;
+        bool frequency = false;
+        double written = 0.0;
+        std::vector<LanePoint> points;
+    };
+
     /*  Everything the foot needs for one pass, read while the window has its
         snapshot open. Only the fields the OPEN subject uses are filled: a shut
         panel costs one comparison, and a waveform does not pay for a reading
@@ -259,6 +275,9 @@ namespace wfg::client::model
             has, in the order the show declares its mixes - the picker's
             entries after *Level*. Filled with the waveform. */
         std::vector<SendLaneReading> sendLanes;
+
+        //  And its EQ's and dynamics' lanes, in the menus' order (153); a media cue's only.
+        std::vector<ParamLaneReading> paramLanes;
 
         /*  AND A LANE BEING RECORDED FROM A FADER (namespace draft §20.9) -
             whichever cue it is for, so the waveform can say it is another's. */

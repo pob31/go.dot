@@ -644,6 +644,44 @@ TEST_CASE ("stream deck bridge: the Stream Deck+'s dials turn the aimed cue's EQ
     CHECK (desk.host.zones[3].label == "B1 Q");
 }
 
+TEST_CASE ("stream deck bridge: with the faders flipped, the EQ page turns the flipped cue's rides, touched first (153)")
+{
+    Desk desk ("plus");
+    desk.fake.eqOf ("CUE00002");
+    desk.fake.text ("/godot/surface/aim", "CUE00009");
+    desk.fake.text ("/godot/surface/lane", "CUE00002");
+    desk.fake.number ("/godot/surface/eqHpfFreqRide", 80.0);
+    desk.step();
+
+    desk.host.keysDown ("AL12K1A00001", { 1 });
+    desk.step();
+    desk.host.keysDown ("AL12K1A00001", {});
+    desk.step();
+    REQUIRE (desk.table.pageOf ("SURF0001").word == "eq");
+
+    desk.submitted.clear();
+    surface::DeckInput turn;
+    turn.kind = surface::DeckInput::Kind::dialTurns;
+    turn.detents = { 2, 0, 0, 0 };
+    desk.host.input ("AL12K1A00001", turn);
+    desk.step();
+
+    REQUIRE (desk.submitted.size() == 2);
+    CHECK (desk.submitted[0].command == "node.touch");
+    CHECK (desk.submitted[0].args[0].getString() == "/godot/surface/eqHpfFreqRide");
+    CHECK (desk.submitted[1].command == "node.set");
+    CHECK (desk.submitted[1].args[0].getString() == "/godot/surface/eqHpfFreqRide");
+    CHECK (desk.submitted[1].args[1].asDouble() > 80.0);
+
+    desk.submitted.clear();
+
+    for (int n = 0; n < 40; ++n)
+        desk.step();
+
+    REQUIRE (desk.submitted.size() == 1);
+    CHECK (desk.submitted[0].command == "node.release");
+}
+
 TEST_CASE ("stream deck bridge: the Stream Deck+'s EQ is five pages - the cuts, then a band a page")
 {
     /*  The author, 2026-10-22: "On the Streamdeck+ EQ layout, I would have 5

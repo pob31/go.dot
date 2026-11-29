@@ -5641,6 +5641,38 @@ TEST_CASE ("client: a pan lane's axis is a lean - drawn straight, said and typed
     CHECK (model::nearestLanePoint (points, 3.0, 0.75, 0.1, 0.05) == static_cast<std::size_t> (-1));
 }
 
+TEST_CASE ("client: an EQ or dynamics lane's axis is its row's range, a frequency on an octave's scale; said and typed with its unit (153)")
+{
+    using model::LaneAxis;
+    const auto freq = LaneAxis::param (20.0, 20000.0, true, 1000.0);
+    const auto gain = LaneAxis::param (-24.0, 24.0, false, -3.0);
+
+    //  A frequency's octaves are equal heights: 20 Hz, 632 Hz and 20 kHz at the bottom, the middle, the top.
+    CHECK (model::laneHeightOn (freq, 20.0) == doctest::Approx (0.0));
+    CHECK (model::laneHeightOn (freq, 632.455532) == doctest::Approx (0.5));
+    CHECK (model::laneValueOn (freq, 1.0) == doctest::Approx (20000.0));
+    CHECK (model::laneHeightOn (gain, 0.0) == doctest::Approx (0.5));
+
+    //  A lane with no points is the row as written, and that is where a point is added and a drag snaps.
+    CHECK (model::laneValueAt ({}, 2.0, gain) == doctest::Approx (-3.0));
+    CHECK (model::laneRestHeight (gain) == doctest::Approx (model::laneHeightOn (gain, -3.0)));
+    const auto added = model::insertLanePoint ({}, 2.0, 10.0, gain);
+    REQUIRE (added.has_value());
+    CHECK ((*added)[0].levelDb == doctest::Approx (-3.0));
+
+    //  Held to the range, and judged by it.
+    CHECK (model::withLanePoint ({ { 1.0, 0.0 } }, 0, 1.0, 40.0, 10.0, gain)[0].levelDb == doctest::Approx (24.0));
+    CHECK (model::whyNotALane ({ { 1.0, 5.0 } }, freq) == "a value outside its range");
+
+    CHECK (model::paramText (2000.0, "Hz") == "2 kHz");
+    CHECK (model::paramText (120.0, "Hz") == "120 Hz");
+    CHECK (model::paramText (-6.0, "dB") == "-6 dB");
+    CHECK (model::paramFrom ("2.5 kHz", "Hz") == std::optional<double> (2500.0));
+    CHECK (model::paramFrom ("2k", "Hz") == std::optional<double> (2000.0));
+    CHECK (model::paramFrom ("-6 dB", "dB") == std::optional<double> (-6.0));
+    CHECK_FALSE (model::paramFrom ("loud", "dB").has_value());
+}
+
 TEST_CASE ("client: a pass that wrote a send's pan names it by its mix (152)")
 {
     Rig rig ("surfaces");

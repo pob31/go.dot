@@ -196,6 +196,12 @@ namespace wfg::client::model
         std::vector<LaneFaderReading> faders;
         LanePass pass;
 
+        /*  THE KNOBS' RIDES ON THE FLIPPED CUE'S EQ AND DYNAMICS (namespace
+            draft 153), by row - the value as heard. Its two RECs, `eq` and
+            `dyn`, are among `faders` after the mixes, as the REC row lists
+            them, though no fader rides them. */
+        std::map<std::string, double> paramRides;
+
         /** The fader of one lane, or null when the faders show no such lane. */
         const LaneFaderReading* faderOf (const std::string& key) const;
 

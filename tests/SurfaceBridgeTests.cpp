@@ -4033,6 +4033,48 @@ TEST_CASE ("surface bridge: a turn on the EQ page writes the aimed cue's row by 
     CHECK (desk.writes() == std::vector<std::string> { "strip.press STRIP004", "strip.release STRIP004" });
 }
 
+TEST_CASE ("surface bridge: with the faders flipped, the EQ page turns the flipped cue's rides, touched first and let go when quiet (153)")
+{
+    /*  Namespace draft 153, the author's: while the faders are flipped, EQ
+        puts the FLIPPED cue's EQ on the rotaries, whatever is aimed - each
+        number its ride at /godot/surface/<row>Ride, touched before its first
+        write so a pass records it, let go half a second after the last turn;
+        a switch is the cue's own, as written. */
+    PageDesk desk;
+    desk.aimAt ("CUE00001");
+    desk.fake.text ("/godot/surface/lane", "CUE00002");
+    desk.fake.number ("/godot/surface/eqB1GainRide", -3.0);
+    desk.publish();
+
+    desk.press ("PORTBNK1", 0x2c);
+    desk.submitted.clear();
+
+    desk.hands ({ { "PORTBNK1", { 0xb0, 0x13, 0x01 } } });
+    CHECK (desk.writes() == std::vector<std::string> { "node.touch /godot/surface/eqB1GainRide",
+                                                       "node.set /godot/surface/eqB1GainRide -2.5" });
+
+    //  A press on the same rotary is band one's switch, on the flipped cue.
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x23);
+    CHECK (desk.writes() == std::vector<std::string> { "node.set /godot/cue/CUE00002/eqB1On false" });
+
+    //  Quiet for half a second: let go.
+    desk.submitted.clear();
+
+    for (int n = 0; n < 30; ++n)
+        desk.hands ({});
+
+    CHECK (desk.writes() == std::vector<std::string> { "node.release /godot/surface/eqB1GainRide" });
+
+    //  Flipped back: the aimed cue's rows again.
+    desk.fake.text ("/godot/surface/lane", "");
+    desk.fake.number ("/godot/cue/CUE00001/eqB1Gain", 0.0);
+    desk.publish();
+    desk.submitted.clear();
+    desk.hands ({ { "PORTBNK1", { 0xb0, 0x13, 0x01 } } });
+    CHECK (desk.writes() == std::vector<std::string> { "node.set /godot/cue/CUE00001/eqB1Gain 0.5" });
+}
+
 TEST_CASE ("surface bridge: EQ walks on to the aimed cue's dynamics - the whole stage on sixteen rotaries, a turn by its law, a press its switch (§141, BIA)")
 {
     PageDesk desk;

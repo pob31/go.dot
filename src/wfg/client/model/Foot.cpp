@@ -15,6 +15,8 @@
 */
 
 #include <wfg/client/model/Foot.h>
+
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/client/model/Dual.h>
 
 #include <wfg/client/model/NewCue.h>
@@ -519,6 +521,32 @@ namespace wfg::client::model
                                                    strip.busId, strip.levelDb,
                                                    readLaneAt (snapshot, panLaneAddress (strip.sendId)),
                                                    strip.leanRow(), strip.lean() });
+
+            /*  AND ITS EQ'S AND DYNAMICS' LANES (namespace draft 153): each row
+                with its range and unit as the tree publishes it, so the axis is
+                the parameter table's and not a second copy of it. */
+            if (out.cueKind == "media")
+                for (const auto& lane : wfg::cue::paramLanes)
+                {
+                    ParamLaneReading param;
+                    param.row = std::string (lane.row);
+                    param.family = std::string (lane.family);
+                    param.name = std::string (lane.name);
+                    param.frequency = lane.frequency;
+
+                    const auto address = cue + param.row;
+
+                    if (const auto* node = snapshot.find (address))
+                    {
+                        param.unit = node->unit();
+                        param.low = node->hasMinimum() ? node->minimum() : 0.0;
+                        param.high = node->hasMaximum() ? node->maximum() : 1.0;
+                    }
+
+                    param.written = osc::parseDouble (at (address)).value_or (param.low);
+                    param.points = readLaneAt (snapshot, cue + wfg::cue::paramLaneRow (lane.row));
+                    out.paramLanes.push_back (std::move (param));
+                }
 
             /*  AND THE CUE'S OWN LEVEL, which the level lane is an offset on
                 (namespace draft §34): a flipped fader rides the number as

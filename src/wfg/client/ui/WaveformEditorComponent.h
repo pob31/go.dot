@@ -177,6 +177,10 @@ namespace wfg::client::ui
             test can pick without a menu, which a test cannot click. */
         void pickLaneAt (int sendIndex, bool pan = false);
 
+        /*  PICKS ONE OF THE CUE'S EQ OR DYNAMICS ROWS' LANES (namespace draft
+            153), as the picker's EQ and Dynamics menus do: `eqB1Gain`. */
+        void pickParam (const std::string& row);
+
         /*  A LANE'S REC TOGGLE on the head row (namespace draft 152, BKS), by
             its key - `level` or a mix's identifier - or null while the faders
             are not flipped to this cue. Public so a test can click one. */
@@ -404,6 +408,11 @@ namespace wfg::client::ui
         bool pickedPan = false;
         model::LaneAxis axis() const;
         const model::SendLaneReading* pickedSendReading() const;
+
+        /*  OR AN EQ'S OR DYNAMICS' ROW (153): its row, empty for none; when one
+            is picked no send is. */
+        std::string pickedParam;
+        const model::ParamLaneReading* pickedParamReading() const;
 
         /** The points of the lane picked, as the reading has them. */
         const std::vector<model::LanePoint>& shownLane() const;

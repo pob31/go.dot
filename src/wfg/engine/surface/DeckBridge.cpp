@@ -17,6 +17,7 @@
 #include <wfg/engine/surface/DeckBridge.h>
 
 #include <wfg/engine/audio/EqColours.h>
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/surface/DeckLayout.h>
 #include <wfg/engine/surface/FaderCurve.h>
@@ -1081,8 +1082,15 @@ namespace wfg::surface
 
         void compose (Deck& deck)
         {
-            const auto flipped = deck.page == Page::pan ? flippedCue() : std::string {};
+            //  And the EQ's and dynamics' pages, riding their rows' rides (153).
+            const auto flipped = deck.page == Page::pan || deck.page == Page::eq || deck.page == Page::dyn
+                                   ? flippedCue() : std::string {};
             const auto aim = flipped.empty() ? std::string (aimNow()) : flipped;
+            const auto ride = [&flipped] (std::string_view row, const std::string& cueBase)
+            {
+                return ! flipped.empty() && cue::isParamLane (row) ? cue::paramRideAddress (row)
+                                                                    : cueBase + std::string (row);
+            };
             const auto base = aim.empty() ? std::string {} : "/godot/cue/" + aim + "/";
             //  The mix channels, then the auxes (§145): one dial each.
             const auto targets = isSendKind (deck.page) ? sendTargetsOf (rowText (at())) : std::vector<SendTarget> {};
@@ -1265,7 +1273,7 @@ namespace wfg::surface
 
                     auto& control = deck.controls[static_cast<std::size_t> (position)];
                     control.control = index;
-                    control.controlAt = base + std::string (found->row);
+                    control.controlAt = ride (found->row, base);
                     control.switchAt = base + std::string (found->switchRow);
                 }
 
@@ -1286,7 +1294,7 @@ namespace wfg::surface
                 const auto& eq = eqControls[static_cast<std::size_t> (index)];
                 auto& control = deck.controls[static_cast<std::size_t> (position)];
                 control.control = index;
-                control.controlAt = base + std::string (eq.row);
+                control.controlAt = ride (eq.row, base);
                 control.switchAt = base + std::string (eq.switchRow);
             }
         }
@@ -1416,6 +1424,24 @@ namespace wfg::surface
         {
             constexpr std::string_view leaf = "/panRide";
             return address.size() > leaf.size() && address.compare (address.size() - leaf.size(), leaf.size(), leaf) == 0;
+        }
+
+        /** An EQ's or dynamics' ride while flipped (153), `/godot/surface/<row>Ride`. */
+        static bool isParamRide (const std::string& address)
+        {
+            constexpr std::string_view surface = "/godot/surface/";
+            return address.compare (0, surface.size(), surface) == 0
+                     && ! cue::paramOfRideRow (std::string_view (address).substr (surface.size())).empty();
+        }
+
+        /*  A RIDE TOUCHED BEFORE ITS DIAL WRITES IT, and held while it turns
+            (153), as `rideWrite`'s lean. */
+        void touchRide (Deck& deck, const std::string& address, const Submit& submit, std::int64_t tick) const
+        {
+            if (deck.panHeld.count (address) == 0)
+                submit (commandFrom (deck.origin, "node.touch", { osc::Value::string (address) }));
+
+            deck.panHeld[address] = tick;
         }
 
         /*  A DIAL ON A KNOB'S RIDE (namespace draft 152, BLC): touched before
@@ -1550,12 +1576,14 @@ namespace wfg::surface
             or switched - SurfaceBridge's `flushPageWrites`, word for word. */
         void flushDials (Deck& deck, const Submit& submit, std::int64_t tick)
         {
-            letGoOfRides (deck, submit, tick, ! deck.open || deck.page != Page::pan || flippedCue().empty());
+            letGoOfRides (deck, submit, tick, ! deck.open || flippedCue().empty()
+                                                || (deck.page != Page::pan && deck.page != Page::eq && deck.page != Page::dyn));
 
             if (! deck.open || ! deck.model.has_value() || ! hasDials (*deck.model))
                 return;
 
-            if (aimNow().empty() && (deck.page != Page::pan || flippedCue().empty()))
+            if (aimNow().empty() && (flippedCue().empty()
+                                       || (deck.page != Page::pan && deck.page != Page::eq && deck.page != Page::dyn)))
             {
                 for (auto& dial : deck.dials)
                 {
@@ -1583,7 +1611,12 @@ namespace wfg::surface
                 switch (deck.page)
                 {
                     case Page::eq:
-                    case Page::dyn:  eqWrite (deck, control, steps, pressed, submit);   break;
+                    case Page::dyn:
+                        if (isParamRide (control.controlAt) && (steps != 0 || pressed))
+                            touchRide (deck, control.controlAt, submit, tick);
+
+                        eqWrite (deck, control, steps, pressed, submit);
+                        break;
                     case Page::send: sendWrite (deck, control, steps, pressed, submit); break;
                     case Page::pan:
                         if (isPanRide (control.controlAt))
@@ -1839,8 +1872,9 @@ namespace wfg::surface
         {
             std::vector<ZonePicture> out (static_cast<std::size_t> (zones));
 
-            //  The flipped cue on a Pan page, as `compose` lays it out (152, BLC).
-            const auto flipped = deck.page == Page::pan ? flippedCue() : std::string {};
+            //  The flipped cue on a Pan, EQ or Dynamics page, as `compose` lays it out (152, 153).
+            const auto flipped = deck.page == Page::pan || deck.page == Page::eq || deck.page == Page::dyn
+                                   ? flippedCue() : std::string {};
             const auto aim = flipped.empty() ? std::string (aimNow()) : flipped;
 
             std::string title = pageTitleOf (deck.page) + (flipped.empty() ? "" : " rec");

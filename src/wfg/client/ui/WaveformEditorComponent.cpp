@@ -367,16 +367,21 @@ namespace wfg::client::ui
                 return;
 
             const auto lean = axis() == model::LaneAxis::lean;
-            const auto asked = lean ? model::leanFrom (pointLevel.getText().toStdString())
-                                    : model::levelFrom (pointLevel.getText().toStdString());
+            const auto* param = pickedParamReading();
+            const auto asked = param != nullptr ? model::paramFrom (pointLevel.getText().toStdString(), param->unit)
+                             : lean             ? model::leanFrom (pointLevel.getText().toStdString())
+                                                : model::levelFrom (pointLevel.getText().toStdString());
 
-            if (! asked.has_value())
+            if (! asked.has_value() || (param != nullptr && (*asked < param->low || *asked > param->high)))
             {
                 showPicked();
 
                 if (actions.say != nullptr)
-                    actions.say (lean ? "that is not a lean: C, L 30, R 30, or a number from -1 to 1"
-                                      : "that is not a level: decibels from -120 to 12, or silence");
+                    actions.say (param != nullptr ? juce::String ("that is not a value for " + param->name + ": "
+                                                                  + model::paramText (param->low, param->unit) + " to "
+                                                                  + model::paramText (param->high, param->unit))
+                               : lean ? juce::String ("that is not a lean: C, L 30, R 30, or a number from -1 to 1")
+                                      : juce::String ("that is not a level: decibels from -120 to 12, or silence"));
 
                 return;
             }
@@ -400,10 +405,37 @@ namespace wfg::client::ui
         picked send's mix. */
     std::string WaveformEditorComponent::pickedKey() const
     {
+        if (const auto* param = pickedParamReading())
+            return param->row;
+
         if (const auto* send = pickedSendReading())
             return pickedPan ? send->busId + "/pan" : send->busId;
 
         return "level";
+    }
+
+    const model::ParamLaneReading* WaveformEditorComponent::pickedParamReading() const
+    {
+        if (! pickedParam.empty())
+            for (const auto& param : reading.paramLanes)
+                if (param.row == pickedParam)
+                    return &param;
+
+        return nullptr;
+    }
+
+    void WaveformEditorComponent::pickParam (const std::string& row)
+    {
+        pickedSend.clear();
+        pickedPan = false;
+        pickedParam = row;
+        held.reset();
+        grabbedPoint = hoverPoint = pickedPoint = noPoint;
+
+        sayWhichLane();
+        sayWhatRecDoes();
+        showPicked();
+        repaint();
     }
 
     const model::SendLaneReading* WaveformEditorComponent::pickedSendReading() const
@@ -418,6 +450,9 @@ namespace wfg::client::ui
 
     model::LaneAxis WaveformEditorComponent::axis() const
     {
+        if (const auto* param = pickedParamReading())
+            return model::LaneAxis::param (param->low, param->high, param->frequency, param->written);
+
         return pickedPan && pickedSendReading() != nullptr ? model::LaneAxis::lean : model::LaneAxis::level;
     }
 
@@ -430,6 +465,17 @@ namespace wfg::client::ui
             return std::nullopt;
 
         const auto key = pickedKey();
+
+        //  An EQ's or dynamics' ride is the value itself (153).
+        if (const auto* param = pickedParamReading())
+        {
+            const auto found = reading.laneRecord.paramRides.find (param->row);
+
+            if (found == reading.laneRecord.paramRides.end())
+                return std::nullopt;
+
+            return found->second;
+        }
 
         /*  A PAN LANE'S RIDE is the knob's above its mix's fader (152): the
             lean as heard, less the lean as written. */
@@ -487,6 +533,9 @@ namespace wfg::client::ui
 
     const std::vector<model::LanePoint>& WaveformEditorComponent::shownLane() const
     {
+        if (const auto* param = pickedParamReading())
+            return param->points;
+
         if (const auto* send = pickedSendReading())
             return pickedPan ? send->panPoints : send->points;
 
@@ -495,6 +544,9 @@ namespace wfg::client::ui
 
     std::string WaveformEditorComponent::shownLaneAddress() const
     {
+        if (const auto* param = pickedParamReading())
+            return "/godot/cue/" + reading.subject.objectId + "/" + param->row + "Lane";
+
         return ! sendPicked() ? model::laneAddress (reading.subject.objectId)
              : pickedPan      ? model::panLaneAddress (pickedSend)
                               : model::sendLaneAddress (pickedSend);
@@ -524,11 +576,44 @@ namespace wfg::client::ui
                               true, send.sendId == pickedSend && pickedPan);
         }
 
+        /*  AND THE EQ'S AND THE DYNAMICS' ROWS (namespace draft 153), a menu
+            each, ids from `paramIds`; a row with a curve drawn is ticked. */
+        constexpr int paramIds = 10000;
+        juce::PopupMenu eqMenu, dynMenu;
+
+        for (std::size_t at = 0; at < reading.paramLanes.size(); ++at)
+        {
+            const auto& param = reading.paramLanes[at];
+            auto& into = param.family == "eq" ? eqMenu : dynMenu;
+            into.addItem (paramIds + static_cast<int> (at),
+                          juce::String (param.name) + (param.points.empty() ? "" : juce::String::fromUTF8 ("  \xe2\x97\x8f")),
+                          true, param.row == pickedParam);
+        }
+
+        if (eqMenu.getNumItems() > 0)
+        {
+            menu.addSeparator();
+            menu.addSubMenu ("EQ", eqMenu);
+            menu.addSubMenu ("Dynamics", dynMenu);
+        }
+
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&lanePick),
                             [safe = juce::Component::SafePointer<WaveformEditorComponent> (this)] (int chosen)
                             {
-                                if (safe != nullptr && chosen > 0)
-                                    safe->pickLaneAt (chosen == 1 ? -1 : (chosen - 2) / 2, chosen > 1 && (chosen - 2) % 2 == 1);
+                                if (safe == nullptr || chosen <= 0)
+                                    return;
+
+                                if (chosen >= paramIds)
+                                {
+                                    const auto at = static_cast<std::size_t> (chosen - paramIds);
+
+                                    if (at < safe->reading.paramLanes.size())
+                                        safe->pickParam (safe->reading.paramLanes[at].row);
+
+                                    return;
+                                }
+
+                                safe->pickLaneAt (chosen == 1 ? -1 : (chosen - 2) / 2, chosen > 1 && (chosen - 2) % 2 == 1);
                             });
     }
 
@@ -539,6 +624,7 @@ namespace wfg::client::ui
         pickedSend = sendIndex < 0 || at >= reading.sendLanes.size() ? std::string {}
                                                                       : reading.sendLanes[at].sendId;
         pickedPan = pan && ! pickedSend.empty() && ! reading.sendLanes[at].leanRow.empty();
+        pickedParam.clear();
         held.reset();
         grabbedPoint = hoverPoint = pickedPoint = noPoint;
 
@@ -553,17 +639,19 @@ namespace wfg::client::ui
         only lane there is. */
     void WaveformEditorComponent::sayWhichLane()
     {
-        const auto offered = reading.cueKind == "media" && ! reading.sendLanes.empty()
-                               && reading.notice.empty();
+        //  Every media cue's since its EQ and dynamics have lanes too (153), sends or none.
+        const auto offered = reading.cueKind == "media" && reading.notice.empty();
 
         juce::String word = "Level";
 
-        if (const auto* send = pickedSendReading())
+        if (const auto* param = pickedParamReading())
+            word = juce::String (param->name);
+        else if (const auto* send = pickedSendReading())
             word = "Send to " + juce::String (send->busName)
                      + (pickedPan ? " - " + juce::String (send->leanRow) : juce::String());
 
         lanePick.setButtonText (word + " " + juce::String::fromUTF8 ("\xe2\x96\xbe"));
-        lanePick.setTooltip ("Which lane is drawn over the waveform: the level, or one send's");
+        lanePick.setTooltip ("Which lane is drawn over the waveform: the level, a send's, or one of the EQ's or dynamics'");
 
         if (lanePick.isVisible() != offered)
         {
@@ -764,6 +852,13 @@ namespace wfg::client::ui
         if (const auto* send = pickedSendReading(); pickedPan && send != nullptr && send->leanRow.empty())
         {
             pickedPan = false;
+            held.reset();
+            grabbedPoint = hoverPoint = pickedPoint = noPoint;
+        }
+
+        if (! pickedParam.empty() && pickedParamReading() == nullptr)
+        {
+            pickedParam.clear();
             held.reset();
             grabbedPoint = hoverPoint = pickedPoint = noPoint;
         }
@@ -1071,7 +1166,9 @@ namespace wfg::client::ui
             pointAt.setText (juce::String (model::timeText (shown.seconds)), juce::dontSendNotification);
 
         if (! pointLevel.isBeingEdited())
-            pointLevel.setText (axis() == model::LaneAxis::lean ? juce::String (model::leanText (shown.levelDb))
+            pointLevel.setText (pickedParamReading() != nullptr
+                                  ? juce::String (model::paramText (shown.levelDb, pickedParamReading()->unit))
+                              : axis() == model::LaneAxis::lean ? juce::String (model::leanText (shown.levelDb))
                                                                : juce::String (model::faderText (shown.levelDb)) + " dB",
                                 juce::dontSendNotification);
     }
@@ -1219,6 +1316,8 @@ namespace wfg::client::ui
             toggle->setColour (juce::TextButton::buttonOnColourId, Look::colour (theme, writing ? "failed" : "standby"));
             toggle->setEnabled (! reading.locked);
             toggle->setTooltip ("REC for " + name + (recKeys[at] == "level" ? juce::String (": arms the cue's level lane")
+                                                   : recKeys[at] == "eq"    ? juce::String (": arms every EQ number's lane, ridden by the EQ page's knobs")
+                                                   : recKeys[at] == "dyn"   ? juce::String (": arms every dynamics number's lane, ridden by the Dynamics page's knobs")
                                                                              : juce::String (": arms this send's level lane and its pan lane"))
                                 + " - only what a hand moves is written");
         }
@@ -1800,7 +1899,7 @@ namespace wfg::client::ui
 
         for (auto x = bar.getX(); ; x = juce::jmin (x + 2, bar.getRight()))
         {
-            const auto y = yForLevel (model::laneLevelAt (points, secondsAt (x)));
+            const auto y = yForLevel (model::laneValueAt (points, secondsAt (x), axis()));
 
             if (x == bar.getX())
                 line.startNewSubPath (static_cast<float> (x), y);
@@ -1870,7 +1969,7 @@ namespace wfg::client::ui
                     the hand's, not the lane's. */
                 const auto ride = drawnRide();
                 const auto riding = ride.has_value();
-                const auto y = yForLevel (riding ? *ride : model::laneLevelAt (points, reading.position));
+                const auto y = yForLevel (riding ? *ride : model::laneValueAt (points, reading.position, axis()));
 
                 g.setColour (juce::Colours::black);
                 g.fillEllipse (x - 3.5f, y - 3.5f, 7.0f, 7.0f);
@@ -1948,7 +2047,8 @@ namespace wfg::client::ui
         {
             auto boxes = pointBoxes();
 
-            g.drawText (axis() == model::LaneAxis::lean ? "pan point at" : sendPicked() ? "send point at" : "level point at",
+            g.drawText (pickedParamReading() != nullptr ? "point at"
+                        : axis() == model::LaneAxis::lean ? "pan point at" : sendPicked() ? "send point at" : "level point at",
                         boxes.removeFromLeft (boxes.getWidth() - 2 * 64 - 6).withTrimmedRight (4),
                         juce::Justification::centredRight, true);
             return;
@@ -1989,7 +2089,8 @@ namespace wfg::client::ui
 
         const auto lanes = reading.cueKind == "media" && ! reading.locked
                              ? juce::String ("  ") + juce::String::fromUTF8 ("\xc2\xb7")
-                                 + (axis() == model::LaneAxis::lean ? "  double-click the pan's line to add a point"
+                                 + (pickedParamReading() != nullptr ? "  double-click the curve's line to add a point"
+                                    : axis() == model::LaneAxis::lean ? "  double-click the pan's line to add a point"
                                     : sendPicked() ? "  double-click the send's line to add a point"
                                                  : "  double-click the level line to add a point")
                              : juce::String();
@@ -3854,7 +3955,10 @@ namespace wfg::client::ui
             const auto& moved = (*held)[grabbedPoint];
 
             if (actions.say != nullptr)
-                actions.say (axis() == model::LaneAxis::lean
+                actions.say (pickedParamReading() != nullptr
+                               ? juce::String (pickedParamReading()->name) + " at " + clockText (moved.seconds) + ", "
+                                   + juce::String (model::paramText (moved.levelDb, pickedParamReading()->unit))
+                             : axis() == model::LaneAxis::lean
                                ? "pan point at " + clockText (moved.seconds) + ", " + juce::String (model::leanText (moved.levelDb))
                                : "level point at " + clockText (moved.seconds) + ", "
                                    + juce::String (model::faderText (moved.levelDb)) + " dB");
@@ -3974,7 +4078,7 @@ namespace wfg::client::ui
 
             if (model::onLaneLine (points, seconds, heightAt (event.y), toleranceHeight(), axis()))
             {
-                if (const auto added = model::insertLanePoint (points, seconds, reading.fileLength))
+                if (const auto added = model::insertLanePoint (points, seconds, reading.fileLength, axis()))
                 {
                     for (std::size_t at = 0; at < added->size(); ++at)
                         if (std::abs ((*added)[at].seconds - seconds) < 1.0e-9)

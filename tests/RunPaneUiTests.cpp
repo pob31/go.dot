@@ -1811,6 +1811,56 @@ TEST_CASE ("waveform: with the faders flipped every lane has its REC on the head
     CHECK (written.back().first == "/godot/send/SND00001/levelLane");
 }
 
+TEST_CASE ("waveform: an EQ row's lane is picked, drawn on its own range, and written at the cue's row (153)")
+{
+    std::vector<std::pair<std::string, std::string>> written;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.set = [&] (const std::string& address, const std::string& value) { written.emplace_back (address, value); };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setSize (2400, 240);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 10.0;
+
+    model::ParamLaneReading gain;
+    gain.row = "eqB1Gain";
+    gain.family = "eq";
+    gain.name = "Band 1 gain";
+    gain.unit = "dB";
+    gain.low = -24.0;
+    gain.high = 24.0;
+    gain.written = -6.0;
+    reading.paramLanes = { gain };
+
+    editor.show (reading, nullptr);
+    editor.pickParam ("eqB1Gain");
+
+    //  Its own axis: +24 above the written -6, which is above -24.
+    CHECK (editor.pointPosition ({ 3.0, 24.0 }).y < editor.pointPosition ({ 3.0, -6.0 }).y);
+    CHECK (editor.pointPosition ({ 3.0, -6.0 }).y < editor.pointPosition ({ 3.0, -24.0 }).y);
+
+    //  A point added on its line - the row as written, no curve yet - is written at the cue's row.
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const juce::ModifierKeys left { juce::ModifierKeys::leftButtonModifier };
+    const auto at = editor.pointPosition ({ 3.0, -6.0 });
+    const auto now = juce::Time::getCurrentTime();
+    editor.mouseDoubleClick (juce::MouseEvent (source, at, left, juce::MouseInputSource::defaultPressure,
+                                               0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor, now, at, now, 2, false));
+
+    REQUIRE (written.size() == 1u);
+    CHECK (written.back().first == "/godot/cue/CUE00001/eqB1GainLane");
+    const auto parsed = wfg::doc::readParamLane ("eqB1Gain", written.back().second);
+    REQUIRE (parsed.problem.empty());
+    REQUIRE (parsed.points.size() == 1u);
+    CHECK (parsed.points[0].levelDb == doctest::Approx (-6.0));
+}
+
 TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - saying which")
 {
     /*  Namespace draft §34 (after §20.9): one button, three states read from

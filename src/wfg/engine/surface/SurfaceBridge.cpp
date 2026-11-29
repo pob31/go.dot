@@ -654,6 +654,12 @@ namespace wfg::surface
             std::string panHeld;
             std::int64_t panTurnedAt = -1;
             std::int64_t panShownUntil = -1;
+
+            /*  AN EQ OR DYNAMICS PAGE'S RIDE THIS ROTARY HOLDS while the faders
+                are flipped (namespace draft 153): a turn is a touch, and half a
+                second quiet, or another page, lets go. */
+            std::string pageRideHeld;
+            std::int64_t pageRideTurnedAt = -1;
         };
 
         /*  One port of a surface: a bank of eight. */
@@ -952,6 +958,19 @@ namespace wfg::surface
         //  The EQ and Send pages (author, 2026-09-25).
 
         /*  The cue the rotaries are aimed at, as the tree last said. */
+        /*  THE CUE A PAGE SHOWS (namespace draft 153): the EQ's and the
+            dynamics' pages show the cue the faders are flipped to while they
+            are - its rides on the rotaries - and every page the aimed cue
+            otherwise. */
+        std::string pageAim (Page page) const
+        {
+            if (page == Page::eq || page == Page::dyn)
+                if (const auto& flipped = textAt (published.get(), "/godot/surface/lane"); ! flipped.empty())
+                    return std::string (flipped);
+
+            return aimNow();
+        }
+
         const std::string& aimNow() const
         {
             return textAt (published.get(), aimAddress());
@@ -1104,6 +1123,13 @@ namespace wfg::surface
                 const auto loopChannel = textAt (at, base + "channel");
                 fxKey += "loop:" + loopChannel + ":" + textAt (at, "/godot/slot/" + loopChannel + "/takeSeconds");
             }
+
+            //  And an EQ or dynamics page made again as the faders flip to its cue or back (153).
+            const auto riding = (paging.page == Page::eq || paging.page == Page::dyn) && ! aim.empty()
+                                  && textAt (at, "/godot/surface/lane") == aim;
+
+            if (riding)
+                fxKey += "|riding";
 
             if (paging.madeForAim == aim && paging.madeForPage == paging.page
                   && paging.madeForIndex == paging.index
@@ -1314,7 +1340,12 @@ namespace wfg::surface
                 const auto& control = *found;
                 auto& strip = box.strips[box.firstShown() + static_cast<std::size_t> (position)];
                 strip.control = index;
-                strip.controlAt = base + std::string (control.row);
+
+                /*  FLIPPED, A NUMBER'S RIDE (153): the value as heard, which a
+                    pass records from the first turn; a switch or a shape is
+                    turned as written, a lane never holding one. */
+                strip.controlAt = riding && cue::isParamLane (control.row) ? cue::paramRideAddress (control.row)
+                                                                           : base + std::string (control.row);
                 strip.switchAt = base + std::string (control.switchRow);
             }
         }
@@ -1347,7 +1378,7 @@ namespace wfg::surface
                          : page == Page::fx ? std::max (1, static_cast<int> (fxPagesOf (aimNow(), box.rotaries()).size()))
                                             : pageCount (controlsOf (page), box.rotaries());
 
-            composePage (box, page == Page::show ? std::string {} : aimNow());
+            composePage (box, page == Page::show ? std::string {} : pageAim (page));
             publishPage (box);
         }
 
@@ -1371,7 +1402,7 @@ namespace wfg::surface
             is nothing to show, and the press does nothing. */
         void turnPage (Surface& box, Page kind, std::size_t bank)
         {
-            if (aimNow().empty())
+            if (pageAim (kind).empty())
                 return;
 
             /*  THE LOOP PAGE IS ONE PAGE (Phase 9c), shown for any aimed cue -
@@ -2288,12 +2319,23 @@ namespace wfg::surface
             said, or switched. A turn against an end writes nothing. Every
             write is a `node.set` on the aimed cue's row - an edit to the show,
             one undo step per control per hand, which a locked show refuses. */
-        void flushPageWrites (const Submit& submit)
+        void flushPageWrites (const Submit& submit, std::int64_t tick)
         {
-            const auto& aimed = aimNow();
-
             for (auto& box : surfaces)
             {
+                const auto aimed = pageAim (box.paging.page);
+
+                /*  THE RIDES A ROTARY HOLDS, let go after half a second without a
+                    turn, or when its page no longer turns them (153). */
+                for (auto& strip : box.strips)
+                    if (! strip.pageRideHeld.empty()
+                          && (tick - strip.pageRideTurnedAt > panLetGoTicks || strip.controlAt != strip.pageRideHeld
+                                || box.paging.page == Page::show))
+                    {
+                        submit (commandFrom (box.origin, "node.release", { osc::Value::string (strip.pageRideHeld) }));
+                        strip.pageRideHeld.clear();
+                    }
+
                 if (box.paging.page == Page::show || aimed.empty())
                 {
                     for (auto& strip : box.strips)
@@ -2318,6 +2360,21 @@ namespace wfg::surface
                         continue;
 
                     moved = true;
+
+                    /*  A RIDE IS TOUCHED BEFORE IT IS TURNED (153), as a knob's on
+                        a flipped send: the touch is what latches a lane. */
+                    if ((box.paging.page == Page::eq || box.paging.page == Page::dyn)
+                          && ! cue::paramOfRideRow (std::string_view (strip.controlAt).substr (
+                                   std::min (strip.controlAt.size(), std::string_view ("/godot/surface/").size()))).empty())
+                    {
+                        if (strip.pageRideHeld != strip.controlAt)
+                        {
+                            submit (commandFrom (box.origin, "node.touch", { osc::Value::string (strip.controlAt) }));
+                            strip.pageRideHeld = strip.controlAt;
+                        }
+
+                        strip.pageRideTurnedAt = tick;
+                    }
 
                     if (box.paging.page == Page::eq || box.paging.page == Page::dyn)
                         eqWrite (box, strip, steps, pressed, submit);
@@ -3086,7 +3143,7 @@ namespace wfg::surface
 
             /*  A PAGE WITH NOTHING TO SHOW - its cue let go of, or gone - is
                 the surface's own page again. */
-            const auto& aimed = aimNow();
+            const auto aimed = pageAim (box.paging.page);
 
             if (box.paging.page != Page::show && aimed.empty())
                 showPage (box, Page::show, 0, box.paging.bank);
@@ -4748,7 +4805,7 @@ namespace wfg::surface
         s.draining.clear();
 
         s.flushWrites (to);
-        s.flushPageWrites (to);
+        s.flushPageWrites (to, tick);
         s.flushDialWrites (to);
         s.flushKnobWrites (to, tick);
         s.flushPanRides (to, tick);

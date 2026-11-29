@@ -16,6 +16,8 @@
 
 #include <wfg/client/model/Surfaces.h>
 
+#include <wfg/engine/cue/ParamLanes.h>
+
 #include <wfg/client/model/Text.h>
 #include <wfg/client/model/TimeText.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -453,6 +455,16 @@ namespace wfg::client::model
 
             /*  A send's pan lane (namespace draft 152, BKX), `<mix>/pan`: the
                 mix's name and the word. */
+            //  An EQ's or dynamics' row, or their RECs (153), by the menus' names.
+            if (key == "eq")
+                return std::string ("EQ");
+
+            if (key == "dyn")
+                return std::string ("Dyn");
+
+            if (const auto* param = cue::paramLaneOf (key))
+                return std::string (param->name);
+
             constexpr std::string_view pan = "/pan";
             const auto isPan = key.size() > pan.size() && key.compare (key.size() - pan.size(), pan.size(), pan) == 0;
             const auto mix = isPan ? key.substr (0, key.size() - pan.size()) : key;
@@ -491,6 +503,21 @@ namespace wfg::client::model
 
             out.faders.push_back (std::move (fader));
         }
+
+        //  The EQ's and the dynamics' RECs, and the knobs' rides (153).
+        for (const auto* family : { "eq", "dyn" })
+        {
+            LaneFaderReading fader;
+            fader.key = family;
+            fader.name = nameOf (family);
+            fader.armed = out.flipped && isArmed (family);
+            out.faders.push_back (std::move (fader));
+        }
+
+        if (out.flipped)
+            for (const auto& lane : cue::paramLanes)
+                if (const auto value = osc::parseDouble (text (snapshot, cue::paramRideAddress (lane.row))))
+                    out.paramRides[std::string (lane.row)] = *value;
 
         /*  "<tick> <cue> <how> [<points> <from> <to> [<lane>...]]", the
             engine's spelling: numbers as the log writes them, a full stop in

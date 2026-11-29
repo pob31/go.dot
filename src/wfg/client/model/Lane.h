@@ -79,7 +79,43 @@ namespace wfg::client::model
         straight, the right at the top and the centre half way. Every verb
         below that reads a height or bounds a number takes one; a level is the
         default, as every lane was before a pan had one. */
-    enum class LaneAxis { level, lean };
+    struct LaneAxis
+    {
+        enum class Kind { level, lean, param };
+
+        Kind kind = Kind::level;
+
+        /*  AN EQ'S OR DYNAMICS' ROW (namespace draft 153): its range, whether
+            it is a frequency - drawn on an octave's scale - and its value as
+            written, which is where a lane with no points sits and where a
+            dragged point snaps. */
+        double low = 0.0, high = 1.0;
+        bool frequency = false;
+        double rest = 0.0;
+
+        static LaneAxis param (double low, double high, bool frequency, double rest)
+        {
+            return { Kind::param, low, high, frequency, rest };
+        }
+
+        bool operator== (const LaneAxis&) const = default;
+
+        static const LaneAxis level;
+        static const LaneAxis lean;
+    };
+
+    inline const LaneAxis LaneAxis::level { LaneAxis::Kind::level, 0.0, 1.0, false, 0.0 };
+    inline const LaneAxis LaneAxis::lean { LaneAxis::Kind::lean, -1.0, 1.0, false, 0.0 };
+
+    /*  What a lane asks for at a second on its axis: `laneLevelAt`, except a
+        parameter's lane with no points, which is its row as written (153). */
+    double laneValueAt (const std::vector<LanePoint>&, double seconds, const LaneAxis&);
+
+    /*  A parameter's number as the window writes it, with its unit - "2.00
+        kHz", "120 Hz", "-6.0 dB", "10 ms", "4.0" - and one typed back: a
+        number, a unit after it allowed, "k" for a thousand (153). */
+    std::string paramText (double value, const std::string& unit);
+    std::optional<double> paramFrom (const std::string& typed, const std::string& unit);
 
     /** The height of a number on an axis, 0 at the bottom to 1 at the top, and its inverse. */
     double laneHeightOn (LaneAxis, double value);
@@ -151,7 +187,8 @@ namespace wfg::client::model
         which is still the cue as written. `nullopt` where there is already a
         point at that instant, or the second is outside the file. */
     std::optional<std::vector<LanePoint>> insertLanePoint (const std::vector<LanePoint>&,
-                                                           double seconds, double fileLength);
+                                                           double seconds, double fileLength,
+                                                           const LaneAxis& = LaneAxis::level);
 
     /*  THE LANE WITHOUT ONE. Any point may go, the ends included - a lane has
         no ends it must keep - and taking the last one away is no lane. */

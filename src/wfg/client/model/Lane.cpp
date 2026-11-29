@@ -185,17 +185,108 @@ namespace wfg::client::model
 
     double laneHeightOn (LaneAxis axis, double value)
     {
+        if (axis.kind == LaneAxis::Kind::param)
+        {
+            if (! (axis.high > axis.low))
+                return 0.0;
+
+            const auto v = std::clamp (value, axis.low, axis.high);
+
+            if (axis.frequency && axis.low > 0.0)
+                return std::log (v / axis.low) / std::log (axis.high / axis.low);
+
+            return (v - axis.low) / (axis.high - axis.low);
+        }
+
         return axis == LaneAxis::lean ? (std::clamp (value, -1.0, 1.0) + 1.0) * 0.5 : laneHeightFor (value);
     }
 
     double laneValueOn (LaneAxis axis, double height)
     {
+        if (axis.kind == LaneAxis::Kind::param)
+        {
+            const auto h = std::clamp (height, 0.0, 1.0);
+
+            if (axis.frequency && axis.low > 0.0)
+                return axis.low * std::pow (axis.high / axis.low, h);
+
+            return axis.low + h * (axis.high - axis.low);
+        }
+
         return axis == LaneAxis::lean ? std::clamp (height * 2.0 - 1.0, -1.0, 1.0) : laneLevelForHeight (height);
     }
 
     double laneRestHeight (LaneAxis axis)
     {
-        return laneHeightOn (axis, 0.0);
+        return laneHeightOn (axis, axis.kind == LaneAxis::Kind::param ? axis.rest : 0.0);
+    }
+
+    double laneValueAt (const std::vector<LanePoint>& points, double seconds, const LaneAxis& axis)
+    {
+        if (points.empty() && axis.kind == LaneAxis::Kind::param)
+            return axis.rest;
+
+        return laneLevelAt (points, seconds);
+    }
+
+    std::string paramText (double value, const std::string& unit)
+    {
+        const auto fixed = [] (double v, int places)
+        {
+            const auto scale = std::pow (10.0, places);
+            return osc::formatDouble (std::round (v * scale) / scale);
+        };
+
+        if (unit == "Hz")
+            return value >= 1000.0 ? fixed (value / 1000.0, 2) + " kHz" : fixed (value, value < 100.0 ? 1 : 0) + " Hz";
+
+        if (unit == "dB" || unit == "ms")
+            return fixed (value, 1) + " " + unit;
+
+        return fixed (value, 2) + (unit.empty() ? "" : " " + unit);
+    }
+
+    std::optional<double> paramFrom (const std::string& typed, const std::string& unit)
+    {
+        std::string word;
+
+        for (const auto c : typed)
+            if (std::isspace (static_cast<unsigned char> (c)) == 0)
+                word += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
+
+        std::string lowered;
+
+        for (const auto c : unit)
+            lowered += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
+
+        auto times = 1.0;
+
+        //  Its unit after it, as the window writes it; a frequency in kilohertz too.
+        if (lowered == "hz" && word.size() > 3 && word.compare (word.size() - 3, 3, "khz") == 0)
+        {
+            word.resize (word.size() - 3);
+            times = 1000.0;
+        }
+        else if (! lowered.empty() && word.size() > lowered.size()
+                   && word.compare (word.size() - lowered.size(), lowered.size(), lowered) == 0)
+        {
+            word.resize (word.size() - lowered.size());
+        }
+        else if (lowered == "hz" && word.size() > 1 && word.back() == 'k')
+        {
+            word.pop_back();
+            times = 1000.0;
+        }
+
+        if (! word.empty() && word.front() == '+')
+            word.erase (word.begin());
+
+        const auto value = osc::parseDouble (word);
+
+        if (! value.has_value())
+            return std::nullopt;
+
+        return *value * times;
     }
 
     std::string leanText (double lean)
@@ -274,7 +365,7 @@ namespace wfg::client::model
     bool onLaneLine (const std::vector<LanePoint>& points, double seconds, double height,
                      double heightTolerance, LaneAxis axis)
     {
-        return std::abs (laneHeightOn (axis, laneLevelAt (points, seconds)) - height) <= heightTolerance;
+        return std::abs (laneHeightOn (axis, laneValueAt (points, seconds, axis)) - height) <= heightTolerance;
     }
 
     LanePoint dragLanePoint (const std::vector<LanePoint>& points, std::size_t at,
@@ -300,8 +391,9 @@ namespace wfg::client::model
 
         LanePoint moved;
         moved.seconds = std::clamp (std::max (seconds, 0.0), low, high);
-        moved.levelDb = axis == LaneAxis::lean ? std::clamp (levelDb, -1.0, 1.0)
-                                               : std::clamp (levelDb, silenceDb, loudestDb);
+        moved.levelDb = axis.kind == LaneAxis::Kind::param ? std::clamp (levelDb, axis.low, axis.high)
+                      : axis == LaneAxis::lean              ? std::clamp (levelDb, -1.0, 1.0)
+                                                            : std::clamp (levelDb, silenceDb, loudestDb);
 
         return moved;
     }
@@ -318,7 +410,7 @@ namespace wfg::client::model
     }
 
     std::optional<std::vector<LanePoint>> insertLanePoint (const std::vector<LanePoint>& points,
-                                                           double seconds, double fileLength)
+                                                           double seconds, double fileLength, const LaneAxis& axis)
     {
         if (seconds < 0.0 || (fileLength > 0.0 && seconds > fileLength))
             return std::nullopt;
@@ -330,7 +422,7 @@ namespace wfg::client::model
         auto out = points;
 
         //  ON THE LINE IT ALREADY DRAWS, so adding a point changes nothing yet.
-        out.push_back ({ seconds, laneLevelAt (points, seconds) });
+        out.push_back ({ seconds, laneValueAt (points, seconds, axis) });
 
         std::stable_sort (out.begin(), out.end(),
                           [] (const LanePoint& a, const LanePoint& b) { return a.seconds < b.seconds; });
@@ -379,6 +471,9 @@ namespace wfg::client::model
 
             if (axis == LaneAxis::lean && (points[at].levelDb < -1.0 || points[at].levelDb > 1.0))
                 return "a lean past a side";
+
+            if (axis.kind == LaneAxis::Kind::param && (points[at].levelDb < axis.low || points[at].levelDb > axis.high))
+                return "a value outside its range";
 
             if (axis == LaneAxis::level && (points[at].levelDb < silenceDb || points[at].levelDb > loudestDb))
                 return "a level no cue may be written at";
