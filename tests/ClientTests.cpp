@@ -50,6 +50,7 @@
 #include <wfg/client/model/Curve.h>
 #include <wfg/client/model/DirectOuts.h>
 #include <wfg/client/model/Dual.h>
+#include <wfg/client/model/Channels.h>
 #include <wfg/client/model/Picture.h>
 #include <wfg/engine/command/RescanCommands.h>
 #include <wfg/engine/cue/TextFields.h>
@@ -9271,6 +9272,160 @@ TEST_CASE ("client: a multichannel cue says which way it plays above its direct 
 
     //  And the start channel is one of the matrix's outputs, counted from one.
     CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + media.id + "/matrixStart", "0").ok);
+}
+
+TEST_CASE ("client: a multichannel cue's panel reads its grid by the file's channels, and says what is heard")
+{
+    /*  NAMESPACE DRAFT 156, MC.5: the reading behind the panel - a row a
+        channel of the file with what the layout calls it, where each sits on
+        the graph, an Ambisonic field's aim read back from its grid, and for
+        the matrix where the file lands. */
+    Rig rig;
+    auto tick = std::int64_t { 1 };
+
+    const auto media = rig.document.createCue ("7K2QM9X4", 0, "media", "Bed");
+    REQUIRE (media.ok);
+    const auto base = "/godot/cue/" + media.id + "/";
+    REQUIRE (rig.document.setAttribute (base + "channels", "6").ok);
+
+    const auto read = [&rig, &media, &tick]
+    {
+        rig.parameters.markStale();
+        return model::readChannels (*rig.publish (tick++), media.id);
+    };
+
+    //  An audio cue like any other until somebody says otherwise.
+    auto reading = read();
+    REQUIRE (reading.valid);
+    CHECK (reading.way == "off");
+    CHECK (reading.fileChannels == 6);
+    CHECK (reading.layout == "none");
+    CHECK_FALSE (reading.laidOut);
+    REQUIRE (reading.rows.size() == 6u);
+    CHECK (reading.rows[3].label == "4");
+
+    //  Every layout offered, each saying whether the file has the channels for it.
+    REQUIRE_FALSE (reading.layouts.empty());
+    const auto offered = [&reading] (const char* word)
+    {
+        const auto found = std::find_if (reading.layouts.begin(), reading.layouts.end(),
+                                         [word] (const model::LayoutChoice& one) { return one.word == word; });
+        REQUIRE (found != reading.layouts.end());
+        return *found;
+    };
+    CHECK (offered ("5.1").fits);
+    CHECK (offered ("5.1").label == "5.1 - L R C LFE Ls Rs");
+    CHECK (offered ("ambix").fits);
+    CHECK_FALSE (offered ("7.1").fits);
+
+    //  Mixed down with no layout: it says what is missing.
+    REQUIRE (rig.document.setAttribute (base + "multichannel", "mixdown").ok);
+    reading = read();
+    CHECK (reading.says.find ("pick what they are") != std::string::npos);
+
+    //  A 5.1 preset: its rows named, its channels placed, its levels as a desk says them.
+    REQUIRE (rig.document.presetMixdown (media.id, "5.1", 2).ok);
+    reading = read();
+    CHECK (reading.laidOut);
+    CHECK_FALSE (reading.field);
+    REQUIRE (reading.rows.size() == 6u);
+    CHECK (reading.rows[2].label == "C");
+    CHECK (model::gainWord (reading.rows[0].left) == "0 dB");
+    CHECK (model::gainWord (reading.rows[0].right) == "off");
+    CHECK (model::gainWord (reading.rows[2].left) == "-3 dB");
+    CHECK (model::gainWord (reading.rows[3].left) == "off");            // the LFE
+    CHECK (reading.says == "6 channels mixed down to two.");
+
+    REQUIRE (reading.places.size() == 6u);
+    CHECK (reading.places[0].label == "L");
+    CHECK (reading.places[0].x < 0.0);                                    // to the left of the page
+    CHECK (reading.places[0].y > 0.0);                                    // and ahead
+    CHECK (reading.places[1].x > 0.0);
+    CHECK (reading.places[2].x == doctest::Approx (0.0));
+    CHECK (reading.places[2].y == doctest::Approx (1.0));
+    CHECK (reading.places[3].lfe);
+    CHECK (reading.places[4].y < 0.0);                                    // a surround, behind
+
+    //  One level typed: the grid's whole text with that one changed, and nothing else.
+    CHECK (model::gridWith (reading, 3, 0, 0.5) == "1 0 0 1 0.7071 0.7071 0.5 0 0.7071 0 0 0.7071");
+    CHECK (model::gridWith (reading, 6, 0, 0.5).empty());
+    CHECK (model::gridWith (reading, 0, 2, 0.5).empty());
+
+    //  A level is typed in decibels, keeps its sign, and nothing is nought.
+    CHECK (*model::gainTyped ("-6", 1.0) == doctest::Approx (0.5012).epsilon (0.001));
+    CHECK (*model::gainTyped ("-6 dB", -0.5) == doctest::Approx (-0.5012).epsilon (0.001));
+    CHECK (*model::gainTyped ("-3,5", 1.0) == doctest::Approx (0.6683).epsilon (0.001));
+    CHECK (*model::gainTyped ("0", 0.0) == doctest::Approx (1.0));
+    CHECK (*model::gainTyped ("off", 1.0) == doctest::Approx (0.0));
+    CHECK (*model::gainTyped ("", 1.0) == doctest::Approx (0.0));
+    CHECK (*model::gainTyped ("-140", 1.0) == doctest::Approx (0.0));
+    CHECK_FALSE (model::gainTyped ("loud", 1.0).has_value());
+    CHECK_FALSE (model::gainTyped ("+30", 1.0).has_value());
+    CHECK (model::gainWord (0.5) == "-6 dB");
+    CHECK (model::gainWord (-0.5) == "-6 dB");
+    CHECK (model::isInverted (-0.5));
+    CHECK_FALSE (model::isInverted (0.5));
+    CHECK (model::gainWord (1.4142) == "+3 dB");
+    CHECK (model::gainWord (0.6683) == "-3.5 dB");
+
+    //  An Ambisonic field: no place a channel, and an aim read back from the grid.
+    REQUIRE (rig.document.setAttribute (base + "channels", "4").ok);
+    REQUIRE (rig.document.presetMixdown (media.id, "ambix", 2).ok);
+    reading = read();
+    CHECK (reading.field);
+    CHECK (reading.places.empty());
+    CHECK (reading.rows[1].label == "Y");
+    CHECK (model::isInverted (reading.rows[1].right));
+    CHECK (reading.aim.kind == cue::mixdown::Aim::Kind::aimed);
+    CHECK (reading.aim.degrees == doctest::Approx (0.0));
+    CHECK (reading.says == "The pair faces straight ahead.");
+
+    //  Turned by a hand on the graph: the pointer's direction, and the grid it writes.
+    CHECK (model::aimToward (0.0, 1.0) == doctest::Approx (0.0));
+    CHECK (model::aimToward (-1.0, 0.0) == doctest::Approx (90.0));
+    CHECK (model::aimToward (1.0, 0.0) == doctest::Approx (-90.0));
+    CHECK (model::aimToward (0.0, -1.0) == doctest::Approx (180.0));
+    CHECK (model::aimToward (-0.4, 1.0, 15.0) == doctest::Approx (15.0));
+    CHECK (model::placeAt (90.0).x == doctest::Approx (-1.0));
+
+    const auto turned = model::gridAimed (reading, 90.0);
+    CHECK (turned == "0.5 0.5 0 0 0 0 -0.5 0.5");
+    REQUIRE (rig.document.setAttribute (base + "mixdown", turned).ok);
+    reading = read();
+    CHECK (reading.aim.degrees == doctest::Approx (90.0));
+    CHECK (reading.says == "The pair faces 90\xc2\xb0 to the left.");
+
+    //  A level changed by hand out of that shape: no aim, and it says so.
+    REQUIRE (rig.document.setAttribute (base + "mixdown", model::gridWith (reading, 2, 0, 0.3)).ok);
+    reading = read();
+    CHECK (reading.aim.kind == cue::mixdown::Aim::Kind::none);
+    CHECK (reading.says.find ("set by hand") != std::string::npos);
+
+    //  To mono, W alone has no direction until it is pointed.
+    REQUIRE (rig.document.presetMixdown (media.id, "ambix", 1).ok);
+    reading = read();
+    CHECK (reading.width == 1);
+    CHECK (reading.aim.kind == cue::mixdown::Aim::Kind::allRound);
+    CHECK (model::gridAimed (reading, 0.0) == "0.5 0 0 0.5");
+
+    //  SENT TO THE MATRIX: where it lands, and what does not.
+    REQUIRE (rig.document.setAttribute (base + "multichannel", "matrix").ok);
+    reading = read();
+    CHECK (reading.says == "This show has no matrix: Show settings, Outputs.");
+
+    REQUIRE (rig.document.createBus ("matrix", 4).ok);
+    reading = read();
+    CHECK (reading.matrixOutputs == 4);
+    CHECK (reading.landing == 4);
+    CHECK (reading.says == "Channels 1-4 land on Matrix 1-4.");
+
+    REQUIRE (rig.document.setAttribute (base + "matrixStart", "3").ok);
+    reading = read();
+    CHECK (reading.landing == 2);
+    CHECK (reading.says == "Channels 1-2 land on Matrix 3-4. The last 2 are past its last output: not heard.");
+
+    //  A cue that is no sound has no such panel.
+    CHECK_FALSE (model::readChannels (*rig.publish (tick), "NOSUCHID").valid);
 }
 
 TEST_CASE ("client: a cue's DCA is a menu of the show's DCAs, and the sampler rows follow what a media cue has")

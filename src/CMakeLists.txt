@@ -899,6 +899,8 @@ add_library(wfg_client_model STATIC
     wfg/client/model/Selection.cpp
     wfg/client/model/Dual.h
     wfg/client/model/Dual.cpp
+    wfg/client/model/Channels.h
+    wfg/client/model/Channels.cpp
     wfg/client/model/Picture.h
     wfg/client/model/Picture.cpp
     wfg/client/model/Icons.h
