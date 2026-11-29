@@ -37509,3 +37509,28 @@ the live door and the tree's rides; `SurfaceBridge::pageAim`, `pageRideHeld`; th
 `touchRide`; `model::LaneAxis::param`, `laneValueAt`, `paramText`, `paramFrom`, `ParamLaneReading`,
 `WaveformEditorComponent::pickParam`. Tests, C and fr_FR: GoTests, LaneRecordTests, SurfaceBridgeTests,
 DeckBridgeTests, ClientTests, RunPaneUiTests. Words owed: the menu names, *EQ* / *Dyn* on the REC row.
+
+## 154. Live's EQ and dynamics automation into the lanes
+
+The author, 2026-11-29, after §153: *"You can add the import script for the Live EQ and compressor automations."*
+
+Mine *(proposed)*, the round being his ask with no choice left open:
+
+- **BLL** **A clip's envelope on one of the devices its cue's EQ or Dynamics is made from** - the first EQ
+  Eight on its path (QL), its Compressor, Glue Compressor or Gate (§141, BIC), on its own track - becomes
+  the lane (§153) of the row that device's number became, the value itself, straight between Live's
+  breakpoints. A device on a group's track, and one Go.dot does not carry, keep the notes they had.
+- **BLM** **The numbers as the stage reads them**: an EQ Eight band's frequency, gain and Q by the band's
+  row - a cut's frequency alone; the Compressor's threshold, an amplitude, made decibels, and its ratio,
+  attack, release, knee and output gain (the make-up); the Glue Compressor's threshold and make-up, and its
+  ratio, attack and release by their knob's steps (§141's tables); the Gate's threshold made decibels, its
+  floor as the range, its attack, hold and release - each kept in its row's range.
+- **BLN** **Said**: a number the stage has no row for (a dry/wet, a sidechain's filter, a shape) is said as
+  dropped; what was carried as approximated, "straight between Live's points" - Live may join a frequency's
+  points on its own curve.
+
+Not in this round: a carrier's fade moving an EQ along a curve (§29 moves it once, to where it ends), Live's
+EQ Three and Multiband Dynamics, the sends' and the returns' devices.
+
+Built 2026-11-29: `Sound::deviceCurves` (AlsWalk), `curveRowOf` and `paramLaneText` (AlsImport). Tests, C and
+fr_FR: AlsImportTests.
