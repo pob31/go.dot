@@ -9272,6 +9272,33 @@ TEST_CASE ("client: a multichannel cue says which way it plays above its direct 
 
     //  And the start channel is one of the matrix's outputs, counted from one.
     CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + media.id + "/matrixStart", "0").ok);
+
+    /*  ITS PANEL (namespace draft 156, MC.5): a door of its own in the
+        inspector's bar, after the file and before what shapes it; the foot
+        takes it for a sound cue, and keeps it as the last panel of a type of
+        its own - a multichannel cue's, apart from an audio cue's. */
+    {
+        std::vector<std::string> doors;
+
+        for (const auto& door : panel.panels)
+            doors.push_back (door.value);
+
+        REQUIRE (doors.size() >= 3u);
+        CHECK (doors[0] == "waveform");
+        CHECK (doors[1] == "channels");
+        CHECK (doors[2] == "eq");
+
+        //  An audio cue of two channels has no such door: its shut drawer is the way in.
+        for (const auto& door : model::openersFor ("media", media.id))
+            CHECK (door.value != "channels");
+
+        CHECK (model::subjectKindFor ("channels") == model::Subject::Kind::channels);
+        CHECK (model::wordFor (model::Subject::Kind::channels) == "channels");
+        CHECK (model::followsPick (model::Subject::Kind::channels));
+        CHECK (model::panelFits (*snapshot, model::Subject::Kind::channels, media.id));
+        CHECK (model::footTypeOf (*snapshot, media.id) == "media:multichannel");
+        CHECK (model::iconForPanel ("channels") == model::Icon::multichannel);
+    }
 }
 
 TEST_CASE ("client: a multichannel cue's panel reads its grid by the file's channels, and says what is heard")

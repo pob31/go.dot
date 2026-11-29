@@ -7,6 +7,7 @@
 #include <wfg/client/ui/ListTabsComponent.h>
 #include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/ui/EqPanelComponent.h>
+#include <wfg/client/ui/ChannelsPanelComponent.h>
 #include <wfg/client/ui/DynPanelComponent.h>
 #include <wfg/client/ui/FxPanelComponent.h>
 #include <wfg/client/ui/PicturePanelComponent.h>
@@ -12227,4 +12228,210 @@ TEST_CASE ("menus: the poll leaves a menu be while it is open and for a moment a
     CHECK (hold.holds (false, 2420));            // shut, the pick on its way
     CHECK (hold.holds (false, 2400 + ui::MenuHold::holdMs - 1));
     CHECK_FALSE (hold.holds (false, 2400 + ui::MenuHold::holdMs));
+}
+
+//==============================================================================
+namespace
+{
+    /*  A multichannel cue's reading, made by hand as the panel is handed it:
+        a file of `channels` channels with a layout's own preset as its grid,
+        to stereo. */
+    model::FootReading channelsReading (const char* way, const char* layout, int channels, int width = 2)
+    {
+        model::FootReading reading;
+        auto& out = reading.channels;
+
+        out.valid = true;
+        out.cueId = "CUE00001";
+        out.way = way;
+        out.fileChannels = channels;
+        out.layout = layout;
+        out.width = width;
+        out.matrixOutputs = 8;
+        out.matrixStart = 3;
+        out.landing = std::min (channels, 6);
+        out.says = "said";
+
+        const auto grid = wfg::cue::mixdown::preset (layout, width, channels);
+        out.laidOut = ! grid.empty();
+
+        for (int row = 0; row < channels; ++row)
+        {
+            model::ChannelRow one;
+            one.label = wfg::cue::mixdown::rowLabel (layout, row);
+
+            if (out.laidOut)
+            {
+                one.left = grid[static_cast<std::size_t> (row * width)];
+                one.right = width == 2 ? grid[static_cast<std::size_t> (row * width + 1)] : 0.0;
+            }
+
+            out.rows.push_back (one);
+        }
+
+        if (const auto* known = wfg::cue::mixdown::layoutNamed (layout))
+        {
+            out.field = known->field;
+            out.aim = wfg::cue::mixdown::aimOf (layout, width, grid);
+
+            for (const auto& place : known->places)
+            {
+                auto drawn = model::placeAt (place.azimuth, place.height ? 0.55 : 1.0);
+                drawn.label = std::string (place.label);
+                drawn.height = place.height;
+                drawn.lfe = place.lfe;
+                out.places.push_back (drawn);
+            }
+        }
+
+        for (const auto& one : wfg::cue::mixdown::layouts())
+            out.layouts.push_back ({ std::string (one.word), std::string (one.title), channels >= one.needs });
+
+        return reading;
+    }
+}
+
+TEST_CASE ("channels panel: the way, the layout, a level typed and an aim turned are each one write, and the lit way is marked")
+{
+    //  Namespace draft 156, MC.5: a multichannel cue's panel at the foot.
+    std::vector<std::pair<std::string, std::string>> sets;
+    std::vector<std::string> presets;
+
+    ui::ChannelsPanelComponent::Actions actions;
+    actions.set = [&] (const std::string& address, const std::string& text) { sets.emplace_back (address, text); };
+    actions.preset = [&] (const std::string& cue, const std::string& layout, int width)
+    {
+        presets.push_back (cue + " " + layout + " " + std::to_string (width));
+    };
+
+    ui::ChannelsPanelComponent panel (model::Theme {}, actions);
+    panel.setSize (1200, 260);
+
+    SUBCASE ("mixed down: lit and marked, its layout chosen, and nothing written for being shown")
+    {
+        panel.show (channelsReading ("mixdown", "5.1", 6));
+
+        CHECK (panel.mixdownButton().getToggleState());
+        CHECK_FALSE (panel.matrixButton().getToggleState());
+        CHECK (panel.mixdownButton().getButtonText().endsWith ("Mixed down"));
+        CHECK (panel.mixdownButton().getButtonText() != "Mixed down");           // its mark, not its colour alone
+        CHECK (panel.matrixButton().getButtonText() == "To the matrix");
+        CHECK (panel.stereoButton().getToggleState());
+        CHECK (panel.layoutMenu().getText() == "5.1");
+        CHECK (panel.layoutMenu().isVisible());
+        CHECK_FALSE (panel.startBar().isVisible());
+        CHECK (panel.words() == "said");
+        CHECK (sets.empty());
+        CHECK (presets.empty());
+
+        //  A layout the file has too few channels for is in the menu, and not to be had.
+        const auto sevenOne = panel.layoutMenu().indexOfItemId (panel.layoutMenu().getNumItems());
+        CHECK (sevenOne >= 0);
+        bool anyOff = false;
+
+        for (int item = 1; item <= panel.layoutMenu().getNumItems(); ++item)
+            anyOff = anyOff || ! panel.layoutMenu().isItemEnabled (item);
+
+        CHECK (anyOff);
+
+        //  The lit way pressed again writes nothing; the other is one write.
+        panel.mixdownButton().onClick();
+        CHECK (sets.empty());
+        panel.matrixButton().onClick();
+        REQUIRE (sets.size() == 1);
+        CHECK (sets[0] == std::pair<std::string, std::string> { "/godot/cue/CUE00001/multichannel", "matrix" });
+    }
+
+    SUBCASE ("a level typed in decibels is the grid with that one changed, and one that is no level writes nothing")
+    {
+        panel.show (channelsReading ("mixdown", "5.1", 6));
+
+        //  The LFE, fourth channel, brought into the left at -10 dB.
+        panel.typeLevel (3, 0, "-10");
+        REQUIRE (sets.size() == 1);
+        CHECK (sets[0].first == "/godot/cue/CUE00001/mixdown");
+        CHECK (juce::String (sets[0].second).startsWith ("1 0 0 1 0.7071 0.7071 0.316"));
+
+        panel.typeLevel (3, 0, "loud");
+        panel.typeLevel (9, 0, "-3");
+        CHECK (sets.size() == 1);
+
+        panel.typeLevel (0, 0, "off");
+        REQUIRE (sets.size() == 2);
+        CHECK (juce::String (sets[1].second).startsWith ("0 0 0 1 "));
+    }
+
+    SUBCASE ("a layout chosen and mono asked for are the preset command, one step each")
+    {
+        panel.show (channelsReading ("mixdown", "5.1", 6));
+
+        panel.layoutMenu().setSelectedItemIndex (0, juce::sendNotificationSync);       // the first: an Ambisonic field
+        REQUIRE (presets.size() == 1);
+        CHECK (presets[0] == "CUE00001 ambix 2");
+
+        panel.monoButton().onClick();
+        REQUIRE (presets.size() == 2);
+        CHECK (presets[1] == "CUE00001 5.1 1");
+
+        panel.stereoButton().onClick();                                                  // as it is: nothing
+        CHECK (presets.size() == 2);
+        CHECK (sets.empty());
+    }
+
+    SUBCASE ("an Ambisonic field: a level turned over, and the pair turned by a pointer on the graph")
+    {
+        panel.show (channelsReading ("mixdown", "ambix", 4));
+
+        //  Y into the right is the level that is turned over: flipped, it is not.
+        panel.flip (1, 1);
+        REQUIRE (sets.size() == 1);
+        CHECK (sets[0].second == "0.5 0.5 0.5 0.5 0 0 0 0");
+
+        //  A pointer to the left of the middle: the pair faces left, a quarter turn.
+        panel.aimToward (-1.0, 0.0, false);
+        REQUIRE (sets.size() == 2);
+        CHECK (sets[1] == std::pair<std::string, std::string> { "/godot/cue/CUE00001/mixdown", "0.5 0.5 0 0 0 0 -0.5 0.5" });
+
+        //  With Shift, by fifteen degrees: a little left of ahead is fifteen.
+        panel.aimToward (-0.3, 1.0, true);
+        REQUIRE (sets.size() == 3);
+        const auto grid = juce::StringArray::fromTokens (juce::String (sets[2].second), " ", "");
+        REQUIRE (grid.size() == 8);
+        CHECK (grid[2].getDoubleValue() == doctest::Approx (0.5 * std::cos (15.0 * 3.14159265358979 / 180.0)));
+
+        //  A 5.1 has no aim: a pointer on its graph writes nothing.
+        panel.show (channelsReading ("mixdown", "5.1", 6));
+        panel.aimToward (-1.0, 0.0, false);
+        CHECK (sets.size() == 3);
+    }
+
+    SUBCASE ("to the matrix: the start is a number, and the grid is put away")
+    {
+        panel.show (channelsReading ("matrix", "none", 6));
+
+        CHECK (panel.matrixButton().getToggleState());
+        CHECK (panel.startBar().isVisible());
+        CHECK_FALSE (panel.layoutMenu().isVisible());
+        CHECK (panel.startBar().getValue() == doctest::Approx (3.0));
+        CHECK (panel.startBar().getMaximum() == doctest::Approx (8.0));
+        CHECK (sets.empty());
+
+        panel.startBar().setValue (5.0, juce::sendNotificationSync);
+        REQUIRE (sets.size() == 1);
+        CHECK (sets[0] == std::pair<std::string, std::string> { "/godot/cue/CUE00001/matrixStart", "5" });
+    }
+
+    SUBCASE ("neither way: an audio cue like any other, with both ways to choose")
+    {
+        panel.show (channelsReading ("off", "none", 2));
+
+        CHECK_FALSE (panel.mixdownButton().getToggleState());
+        CHECK_FALSE (panel.matrixButton().getToggleState());
+        CHECK_FALSE (panel.layoutMenu().isVisible());
+        CHECK_FALSE (panel.startBar().isVisible());
+
+        panel.mixdownButton().onClick();
+        REQUIRE (sets.size() == 1);
+        CHECK (sets[0] == std::pair<std::string, std::string> { "/godot/cue/CUE00001/multichannel", "mixdown" });
+    }
 }

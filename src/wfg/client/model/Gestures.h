@@ -443,6 +443,10 @@ namespace wfg::client::gesture
         `index` is a position in the output list, -1 for the end, and
         `moveBus`'s is a position in the list AS IT STANDS - the same
         convention `moveObject` uses, so one drag rule serves both lists. */
+    /*  `media.mixdown` (namespace draft 156): a multichannel cue's grid filled
+        from a layout's preset, to one channel or two, in one step. */
+    Event presetMixdown (const std::string& cueId, const std::string& layout, int width);
+
     Event createBus (const std::string& kind, int width, int index);
     Event deleteBus (const std::string& busId);
     Event moveBus (const std::string& busId, int index);

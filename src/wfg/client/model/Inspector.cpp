@@ -1709,6 +1709,16 @@ namespace wfg::client::model
         if (kind == "media")
         {
             offer ("Waveform, in and out points", "waveform");
+
+            /*  A MULTICHANNEL CUE'S OWN (namespace draft 156): after the file
+                and before what shapes it, which is where a mixdown stands on
+                the voice. Offered on a cue that plays one of the two ways, or
+                whose file is wider than two - `source` says so, a sound having
+                none of its own - and not on every audio cue: the inspector's
+                shut drawer is how any other is sent to the matrix (BMI). */
+            if (source == "multichannel")
+                offer ("Channels, how its file is mixed down or sent to the matrix", "channels");
+
             offer ("EQ, four bands and two filters", "eq");
             offer ("Dyn, the dynamics: compressor, gate and key", "dyn");
             offer ("FX, the signal chain on this cue", "fx");
@@ -2427,7 +2437,17 @@ namespace wfg::client::model
             /*  A FADE'S SECTIONS BY ITS TARGET'S SOURCE (§155), and each
                 saying how many things the fade moves in it. */
             const auto sourceOf = out.kind == "fade" ? text (snapshot, "/godot/cue/" + cueId + "/target") : cueId;
-            out.panels = openersFor (out.kind, cueId, text (snapshot, "/godot/cue/" + sourceOf + "/source"),
+            /*  A sound has no `source`: in its place, whether it is a
+                multichannel cue - one that plays one of the two ways, or whose
+                file is wider than two - which is what has a Channels panel
+                (namespace draft 156). */
+            const auto wide = out.kind == "media"
+                                && (text (snapshot, "/godot/cue/" + cueId + "/multichannel") == "mixdown"
+                                      || text (snapshot, "/godot/cue/" + cueId + "/multichannel") == "matrix"
+                                      || osc::parseDouble (text (snapshot, "/godot/cue/" + cueId + "/channels")).value_or (0.0) > 2.0);
+
+            out.panels = openersFor (out.kind, cueId,
+                                     wide ? std::string ("multichannel") : text (snapshot, "/godot/cue/" + sourceOf + "/source"),
                                      out.kind == "fade" ? fadeAimKind (snapshot, cueId) : std::string {});
 
             if (out.kind == "fade")

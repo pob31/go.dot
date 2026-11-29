@@ -63,6 +63,7 @@
 #include <wfg/client/model/Sends.h>
 #include <wfg/client/model/Surfaces.h>
 #include <wfg/client/model/Picture.h>
+#include <wfg/client/model/Channels.h>
 #include <wfg/client/model/Code.h>
 #include <wfg/client/model/Take.h>
 #include <wfg/client/model/Timeline.h>
@@ -78,8 +79,10 @@ namespace wfg::client::model
         /*  `grade` IS A FADE'S ONLY (namespace draft §155): the grade of the
             picture it is aimed at, beside `picture`'s place - on a video cue
             its own panel holds both. */
+        /*  `channels` IS A MULTICHANNEL CUE'S (namespace draft 156): how its
+            file is mixed down, or where it lands on the matrix. */
         enum class Kind { none, waveform, sends, timeline, curve, eq, fx, take, fade, messages, picture, patch, code, dyn,
-                          grade };
+                          grade, channels };
 
         Kind kind = Kind::none;
         std::string objectId;
@@ -351,6 +354,9 @@ namespace wfg::client::model
             they are what is open: the stage's rows as one value, its key and
             what it may be, and the reduction of the run sounding it. */
         DynReading dyn;
+
+        /** A multichannel cue's two ways of playing (namespace draft 156), while its panel is open. */
+        ChannelsReading channels;
 
         /*  THE CUE'S SIGNAL CHAIN, filled only when the FX panel is what is
             open (author, 2026-09-25): the show's plugins in the order the

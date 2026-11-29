@@ -127,6 +127,9 @@ namespace wfg::client::model
         //  And a script cue's code its own (namespace draft §66).
         if (subject == "code")     return Icon::script;
 
+        //  And how a multichannel cue plays, the multichannel cue's (namespace draft 156).
+        if (subject == "channels") return Icon::multichannel;
+
         return Icon::none;
     }
 

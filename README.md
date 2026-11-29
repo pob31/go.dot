@@ -102,6 +102,17 @@ has stood in front of the thing.
   changes on them, one section at a time, each saying how many things it moves
   (namespace draft §94, §155). When the interface disappears the show pauses; when its rate
   changes the show follows it and resamples.
+- **Multichannel files and the matrix** (namespace draft §156). A file wider
+  than stereo is a multichannel cue, which plays one of two ways. To the matrix:
+  a block of plain numbered outputs after the direct outs and the mixes, each
+  with a trim, onto which the file's channels land in order from a start
+  channel, through the cue's EQ and dynamics. Or mixed down to stereo or mono
+  by a grid of levels that a layout fills - LCR, 4.0, 5.1, 7.1 and their
+  heights at ITU-R BS.775's levels, an Ambisonic field in AmbiX or FuMa as a
+  pair of cardioids whose aim is dragged on a graph - and that stays editable,
+  after which it is an ordinary cue to its direct out, sends and plugins.
+  Dolby Digital Plus and TrueHD files, Atmos among them, come in through
+  FFmpeg as the 5.1 or 7.1 mix they carry. Not a spatial renderer.
 - **Live inputs.** Mic cues on named rack channels, through plugins; and live
   sampling — a take recorded during the show, then looped, layered or cleared.
 - **Aux channels** (namespace draft §93). Shared rack channels the media and mic
@@ -289,7 +300,7 @@ the code.
   reproduce a session record for record. A replay fixture per phase runs in CI.
 - **Every serialising test runs twice**, under `C` and under `fr_FR`, because a
   number written with a decimal comma is a premiere-night bug.
-- **Measurements, numbered M1 to M80 so far**, report rather than gate: where a
+- **Measurements, numbered M1 to M91 so far**, report rather than gate: where a
   launch lands to the sample, how closely a rendered fade follows its curve, what
   a D700 refresh costs a tick, how long a Pd patch takes. They sit in the
   namespace draft beside the design they tested, and several changed a decision.

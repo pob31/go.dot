@@ -251,6 +251,12 @@ namespace wfg::client::gesture
         return { origin::window, "eq.reset", { osc::Value::string (cueId) } };
     }
 
+    Event presetMixdown (const std::string& cueId, const std::string& layout, int width)
+    {
+        return { origin::window, "media.mixdown",
+                 { osc::Value::string (cueId), osc::Value::string (layout), osc::Value::int32 (width) } };
+    }
+
     Event dynReset (const std::string& cueId)
     {
         return { origin::window, "dyn.reset", { osc::Value::string (cueId) } };

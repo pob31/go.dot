@@ -30,6 +30,7 @@
 #include <wfg/client/model/Icons.h>
 #include <wfg/client/model/Theme.h>
 #include <wfg/client/ui/CurveEditorComponent.h>
+#include <wfg/client/ui/ChannelsPanelComponent.h>
 #include <wfg/client/ui/DynPanelComponent.h>
 #include <wfg/client/ui/EqPanelComponent.h>
 #include <wfg/client/ui/FadeMixerComponent.h>
@@ -155,6 +156,9 @@ namespace wfg::client::ui
 
             /** `dyn.reset` on a sound, from the Dynamics panel's Reset button (§141). */
             std::function<void (const std::string& cueId)> resetDyn;
+
+            /** `media.mixdown`, from the Channels panel's layout menu (namespace draft 156). */
+            std::function<void (const std::string& cueId, const std::string& layout, int width)> presetMixdown;
 
             /** `fx.create`, when an entry of the set is first switched in on a cue. */
             std::function<void (const std::string& cueId, const std::string& pluginId)> createFx;
@@ -331,6 +335,7 @@ namespace wfg::client::ui
         std::unique_ptr<CurveEditorComponent> curve;
         std::unique_ptr<EqPanelComponent> eq;
         std::unique_ptr<DynPanelComponent> dyn;
+        std::unique_ptr<ChannelsPanelComponent> channels;
         std::unique_ptr<FadeMixerComponent> fadeMixer;
         std::unique_ptr<OscMessagesComponent> messages;
         std::unique_ptr<CurveLaneComponent> curves;

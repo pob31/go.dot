@@ -63,6 +63,9 @@ namespace wfg::client::ui
         if (dyn != nullptr)
             dyn->applyTheme (theme);
 
+        if (channels != nullptr)
+            channels->applyTheme (theme);
+
         if (fadeMixer != nullptr)
             fadeMixer->applyTheme (theme);
 
@@ -203,6 +206,7 @@ namespace wfg::client::ui
         curve.reset();
         eq.reset();
         dyn.reset();
+        channels.reset();
         fadeMixer.reset();
         messages.reset();
         curves.reset();
@@ -444,6 +448,25 @@ namespace wfg::client::ui
                 break;
             }
 
+            case model::Subject::Kind::channels:
+            {
+                /*  A MULTICHANNEL CUE'S TWO WAYS OF PLAYING (namespace draft
+                    156): the grid it is mixed down by and its graph, or where
+                    it lands on the matrix. */
+                ChannelsPanelComponent::Actions routing;
+                routing.set = actions.set;
+                routing.preset = actions.presetMixdown;
+                routing.say = [this] (const juce::String& sentence)
+                {
+                    note = sentence;
+                    repaint();
+                };
+
+                channels = std::make_unique<ChannelsPanelComponent> (theme, std::move (routing));
+                addAndMakeVisible (*channels);
+                break;
+            }
+
             case model::Subject::Kind::dyn:
             {
                 /*  A SOUND'S OWN DYNAMICS (namespace draft §141): a compressor,
@@ -678,6 +701,10 @@ namespace wfg::client::ui
                 wanted = "Code";
                 break;
 
+            case model::Subject::Kind::channels:
+                wanted = "Channels";
+                break;
+
             case model::Subject::Kind::none:
                 break;
         }
@@ -723,6 +750,9 @@ namespace wfg::client::ui
 
         if (dyn != nullptr)
             dyn->show (reading);
+
+        if (channels != nullptr)
+            channels->show (reading);
 
         if (fadeMixer != nullptr)
             fadeMixer->show (reading);
@@ -964,6 +994,9 @@ namespace wfg::client::ui
 
         if (dyn != nullptr)
             dyn->setBounds (area.withTrimmedTop (2).withTrimmedBottom (2));
+
+        if (channels != nullptr)
+            channels->setBounds (area.withTrimmedTop (2).withTrimmedBottom (2));
 
         if (fadeMixer != nullptr)
             fadeMixer->setBounds (area.withTrimmedTop (2).withTrimmedBottom (2));

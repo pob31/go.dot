@@ -37690,6 +37690,15 @@ The author's, asked 2026-11-29 (the options and their wording mine):
 - **BMI** **Any file may go to the matrix** (offered as "Any file"; the recommended one was "Wide files only"): a
   mono or a stereo file made a multichannel cue lands on one or two matrix outputs from its start channel.
 
+And of the panel, asked the same day when the rest was built:
+
+- **BMT** **The grid on the left, the graph on the right** (offered as "Grid left, graph right"): the grid reads as a
+  small mixer, top to bottom in the file's order, and the graph stands beside it at the panel's full height.
+- **BMU** **A level reads and is typed in decibels** (offered as "Decibels"): 0 dB, -3 dB, off; a level turned over
+  keeps its decibels and wears a mark, and the mark is what turns it back. The show holds the multiplier.
+- **BMV** **To the matrix, a number and a sentence** (offered as "A number and a sentence"): the output it starts at,
+  and where the file lands in words.
+
 Mine *(proposed)*, the author's to overrule:
 
 - **BMJ** **One matrix, and last.** A third `bus/kind`, `matrix`; a show has one at most; it is packed after every
@@ -37853,7 +37862,27 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   channels of a sound's bars), in the inspector's head too; `Row::multichannel`; its line among the new audio cues,
   "Multichannel files...", whose files are sent to the matrix whatever their width (BMI). Its panel - the grid and the
   graph - waits for the author's word on its layout.
+- **MC.5**, the panel (2026-11-29, to BMT-BMV). `Subject::Kind::channels`, "Channels" at the foot, its door in the
+  inspector's bar after the waveform on a cue that plays one of the two ways or whose file is wider than two; a
+  multichannel cue a type of its own to the foot (`media:multichannel`), so its last panel is its own.
+  `model/Channels` reads it and says what each gesture writes; `ui/ChannelsPanelComponent` draws it: the two ways
+  across the top, the lit one marked; mixed down, the layout's menu (a layout the file is too narrow for is there and
+  not to be had), Stereo and Mono, the grid - a cell typed in dB or turned with the wheel, "inv" clicked to turn a
+  level back over - and the graph: each channel by its name where it sits, the heights on an inner ring, the LFE
+  said to be out of the mix, and for a field an arrow for each side of the pair with the mark of where it faces,
+  dragged round (Shift, by fifteen degrees); to the matrix, the start and its sentence. A layout chosen is
+  `media.mixdown`; every other gesture one `node.set`, an aim's on the one address so a drag is one step. Tests, C
+  and fr_FR: `client: a multichannel cue's panel reads its grid by the file's channels...`, `channels panel: the
+  way, the layout, a level typed and an aim turned are each one write, and the lit way is marked`. Pictures of it,
+  drawn off screen: `build/channels-51.png`, `channels-ambix.png`, `channels-714.png`, `channels-matrix.png`.
 - **MC.7**, in part (2026-11-29): the web page's rows for a sound cue in their order, the way it plays first.
+
+Owed: the author's hand on the panel - a level typed, the wheel over one, the pair dragged round while the cue
+sounds - and its words: "Channels", "Mixed down", "To the matrix", "Layout", "to", "Stereo", "Mono", "Left", "Right",
+"off", "inv", "front", "all round", "set by hand", "LFE: not in the mix", "From matrix output", every tooltip, each
+layout's line in the menu ("5.1 - L R C LFE Ls Rs", "7.1.2, an Atmos bed - ...", "4.0, quad - ..."), and the
+sentences under the panel ("6 channels mixed down to two.", "The pair faces 30° to the left.", "Channels 1-6 land on
+Matrix 3-8.", "The last 2 are past its last output: not heard.").
 
 Owed: the author's ear - a real 5.1 or a first-order file dropped on a show with matrix outputs, GO, and each
 channel where the patch says; the same file with no matrix in the show, and its mark. The words owed to him:

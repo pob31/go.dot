@@ -838,6 +838,10 @@ namespace wfg::client
                 footActions.resetDyn = [this] (const std::string& cueId)
                                        { send (gesture::dynReset (cueId)); };
 
+                //  And the Channels panel's layout (namespace draft 156): the grid filled, one step.
+                footActions.presetMixdown = [this] (const std::string& cueId, const std::string& layout, int width)
+                                            { send (gesture::presetMixdown (cueId, layout, width)); };
+
                 /*  COPY AND PASTE OF THE PART THE FOOT SHOWS (namespace draft
                     §38): its EQ, sends, chain, or time and loops. */
                 footActions.copyPart = [this] (const std::string& part) { copyPartShown (part); };

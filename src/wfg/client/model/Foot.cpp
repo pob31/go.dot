@@ -51,6 +51,7 @@ namespace wfg::client::model
             case Subject::Kind::code:      return "code";
             case Subject::Kind::dyn:       return "dyn";
             case Subject::Kind::grade:     return "grade";
+            case Subject::Kind::channels:  return "channels";
             case Subject::Kind::none:      break;
         }
 
@@ -63,7 +64,7 @@ namespace wfg::client::model
                                  Subject::Kind::curve, Subject::Kind::eq, Subject::Kind::fx,
                                  Subject::Kind::take, Subject::Kind::fade, Subject::Kind::messages,
                                  Subject::Kind::picture, Subject::Kind::patch, Subject::Kind::code,
-                                 Subject::Kind::dyn, Subject::Kind::grade })
+                                 Subject::Kind::dyn, Subject::Kind::grade, Subject::Kind::channels })
             if (wordFor (kind) == word)
                 return kind;
 
@@ -140,6 +141,9 @@ namespace wfg::client::model
 
             //  AND A FADE'S GRADE (namespace draft §155), for the picture's.
             case Subject::Kind::grade:     return true;
+
+            //  AND HOW A MULTICHANNEL CUE PLAYS (namespace draft 156), for the EQ's reason.
+            case Subject::Kind::channels:  return true;
             case Subject::Kind::none:      break;
         }
 
@@ -201,6 +205,7 @@ namespace wfg::client::model
             case Subject::Kind::patch:
             case Subject::Kind::code:
             case Subject::Kind::grade:
+            case Subject::Kind::channels:
             case Subject::Kind::none:      break;
         }
 
@@ -345,6 +350,7 @@ namespace wfg::client::model
             case Subject::Kind::fx:
             case Subject::Kind::sends:
             case Subject::Kind::dyn:
+            case Subject::Kind::channels:
                 return dual.sound;
 
             case Subject::Kind::waveform:
@@ -383,6 +389,13 @@ namespace wfg::client::model
             last one. */
         if (kind == "fade")
             return kind + ":" + fadeAimKind (snapshot, cue);
+
+        /*  A MULTICHANNEL CUE IS A TYPE OF ITS OWN ON SCREEN (namespace draft
+            156, BMG), and so has its own last panel: its Channels, where an
+            audio cue's is its waveform. */
+        if (kind == "media")
+            if (const auto way = text (snapshot, "/godot/cue/" + cue + "/multichannel"); way == "mixdown" || way == "matrix")
+                return kind + ":multichannel";
 
         return kind;
     }
@@ -437,6 +450,9 @@ namespace wfg::client::model
 
             case Subject::Kind::patch:     return cueKind == "process";
             case Subject::Kind::code:      return cueKind == "script";
+
+            //  Any sound cue's file may be mixed down or sent to the matrix (namespace draft 156, BMI).
+            case Subject::Kind::channels:  return cueKind == "media";
 
             //  A group, or a cue in one: the panel arranges that group.
             case Subject::Kind::timeline:
@@ -728,6 +744,16 @@ namespace wfg::client::model
 
             if (! out.dyn.present)
                 out.notice = out.dyn.notice;
+        }
+
+        /*  HOW A MULTICHANNEL CUE PLAYS (namespace draft 156): its grid and
+            where its channels sit, or where it lands on the matrix. */
+        if (subject.kind == Subject::Kind::channels)
+        {
+            out.channels = readChannels (snapshot, out.subject.objectId);
+
+            if (! out.channels.valid)
+                out.notice = "This cue plays no file, so it has no channels to mix or to send.";
         }
 
         if (subject.kind == Subject::Kind::fx)

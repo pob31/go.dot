@@ -1042,6 +1042,8 @@ add_library(wfg_client_ui STATIC
     wfg/client/ui/EqPanelComponent.cpp
     wfg/client/ui/DynPanelComponent.h
     wfg/client/ui/DynPanelComponent.cpp
+    wfg/client/ui/ChannelsPanelComponent.h
+    wfg/client/ui/ChannelsPanelComponent.cpp
     wfg/client/ui/FxPanelComponent.h
     wfg/client/ui/FxPanelComponent.cpp
     wfg/client/ui/TakePanelComponent.h
