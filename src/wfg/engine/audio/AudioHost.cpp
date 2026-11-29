@@ -2404,7 +2404,13 @@ namespace wfg::audio
             decided (§4.10); a second of silence is not. */
         juce::File ensureSilentPlaceholder (int channels)
         {
-            const auto file = storageFolder.getChildFile ("silence.wav");
+            /*  NAMED BY ITS WIDTH (namespace draft 156, MC.0). It was
+                `silence.wav` whatever was asked, so a two-channel one left
+                in the cache by a narrower graph served one built wider. Two
+                channels keeps the old name: every cache on disk has that
+                file, and it is the right one. */
+            const auto file = storageFolder.getChildFile (channels == 2 ? juce::String ("silence.wav")
+                                                                        : "silence-" + juce::String (channels) + ".wav");
 
             if (file.existsAsFile())
                 return file;

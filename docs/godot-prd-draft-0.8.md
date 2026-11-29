@@ -741,7 +741,21 @@ Rules:
   two meet one - by a law that is the spread above at rest and lowers only the
   far side when moved, so placing never costs level; on the D700's Pan button,
   the Stream Deck+'s Send key, in the send mixer, and carried by the Live and
-  QLab imports. Namespace draft §113.)
+  QLab imports. Namespace draft §113.) *(Amended 2026-11-29, at the author's
+  request:* a file wider than two has two ways out, and a cue takes one of
+  them. **To the matrix**: a block of plain numbered outputs after the direct
+  outs and the mixes, sized by the user, each with a hardware channel and a
+  trim of its own, no DCA and no meaning - the file's channels land on
+  consecutive outputs from a start channel, through the cue's EQ and
+  dynamics, and any file may be sent there. Or **mixed down** to one channel
+  or two by a grid of levels a preset fills and the user may change - an
+  Ambisonic field, LCR, 4.0, 5.1, 7.1 and their heights, an Atmos bed - after
+  which it is a mono or a stereo cue onto direct outs and mixes like any
+  other. So a wide file onto a narrower bus is no longer only refused: it is
+  refused until somebody has said how it folds, which is the layout no rule
+  could know. Direct outs and mixes are unchanged, and the hardware patch
+  stays one to one. Not a spatial renderer (§1): the fold is to mono and
+  stereo only. Namespace draft §156.)
 - **The show declares the processor's inputs as slots** — a name, an address
   prefix, a width and the bus that feeds each *(amended in 0.8, at the author's
   direction, 2026-09-10 — decision P of 2026-09-07,

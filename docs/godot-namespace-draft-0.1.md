@@ -37627,3 +37627,153 @@ Owed: the author's try - a fade on a still, Grading, saturation to nought and a 
 fill from one colour to another; a fade on a sound walking its sections. The words owed to him: "Level" on a DCA's or a group's fade, each button's tooltip, the
 sentences "Where the fade takes the picture's grade. Its curves and key are the cue's." and "Its EQ, dynamics and
 plug-ins are sections of their own, picked above." and "The colour the fade takes it to. Its outline is the cue's."
+
+## 156. Multichannel cues, and the matrix at the end of the outputs
+
+The author, 2026-11-29: *"In the outputs and the output patch I would like to add a matrix where channels are not as
+organised as in the direct out and the mix channels. This is for multichannel media files such as 4.0, 5.1, 7.1 or
+Ambisonic files for example. This means also a new type of cue to support these multichannel files and 2 different
+behaviours: 1. The multichannel files (>2ch) can be mixed down to mono or stereo and sent to the direct out and mix
+channels. This requires a matrix. Some files might benefit from a graph to show orientation. 2. The multichannel
+files are sent as they are through Eq and Dyn processing to the martrix starting from a given channel."* And then:
+*"If possible make ATMOS decoding available to the mono/stereo mix down."*
+
+It follows the notes of 2026-11-24 (`docs/godot-multichannel-notes-0.1.md`, draft 0.7), whose rulings stand: direct
+outs and mixes stay as they are, a rawer set of outputs comes after them, a wide file reaches a direct out or a mix
+only folded to mono or stereo, no summing at the patch. Three things in those notes are replaced here: the decoder as
+an attribute of the audio cue is **a cue type with two ways of playing**; the grid of crosspoints on the cue is **a
+start channel**; the decoder's fixed tables are **presets filling a grid the user edits**, with a graph.
+
+### 156.1 What it is, before its names
+
+- **The matrix** is one block of plain numbered outputs at the end of the show's outputs, after the direct outs and
+  the mixes. Its size is the user's. Each of its outputs has a hardware channel of its own in the output patch and a
+  trim. It has no kind, no pairing, no DCA and no meaning: tonight's 5.1 and tomorrow's Ambisonic bed use the same
+  outputs, and matching what arrives is the user's, at the receiving end.
+- **A multichannel cue** is a sound cue that plays a file one of two ways:
+  - **to the matrix**: every channel of the file, through the cue's EQ and dynamics, onto consecutive matrix outputs
+    from a start channel - file channel 1 on matrix output N, channel 2 on N + 1. Nothing else: no direct out, no
+    sends.
+  - **mixed down**: the file's channels summed to one channel or two by a small grid of levels - each file channel
+    against left and right, or against mono - and from there it is a mono or a stereo cue like any other: a direct
+    out, sends with their pan, width and balance, fades, surfaces.
+- **The grid** is filled by a preset named after what the file's channels are (an Ambisonic field, 5.1 in a WAV's
+  order...) and is then the user's to change, number by number.
+- **The graph** is a view from above, front at the top. For a surround layout it shows where each channel of the file
+  sits around the listener. For an Ambisonic field it shows where the stereo pair - or the mono microphone - points,
+  and dragging turns it.
+
+### 156.2 Decisions
+
+The author's, 2026-11-24 (his words, in the notes' section 4): direct outs and mixes untouched; a raw set of outputs
+at the end of the patch; nothing reserved for a use; a wide file onto a direct out or a mix only through a fold to
+mono or stereo; no summing at the patch.
+
+The author's, asked 2026-11-29 (the options and their wording mine):
+
+- **BMA** **A cue plays one way or the other** (offered as "One or the other"): mixed down, or to the matrix. Both
+  from one file is two cues.
+- **BMB** **To the matrix, a start channel is all the routing there is** (offered as "Start channel only"): no grid
+  of crosspoints on the cue. Reordering is the receiving end's, or the hardware patch's.
+- **BMC** **Presets fill a grid that can be edited** (offered as "Presets fill an editable grid").
+- **BMD** **The graph shows and aims** (offered as "Show and aim").
+- **BME** **Atmos, both kinds of file** (offered as "Both kinds"): a delivery file - Dolby Digital Plus, TrueHD - is
+  brought in as its 5.1 or 7.1 core, which carries the whole mix as Dolby's encoder folded it, by the FFmpeg Go.dot
+  already fetches (§37.5); an ADM master, a wide WAV, plays as it is.
+- **BMF** **An ADM master's objects are levelled by hand** (offered as "Bed preset + objects by hand"): a preset
+  mixes the 7.1.2 bed down; the channels after it, one per object, start silent in the grid and take the levels the
+  user gives them - a fixed place each, no movement.
+- **BMG** **Its own type on screen, a sound cue underneath** (offered as "A sound cue underneath"): a `<Media>`
+  with a row saying which way it plays, as a text, a picture and a movie are one `<Video>` (§36, VE). Ranges, loops,
+  the level lane, fades, speed, the waveform, templates, DCAs, surfaces and Doh! are the sound cue's and need nothing.
+- **BMH** **A trim on each matrix output, no DCA** (offered as "A trim each, no DCA").
+- **BMI** **Any file may go to the matrix** (offered as "Any file"; the recommended one was "Wide files only"): a
+  mono or a stereo file made a multichannel cue lands on one or two matrix outputs from its start channel.
+
+Mine *(proposed)*, the author's to overrule:
+
+- **BMJ** **One matrix, and last.** A third `bus/kind`, `matrix`; a show has one at most; it is packed after every
+  direct out and mix whatever is added later, so resizing it moves no other output. It is in no direct-out menu, no
+  send list, no mix, no surface page and takes no DCA mark.
+- **BMK** **What import does with a file wider than two**: to the matrix from its first output when the show has a
+  matrix (the diagonal of 2026-11-24); otherwise mixed down **with no layout chosen**, and a mark on the cue asks for
+  one. Nothing is guessed from a channel count (PRD §4.10): four channels are a quad and a first-order field alike.
+- **BML** **Channels past the last matrix output are not heard**, and a mark says how many; never wrapped round.
+- **BMM** **The mixdown is at the head of the voice**, before the EQ, the dynamics and the plugin places: to all of
+  them, to the sends and their places, to fades and to surfaces the cue is one channel wide or two. A stereo reverb
+  on a 5.1 file mixed down is fed two channels.
+- **BMN** **The grid is what is heard; the layout is what the channels are.** `media/mixdown` holds the levels;
+  `media/layout` holds the word the preset was picked by, and the graph reads the channels' places from it. An
+  Ambisonic aim is **read back from the grid**, never stored beside it; a grid changed by hand out of the shape of
+  an aimed pair reads "by hand" and shows no handle.
+- **BMO** **An Ambisonic field to stereo is two cardioids back to back**, `L = ½W + ½Y`, `R = ½W - ½Y` in AmbiX:
+  a source hard left is full on the left and silent on the right, one in the middle is 6 dB down on each side,
+  nothing exceeds unity, and left plus right is W. Turned by an angle a: `L = ½W + ½(Y cos a - X sin a)`. **To mono
+  it is W alone** - every direction alike; dragging the handle makes it a cardioid that way,
+  `½W + ½(X cos a + Y sin a)`. FuMa reads W from the first channel at √2, X the second, Y the third.
+- **BMP** **Surround layouts follow ITU-R BS.775**: left and right at unity, the centre and the surrounds 3 dB down,
+  the LFE left out; mono is the pair summed. Heights, which that text does not cover, 3 dB down onto their side.
+  Nothing is normalised: a file loud in every channel comes out above one channel's level, and the cue's level is
+  where that is managed. One preset per channel order, named by its channels.
+- **BMQ** **A voice's width is never a setting the user meets.** The graph is built with voices as wide as the
+  widest cue sent to the matrix, capped by the matrix's own width and by 64; `audio/channelsPerTrack` stays what the
+  show declares, and the plugin places stay at it - a wider voice passes them dry, as §133 has a cue wider than its
+  plugin. A cue made wider than the graph was built for is marked until the audio is applied again.
+- **BMR** **A file is 64 channels at most.** Tracktion silenced a file's channels from the 33rd; a patch of ours
+  lifts that to 64, the ceiling of every stage after it.
+- **BMS** **The file's pictures stay as they are**: the waveform is the envelope of every channel and the timbre
+  their mean, for a wide file too. One picture per channel, or the first channel alone for a field, waits for the
+  author's eye.
+
+### 156.3 Rows and commands
+
+| Row | Type | Default | What |
+|---|---|---|---|
+| `bus/kind` | enum | `direct` | gains `matrix` |
+| `bus/trims` | number list | empty | a trim in dB per output of the matrix, in order; those not written are 0 dB |
+| `media/multichannel` | `off`, `mixdown`, `matrix` | `off` | which way the cue plays; `off` is the audio cue as it was |
+| `media/matrixStart` | integer | 0 | the matrix output the file's first channel lands on, counted from nought; shown from one |
+| `media/layout` | enum | empty | what the file's channels are: `ambix`, `fuma`, `lcr`, `quad`, `lcrs`, `51`, `51film`, `71`, `712`, `512`, `514`, `714` |
+| `media/mixdownWidth` | 1 or 2 | 2 | mono or stereo |
+| `media/mixdown` | number list | empty | the grid: the file's channels by the width, row by row, as gains |
+| `audio/voiceChannels` | integer, read | - | how wide the voices were built |
+
+Commands: `bus.create matrix <outputs>`, and `bus.width` and `bus.delete` as for any output; `media.mixdown <cue>
+<layout> <width>` fills the grid from a preset, one undo step; `media.aim <cue> <degrees>` turns an Ambisonic one;
+a cell of the grid, the way of playing, the start channel and a trim are `node.set`.
+
+### 156.4 Measurement
+
+**M91**: what one block costs with voices 2, 8 and 16 channels wide, idle and sounding, beside M3. It reports, and
+it decides MC.8.
+
+### 156.5 Stages
+
+| Stage | What |
+|---|---|
+| MC.0 | This section; the pins - a WAV with a speaker mask plays channel to channel, a file's channels past the thirty-second, a negative level through the matrix; the 64-channel patch; the silent placeholder named by its width |
+| MC.1 | The matrix among the outputs: the kind, one and last, a trim per output; the Outputs page and the patch's rows |
+| MC.2 | To the matrix: the rows, the routing, the width the voices are built at, the marks, import, the inspector; M91 |
+| MC.3 | The mixdown stage at the head of a voice, and its pin: what the head of a narrow voice is handed of a wide file |
+| MC.4 | Mixed down: the presets, the aim, the commands, the routing |
+| MC.5 | The cue on screen: its line among the new cues, its word and mark, its panel - the grid and the graph |
+| MC.6 | Atmos and the other streams FFmpeg reads; then a sound-only `.mp4` or `.mkv` |
+| MC.7 | The web page, both guides, the words |
+| MC.8 | Later, and only if M91 asks: a voice that counts its live channels, or voices of two widths |
+
+### 156.6 As built
+
+- **MC.0** (2026-11-29). Tracktion's `AudioFileCache::Reader::readSamples` carries 64 channels - in patch 0002,
+  which holds that file, since a file is in one patch only. `ensureSilentPlaceholder` names the placeholder by its
+  width (`silence-6.wav`; two channels keeps `silence.wav`). Tests, C and fr_FR: `multichannel: a WAV that names its
+  speakers plays channel to channel, in the file's order` (a 5.1 WAV with its mask, six channels onto outputs 2 to
+  7), `multichannel: a file's channels past the thirty-second are heard` (36 channels into 64 outputs; not seen
+  failing on the unpatched reader, which was read and not run), `cue matrix: a coefficient below nought turns the
+  signal over, and takes away where it meets another`.
+
+### 156.7 Not in this round
+
+A picture per channel (BMS). LTC or a sidechain key on a matrix output. The QLab import writing a cue to the matrix:
+its crosspoints stay Routes. A fade moving the aim or a cell of the grid. An ADM master's objects placed and moved
+from the file's own description - rendering, which the EBU's ADM renderer does and Go.dot does not (PRD §1). An
+Atmos object decoder: not needed for a fold to mono or stereo, since the core is the whole mix.

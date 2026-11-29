@@ -1,5 +1,13 @@
 # Go.dot — Multichannel files and outputs, Ambisonics first: notes before the work starts
 
+> **Superseded in part, 2026-11-29.** The work started, and what is built is recorded in the
+> namespace draft, **§156**. The author's rulings quoted here (§4) stand. Three things in
+> these notes were replaced by his answers of that day: the decoder as an attribute of the
+> audio cue became a cue type with two ways of playing; the grid of crosspoints on the cue
+> (MC.2 here) became a start channel; the decoder's fixed tables became presets filling a
+> grid the user edits, with a graph. The stage codes MC.* are §156's, and are not these. The
+> findings (§2, §3) were checked again that day; their line numbers have moved.
+
 **Draft 0.7**, 2026-11-24 (0.1 to 0.6 the same day; 0.2 set aside 0.1's format word on
 outputs after the author's ruling quoted in §4, and 0.3 corrects 0.2's reading of that
 ruling by his own clarification; 0.4 added his answers on summing and on the grid; 0.5 withdrew 0.4's summing patch at his word; 0.6 makes the fold a decoder on the cue, after

@@ -132,6 +132,31 @@ TEST_CASE ("cue matrix: two inputs into one output sum")
     CHECK (buffers.output.getSample (0, 0) == doctest::Approx (0.75f));
 }
 
+TEST_CASE ("cue matrix: a coefficient below nought turns the signal over, and takes away where it meets another")
+{
+    /*  NAMESPACE DRAFT 156, MC.0. A coefficient is a gain and nothing said it
+        had to be above nought; a matrix that took its magnitude, or held it at
+        nought, would pass every case here that sums. One input turned over,
+        and two that cancel. */
+    audio::CueMatrix matrix;
+    matrix.prepare (2, 2, rate, block);
+    matrix.setGain (0, 0, -0.5f);
+    matrix.setGain (0, 1, 0.5f);
+    matrix.setGain (1, 1, -0.5f);
+    matrix.setLevelDb (0.0f);
+    matrix.snapToTargets();
+
+    CHECK (matrix.gain (0, 0) == doctest::Approx (-0.5f));
+
+    Buffers buffers { 2, 2, block };
+    buffers.fill (0, 0.5f);
+    buffers.fill (1, 0.5f);
+    run (matrix, buffers, 1);
+
+    CHECK (buffers.output.getSample (0, block - 1) == doctest::Approx (-0.25f));
+    CHECK (std::abs (buffers.output.getSample (1, block - 1)) < 1.0e-6f);
+}
+
 TEST_CASE ("cue matrix: the level is in decibels, and its floor is real silence")
 {
     /*  -120 dB is not a very small number, it is zero. A fade to silence that

@@ -807,12 +807,21 @@ namespace
         them is near the silence floor. */
     constexpr float sourceAmplitude (int channel)  { return 0.5f - 0.0625f * static_cast<float> (channel); }
 
+    /*  AND FOR A FILE WIDER THAN EIGHT (namespace draft 156, MC.0), where the
+        one above reaches nought and goes below it: rising, a sixty-fourth a
+        channel, so sixty-four channels are sixty-four different levels and
+        the last is still under one. */
+    constexpr float wideAmplitude (int channel)  { return 0.015625f * static_cast<float> (channel + 1); }
+
+    using Amplitude = float (*) (int);
+
     /*  `seconds` is an argument because the fade cases play for longer than
         anything before them: a one-second fade measured from a steady level and
         followed to its destination outlasts the two seconds every earlier case
         needed. */
     juce::File writeSteadyTone (const juce::File& folder, int channels, int rate,
-                                int seconds = 2)
+                                int seconds = 2, Amplitude amplitude = sourceAmplitude,
+                                const juce::AudioChannelSet& layout = {})
     {
         const auto file = folder.getChildFile ("tone.wav");
         folder.createDirectory();
@@ -824,10 +833,15 @@ namespace
             return {};
 
         auto writer = format.createWriterFor (stream,
-                                              juce::AudioFormatWriterOptions{}
-                                                .withSampleRate (static_cast<double> (rate))
-                                                .withNumChannels (channels)
-                                                .withBitsPerSample (16));
+                                              layout.isDisabled()
+                                                ? juce::AudioFormatWriterOptions{}
+                                                    .withSampleRate (static_cast<double> (rate))
+                                                    .withNumChannels (channels)
+                                                    .withBitsPerSample (16)
+                                                : juce::AudioFormatWriterOptions{}
+                                                    .withSampleRate (static_cast<double> (rate))
+                                                    .withChannelLayout (layout)
+                                                    .withBitsPerSample (16));
 
         if (writer == nullptr)
             return {};
@@ -836,7 +850,7 @@ namespace
 
         for (int channel = 0; channel < channels; ++channel)
             juce::FloatVectorOperations::fill (buffer.getWritePointer (channel),
-                                               sourceAmplitude (channel),
+                                               amplitude (channel),
                                                buffer.getNumSamples());
 
         writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
@@ -854,7 +868,9 @@ namespace
         carried. Everything about the configuration is an argument, because what
         M1 measures is that the answer does not depend on the width. */
     std::vector<float> routeThroughTheRig (int sourceChannels, int outputs,
-                                           const std::vector<Route>& routes)
+                                           const std::vector<Route>& routes,
+                                           Amplitude amplitude = sourceAmplitude,
+                                           const juce::AudioChannelSet& layout = {})
     {
         constexpr int rate = 48000;
 
@@ -872,7 +888,7 @@ namespace
         spec.channelsPerTrack = sourceChannels;
         REQUIRE (rig.host.buildEdit (spec));
 
-        const auto tone = writeSteadyTone (rig.storage.folder, sourceChannels, rate);
+        const auto tone = writeSteadyTone (rig.storage.folder, sourceChannels, rate, 2, amplitude, layout);
         REQUIRE (tone.existsAsFile());
         REQUIRE (rig.host.setTrackSource (0, 0, tone.getFullPathName().toStdString()));
 
@@ -923,8 +939,13 @@ namespace
             had stopped early would make every silence check below pass for the
             wrong reason - which is exactly how the auto-tempo defect presented:
             correct routing, and then nothing, halfway through the file. */
+        auto loudest = 0.0f;
+
+        for (int channel = 0; channel < sourceChannels; ++channel)
+            loudest = std::max (loudest, amplitude (channel));
+
         CHECK (playing);
-        CHECK (arrived == doctest::Approx (sourceAmplitude (0)).epsilon (0.02));
+        CHECK (arrived == doctest::Approx (loudest).epsilon (0.02));
 
         return sink.peak;
     }
@@ -932,23 +953,26 @@ namespace
     /*  What each output should carry: the sum of the routes that name it. The
         source is a constant of one sign, so the sum is exact and there is
         nothing to threshold. */
-    std::vector<float> expectedFrom (int outputs, const std::vector<Route>& routes)
+    std::vector<float> expectedFrom (int outputs, const std::vector<Route>& routes,
+                                     Amplitude amplitude = sourceAmplitude)
     {
         std::vector<float> expected (static_cast<std::size_t> (outputs), 0.0f);
 
         for (const auto& route : routes)
             expected[static_cast<std::size_t> (route.output)]
-                += sourceAmplitude (route.input) * route.gain;
+                += amplitude (route.input) * route.gain;
 
         return expected;
     }
 
-    void checkRouting (int sourceChannels, int outputs, const std::vector<Route>& routes)
+    void checkRouting (int sourceChannels, int outputs, const std::vector<Route>& routes,
+                       Amplitude amplitude = sourceAmplitude,
+                       const juce::AudioChannelSet& layout = {})
     {
         INFO (sourceChannels << " channels into " << outputs << " outputs");
 
-        const auto measured = routeThroughTheRig (sourceChannels, outputs, routes);
-        const auto expected = expectedFrom (outputs, routes);
+        const auto measured = routeThroughTheRig (sourceChannels, outputs, routes, amplitude, layout);
+        const auto expected = expectedFrom (outputs, routes, amplitude);
 
         REQUIRE (measured.size() == expected.size());
 
@@ -1015,6 +1039,37 @@ TEST_CASE ("M1: routing is exact at the width the rig is actually built for")
                            { 2, 33, 0.5f },
                            { 7, 63, 1.0f },
                            { 3, 33, 1.0f } });
+}
+
+TEST_CASE ("multichannel: a WAV that names its speakers plays channel to channel, in the file's order")
+{
+    /*  NAMESPACE DRAFT 156, MC.0. A 5.1 WAV carries a speaker mask, and
+        something reading it could put the channels in an order of its own -
+        left, centre, right - where the file has left, right, centre. Tracktion
+        numbers a file's channels as the file has them, and everything a
+        multichannel cue is told about its file's channels rests on that: a
+        layout named by its channels' order, and file channel one on the
+        matrix output the cue starts at. */
+    std::vector<Route> diagonal;
+
+    for (int channel = 0; channel < 6; ++channel)
+        diagonal.push_back ({ channel, channel + 1, 1.0f });
+
+    checkRouting (6, 8, diagonal, sourceAmplitude, juce::AudioChannelSet::create5point1());
+}
+
+TEST_CASE ("multichannel: a file's channels past the thirty-second are heard")
+{
+    /*  NAMESPACE DRAFT 156, MC.0 (BMR). Tracktion's file reader carried
+        thirty-two channels and cleared the destination of any past them,
+        with nothing said: a fifth-order field (thirty-six channels) played
+        its first thirty-two. Lifted to sixty-four, the ceiling of every stage
+        after it, in our patch to that file. */
+    checkRouting (36, 64, { { 0, 0, 1.0f },
+                            { 31, 31, 1.0f },
+                            { 32, 40, 1.0f },
+                            { 35, 63, 1.0f } },
+                  wideAmplitude);
 }
 
 //==============================================================================

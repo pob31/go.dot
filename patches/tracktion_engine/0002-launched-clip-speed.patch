@@ -114,6 +114,11 @@ rebuilt in the middle of a change of speed needs nothing carried across it.
   a time group's chaser jumping back into step, a cue turned forwards again
   after playing backwards - held its first sample from the end of the move's
   crossfade.
+- And, here because a file is in one patch only and this one has the file
+  cache's: the cache's reader carries 64 of a file's channels where it carried
+  32 (2026-11-29, namespace draft section 156, BMR). Past the thirty-second it
+  cleared the destination and said nothing, so a fifth-order Ambisonic file
+  played its first 32 channels. The array is of pointers, on the stack.
 
 With no speed source, or one at exactly one, every read is the same doubles as
 before. Each file it touches carries a notice that Go.dot modified it (GPL-3,
@@ -147,7 +152,7 @@ index cd13f2e98b8..c175ff9e5c7 100644
  
  					// analyse a new input
 diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
-index 04c981bdc56..5be53b35695 100644
+index 04c981bdc56..8ea50b201f3 100644
 --- a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
 +++ b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
 @@ -79,6 +79,13 @@ public:
@@ -192,6 +197,19 @@ index 04c981bdc56..5be53b35695 100644
      }
  
      void touchAllReaders (SampleRange range) const
+@@ -909,7 +928,11 @@ bool AudioFileCache::Reader::readSamples (int numSamples,
+     jassert (numSamples < CachedFile::readAheadSamples);
+     const auto numDestChans = destBuffer.getNumChannels();
+ 
+-    static constexpr int maxNumChannels = 32;
++    // MODIFIED BY GO.DOT, 2026-11-29 (patch 0002): 64 where this said 32. A file's
++    // channels from the thirty-third were cleared in the destination with nothing
++    // said, so a fifth-order Ambisonic file (36 channels) played its first 32.
++    // An array of pointers, on the stack: 512 bytes.
++    static constexpr int maxNumChannels = 64;
+     float* chans[maxNumChannels] = {};
+     int highestUsedSourceChan = 0;
+ 
 diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.h b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.h
 index 1bae03c2a4c..36033e6d4dc 100644
 --- a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.h
