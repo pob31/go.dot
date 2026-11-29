@@ -1606,9 +1606,10 @@ namespace wfg::video
                     if (layer->source == region::Source::fill)
                     {
                         fillProgram->use();
-                        colour->set (static_cast<GLfloat> ((layer->paint >> 16) & 0xffu) / 255.0f,
-                                     static_cast<GLfloat> ((layer->paint >> 8) & 0xffu) / 255.0f,
-                                     static_cast<GLfloat> (layer->paint & 0xffu) / 255.0f,
+                        const auto paint = paintAt (*layer, sample);
+                        colour->set (static_cast<GLfloat> ((paint >> 16) & 0xffu) / 255.0f,
+                                     static_cast<GLfloat> ((paint >> 8) & 0xffu) / 255.0f,
+                                     static_cast<GLfloat> (paint & 0xffu) / 255.0f,
                                      static_cast<GLfloat> (a));
                         drawQuad (placementOf (*layer, sample, canvasWidth, canvasHeight, canvasWidth, canvasHeight),
                                   1.0, 0.0);
@@ -1655,9 +1656,10 @@ namespace wfg::video
                         }
 
                         maskProgram->use();
-                        maskUniforms["colour"]->set (static_cast<GLfloat> ((layer->paint >> 16) & 0xffu) / 255.0f,
-                                                     static_cast<GLfloat> ((layer->paint >> 8) & 0xffu) / 255.0f,
-                                                     static_cast<GLfloat> (layer->paint & 0xffu) / 255.0f,
+                        const auto paint = paintAt (*layer, sample);
+                        maskUniforms["colour"]->set (static_cast<GLfloat> ((paint >> 16) & 0xffu) / 255.0f,
+                                                     static_cast<GLfloat> ((paint >> 8) & 0xffu) / 255.0f,
+                                                     static_cast<GLfloat> (paint & 0xffu) / 255.0f,
                                                      static_cast<GLfloat> (a));
                         maskUniforms["canvas"]->set (static_cast<GLfloat> (canvasWidth), static_cast<GLfloat> (canvasHeight));
                         maskUniforms["feather"]->set (layer->shape.feather);

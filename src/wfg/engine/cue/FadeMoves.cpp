@@ -100,7 +100,8 @@ namespace wfg::cue
     {
         return row == "opacity" || row == "scale" || row == "offsetX" || row == "offsetY"
             || row == "rotation" || row == "rate" || row == "blur"
-            || row == "contrast" || row == "saturation" || row == "gamma" || row == "hue";
+            || row == "contrast" || row == "saturation" || row == "gamma" || row == "hue"
+            || row == "paintRed" || row == "paintGreen" || row == "paintBlue";
     }
 
     void videoRowRange (const std::string& row, double& lowest, double& highest)
@@ -113,6 +114,7 @@ namespace wfg::cue
         else if (row == "contrast" || row == "saturation") { lowest = 0.0;     highest = 400.0; }
         else if (row == "gamma")                           { lowest = 0.1;     highest = 10.0; }
         else if (row == "hue")                             { lowest = -180.0;  highest = 180.0; }
+        else if (row == "paintRed" || row == "paintGreen" || row == "paintBlue") { lowest = 0.0; highest = 255.0; }
         else                                               { lowest = 0.0;     highest = 500.0; }
     }
 

@@ -194,9 +194,16 @@ namespace wfg::client::model
         if (fadeAimKind (snapshot, fadeId) == "video")
         {
             std::size_t place = 0, grade = 0;
+            auto paint = false;
 
+            //  A colour is one thing however many of its channels the fade names (§155).
             for (const auto& [row, value] : listed ("video"))
-                ++(isGradeRow (row) ? grade : place);
+                if (isPaintRow (row))
+                    paint = true;
+                else
+                    ++(isGradeRow (row) ? grade : place);
+
+            grade += paint ? 1u : 0u;
 
             add ("picture", place);
             add ("grade", grade);

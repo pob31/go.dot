@@ -5924,6 +5924,52 @@ TEST_CASE ("picture panel: a fade's Grading section shows the grade's four numbe
     MESSAGE ("wrote " << file.getFullPathName().toStdString());
 }
 
+TEST_CASE ("picture panel: a fade's Grading on a fill is its colour, one tick for the three channels (§155)")
+{
+    std::vector<std::pair<std::string, std::string>> sent;
+
+    ui::PicturePanelComponent::Actions actions;
+    actions.set = [&sent] (const std::string& address, const std::string& text) { sent.emplace_back (address, text); };
+
+    ui::PicturePanelComponent panel (model::Theme {}, actions);
+    panel.setSize (960, 230);
+
+    auto reading = keyedPicture ("none");
+    reading.subject = { model::Subject::Kind::grade, "FADE0001" };
+    reading.cueKind = "fade";
+    reading.picture.source = "fill";
+    reading.picture.paint = "#336699";
+    reading.picture.fadeId = "FADE0001";
+    reading.picture.fadeSection = "grading";
+    panel.show (reading, nullptr);
+
+    //  No grade's numbers on a fill: its colour, which stays.
+    CHECK_FALSE (childSaying<juce::Label> (panel, "contrast")->isVisible());
+    auto* stays = childSaying<juce::ToggleButton> (panel, "stays");
+    REQUIRE (stays != nullptr);
+    CHECK (stays->isVisible());
+
+    //  Ticked, the colour is moved to where it stands: three pairs through the door.
+    stays->setToggleState (true, juce::dontSendNotification);
+    stays->onClick();
+    REQUIRE (sent.size() == 3u);
+    CHECK (sent[0] == std::pair<std::string, std::string> { "/godot/cue/FADE0001/moves/video/paintRed", "51" });
+    CHECK (sent[1] == std::pair<std::string, std::string> { "/godot/cue/FADE0001/moves/video/paintGreen", "102" });
+    CHECK (sent[2] == std::pair<std::string, std::string> { "/godot/cue/FADE0001/moves/video/paintBlue", "153" });
+
+    //  Moved, then cleared: its three pairs go.
+    reading.picture.fadeMoves = { { "paintRed", 51.0 }, { "paintGreen", 102.0 }, { "paintBlue", 153.0 } };
+    panel.show (reading, nullptr);
+    auto* moves = childSaying<juce::ToggleButton> (panel, "moves");
+    REQUIRE (moves != nullptr);
+    sent.clear();
+    moves->setToggleState (false, juce::dontSendNotification);
+    moves->onClick();
+    REQUIRE (sent.size() == 3u);
+    CHECK (sent[2].first == "/godot/cue/FADE0001/moves/video/paintBlue");
+    CHECK (sent[2].second.empty());
+}
+
 namespace
 {
     /*  THE SLIDER ON THE SAME LINE AS ITS WORDS, the way an eye finds it. */

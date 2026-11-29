@@ -429,8 +429,10 @@ namespace wfg::client::model
                 if (aim != "video")
                     return false;
 
+                /*  And a fill's or a mask's colour, which it moves as a grade
+                    is moved. */
                 const auto source = text (snapshot, "/godot/cue/" + text (snapshot, "/godot/cue/" + cue + "/target") + "/source");
-                return source == "picture" || source == "movie" || source == "capture";
+                return source == "picture" || source == "movie" || source == "capture" || source == "fill" || source == "mask";
             }
 
             case Subject::Kind::patch:     return cueKind == "process";

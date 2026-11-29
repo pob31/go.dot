@@ -1817,6 +1817,61 @@ TEST_CASE ("video: a fade moves a picture's grade - its contrast, saturation, ga
     CHECK (rig.sink.geometry[id][video::Property::contrast].back().value == doctest::Approx (80.0));
 }
 
+TEST_CASE ("video: a fade moves a fill's colour, each channel from where it stands, and Doh! puts it back (§155)")
+{
+    VideoRig rig;
+
+    REQUIRE (rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/VD000002/source"),
+                                              osc::Value::string ("fill") }).applied == 1);
+    REQUIRE (rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/VD000002/paint"),
+                                              osc::Value::string ("#FF0000") }).applied == 1);
+    REQUIRE (rig.submitAndTick ("cue.create", { osc::Value::string ("VD000001"), osc::Value::int32 (1),
+                                                osc::Value::string ("fade"), osc::Value::string ("To blue"),
+                                                osc::Value::string ("VD000050"),
+                                                osc::Value::string ("target"), osc::Value::string ("VD000002"),
+                                                osc::Value::string ("duration"), osc::Value::string ("1"),
+                                                osc::Value::string ("video"),
+                                                osc::Value::string ("paintBlue:255 paintGreen:0 paintRed:0") }).applied >= 1);
+
+    REQUIRE (rig.submitAndTick ("list.focus", { osc::Value::string ("VD000001") }).applied >= 1);
+    rig.submitAndTick ("go");
+    rig.ticks (60);
+
+    const auto id = rig.runOf ("VD000002")->id;
+    REQUIRE (rig.sink.shown.size() == 1);
+    CHECK (rig.sink.shown.front().paint == 0xFF0000u);
+    CHECK (rig.sink.geometry[id][video::Property::paintRed].empty());
+
+    rig.submitAndTick ("go");
+    REQUIRE (rig.runOf ("VD000050") != nullptr);
+    rig.ticks (70);
+
+    //  Red down from 255, blue up from nought, green left at nought; the fade's run ended where it arrived.
+    const auto& red = rig.sink.geometry[id][video::Property::paintRed];
+    const auto& blue = rig.sink.geometry[id][video::Property::paintBlue];
+    REQUIRE (red.size() > 40);
+    CHECK (red.front().value == doctest::Approx (255.0).epsilon (0.05));
+    CHECK (red.back().value == doctest::Approx (0.0));
+    CHECK (blue.front().value < 15.0);
+    CHECK (blue.back().value == doctest::Approx (255.0));
+    CHECK (rig.runOf ("VD000050")->isFinished());
+
+    //  Doh! takes it back to red over the panic fade; the fill stays up.
+    rig.submitAndTick ("go.doh");
+    rig.ticks (70);
+
+    CHECK (red.back().value == doctest::Approx (255.0));
+    CHECK (blue.back().value == doctest::Approx (0.0));
+    CHECK_FALSE (rig.runs.find (id)->isFinished());
+
+    //  An edit of the paint after the fade steps every channel from where it is.
+    REQUIRE (rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/VD000002/paint"),
+                                              osc::Value::string ("#00FF00") }).applied == 1);
+    rig.ticks (2);
+    CHECK (red.back().value == doctest::Approx (0.0));
+    CHECK (rig.sink.geometry[id][video::Property::paintGreen].back().value == doctest::Approx (255.0));
+}
+
 TEST_CASE ("video: Doh! puts back a grade a GO's fade moved (§155, AWL)")
 {
     VideoRig rig;

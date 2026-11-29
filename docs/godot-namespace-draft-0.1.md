@@ -37577,7 +37577,8 @@ Mine *(proposed)*, the author's to overrule:
   fade on a picture has no mixer: Geometry holds how solid it is.
 - **BLV** **A gamma moves straight in its logarithm**, so a fade spends as long darkening as brightening (PA's rule);
   contrast, saturation and hue straight in their numbers.
-- **BLW** **The grade on a fill, a mask, a text or a blur cue is not offered**: those sources have no grade. The door
+- **BLW** **The grade on a fill, a mask, a text or a blur cue is not offered**: those sources have no grade (a fill's
+  and a mask's Grading section is their colour, §155.4). The door
   takes the pair on any video cue, as it takes a blur on one that is not a blur cue, and the picture side passes it
   over.
 
@@ -37599,7 +37600,30 @@ puts back a scale (AWL).
   foot's titles (Sends, Geometry, Grading, Plug-ins), `PanelDoor::section`, a picked fade's first section, the
   mixer slimmed (`FadeMixerComponent`'s move rows gone).
 
+### 155.4 A fill's colour faded (2026-11-29, the same day)
+
+Asked while the round was built: *"On a blur image cue can the blur parameters be faded? On a colour fill cue can the
+colour be faded too?"* The blur's amount already was (§61, AKN), its opacity too; its outline, feather and inside-out
+are the cue's. The colour was not: `paint` is a `#RRGGBB` text and a fade moves numbers. Then *"Yes, add the fill colour
+fade."*
+
+Mine *(proposed)*:
+
+- **BLX** **A fill's or a mask's colour moves as its three channels**, `paintRed`, `paintGreen` and `paintBlue`
+  pairs in `fade/video`, each 0..255 and straight from where it stands - in the number-list shape every other pair
+  has, so the door, Doh! and the edit after a fade are the grade's. Straight in the display's numbers, as `paint` is
+  written: a fade from red to blue passes a darker purple, as a lighting desk's RGB fade does.
+- **BLY** **One colour, one tick**: the Grading section of a fade on a fill or a mask is the colour's swatch, a tick
+  for its three channels together and the colour in words; a colour picked writes the three. It counts as one thing
+  on the button.
+- **BLZ** **A text's letters and a matte key's shape keep the written colour**: the words are drawn once and kept
+  (`TextLook`), so their colour moving would draw them anew every frame.
+
+Built: `video::Property::paintRed`, `paintGreen`, `paintBlue` (`propertyCount` 15, region version 27),
+`video::paintAt`, `isPaintChannel`/`paintChannel`/`setPaintChannel`; the CPU compositor's fill and mask, the native
+painter's and the GL child's; `isPaintRow`, `readFadePicture` drawing the colour where the fade takes it, `tickPaint`.
+
 Owed: the author's try - a fade on a still, Grading, saturation to nought and a turn of the hue, GO, Doh!; a fade on a
-sound walking its sections. The words owed to him: "Level" on a DCA's or a group's fade, each button's tooltip, the
+fill from one colour to another; a fade on a sound walking its sections. The words owed to him: "Level" on a DCA's or a group's fade, each button's tooltip, the
 sentences "Where the fade takes the picture's grade. Its curves and key are the cue's." and "Its EQ, dynamics and
-plug-ins are sections of their own, picked above."
+plug-ins are sections of their own, picked above." and "The colour the fade takes it to. Its outline is the cue's."

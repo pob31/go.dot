@@ -22765,6 +22765,12 @@ TEST_CASE ("fade moves: the door sets a picture's pair and a send into an aux, a
     CHECK_FALSE (write (fade + "video/hue", "200")->applied);
     CHECK_FALSE (write (fade + "video/contrast", "500")->applied);
 
+    //  A colour's channels, nought to 255 each (§155).
+    REQUIRE (write (fade + "video/paintRed", "255")->applied);
+    CHECK_FALSE (write (fade + "video/paintBlue", "256")->applied);
+    CHECK_FALSE (write (fade + "video/paint", "1")->applied);
+    REQUIRE (write (fade + "video/paintRed", "")->applied);
+
     for (const auto* row : { "contrast", "gamma", "hue", "saturation" })
         REQUIRE (write (fade + "video/" + row, "")->applied);
 

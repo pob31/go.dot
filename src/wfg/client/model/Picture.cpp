@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <limits>
 
@@ -304,12 +306,22 @@ namespace wfg::client::model
             for (const auto* row : { "contrast", "saturation", "gamma", "hue" })
                 out.emplace_back (row);
 
+        //  A fill's or a mask's colour, as its three channels (§155).
+        if (painted())
+            for (const auto* row : { "paintRed", "paintGreen", "paintBlue" })
+                out.emplace_back (row);
+
         return out;
     }
 
     bool isGradeRow (const std::string& row)
     {
-        return row == "contrast" || row == "saturation" || row == "gamma" || row == "hue";
+        return row == "contrast" || row == "saturation" || row == "gamma" || row == "hue" || isPaintRow (row);
+    }
+
+    bool isPaintRow (const std::string& row)
+    {
+        return row == "paintRed" || row == "paintGreen" || row == "paintBlue";
     }
 
     std::vector<std::string> PictureReading::fadeSectionRows() const
@@ -365,6 +377,26 @@ namespace wfg::client::model
             else if (row == "saturation") out.saturation = value;
             else if (row == "gamma")     out.gamma = value;
             else if (row == "hue")       out.hue = value;
+        }
+
+        /*  THE COLOUR WHERE THE FADE TAKES IT: each channel it moves over
+            the cue's paint, the others the cue's (§155). */
+        if (out.painted())
+        {
+            const auto written = out.paint.size() == 7 && out.paint[0] == '#'
+                                   ? static_cast<std::uint32_t> (std::strtoul (out.paint.c_str() + 1, nullptr, 16)) : 0u;
+            const auto channel = [&out, written] (const char* row, int shift)
+            {
+                const auto moved = out.fadeMoves.find (row);
+                const auto value = moved != out.fadeMoves.end() ? std::clamp (std::lround (moved->second), 0L, 255L)
+                                                                : static_cast<long> ((written >> shift) & 0xffu);
+                return static_cast<std::uint32_t> (value) << shift;
+            };
+
+            const auto rgb = channel ("paintRed", 16) | channel ("paintGreen", 8) | channel ("paintBlue", 0);
+            char hex[8];
+            std::snprintf (hex, sizeof (hex), "#%06X", static_cast<unsigned> (rgb));
+            out.paint = hex;
         }
 
         return out;

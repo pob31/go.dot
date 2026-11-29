@@ -244,6 +244,11 @@ namespace wfg::client::model
         Grading section moves (namespace draft §155). */
     bool isGradeRow (const std::string& row);
 
+    /*  ONE OF A FILL'S OR A MASK'S COLOUR'S CHANNELS - paintRed, paintGreen,
+        paintBlue - which the Grading section moves together, as one colour,
+        and which `isGradeRow` counts among its rows (§155). */
+    bool isPaintRow (const std::string& row);
+
     /*  THE ROWS EACH HALF OF THE PANEL EDITS, by name: what leaves the
         inspector for it. */
     const std::vector<std::string>& pictureRows();

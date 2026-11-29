@@ -2213,6 +2213,38 @@ TEST_CASE ("video compositor: a picture's grade applied where it is sampled, and
     CHECK (video::colourAt (video::stackOf (layers, "C2"), 10, 1920.0, 1080.0, 0.0, 0.0, nullptr) == 0xFF0000u);
 }
 
+TEST_CASE ("video compositor: a fill's colour moves channel by channel on its own points, from its paint (§155)")
+{
+    Memory memory;
+    video::RegionSink sink { *memory.region };
+
+    video::LayerSpec fill;
+    fill.id = "RUN00001";
+    fill.canvas = "C1";
+    fill.order = 1;
+    fill.source = "fill";
+    fill.paint = 0xFF0000;
+    sink.show (fill);
+    sink.opacity ("RUN00001", { 0, 1.0 });
+    sink.move ("RUN00001", video::Property::paintRed, { 0, 255.0 });
+    sink.move ("RUN00001", video::Property::paintRed, { 1000, 0.0 });
+    sink.move ("RUN00001", video::Property::paintBlue, { 0, 0.0 });
+    sink.move ("RUN00001", video::Property::paintBlue, { 1000, 255.0 });
+
+    const auto layers = layersOf (*memory.region);
+    REQUIRE (layers.size() == 1);
+
+    CHECK (video::paintAt (layers[0], -10) == 0xFF0000u);
+    CHECK (video::paintAt (layers[0], 1000) == 0x0000FFu);
+    CHECK (video::colourAt (video::stackOf (layers, "C1"), 1000, 1920.0, 1080.0, 0.0, 0.0, nullptr) == 0x0000FFu);
+
+    //  Half way, half of each: the green the fade never named stays at nought.
+    const auto middle = video::paintAt (layers[0], 500);
+    CHECK (((middle >> 16) & 0xffu) == doctest::Approx (128.0).epsilon (0.02));
+    CHECK (((middle >> 8) & 0xffu) == 0u);
+    CHECK ((middle & 0xffu) == doctest::Approx (128.0).epsilon (0.02));
+}
+
 TEST_CASE ("video compositor: a grade's numbers move on their own points, from the written grade, the curves kept (§155)")
 {
     Memory memory;

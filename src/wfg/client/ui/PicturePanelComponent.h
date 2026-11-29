@@ -210,6 +210,10 @@ namespace wfg::client::ui
         juce::Label* fadeLabel (int at);
         void tickFade (int at, bool moves);
 
+        //  A fill's or a mask's colour on a fade (§155): one tick for its three channels.
+        juce::ToggleButton paintTick;
+        void tickPaint (bool moves);
+
         /** Where a row is written: the cue's own, or the fade's door for it. */
         std::string addressOf (const char* row) const;
         juce::TextButton wholeCanvas { "Whole canvas" }, aShape { "A shape" };

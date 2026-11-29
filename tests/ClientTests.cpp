@@ -17547,6 +17547,10 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
         { "/godot/cue/FAD3/video", "blur:100 scale:200" },
         { "/godot/cue/FAD4/kind", "fade" },        { "/godot/cue/FAD4/parent", "LIST" },
         { "/godot/cue/FAD5/kind", "fade" },        { "/godot/cue/FAD5/dca", "DCA1" },
+        { "/godot/cue/FIL1/kind", "video" },       { "/godot/cue/FIL1/source", "fill" },
+        { "/godot/cue/FIL1/paint", "#FF0000" },    { "/godot/cue/FIL1/parent", "LIST" },
+        { "/godot/cue/FAD6/kind", "fade" },        { "/godot/cue/FAD6/target", "FIL1" },
+        { "/godot/cue/FAD6/video", "paintBlue:255 paintRed:0 opacity:50" },
     });
 
     using Kind = model::Subject::Kind;
@@ -17623,6 +17627,18 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
     CHECK (model::fadeSectionCounts (snapshot, "FAD1") == std::map<std::string, int> { { "eq", 1 }, { "fade", 1 }, { "fx", 2 } });
     CHECK (model::fadeSectionCounts (snapshot, "FAD2") == std::map<std::string, int> { { "grade", 1 }, { "picture", 2 } });
     CHECK (model::fadeSectionCounts (snapshot, "MED1").empty());
+
+    /*  A FILL'S COLOUR IS ITS GRADING (§155): one thing, however many of its
+        channels the fade names, drawn where the fade takes it. */
+    CHECK (model::panelFits (snapshot, Kind::grade, "FAD6"));
+    CHECK (words (model::openersFor ("fade", "FAD6", "fill", "video")) == std::vector<std::string> { "picture", "grade", "curve" });
+    CHECK (model::fadeSectionCounts (snapshot, "FAD6") == std::map<std::string, int> { { "grade", 1 }, { "picture", 1 } });
+
+    std::string fillNotice;
+    auto fill = model::readFadePicture (snapshot, "FAD6", fillNotice);
+    CHECK (fill.paint == "#0000FF");
+    fill.fadeSection = "grading";
+    CHECK (fill.fadeSectionRows() == std::vector<std::string> { "paintRed", "paintGreen", "paintBlue" });
 
     /*  THE MIXER ON A PICTURE: no level, which a picture does not read - how
         solid it is and a movie's speed, through the door; a blur cue's blur. */

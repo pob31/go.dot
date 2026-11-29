@@ -97,6 +97,22 @@ namespace wfg::video
         return grade;
     }
 
+    /*  ITS COLOUR AT `sample`, as 0xRRGGBB: each channel where its points
+        say, the written paint's until they say (namespace draft §155) - a
+        fill's and a mask's; a text's letters and a matte key's shape keep the
+        written one. */
+    inline std::uint32_t paintAt (const region::LayerReading& layer, std::int64_t sample) noexcept
+    {
+        const auto channel = [&layer, sample] (Property property, int shift)
+        {
+            const auto written = static_cast<double> ((layer.paint >> shift) & 0xffu);
+            const auto value = std::clamp (valueOf (layer, property, sample, written), 0.0, 255.0);
+            return static_cast<std::uint32_t> (std::lround (value)) << shift;
+        };
+
+        return channel (Property::paintRed, 16) | channel (Property::paintGreen, 8) | channel (Property::paintBlue, 0);
+    }
+
     /*  How solid one layer is at `sample`: nothing once its removal has come,
         else what its opacity's points say, times what the DCAs above its cue
         leave of it (namespace draft 37.5, WE) - all of it until they say. */
@@ -212,9 +228,10 @@ namespace wfg::video
                 return false;
             }
 
-            r = static_cast<double> ((layer.paint >> 16) & 0xffu);
-            g = static_cast<double> ((layer.paint >> 8) & 0xffu);
-            b = static_cast<double> (layer.paint & 0xffu);
+            const auto paint = paintAt (layer, sample);
+            r = static_cast<double> ((paint >> 16) & 0xffu);
+            g = static_cast<double> ((paint >> 8) & 0xffu);
+            b = static_cast<double> (paint & 0xffu);
         }
         else if (layer.source == region::Source::picture)
         {

@@ -6185,6 +6185,9 @@ namespace wfg::cue
             job.rowSeen[static_cast<std::size_t> (video::Property::gamma)] = job.spec.grade.gamma;
             job.rowSeen[static_cast<std::size_t> (video::Property::hue)] = job.spec.grade.hue;
 
+            for (const auto property : { video::Property::paintRed, video::Property::paintGreen, video::Property::paintBlue })
+                job.rowSeen[static_cast<std::size_t> (property)] = video::paintChannel (job.spec.paint, property);
+
             const auto movieCue = job.movie ? job.cue : std::string {};
 
             std::erase_if (showing, [&runId] (const VideoJob& held) { return held.self == runId; });
@@ -13886,6 +13889,9 @@ namespace wfg::cue
             if (name == "saturation") return video::Property::saturation;
             if (name == "gamma")      return video::Property::gamma;
             if (name == "hue")        return video::Property::hue;
+            if (name == "paintRed")   return video::Property::paintRed;
+            if (name == "paintGreen") return video::Property::paintGreen;
+            if (name == "paintBlue")  return video::Property::paintBlue;
             return std::nullopt;
         }
 
@@ -13903,6 +13909,9 @@ namespace wfg::cue
                 case video::Property::saturation: return "saturation";
                 case video::Property::gamma:      return "gamma";
                 case video::Property::hue:        return "hue";
+                case video::Property::paintRed:   return "paintRed";
+                case video::Property::paintGreen: return "paintGreen";
+                case video::Property::paintBlue:  return "paintBlue";
                 case video::Property::time:
                 case video::Property::dca:
                     break;
@@ -13917,6 +13926,9 @@ namespace wfg::cue
             if (name == "offsetX") return "offset right";
             if (name == "offsetY") return "offset up";
             if (name == "rate")    return "speed";
+            if (name == "paintRed")   return "colour's red";
+            if (name == "paintGreen") return "colour's green";
+            if (name == "paintBlue")  return "colour's blue";
             return name;
         }
     }
@@ -22365,6 +22377,8 @@ namespace wfg::cue
                         : property == video::Property::saturation ? job.spec.grade.saturation
                         : property == video::Property::gamma      ? job.spec.grade.gamma
                         : property == video::Property::hue        ? job.spec.grade.hue
+                        : property == video::Property::paintRed || property == video::Property::paintGreen
+                              || property == video::Property::paintBlue ? video::paintChannel (job.spec.paint, property)
                         : property == video::Property::dca      ? 1.0
                                                                 : 0.0;
 
@@ -22517,6 +22531,8 @@ namespace wfg::cue
             else if (name == "saturation") job.to.push_back ({ video::Property::saturation, std::clamp (*value, 0.0, 400.0) });
             else if (name == "gamma")      job.to.push_back ({ video::Property::gamma, std::clamp (*value, 0.1, 10.0) });
             else if (name == "hue")        job.to.push_back ({ video::Property::hue, std::clamp (*value, -180.0, 180.0) });
+            else if (const auto channel = pictureProperty (name); channel.has_value() && video::isPaintChannel (*channel))
+                job.to.push_back ({ *channel, std::clamp (*value, 0.0, 255.0) });
         }
 
         /*  THE RUN IT MOVES is the target cue's live one, found when the fade
@@ -22857,6 +22873,9 @@ namespace wfg::cue
         look.grade.gamma = job.spec.grade.gamma;
         look.grade.hue = job.spec.grade.hue;
 
+        //  And the paint's channels, which a fade moves (§155).
+        look.paint = job.spec.paint;
+
         auto restate = ! sameLook (look, job.spec);
         job.spec = look;
         job.editWaiting = false;
@@ -22872,7 +22891,10 @@ namespace wfg::cue
             { video::Property::contrast, now.grade.contrast },
             { video::Property::saturation, now.grade.saturation },
             { video::Property::gamma, now.grade.gamma },
-            { video::Property::hue, now.grade.hue } };
+            { video::Property::hue, now.grade.hue },
+            { video::Property::paintRed, video::paintChannel (now.paint, video::Property::paintRed) },
+            { video::Property::paintGreen, video::paintChannel (now.paint, video::Property::paintGreen) },
+            { video::Property::paintBlue, video::paintChannel (now.paint, video::Property::paintBlue) } };
 
         for (const auto& [property, wanted] : moving)
         {
@@ -22903,6 +22925,7 @@ namespace wfg::cue
                 else if (property == video::Property::saturation) job.spec.grade.saturation = wanted;
                 else if (property == video::Property::gamma)      job.spec.grade.gamma = wanted;
                 else if (property == video::Property::hue)        job.spec.grade.hue = wanted;
+                else if (video::isPaintChannel (property))                video::setPaintChannel (job.spec.paint, property, wanted);
                 else                                            job.spec.rotation = wanted;
 
                 restate = true;

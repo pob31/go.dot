@@ -775,11 +775,12 @@ namespace wfg::video::render
 
             if (layer.source == region::Source::fill || layer.source == region::Source::mask)
             {
-                const auto colour = [&layer] (float* into4)
+                const auto paint = paintAt (layer, sample);
+                const auto colour = [paint] (float* into4)
                 {
-                    into4[0] = static_cast<float> ((layer.paint >> 16) & 0xffu) / 255.0f;
-                    into4[1] = static_cast<float> ((layer.paint >> 8) & 0xffu) / 255.0f;
-                    into4[2] = static_cast<float> (layer.paint & 0xffu) / 255.0f;
+                    into4[0] = static_cast<float> ((paint >> 16) & 0xffu) / 255.0f;
+                    into4[1] = static_cast<float> ((paint >> 8) & 0xffu) / 255.0f;
+                    into4[2] = static_cast<float> (paint & 0xffu) / 255.0f;
                     into4[3] = 1.0f;
                 };
 
@@ -1132,9 +1133,10 @@ namespace wfg::video::render
                     apply (UB_video_corners, quadOf (placementOf (*layer, sample, canvasWidth, canvasHeight, canvasWidth, canvasHeight),
                                                   1.0, 0.0, 1.0));
                     video_fill_t fill {};
-                    fill.colour[0] = static_cast<float> ((layer->paint >> 16) & 0xffu) / 255.0f;
-                    fill.colour[1] = static_cast<float> ((layer->paint >> 8) & 0xffu) / 255.0f;
-                    fill.colour[2] = static_cast<float> (layer->paint & 0xffu) / 255.0f;
+                    const auto paint = paintAt (*layer, sample);
+                    fill.colour[0] = static_cast<float> ((paint >> 16) & 0xffu) / 255.0f;
+                    fill.colour[1] = static_cast<float> ((paint >> 8) & 0xffu) / 255.0f;
+                    fill.colour[2] = static_cast<float> (paint & 0xffu) / 255.0f;
                     fill.colour[3] = static_cast<float> (a);
                     apply (UB_video_fill, fill);
                     sg_draw (0, 4, 1);
@@ -1232,9 +1234,10 @@ namespace wfg::video::render
                     apply (UB_video_corners, rectangle (-1.0, -1.0, 1.0, 1.0));
 
                     video_mask_t uniforms {};
-                    uniforms.colour[0] = static_cast<float> ((layer->paint >> 16) & 0xffu) / 255.0f;
-                    uniforms.colour[1] = static_cast<float> ((layer->paint >> 8) & 0xffu) / 255.0f;
-                    uniforms.colour[2] = static_cast<float> (layer->paint & 0xffu) / 255.0f;
+                    const auto paint = paintAt (*layer, sample);
+                    uniforms.colour[0] = static_cast<float> ((paint >> 16) & 0xffu) / 255.0f;
+                    uniforms.colour[1] = static_cast<float> ((paint >> 8) & 0xffu) / 255.0f;
+                    uniforms.colour[2] = static_cast<float> (paint & 0xffu) / 255.0f;
                     uniforms.colour[3] = static_cast<float> (a);
                     apply (UB_video_mask, uniforms);
                     apply (UB_video_cover, coverOf (layer->shape, placementOf (*layer, sample, canvasWidth, canvasHeight,

@@ -46,6 +46,7 @@
 #include <wfg/engine/video/Mask.h>
 #include <wfg/engine/video/TextLook.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -72,10 +73,40 @@ namespace wfg::video
         contrast = 8,   ///< % about mid-grey
         saturation = 9, ///< % of the colour kept
         gamma = 10,     ///< the gamma, 0.1..10
-        hue = 11        ///< degrees round the colour wheel
+        hue = 11,       ///< degrees round the colour wheel
+
+        /*  A FILL'S OR A MASK'S COLOUR, moved by a fade (namespace draft
+            §155): each channel 0..255, as `paint` is written. */
+        paintRed = 12,
+        paintGreen = 13,
+        paintBlue = 14
     };
 
-    constexpr int propertyCount = 12;
+    constexpr int propertyCount = 15;
+
+    /*  A COLOUR'S CHANNELS AS MOVING VALUES (namespace draft §155): which
+        property is one, and its 0..255 in 0xRRGGBB, read and written. */
+    constexpr bool isPaintChannel (Property property) noexcept
+    {
+        return property == Property::paintRed || property == Property::paintGreen || property == Property::paintBlue;
+    }
+
+    constexpr int paintShift (Property property) noexcept
+    {
+        return property == Property::paintRed ? 16 : property == Property::paintGreen ? 8 : 0;
+    }
+
+    constexpr double paintChannel (std::uint32_t paint, Property property) noexcept
+    {
+        return static_cast<double> ((paint >> paintShift (property)) & 0xffu);
+    }
+
+    inline void setPaintChannel (std::uint32_t& paint, Property property, double value) noexcept
+    {
+        const auto shift = paintShift (property);
+        const auto channel = static_cast<std::uint32_t> (std::lround (std::clamp (value, 0.0, 255.0)));
+        paint = (paint & ~(0xffu << shift)) | (channel << shift);
+    }
 
     /*  One layer: what a video run puts on a canvas. A VALUE, carrying no
         document reference, for `ArmRequest`'s reason - it is read on the other

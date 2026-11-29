@@ -22,6 +22,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
 
 namespace wfg::client::ui
 {
@@ -960,6 +963,10 @@ namespace wfg::client::ui
             addAndMakeVisible (tick);
         }
 
+        paintTick.setWantsKeyboardFocus (false);
+        paintTick.onClick = [this] { tickPaint (paintTick.getToggleState()); };
+        addAndMakeVisible (paintTick);
+
         fadeWords.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (fadeWords);
 
@@ -1056,8 +1063,36 @@ namespace wfg::client::ui
 
     void PicturePanelComponent::write (const char* row, const std::string& text)
     {
+        /*  A FADE'S COLOUR (namespace draft §155): the swatch's #RRGGBB as the
+            three channels the fade's door takes, each a pair. */
+        if (reading.onFade() && std::string (row) == "paint")
+        {
+            if (! writable ("paintRed") || text.size() != 7 || text[0] != '#')
+                return;
+
+            const auto rgb = static_cast<std::uint32_t> (std::strtoul (text.c_str() + 1, nullptr, 16));
+            actions.set (addressOf ("paintRed"), std::to_string ((rgb >> 16) & 0xffu));
+            actions.set (addressOf ("paintGreen"), std::to_string ((rgb >> 8) & 0xffu));
+            actions.set (addressOf ("paintBlue"), std::to_string (rgb & 0xffu));
+            return;
+        }
+
         if (writable (row))
             actions.set (addressOf (row), text);
+    }
+
+    void PicturePanelComponent::tickPaint (bool moves)
+    {
+        /*  TICKED, THE COLOUR IS MOVED TO WHERE IT STANDS; cleared, its three
+            channels go (§155, as PF's tick). */
+        if (! reading.onFade() || reading.locked || actions.set == nullptr)
+            return;
+
+        if (moves)
+            write ("paint", reading.paint.empty() ? std::string ("#000000") : reading.paint);
+        else
+            for (const auto* row : { "paintRed", "paintGreen", "paintBlue" })
+                actions.set (addressOf (row), {});
     }
 
     void PicturePanelComponent::hold (const char* row, double value)
@@ -1583,6 +1618,9 @@ namespace wfg::client::ui
         for (auto& tick : fadeTicks)
             tick.setVisible (false);
 
+        paintTick.setVisible (false);
+        paintLabel.setColour (juce::Label::textColourId, Look::colour (theme, "ink-dim"));
+
         for (int at = 0; at < fadeRowCount; ++at)
             fadeSlider (at)->removeColour (juce::Slider::textBoxTextColourId);
 
@@ -1617,12 +1655,32 @@ namespace wfg::client::ui
                 fadeLabel (at)->setVisible (true);
             }
 
-            fadeWords.setText (reading.fadeSection == "grading"
+            /*  A FILL'S OR A MASK'S COLOUR (§155): its swatch, a tick for the
+                three channels together, the colour in words beside it. */
+            if (std::find (movable.begin(), movable.end(), std::string ("paintRed")) != movable.end())
+            {
+                const auto moves = reading.fadeMoves.count ("paintRed") + reading.fadeMoves.count ("paintGreen")
+                                     + reading.fadeMoves.count ("paintBlue") > 0;
+                paintTick.setVisible (true);
+                paintTick.setEnabled (open);
+                paintTick.setButtonText (moves ? "moves" : "stays");
+                paintTick.setToggleState (moves, juce::dontSendNotification);
+                paintTick.setTooltip (moves ? "The fade moves the colour - clear to leave it alone"
+                                            : "The fade leaves the colour alone - tick, or pick one, to move it");
+                paintSwatch.setVisible (true);
+                paintSwatch.setEnabled (open);
+                paintLabel.setVisible (true);
+                paintLabel.setColour (juce::Label::textColourId, Look::colour (theme, moves ? "accent" : "ink-off"));
+            }
+
+            fadeWords.setText (reading.fadeSection == "grading" && reading.painted()
+                                 ? "The colour the fade takes it to. Its outline is the cue's."
+                                 : reading.fadeSection == "grading"
                                  ? "Where the fade takes the picture's grade. Its curves and key are the cue's."
                                  : reading.blurred()
                                  ? "Where the fade takes this blur. Its outline is the cue's."
                                  : "Where the fade takes the picture: drag the frame, or the numbers. "
-                                   "Its grade is under Grading; its key and words are the cue's.",
+                                   "Its grade or colour is under Grading; its key and words are the cue's.",
                                juce::dontSendNotification);
             fadeWords.setVisible (true);
         }
@@ -1722,6 +1780,14 @@ namespace wfg::client::ui
                 fadeTicks[at].setBounds (line.removeFromLeft (76));
                 fadeLabel (at)->setBounds (line.removeFromLeft (64));
                 fadeSlider (at)->setBounds (line);
+            }
+
+            if (paintTick.isVisible())
+            {
+                auto line = column.removeFromTop (row);
+                paintTick.setBounds (line.removeFromLeft (76));
+                paintSwatch.setBounds (line.removeFromLeft (64).reduced (2, 2));
+                paintLabel.setBounds (line);
             }
 
             return;

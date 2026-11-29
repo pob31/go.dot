@@ -1750,6 +1750,8 @@ namespace wfg::client::model
 
                 if (source == "picture" || source == "movie" || source == "capture")
                     offer ("Grading, the contrast, saturation, gamma and hue the fade moves", "grade");
+                else if (source == "fill" || source == "mask")
+                    offer ("Grading, the colour the fade takes it to", "grade");
             }
             else
             {
