@@ -648,6 +648,14 @@ namespace wfg::cue
         std::map<std::string, std::vector<doc::LanePoint>> sendLanes;
         std::map<std::string, double> sendLaneDb;
 
+        /*  AND ITS EQ'S AND DYNAMICS' LANES (namespace draft 153), by row -
+            `eqB1Gain` - each the value itself over the file, and what they ask
+            for this tick: the row's value while a curve is drawn, newer than a
+            fade's moved value and the lock's ride (`movedWithLanes`). A row
+            with no lane has no entry; a media run's only. */
+        std::map<std::string, std::vector<doc::LanePoint>> paramLanes;
+        std::map<std::string, double> paramLaneValue;
+
         /*  WHERE THE LANE IS READ BEFORE THE VOICE IS: the second of the file
             the voice will start at - the start offset, the second somebody
             jumped to, or the in-point of the slice it enters - recorded at the

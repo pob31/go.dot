@@ -165,6 +165,7 @@ add_library(wfg_engine STATIC
     wfg/engine/cue/TakeCommands.h
     wfg/engine/cue/TakeCommands.cpp
     wfg/engine/cue/LaneTable.h
+    wfg/engine/cue/ParamLanes.h
     wfg/engine/cue/LaneRecording.h
     wfg/engine/cue/LaneRecording.cpp
     wfg/engine/cue/LaneCommands.h

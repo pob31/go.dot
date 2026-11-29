@@ -83,6 +83,11 @@ namespace wfg::doc
         range `send,pan` declares (-1..1), read from that row too. */
     LevelLane readPanLane (std::string_view text);
 
+    /*  AN EQ'S OR DYNAMICS' LANE (namespace draft 153): the same pairs and
+        rules, the values the parameter ITSELF, held to the range its own row
+        declares - `eqB1Freq`'s 20..20000 Hz - read from that row. */
+    LevelLane readParamLane (std::string_view row, std::string_view text);
+
     /*  The offset the lane asks for at a second of the file: straight in dB
         between two points, the first point's level before it, the last one's
         after it, and nought for an empty lane. `points` is a lane as

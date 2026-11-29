@@ -461,7 +461,10 @@ namespace wfg::doc
 
     std::string carryLaneText (std::string_view text, const std::vector<TimeRun>& runs)
     {
-        const auto lane = readLevelLane (text);
+        /*  THE PAIRS, whatever their values are (namespace draft 153): a lane
+            of hertz or of milliseconds is carried as a level's is - its
+            seconds move, its values stay - and its own judge is the door's. */
+        const auto lane = readLane (text, std::nullopt);
 
         if (! lane.problem.empty())
             return std::string (text);

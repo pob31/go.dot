@@ -15,6 +15,8 @@
 */
 
 #include <wfg/engine/cue/LiveRows.h>
+
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/TextFields.h>
 
 #include <wfg/engine/command/Command.h>
@@ -55,6 +57,12 @@ namespace wfg::cue
 
             if (address == laneRide)
                 return LiveAddress { "surfaces", {}, "laneRide" };
+
+            /*  AND A KNOB'S RIDE ON THE FLIPPED CUE'S EQ OR DYNAMICS (namespace
+                draft 153): `/godot/surface/<row>Ride`, named whole as the level's. */
+            if (constexpr std::string_view surface = "/godot/surface/"; address.substr (0, surface.size()) == surface)
+                if (const auto rest = address.substr (surface.size()); ! paramOfRideRow (rest).empty())
+                    return LiveAddress { "surfaces", {}, std::string (rest) };
 
             if (address.substr (0, godot.size()) != godot)
                 return std::nullopt;
@@ -157,7 +165,8 @@ namespace wfg::cue
                 if (! decibels.has_value())
                     return Outcome::rejected (reason::typeMismatch);
 
-                const auto key = live->owner != "bus"      ? std::string (levelLaneKey)
+                const auto key = live->owner != "bus"      ? (live->row == "laneRide" ? std::string (levelLaneKey)
+                                                                                      : paramOfRideRow (live->row))
                                : live->row == "panRide"    ? panLaneKeyOf (live->id)
                                                            : live->id;
 

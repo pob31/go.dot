@@ -22,6 +22,7 @@
 #include <wfg/engine/cue/PictureSpec.h>
 
 #include <wfg/engine/cue/LaneCommands.h>
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/TakeCommands.h>
 #include <wfg/engine/cue/FxRows.h>
 
@@ -247,6 +248,68 @@ namespace wfg::cue
 
             for (const auto& [bus, points] : lanes)
                 out[bus] = doc::laneLevelDb (points, seconds);
+
+            return out;
+        }
+
+        /*  A MEDIA CUE'S EQ AND DYNAMICS LANES (namespace draft 153), by row,
+            judged by the door's judge. A row with no curve has no entry. */
+        std::map<std::string, std::vector<doc::LanePoint>> paramLanesOf (const juce::ValueTree& cue)
+        {
+            std::map<std::string, std::vector<doc::LanePoint>> out;
+
+            if (! cue.hasType ("Media"))
+                return out;
+
+            for (const auto& lane : paramLanes)
+            {
+                const auto text = cue[juce::Identifier (paramLaneRow (lane.row))].toString().toStdString();
+
+                if (text.empty())
+                    continue;
+
+                if (auto points = doc::readParamLane (lane.row, text).points; ! points.empty())
+                    out[std::string (lane.row)] = std::move (points);
+            }
+
+            return out;
+        }
+
+        /*  A ROW'S RANGE, the parameter table's, and the least move of it worth
+            the voice's while: a thousandth of the range, a frequency's a
+            five-hundredth of itself (an octave's scale, as an ear hears it). */
+        std::pair<double, double> paramRangeOf (std::string_view row)
+        {
+            const auto* attribute = doc::Schema::instance().attribute ("Media", row);
+
+            if (attribute == nullptr || attribute->row == nullptr)
+                return { 0.0, 1.0 };
+
+            return { attribute->row->hasMin ? attribute->row->minimum : 0.0,
+                     attribute->row->hasMax ? attribute->row->maximum : 1.0 };
+        }
+
+        double paramLaneWorth (std::string_view row, double value)
+        {
+            const auto* lane = paramLaneOf (row);
+
+            if (lane != nullptr && lane->frequency)
+                return std::max (0.01, std::abs (value) * 0.002);
+
+            const auto [low, high] = paramRangeOf (row);
+            return std::max (1.0e-6, (high - low) * 0.001);
+        }
+
+        /*  THE RUN'S MOVED VALUES WITH ITS LANES OVER THEM (153): `eqOf` and
+            `dynOf` read a fade's `eq/<row>` and `dyn/<row>`, and a lane is the
+            parameter itself, so where it is drawn it is what plays. */
+        std::map<std::string, double> movedWithLanes (const Run& run)
+        {
+            auto out = run.moved;
+
+            for (const auto& [row, value] : run.paramLaneValue)
+                if (const auto* lane = paramLaneOf (row))
+                    out[std::string (lane->family) + "/" + row] = value;
 
             return out;
         }
@@ -5200,6 +5263,21 @@ namespace wfg::cue
             silent rather than gliding down from where the send is written. */
         run.sendLanes = live ? std::map<std::string, std::vector<doc::LanePoint>> {} : sendLanesOf (cue);
         run.sendLaneDb = sendLaneOffsets (run.sendLanes, run.laneStart);
+
+        /*  AND ITS EQ'S AND DYNAMICS' LANES (namespace draft 153), read at the
+            same second: the arm's settings reach the voice while it is silent,
+            so a band drawn from a cut starts cut. */
+        run.paramLanes = live ? std::map<std::string, std::vector<doc::LanePoint>> {} : paramLanesOf (cue);
+        run.paramLaneValue = sendLaneOffsets (run.paramLanes, run.laneStart);
+
+        if (! run.paramLaneValue.empty())
+        {
+            const auto withLanes = movedWithLanes (run);
+            request.eq = eqOf (cue, &withLanes);
+            run.eq = request.eq;
+            request.dyn = dynOf (cue, &withLanes);
+            run.dyn = request.dyn;
+        }
 
         if (! run.sendLaneDb.empty())
         {
@@ -24773,11 +24851,47 @@ namespace wfg::cue
                 {
                     run->lane = doc::readLevelLane (textOf (cue, "levelLane")).points;
                     run->sendLanes = sendLanesOf (cue);
+                    run->paramLanes = paramLanesOf (cue);
                 }
             }
 
             run->laneDb = run->lane.empty() ? 0.0
                                             : doc::laneLevelDb (run->lane, lanePositionAt (*run, at, rate));
+
+            /*  ITS EQ'S AND DYNAMICS' LANES, ONE TICK AHEAD as the level's
+                (153): `applyEq` hands the voice a new setting on the tick, and a
+                change only when one is worth hearing. A row a hand holds in a
+                pass keeps the hand's value, set by `recordLane` after this. */
+            if (! run->paramLanes.empty() || ! run->paramLaneValue.empty())
+            {
+                const auto second = lanePositionAt (*run, at, rate);
+                const auto holding = lanes != nullptr && lanes->recording && run->id == lanes->run;
+                std::map<std::string, double> values;
+
+                for (const auto& [row, points] : run->paramLanes)
+                    values[row] = doc::laneLevelDb (points, second);
+
+                if (holding)
+                    for (const auto& row : heldParams)
+                        if (const auto hand = run->paramLaneValue.find (row); hand != run->paramLaneValue.end())
+                            values[row] = hand->second;
+
+                auto changed = values.size() != run->paramLaneValue.size();
+
+                for (const auto& [row, value] : values)
+                {
+                    const auto was = run->paramLaneValue.find (row);
+
+                    if (was == run->paramLaneValue.end() || std::abs (was->second - value) > paramLaneWorth (row, value))
+                        changed = true;
+                }
+
+                if (changed)
+                {
+                    run->paramLaneValue = std::move (values);
+                    ++paramLaneRevision;
+                }
+            }
 
             /*  ITS SENDS' LANES, ONE COEFFICIENT SLEW AHEAD (namespace draft
                 §28, PZ). A send reaches the voice as a matrix coefficient,
@@ -25651,6 +25765,7 @@ namespace wfg::cue
         lanes->free();
         laneBooks.clear();
         heldBuses.clear();
+        heldParams.clear();
     }
 
     void Runner::recordLane (Engine& engine)
@@ -25668,6 +25783,7 @@ namespace wfg::cue
         {
             laneBooks.clear();
             heldBuses.clear();
+            heldParams.clear();
             engine.submit (origin::engine, "lane.free", {});
             return;
         }
@@ -25676,6 +25792,7 @@ namespace wfg::cue
         {
             laneBooks.clear();
             heldBuses.clear();
+            heldParams.clear();
             return;
         }
 
@@ -25756,6 +25873,35 @@ namespace wfg::cue
                 read[key] = std::move (book);
             }
 
+            /*  AND THE EQ'S AND DYNAMICS' (namespace draft 153), a book a row:
+                its value as written, its range, and its curve - or, with none
+                drawn, that value held from the file's start, so a ride is
+                spliced against what plays. Armed by their family's REC. */
+            if (cue.isValid() && cue.hasType ("Media"))
+            {
+                static const Reader schema;
+
+                for (const auto& lane : paramLanes)
+                {
+                    const auto row = std::string (lane.row);
+                    auto book = std::move (laneBooks[row]);
+                    const auto [low, high] = paramRangeOf (lane.row);
+
+                    book.param = true;
+                    book.sends = true;
+                    book.sendId.clear();
+                    book.low = low;
+                    book.high = high;
+                    book.frequency = lane.frequency;
+                    book.written = schema.number (cue, "sound", row.c_str());
+
+                    const auto laneRow = paramLaneRow (lane.row);
+                    auto points = doc::readParamLane (lane.row, textOf (cue, laneRow.c_str())).points;
+                    book.lane = points.empty() ? std::vector<doc::LanePoint> { { 0.0, book.written } } : std::move (points);
+                    read[row] = std::move (book);
+                }
+            }
+
             laneBooks = std::move (read);
         }
 
@@ -25764,12 +25910,15 @@ namespace wfg::cue
         /*  Within the lane's own range: a level's decibels, a lean's sides (152). */
         const auto held = [] (const LaneBook& book, double value)
         {
-            return book.pan ? std::clamp (value, -1.0, 1.0) : std::clamp (value, silenceDb, 12.0);
+            return book.param ? std::clamp (value, book.low, book.high)
+                 : book.pan   ? std::clamp (value, -1.0, 1.0)
+                              : std::clamp (value, silenceDb, 12.0);
         };
 
+        //  A parameter's lane is the value itself (153), every other an offset on its written number.
         const auto heardAt = [held] (const LaneBook& book, double seconds)
         {
-            return held (book, book.written + doc::laneLevelDb (book.lane, seconds));
+            return held (book, (book.param ? 0.0 : book.written) + doc::laneLevelDb (book.lane, seconds));
         };
 
         /*  WHAT A LANE SOUNDS AT IN A RUN OF THE CUE: the number as written and
@@ -25782,6 +25931,12 @@ namespace wfg::cue
 
             if (! book.sends)
                 return silenceDb;
+
+            if (book.param)
+            {
+                const auto value = playing.paramLaneValue.find (key);
+                return held (book, value != playing.paramLaneValue.end() ? value->second : book.written);
+            }
 
             const auto offset = playing.sendLaneDb.find (key);
             return held (book, book.written + (offset != playing.sendLaneDb.end() ? offset->second : 0.0));
@@ -25798,6 +25953,7 @@ namespace wfg::cue
         if (! lanes->recording)
         {
             heldBuses.clear();
+            heldParams.clear();
             rideWritten.clear();
 
             const auto* playing = liveUntakenRunOf (lanes->cue());
@@ -25849,6 +26005,7 @@ namespace wfg::cue
         {
             rideWritten = lanes->run;
             heldBuses.clear();
+            heldParams.clear();
 
             const auto forget = [this]
             {
@@ -25909,6 +26066,11 @@ namespace wfg::cue
                         order.push_back (panLaneKeyOf (key));
                 }
 
+                //  Then the EQ's and the dynamics', in the menus' order (153).
+                for (const auto& lane : paramLanes)
+                    if (laneBooks.count (std::string (lane.row)) != 0)
+                        order.push_back (std::string (lane.row));
+
                 for (const auto& key : order)
                 {
                     const auto found = laneBooks.find (key);
@@ -25920,13 +26082,45 @@ namespace wfg::cue
 
                     /*  A lean thinned to a quarter of a detent, a level to a
                         tenth of a decibel (DL). */
-                    const auto text = laneText (spliceRide (book.lane, book.ride, 0.05, book.pan ? 0.005 : 0.1));
+                    auto text = laneText (spliceRide (book.lane, book.ride, 0.05, book.pan ? 0.005 : 0.1));
+
+                    /*  A PARAMETER'S (153): thinned to a two-thousandth of its range,
+                        a frequency on an octave's scale - a quarter of a percent -
+                        so a sweep keeps as many points low as high. */
+                    if (book.param)
+                    {
+                        const auto toScale = [&book] (double value)
+                        {
+                            return book.frequency ? std::log2 (std::max (value, 1.0e-3)) : value;
+                        };
+
+                        auto lane = book.lane;
+                        auto ride = book.ride;
+
+                        for (auto& point : lane)
+                            point.levelDb = toScale (point.levelDb);
+
+                        for (auto& segment : ride)
+                            for (auto& point : segment)
+                                point.levelDb = toScale (point.levelDb);
+
+                        auto spliced = spliceRide (lane, ride, 0.05,
+                                                   book.frequency ? 0.0036 : (book.high - book.low) * 0.0005);
+
+                        for (auto& point : spliced)
+                            point.levelDb = std::clamp (book.frequency ? std::exp2 (point.levelDb) : point.levelDb,
+                                                        book.low, book.high);
+
+                        text = laneText (spliced);
+                    }
 
                     /*  JUDGED BEFORE IT IS SENT: a lane the door would refuse is a
                         ride lost with nothing to show for it, and the refusal is
                         worth a record of its own rather than a surprise - the
                         pass ends `dropped`, nothing written, every lane or none. */
-                    const auto written = book.pan ? doc::readPanLane (text) : doc::readLevelLane (text);
+                    const auto written = book.param ? doc::readParamLane (key, text)
+                                       : book.pan   ? doc::readPanLane (text)
+                                                    : doc::readLevelLane (text);
 
                     if (! written.problem.empty())
                     {
@@ -26019,9 +26213,10 @@ namespace wfg::cue
 
             /*  A pan lane's ride is the knob's (152, BKX), armed by its mix's
                 REC (BKT); a knob's first turn touches it (BKY). */
-            const auto address = isLevel ? std::string ("/godot/surface/laneRide")
-                               : book.pan ? "/godot/bus/" + mixOfPanLane (key) + "/panRide"
-                                          : "/godot/bus/" + key + "/laneRide";
+            const auto address = isLevel    ? std::string ("/godot/surface/laneRide")
+                               : book.param ? paramRideAddress (key)
+                               : book.pan   ? "/godot/bus/" + mixOfPanLane (key) + "/panRide"
+                                            : "/godot/bus/" + key + "/laneRide";
             const auto armed = lanes->records (key);
             const auto hand = touches != nullptr && ! touches->holdersOf (address).empty();
 
@@ -26048,6 +26243,16 @@ namespace wfg::cue
                     continue;
                 }
 
+                //  A parameter follows its curve where the voice is, or plays as written (153).
+                if (book.param)
+                {
+                    heldParams.erase (key);
+
+                    const auto value = run->paramLaneValue.find (key);
+                    ride.rideDb = held (book, value != run->paramLaneValue.end() ? value->second : book.written);
+                    continue;
+                }
+
                 heldBuses.erase (key);
 
                 const auto offset = run->sendLaneDb.find (key);
@@ -26057,12 +26262,26 @@ namespace wfg::cue
                 continue;
             }
 
-            const auto offset = held (book, ride.handDb - book.written);
-            ride.rideDb = ride.handDb;
+            /*  THE HAND'S VALUE (153), the parameter itself - a level's and a
+                send's are the difference from the written number. */
+            const auto offset = book.param ? held (book, ride.handDb) : held (book, ride.handDb - book.written);
+            ride.rideDb = book.param ? offset : ride.handDb;
 
             if (isLevel)
             {
                 run->laneDb = offset;
+            }
+            else if (book.param)
+            {
+                heldParams.insert (key);
+
+                const auto was = run->paramLaneValue.find (key);
+
+                if (was == run->paramLaneValue.end() || std::abs (was->second - offset) > paramLaneWorth (key, offset))
+                {
+                    run->paramLaneValue[key] = offset;
+                    ++paramLaneRevision;
+                }
             }
             else
             {
@@ -26887,12 +27106,14 @@ namespace wfg::cue
         const auto revision = document.showRevision();
         const auto layer = liveLayer != nullptr ? liveLayer->revision() : 0;
 
-        if (revision == eqRevision && layer == eqLiveRevision && movedRevision == eqMovedRevision)
+        if (revision == eqRevision && layer == eqLiveRevision && movedRevision == eqMovedRevision
+              && paramLaneRevision == eqParamLaneRevision)
             return;
 
         eqRevision = revision;
         eqLiveRevision = layer;
         eqMovedRevision = movedRevision;
+        eqParamLaneRevision = paramLaneRevision;
 
         for (const auto& snapshot : runs.current())
         {
@@ -26906,7 +27127,9 @@ namespace wfg::cue
             if (! cue.isValid() || (! cue.hasType ("Media") && ! cue.hasType ("Mic")))
                 continue;
 
-            const auto wanted = eqOf (cue, &run->moved);
+            //  The lanes over a fade's values (153): where a curve is drawn it is the parameter.
+            const auto moved = run->paramLaneValue.empty() ? run->moved : movedWithLanes (*run);
+            const auto wanted = eqOf (cue, &moved);
 
             if (! wanted.sameAs (run->eq))
             {
@@ -26915,7 +27138,7 @@ namespace wfg::cue
             }
 
             //  And its own dynamics and their key (namespace draft §141), the same way.
-            const auto dynWanted = dynOf (cue, &run->moved);
+            const auto dynWanted = dynOf (cue, &moved);
 
             if (! dynWanted.sameAs (run->dyn))
             {

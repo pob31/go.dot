@@ -43,6 +43,8 @@
 #include <string>
 #include <string_view>
 
+#include <wfg/engine/cue/ParamLanes.h>
+
 namespace wfg::cue
 {
     /** The key of a cue's own level lane; every other key is a mix's identifier. */
@@ -129,12 +131,25 @@ namespace wfg::cue
                     found->second.touched = false;
                     found->second.handSeen = false;
                 }
+
+            //  And for the EQ's or the dynamics' REC, every row it arms (153).
+            for (const auto& entry : paramLanes)
+                if (entry.family == key)
+                    if (const auto found = rides.find (std::string (entry.row)); found != rides.end())
+                    {
+                        found->second.touched = false;
+                        found->second.handSeen = false;
+                    }
         }
 
         /*  WHETHER A LANE RECORDS IF RIDDEN: its own REC, or for a pan lane its
             mix's (152, BKT). */
         bool records (const std::string& key) const
         {
+            //  An EQ or dynamics row by its family's REC (153, the author's "EQ" and "Dyn").
+            if (const auto* entry = paramLaneOf (key))
+                return isArmed (std::string (entry->family));
+
             return isArmed (isPanLaneKey (key) ? mixOfPanLane (key) : key);
         }
 

@@ -182,7 +182,7 @@ namespace wfg::doc
     {
     /*  A LANE WHOSE VALUES ONE ROW BOUNDS: the level lanes' `Media/level`,
         a pan lane's `Send/pan` (namespace draft 152). */
-    LevelLane readBounded (std::string_view text, const char* element, const char* row,
+    LevelLane readBounded (std::string_view text, const char* element, const std::string& row,
                            const char* word, const char* unit)
     {
         /*  XSD's list form, as Schema::parseList reads it: whitespace between,
@@ -262,6 +262,11 @@ namespace wfg::doc
     LevelLane readPanLane (std::string_view text)
     {
         return readBounded (text, "Send", "pan", "offset", "");
+    }
+
+    LevelLane readParamLane (std::string_view row, std::string_view text)
+    {
+        return readBounded (text, "Media", std::string (row), "value", "");
     }
 
     double laneLevelDb (const std::vector<LanePoint>& points, double seconds) noexcept

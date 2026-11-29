@@ -15929,6 +15929,43 @@ TEST_CASE ("send lane: a pan lane leans the send over the file - a stereo cue's 
     CHECK (rig.sentNow (id) == doctest::Approx (gainOfDb (-6.0)));
 }
 
+TEST_CASE ("send lane: an EQ or dynamics lane is the parameter itself over the file, over a fade's value, and quiet when flat (153)")
+{
+    SendLaneRig rig;
+
+    /*  The second band's gain from nought up to +12 over two seconds, then
+        held; the compressor's threshold pinned at -40 by a one-point lane. */
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/eqB2GainLane", "0 0 2 12").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/dynThresholdLane", "0 -40").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/dynThreshold", "-10").ok);
+
+    //  A lane outside its row's range is refused, as a level would be.
+    CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/eqB2GainLane", "0 30").ok);
+    CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/eqB1FreqLane", "0 5").ok);
+
+    const auto id = rig.launch();
+    const auto track = rig.runs.find (id)->track;
+
+    //  The arm's settings carry the lanes' start.
+    CHECK (rig.armed.eq.band[1].gain == doctest::Approx (0.0f));
+    CHECK (rig.armed.dyn.thresholdDb == doctest::Approx (-40.0f));
+
+    rig.hearAt (id, 3.0);
+    CHECK (rig.audio.eqs[track].band[1].gain == doctest::Approx (12.0f));
+    CHECK (rig.runs.find (id)->paramLaneValue.at ("eqB2Gain") == doctest::Approx (12.0));
+
+    //  Flat past its last point: nothing more pushed.
+    const auto pushes = rig.audio.eqPushes;
+    rig.hearAt (id, 3.5);
+    rig.hearAt (id, 4.0);
+    CHECK (rig.audio.eqPushes == pushes);
+
+    //  Cleared, the row as written again.
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/dynThresholdLane", "").ok);
+    rig.hearAt (id, 4.5);
+    CHECK (rig.audio.dyns[track].thresholdDb == doctest::Approx (-10.0f));
+}
+
 //==============================================================================
 /*  A CUE'S SPEED, AS THE RUNNER KEEPS IT (namespace draft §22.4): read at the
     arm, placed on the voice at the launch and a horizon ahead of every change,

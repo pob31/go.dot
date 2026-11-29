@@ -22,6 +22,7 @@
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/KeyChord.h>
 #include <wfg/engine/cue/Override.h>
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/TriggerIndex.h>
 #include <wfg/engine/command/Command.h>
 #include <wfg/engine/command/Event.h>
@@ -1729,6 +1730,13 @@ namespace wfg::doc
                 seconds climbing from the file's start, levels a cue may take. */
             if (target.attribute->element == "Media" && name == "levelLane"
                 && ! readLevelLane (canonical).problem.empty())
+                return EditResult::failed (reason::badValue);
+
+            /*  And an EQ's or dynamics' lane by its parameter's own range
+                (namespace draft 153): the value itself, `eqB1Freq` in hertz. */
+            if (target.attribute->element == "Media" && name.size() > 4 && name.compare (name.size() - 4, 4, "Lane") == 0
+                && cue::isParamLane (std::string_view (name).substr (0, name.size() - 4))
+                && ! readParamLane (std::string_view (name).substr (0, name.size() - 4), canonical).problem.empty())
                 return EditResult::failed (reason::badValue);
 
             /*  And a send's, by the same judge (namespace §28, PX) - on a media
@@ -5058,11 +5066,24 @@ namespace wfg::doc
         const auto cueId = cue[idProperty].toString().toStdString();
         const auto base = "/godot/cue/" + cueId + "/";
 
-        /*  THE LEVEL LANE, and every send's. */
+        /*  THE LEVEL LANE, every EQ and dynamics lane (153), and every send's. */
         if (const auto text = cue["levelLane"].toString().toStdString(); ! text.empty())
             if (const auto moved = carryLaneText (text, runs); moved != text)
                 if (const auto written = setAttribute (base + "levelLane", moved); ! written.ok)
                     return written;
+
+        for (const auto& lane : cue::paramLanes)
+        {
+            const auto row = cue::paramLaneRow (lane.row);
+            const auto text = cue[juce::Identifier (row)].toString().toStdString();
+
+            if (text.empty())
+                continue;
+
+            if (const auto moved = carryLaneText (text, runs); moved != text)
+                if (const auto written = setAttribute (base + row, moved); ! written.ok)
+                    return written;
+        }
 
         for (const auto& child : cue)
         {
@@ -6827,10 +6848,15 @@ namespace wfg::doc
                                     problems.push_back (here + ": \"points\" " + curve.problem);
                         }
                         else if (((elementName == "Media" || elementName == "Send") && attributeName == "levelLane")
-                                   || (elementName == "Send" && attributeName == "panLane"))
+                                   || (elementName == "Send" && attributeName == "panLane")
+                                   || (elementName == "Media" && attributeName.size() > 4
+                                         && cue::isParamLane (std::string_view (attributeName).substr (0, attributeName.size() - 4))
+                                         && attributeName.compare (attributeName.size() - 4, 4, "Lane") == 0))
                         {
-                            const auto lane = attributeName == "panLane" ? readPanLane (canonical)
-                                                                         : readLevelLane (canonical);
+                            const auto param = std::string_view (attributeName).substr (0, attributeName.size() - 4);
+                            const auto lane = attributeName == "panLane"   ? readPanLane (canonical)
+                                            : attributeName == "levelLane" ? readLevelLane (canonical)
+                                                                           : readParamLane (param, canonical);
                             const auto quoted = ": \"" + attributeName + "\" ";
 
                             if (! lane.problem.empty())

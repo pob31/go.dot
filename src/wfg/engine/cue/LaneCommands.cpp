@@ -19,6 +19,7 @@
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/LaneTable.h>
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/Runner.h>
 #include <wfg/engine/cue/SendPlacement.h>
 #include <wfg/engine/cue/ShowWalk.h>
@@ -171,8 +172,9 @@ namespace wfg::cue
             plays as written from then on (UP). An explicit switch rather than
             a toggle, so a record says what the light showed. */
         registry.add ({ "lane.rec",
-                        "Arms or disarms one lane of the cue the faders are flipped to - level, or a"
-                        " mix's identifier for the cue's send into it - before a pass or during one.",
+                        "Arms or disarms one lane of the cue the faders are flipped to - level, a"
+                        " mix's identifier for the cue's send into it, or eq or dyn for every row of"
+                        " its EQ or its dynamics - before a pass or during one.",
                         { { "lane", 's', false }, { "on", 'T', false } },
                         true,
                         [&document, &lanes] (CommandContext&, const std::vector<osc::Value>& args)
@@ -185,7 +187,8 @@ namespace wfg::cue
 
                             const auto key = args[0].getString();
 
-                            if (! isLaneOf (document, key))
+                            //  The EQ's and the dynamics' RECs (153) are lanes of every media cue.
+                            if (! isLaneOf (document, key) && key != eqLaneKey && key != dynLaneKey)
                                 return Outcome::rejected (reason::badValue);
 
                             lanes.setArmed (key, args[1].getBool());
@@ -277,10 +280,12 @@ namespace wfg::cue
                                     judged as a lean, and never makes a send: one
                                     written before it in this record may have. */
                                 const auto pan = isPanLaneKey (key);
-                                const auto judged = pan ? doc::readPanLane (args[at + 1].getString())
-                                                        : doc::readLevelLane (args[at + 1].getString());
+                                const auto param = isParamLane (key);
+                                const auto judged = param ? doc::readParamLane (key, args[at + 1].getString())
+                                                  : pan   ? doc::readPanLane (args[at + 1].getString())
+                                                          : doc::readLevelLane (args[at + 1].getString());
 
-                                if (! isLaneOf (document, pan ? mixOfPanLane (key) : key) || key == panLaneKeyOf (levelLaneKey)
+                                if ((! param && ! isLaneOf (document, pan ? mixOfPanLane (key) : key)) || key == panLaneKeyOf (levelLaneKey)
                                       || std::find (seen.begin(), seen.end(), key) != seen.end()
                                       || ! judged.problem.empty())
                                     return Outcome::rejected (reason::badValue);
@@ -303,6 +308,11 @@ namespace wfg::cue
                                 if (key == levelLaneKey)
                                 {
                                     address = "/godot/cue/" + cueId + "/levelLane";
+                                }
+                                else if (isParamLane (key))
+                                {
+                                    //  An EQ's or dynamics' row's curve (153).
+                                    address = "/godot/cue/" + cueId + "/" + paramLaneRow (key);
                                 }
                                 else if (isPanLaneKey (key))
                                 {

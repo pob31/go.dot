@@ -685,6 +685,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynAttackLane">
+          <a:documentation>A curve over the file that this cue-s dynAttack follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0.05..200 ms - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynCompOn">
           <a:documentation>Whether the stage&apos;s compressor is in while the stage is: off leaves the gate and the make-up alone.</a:documentation>
           <choice>
@@ -712,12 +722,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynGateAttackLane">
+          <a:documentation>A curve over the file that this cue-s dynGateAttack follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0.05..200 ms - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynGateHold">
           <a:documentation>How long the gate stays open after what it listens to falls under its threshold, so it does not chatter.</a:documentation>
           <data type="double">
             <param name="minInclusive">0</param>
             <param name="maxInclusive">500</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="dynGateHoldLane">
+          <a:documentation>A curve over the file that this cue-s dynGateHold follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0..500 ms - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -739,6 +769,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynGateRangeLane">
+          <a:documentation>A curve over the file that this cue-s dynGateRange follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -80..0 dB - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynGateRelease">
           <a:documentation>How fast the gate shuts once its hold is over.</a:documentation>
           <data type="double">
@@ -748,12 +788,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynGateReleaseLane">
+          <a:documentation>A curve over the file that this cue-s dynGateRelease follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 5..2000 ms - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynGateThreshold">
           <a:documentation>Where the gate opens, in decibels below full scale, by what the stage listens to - a key under it shuts the cue however loud the cue is.</a:documentation>
           <data type="double">
             <param name="minInclusive">-90</param>
             <param name="maxInclusive">0</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="dynGateThresholdLane">
+          <a:documentation>A curve over the file that this cue-s dynGateThreshold follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -90..0 dB - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -772,12 +832,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynKeyHighCutLane">
+          <a:documentation>A curve over the file that this cue-s dynKeyHighCut follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 1000..20000 Hz - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynKeyLowCut">
           <a:documentation>A high-pass on what the compressor and the gate hear, never on the sound: so a ducker ignores the rumble of its key (BHO). 20 Hz is as good as off.</a:documentation>
           <data type="double">
             <param name="minInclusive">20</param>
             <param name="maxInclusive">2000</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="dynKeyLowCutLane">
+          <a:documentation>A curve over the file that this cue-s dynKeyLowCut follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 20..2000 Hz - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -790,12 +870,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynKneeLane">
+          <a:documentation>A curve over the file that this cue-s dynKnee follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0..24 dB - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynMakeup">
           <a:documentation>A fixed gain after the compressor and the gate, to give back what the compressor took.</a:documentation>
           <data type="double">
             <param name="minInclusive">-24</param>
             <param name="maxInclusive">24</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="dynMakeupLane">
+          <a:documentation>A curve over the file that this cue-s dynMakeup follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -24..24 dB - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -817,6 +917,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynRatioLane">
+          <a:documentation>A curve over the file that this cue-s dynRatio follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 1..100 - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynRelease">
           <a:documentation>How fast it gives the level back once its detector falls under: slow, and a ducker breathes back in; fast, and it pumps.</a:documentation>
           <data type="double">
@@ -826,12 +936,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="dynReleaseLane">
+          <a:documentation>A curve over the file that this cue-s dynRelease follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 5..2000 ms - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dynThreshold">
           <a:documentation>Where the compressor starts to take level off, in decibels below full scale, read by a peak detector on what the stage listens to (the cue itself before its level, or its key).</a:documentation>
           <data type="double">
             <param name="minInclusive">-60</param>
             <param name="maxInclusive">0</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="dynThresholdLane">
+          <a:documentation>A curve over the file that this cue-s dynThreshold follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -60..0 dB - not an offset: where the curve is, it is the dynamics parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -859,12 +989,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB1FreqLane">
+          <a:documentation>A curve over the file that this cue-s eqB1Freq follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 20..20000 Hz - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB1Gain">
           <a:documentation>The gain of band one. Nought is the band out of the signal, which is what every band starts at and rests at (PRD 4.6): a peak at nought is no peak.</a:documentation>
           <data type="double">
             <param name="minInclusive">-24</param>
             <param name="maxInclusive">24</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="eqB1GainLane">
+          <a:documentation>A curve over the file that this cue-s eqB1Gain follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -24..24 dB - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -886,6 +1036,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB1QLane">
+          <a:documentation>A curve over the file that this cue-s eqB1Q follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0.1..10 - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB1Shape">
           <a:documentation>What band one is: a peak, or a shelf that lifts or drops everything below its frequency. The low band is the one that wants to be a shelf.</a:documentation>
           <choice>
@@ -904,12 +1064,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB2FreqLane">
+          <a:documentation>A curve over the file that this cue-s eqB2Freq follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 20..20000 Hz - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB2Gain">
           <a:documentation>The gain of band two; nought is out.</a:documentation>
           <data type="double">
             <param name="minInclusive">-24</param>
             <param name="maxInclusive">24</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="eqB2GainLane">
+          <a:documentation>A curve over the file that this cue-s eqB2Gain follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -24..24 dB - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -931,6 +1111,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB2QLane">
+          <a:documentation>A curve over the file that this cue-s eqB2Q follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0.1..10 - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB3Freq">
           <a:documentation>The centre of band three. Always a peak.</a:documentation>
           <data type="double">
@@ -940,12 +1130,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB3FreqLane">
+          <a:documentation>A curve over the file that this cue-s eqB3Freq follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 20..20000 Hz - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB3Gain">
           <a:documentation>The gain of band three; nought is out.</a:documentation>
           <data type="double">
             <param name="minInclusive">-24</param>
             <param name="maxInclusive">24</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="eqB3GainLane">
+          <a:documentation>A curve over the file that this cue-s eqB3Gain follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -24..24 dB - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -967,6 +1177,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB3QLane">
+          <a:documentation>A curve over the file that this cue-s eqB3Q follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0.1..10 - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB4Freq">
           <a:documentation>The centre of band four, or the corner of its shelf.</a:documentation>
           <data type="double">
@@ -976,12 +1196,32 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqB4FreqLane">
+          <a:documentation>A curve over the file that this cue-s eqB4Freq follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 20..20000 Hz - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqB4Gain">
           <a:documentation>The gain of band four; nought is out.</a:documentation>
           <data type="double">
             <param name="minInclusive">-24</param>
             <param name="maxInclusive">24</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="eqB4GainLane">
+          <a:documentation>A curve over the file that this cue-s eqB4Gain follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within -24..24 dB - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -1000,6 +1240,16 @@
             <param name="minInclusive">0.1</param>
             <param name="maxInclusive">10</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="eqB4QLane">
+          <a:documentation>A curve over the file that this cue-s eqB4Q follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 0.1..10 - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>
@@ -1030,6 +1280,16 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="eqHpfFreqLane">
+          <a:documentation>A curve over the file that this cue-s eqHpfFreq follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 20..2000 Hz - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="eqLpf">
           <a:documentation>Whether the low-pass is in. As eqHpf.</a:documentation>
           <choice>
@@ -1045,6 +1305,16 @@
             <param name="minInclusive">1000</param>
             <param name="maxInclusive">20000</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="eqLpfFreqLane">
+          <a:documentation>A curve over the file that this cue-s eqLpfFreq follows, as (seconds, value) pairs: seconds of the FILE from its start, as levelLane, and the value itself within 1000..20000 Hz - not an offset: where the curve is, it is the EQ parameter, newer than the lock-s ride and a fade-s moved value; where no curve is drawn, the row as written plays. Straight between two points, held before the first and after the last. Empty, the default, is no lane (namespace draft 153).</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double"/>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>

@@ -4389,6 +4389,14 @@ namespace wfg::cue
                 the send's pan or balance as its shape hears it, and a mix the
                 cue does not send to, or a send with no lean, has none. */
             bool pan = false;
+
+            /*  AN EQ'S OR DYNAMICS' LANE (namespace draft 153), keyed by its row:
+                the value itself within the row's range [low, high], never an
+                offset - `lane` is the curve, or the row as written held from the
+                file's start when none is drawn, so a splice joins what plays. */
+            bool param = false;
+            double low = 0.0, high = 0.0;
+            bool frequency = false;
         };
 
         LaneTable* lanes = nullptr;
@@ -4434,6 +4442,14 @@ namespace wfg::cue
         std::uint64_t sendLaneRevision = 0;
         std::uint64_t routingSendLaneRevision = 0;
         std::uint64_t eqMovedRevision = 0;
+
+        /*  AND WHAT THE EQ'S AND DYNAMICS' LANES ASK FOR (153): bumped when a
+            sounding run's value moves by more than `paramLaneWorth`, which is
+            what `applyEq` follows them by; and the rows a hand holds in a pass,
+            which the lanes leave alone, as `heldBuses`. */
+        std::uint64_t paramLaneRevision = 0;
+        std::uint64_t eqParamLaneRevision = 0;
+        std::set<std::string> heldParams;
         std::uint64_t fxMovedRevision = 0;
 
         /*  THE MACHINE'S PLUGIN CATALOGUES, for where a fade on a parameter

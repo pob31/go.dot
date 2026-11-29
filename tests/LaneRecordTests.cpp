@@ -878,6 +878,55 @@ TEST_CASE ("lane record: a pan lane needs a send that leans - no knob ride witho
     CHECK (rig.document.getAttribute ("/godot/send/" + send + "/panLane").value_or ("") == std::string ("0 0.5"));
 }
 
+TEST_CASE ("lane record: the EQ's REC arms every EQ row, and a knob on one writes its curve - the value itself - in the same step (153)")
+{
+    /*  Namespace draft 153: "EQ" and "Dyn" RECs arm their families; a knob
+        on /godot/surface/<row>Ride latches from its first touch; the curve
+        written is the value itself, joined to the row as written where the
+        ride was not. The dynamics, not armed, ride nothing. */
+    Rig rig;
+    rig.set ("/godot/cue/" + rig.mediaId + "/eqB1Gain", "-3");
+
+    const auto knob = std::string ("/godot/surface/eqB1GainRide");
+    const auto runId = rig.startPass ({ "eq" });
+    rig.play (20);
+
+    //  Published while flipped, at the row as written.
+    CHECK (osc::parseDouble (rig.published (knob)).value_or (99.0) == doctest::Approx (-3.0));
+    CHECK (rig.published ("/godot/surface/laneRec") == "eq");
+
+    rig.send ("node.touch", { osc::Value::string (knob) }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string (knob), osc::Value::float64 (9.0) }, "surface:PANEL");
+    rig.play (25);
+
+    REQUIRE (rig.runs.find (runId)->paramLaneValue.count ("eqB1Gain") == 1u);
+    CHECK (rig.runs.find (runId)->paramLaneValue.at ("eqB1Gain") == doctest::Approx (9.0));
+
+    //  The Dyn REC is off: a knob on the threshold is heard by nobody's lane.
+    rig.send ("node.touch", { osc::Value::string ("/godot/surface/dynThresholdRide") }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string ("/godot/surface/dynThresholdRide"), osc::Value::float64 (-50.0) }, "surface:PANEL");
+    rig.play (10);
+    CHECK (rig.runs.find (runId)->paramLaneValue.count ("dynThreshold") == 0u);
+
+    rig.document.beginTransaction ("lane.stop", rig.tick, "window", {});
+    rig.send ("lane.stop", {}, "window");
+    rig.tickOnce();
+
+    const auto lane = doc::readParamLane ("eqB1Gain", rig.document.getAttribute ("/godot/cue/" + rig.mediaId + "/eqB1GainLane").value_or (""));
+    REQUIRE (lane.problem.empty());
+    REQUIRE_FALSE (lane.points.empty());
+    CHECK (doc::laneLevelDb (lane.points, 0.1) == doctest::Approx (-3.0));     // as written before the ride
+    CHECK (doc::laneLevelDb (lane.points, 0.7) == doctest::Approx (9.0));      // the hand's, the value itself
+    CHECK (rig.document.getAttribute ("/godot/cue/" + rig.mediaId + "/dynThresholdLane").value_or ("x").empty());
+
+    const auto fields = fieldsOf (rig.published ("/godot/surface/lanePass"));
+    REQUIRE (fields.size() == 7u);
+    CHECK (fields[6] == "eqB1Gain");
+
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.document.getAttribute ("/godot/cue/" + rig.mediaId + "/eqB1GainLane").value_or ("x").empty());
+}
+
 TEST_CASE ("lane record: a mix the cue does not send to, ridden, becomes a send at nought holding the ride over silence")
 {
     /*  §34, UQ: heard during the pass as a send of the run alone, and given a

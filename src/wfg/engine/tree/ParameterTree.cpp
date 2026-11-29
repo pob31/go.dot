@@ -57,6 +57,7 @@ namespace wfg::tree
 #include <wfg/engine/cue/CurveTable.h>
 #include <wfg/engine/cue/LaneTable.h>
 #include <wfg/engine/cue/LaneCommands.h>
+#include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/SendPlacement.h>
 #include <wfg/engine/cue/FxRows.h>
@@ -2873,7 +2874,7 @@ namespace wfg::tree
                         from the table the `lane.*` commands move - every one of
                         them a command, so this half is rebuilt when they apply.
                         The RIDES are the runtime half's: they move every tick. */
-                    if (name == "laneRide")
+                    if (name == "laneRide" || ! cue::paramOfRideRow (name).empty())
                         continue;
 
                     if (name == "lane" && lanes != nullptr && ! lanes->cue().empty()
@@ -2883,9 +2884,16 @@ namespace wfg::tree
                     /*  ITS ARMED LANES, in strip order, as the REC lights show
                         them. */
                     if (name == "laneRec" && lanes != nullptr)
+                    {
                         for (const auto& key : cue::flippedLanes (document))
                             if (lanes->isArmed (key))
                                 text += (text.empty() ? "" : " ") + key;
+
+                        //  And the EQ's and the dynamics' RECs after them (153).
+                        for (const auto family : { cue::eqLaneKey, cue::dynLaneKey })
+                            if (lanes->isArmed (std::string (family)))
+                                text += (text.empty() ? "" : " ") + std::string (family);
+                    }
 
                     if (name == "laneRecording")
                         text = lanes != nullptr && lanes->recording ? "true" : "false";
@@ -5353,6 +5361,30 @@ namespace wfg::tree
                         break;
                     }
             }
+
+        /*  AND THE KNOBS' RIDES ON THE FLIPPED CUE'S EQ AND DYNAMICS (namespace
+            draft 153): each row's value as heard - its lane where the file is,
+            or the row as written - or the hand's in a pass, for the EQ and
+            Dynamics pages to show and turn. */
+        if (flipped && flippedCue.isValid() && flippedCue.hasType ("Media"))
+        {
+            static const cue::Reader schema;
+
+            for (const auto& lane : cue::paramLanes)
+            {
+                const auto* row = rowNamed ("surfaces", cue::paramRideRow (lane.row));
+
+                if (row == nullptr)
+                    continue;
+
+                const auto found = lanes->rides.find (std::string (lane.row));
+                const auto value = found != lanes->rides.end() ? found->second.rideDb
+                                                               : schema.number (flippedCue, "sound", std::string (lane.row).c_str());
+
+                runtime.push_back (makeLeaf (cue::paramRideAddress (lane.row), *row,
+                                             osc::formatDouble (std::round (value * 1000.0) / 1000.0)));
+            }
+        }
 
         for (const auto& strip : declaredStrips)
         {
