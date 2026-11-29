@@ -56,6 +56,16 @@ namespace wfg::audio
         the name a file will land under before the worker has opened it. */
     bool isCompressedSound (const std::string& fileName);
 
+    /*  AND WHETHER IT IS ONE ONLY FFMPEG READS (namespace draft 156, MC.6): a
+        Dolby Digital or Digital Plus stream, a TrueHD one, a DTS, a Matroska
+        sound - which is how an Atmos delivery file arrives. A compressed
+        sound like any other to everything that asks the question above;
+        what differs is who decodes it (video/FfmpegSound.h). */
+    bool isFfmpegSound (const std::string& fileName);
+
+    /** Their extensions as a chooser's filter adds them: ";*.ec3;*.eac3..." */
+    std::string ffmpegSoundWildcard();
+
     /*  THE NAME IT LANDS UNDER in `media/`: "song.mp3" is "song.wav", and any
         other name is itself. Only the last part of a path is kept. */
     std::string playableNameFor (const std::string& fileName);

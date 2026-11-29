@@ -37838,6 +37838,19 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   the same six channels mixed down into the stereo mix at the table's levels, and a first-order field hard left -
   left only, then right only with its aim turned to 180 while it sounds.
 
+- **MC.6** (2026-11-29). `video::ffmpeg::takeSound` and `bringInAsWav` (`video/FfmpegSound.h`): a sound JUCE's
+  readers cannot open is decoded by FFmpeg, its first sound stream into a 32-bit float WAV at every channel FFmpeg
+  gives - `.ec3 .eac3 .ac3 .mlp .thd .truehd .dts .mka` by name (`audio::isFfmpegSound`), and any other compressed
+  sound JUCE would not read on this machine. One call for the window's copier and the importers. The list takes such
+  a file dropped on it and the chooser offers it; where FFmpeg is not on the machine the window offers to fetch it
+  (§37.5's offer, reworded for a sound) and the file is dropped again once it has come; a stream FFmpeg names as
+  Atmos is said to be one, with what of it came in. Tests, C and fr_FR: `ffmpeg sound: a Dolby stream's name...`,
+  `...what ffprobe says of a stream is read, an Atmos one among them`, and, where FFmpeg is found, `...a
+  six-channel Dolby Digital Plus stream comes in as a WAV of six`; a 5.1 TrueHD stream made by the same FFmpeg was
+  read back by hand. **Not tried: a real Atmos file** - FFmpeg makes none - and no sound-only `.mp4` or `.mkv`,
+  which the list still takes for a movie (below).
+- **MC.7**, in part (2026-11-29): the web page's rows for a sound cue in their order, the way it plays first.
+
 Owed: the author's ear - a real 5.1 or a first-order file dropped on a show with matrix outputs, GO, and each
 channel where the patch says; the same file with no matrix in the show, and its mark. The words owed to him:
 "plays", "to its direct out and sends", "mixed down, to its direct out and sends", "to the matrix", "from matrix
@@ -37854,4 +37867,6 @@ output's name.
 A picture per channel (BMS). LTC or a sidechain key on a matrix output. The QLab import writing a cue to the matrix:
 its crosspoints stay Routes. A fade moving the aim or a cell of the grid. An ADM master's objects placed and moved
 from the file's own description - rendering, which the EBU's ADM renderer does and Go.dot does not (PRD §1). An
-Atmos object decoder: not needed for a fold to mono or stereo, since the core is the whole mix.
+Atmos object decoder: not needed for a fold to mono or stereo, since the core is the whole mix. A sound-only `.mp4`
+or `.mkv`: by its name it is a movie to the list, and is asked about as one; its sound comes in under another name
+(`.mka`, `.ec3`) until the list asks the file what it holds before it decides.

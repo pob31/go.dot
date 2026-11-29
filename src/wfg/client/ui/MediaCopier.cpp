@@ -16,6 +16,7 @@
 
 #include <wfg/client/ui/MediaCopier.h>
 #include <wfg/engine/audio/CompressedSound.h>
+#include <wfg/engine/video/FfmpegSound.h>
 
 #include <juce_events/juce_events.h>
 
@@ -193,13 +194,28 @@ namespace wfg::client::ui
             if (! source.existsAsFile())
                 return answered (model::Found::missing);
 
-            const auto written = wfg::audio::writeAsWav (source, target, stopping);
+            /*  By JUCE's readers, or FFmpeg where they cannot: a Dolby
+                Digital Plus or TrueHD stream, which is how an Atmos file
+                arrives (namespace draft 156, MC.6). */
+            const auto written = wfg::video::ffmpeg::bringInAsWav (source.getFullPathName().toStdString(),
+                                                                   target.getFullPathName().toStdString(), stopping);
+
+            if (written.needsFfmpeg)
+            {
+                auto work = failed (written.why);
+                work.needsFfmpeg = true;
+                return work;
+            }
 
             if (written.unreadable)
                 return answered (model::Found::unreadable);
 
-            return written.ok ? answered (model::Found::copied, target.getFileName().toStdString())
-                              : failed (written.why);
+            if (! written.ok)
+                return failed (written.why);
+
+            auto work = answered (model::Found::copied, target.getFileName().toStdString());
+            work.atmos = written.atmos;
+            return work;
         }
     }
 

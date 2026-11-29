@@ -17,6 +17,7 @@
 #include <wfg/engine/import/ImportCommon.h>
 
 #include <wfg/engine/audio/CompressedSound.h>
+#include <wfg/engine/video/FfmpegSound.h>
 #include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/document/Ids.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -236,7 +237,9 @@ namespace wfg::import
             if (say)
                 say ("converting " + source.getFileName().toStdString() + " to " + name);
 
-            placed.copyFailed = ! audio::writeAsWav (source, destination).ok;
+            //  By JUCE's readers, or FFmpeg where they cannot (namespace draft 156, MC.6).
+            placed.copyFailed = ! video::ffmpeg::bringInAsWav (source.getFullPathName().toStdString(),
+                                                              destination.getFullPathName().toStdString()).ok;
         }
         else if (copy && ! (destination.existsAsFile() && destination.getSize() == source.getSize()))
         {

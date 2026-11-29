@@ -4784,7 +4784,7 @@ namespace wfg::client
 
             /*  FFMPEG DOWNLOADED ON FIRST USE (namespace draft 37.5, WN): what it
                 is for, how large, where from, and that it is free software. */
-            void askToDownloadFfmpeg (const std::string& forMovie)
+            void askToDownloadFfmpeg (const std::string& forMovie, bool forSound = false)
             {
                 ffmpegOffered = true;
 
@@ -4796,8 +4796,11 @@ namespace wfg::client
                 }
 
                 auto message = juce::String (forMovie.empty() ? "" : juce::String::fromUTF8 (forMovie.c_str()) + " is not HAP. ")
-                             + "Go.dot needs FFmpeg to convert movies to HAP and to preview them. It can download it now"
-                               " - about 90 MB, from " + juce::String (video::ffmpeg::downloadSource())
+                             + (forSound ? "Go.dot needs FFmpeg to read this sound - a Dolby Digital, Digital Plus or TrueHD"
+                                           " stream, as an Atmos file is - and to convert movies. Drop the file again"
+                                           " once it is here. It can download it now"
+                                         : "Go.dot needs FFmpeg to convert movies to HAP and to preview them. It can download it now")
+                             + " - about 90 MB, from " + juce::String (video::ffmpeg::downloadSource())
                              + " - and keep it in its own folder. FFmpeg is free software, under the GPL.";
 
                 auto* box = new juce::AlertWindow ("Download FFmpeg?", message, juce::MessageBoxIconType::QuestionIcon, window.get());
@@ -5110,7 +5113,8 @@ namespace wfg::client
                 chooser = std::make_unique<juce::FileChooser> (
                             picture ? "Choose the picture or movie this cue shows" : "Choose the media this cue plays",
                             mediaDialogFolder(), picture ? juce::String (model::pictureWildcard())
-                                                         : formats.getWildcardForAllFormats());
+                                                         : formats.getWildcardForAllFormats()
+                                                             + juce::String (wfg::audio::ffmpegSoundWildcard()));
 
                 chooser->launchAsync (juce::FileBrowserComponent::openMode
                                         | juce::FileBrowserComponent::canSelectFiles,
@@ -6900,6 +6904,21 @@ namespace wfg::client
                                      {
                                          imports.worked (work);
                                          followImports();
+
+                                         /*  A SOUND ONLY FFMPEG READS (namespace
+                                             draft 156, MC.6): FFmpeg offered,
+                                             once a session, where it is not
+                                             here - the file is dropped again
+                                             when it has come; and an Atmos
+                                             stream said to be one, with what
+                                             of it came in. */
+                                         if (work.needsFfmpeg && ! ffmpegOffered)
+                                             askToDownloadFfmpeg ({}, true);
+
+                                         if (work.atmos && shell != nullptr)
+                                             shell->transport.setNotice (juce::String::fromUTF8 (work.name.c_str())
+                                                 + " is from a Dolby Atmos stream: its channel mix was brought in, whole,"
+                                                   " and where each object was is left behind.");
                                      } };
 
             bool askingAboutClash = false;  ///< a question about a name already in media/ is up

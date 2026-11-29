@@ -31,6 +31,17 @@ namespace wfg::audio
         constexpr const char* compressed[] = { ".mp3", ".mp2", ".m4a", ".aac", ".flac",
                                                ".ogg", ".oga", ".wma", ".caf" };
 
+        /*  And those nothing of JUCE's reads on any machine, which FFmpeg
+            does (namespace draft 156, MC.6). */
+        constexpr const char* ffmpegOnly[] = { ".ec3", ".eac3", ".ac3", ".mlp", ".thd", ".truehd",
+                                               ".dts", ".mka" };
+
+        juce::String extensionOf (const std::string& fileName)
+        {
+            return juce::File::createFileWithoutCheckingPath (juce::String::fromUTF8 (fileName.c_str()))
+                     .getFileExtension().toLowerCase();
+        }
+
         //  A block between two looks at `stopping`: a second and a half at 44.1 kHz.
         constexpr int block = 1 << 16;
 
@@ -48,12 +59,30 @@ namespace wfg::audio
         }
     }
 
+    std::string ffmpegSoundWildcard()
+    {
+        std::string out;
+
+        for (const auto* one : ffmpegOnly)
+            out += std::string (";*") + one;
+
+        return out;
+    }
+
+    bool isFfmpegSound (const std::string& fileName)
+    {
+        const auto extension = extensionOf (fileName);
+
+        return std::any_of (std::begin (ffmpegOnly), std::end (ffmpegOnly),
+                            [&extension] (const char* one) { return extension == one; });
+    }
+
     bool isCompressedSound (const std::string& fileName)
     {
-        const auto extension = juce::File::createFileWithoutCheckingPath (juce::String::fromUTF8 (fileName.c_str()))
-                                 .getFileExtension().toLowerCase();
+        const auto extension = extensionOf (fileName);
 
-        return std::any_of (std::begin (compressed), std::end (compressed),
+        return isFfmpegSound (fileName)
+            || std::any_of (std::begin (compressed), std::end (compressed),
                             [&extension] (const char* one) { return extension == one; });
     }
 

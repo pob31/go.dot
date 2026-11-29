@@ -92,6 +92,7 @@ add_executable(wfg_tests
     CueEqTests.cpp
     CueMixdownTests.cpp
     MixdownTests.cpp
+    FfmpegSoundTests.cpp
     CueDynTests.cpp
     LooperTests.cpp
     MountTests.cpp

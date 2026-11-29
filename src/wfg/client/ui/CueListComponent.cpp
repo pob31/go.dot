@@ -15,6 +15,7 @@
 */
 
 #include <wfg/client/ui/CueListComponent.h>
+#include <wfg/engine/audio/CompressedSound.h>
 
 #include <wfg/client/model/Text.h>
 #include <wfg/client/model/TimeText.h>
@@ -1709,9 +1710,12 @@ namespace wfg::client::ui
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
 
+        /*  AND WHAT ONLY FFMPEG READS (namespace draft 156, MC.6): a Dolby
+            Digital Plus or TrueHD stream, brought in as a WAV by it. */
         for (const auto& path : files)
             if (formats.findFormatForFileExtension (juce::File (path).getFileExtension()) != nullptr
-                  || model::isVisualFile (path.toStdString()))
+                  || model::isVisualFile (path.toStdString())
+                  || wfg::audio::isFfmpegSound (path.toStdString()))
                 return true;
 
         return false;

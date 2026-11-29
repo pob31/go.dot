@@ -109,7 +109,9 @@ const SAID_LAST = ["enabled", "preset"];
 const KIND_ORDER = {
   // The speed and its mode after where the file starts (namespace draft §22.7).
   // What its DCA mark carries straight after the DCA (namespace draft §50).
-  media:   ["file", "lockedTo", "level", "startOffset", "rate", "rateMode", "delay", "delayBy", "levelLane", "dca", "dcaCurve", "dcaOffset", "initialLevel", "release", "secondPress",
+  // Which way a multichannel cue plays, then what each way needs (namespace draft 156):
+  // its start on the matrix; or what its channels are, mono or stereo, and its grid.
+  media:   ["file", "lockedTo", "multichannel", "matrixStart", "layout", "mixdownWidth", "mixdown", "level", "startOffset", "rate", "rateMode", "delay", "delayBy", "levelLane", "dca", "dcaCurve", "dcaOffset", "initialLevel", "release", "secondPress",
             "velocity", "velocityFloor", "pressure", "releaseFade", "rangeJoin", "rangeJoinLength",
             // The EQ (Phase 9a): the switch, the two filters, then four bands - each its
             // own switch (2026-09-25), then frequency, gain and width, the outer two with a

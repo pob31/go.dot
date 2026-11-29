@@ -241,6 +241,13 @@ namespace wfg::client::model
         Found found = Found::failed;
         std::string name;             ///< the name in `media/`: the one met, or the one written
         std::string why;              ///< a failed copy: the system's own words
+
+        /*  A SOUND ONLY FFMPEG READS (namespace draft 156, MC.6): that FFmpeg
+            is not here, so the window can offer to fetch it; and that the
+            file was a Dolby Atmos stream, whose 5.1 or 7.1 presentation is
+            what came in, so the window can say so. */
+        bool needsFfmpeg = false;
+        bool atmos = false;
     };
 
     /*  THE QUESTION, in words. `playedBy` are the cues that name the file
