@@ -787,7 +787,6 @@ namespace wfg::import::als
         {
             std::set<std::string> sounding;
             std::size_t peak = 0;
-            int widest = 2;
 
             for (const auto& step : walked.steps)
             {
@@ -795,20 +794,16 @@ namespace wfg::import::als
                     sounding.erase (stop.target);
 
                 for (const auto& sound : step.sounds)
-                {
                     sounding.insert (sound.key);
-
-                    if (const auto found = media.find (sound.key); found != media.end())
-                        widest = std::max (widest, found->second.second);
-                }
 
                 peak = std::max (peak, sounding.size());
             }
 
+            /*  TWO CHANNELS A VOICE, whatever the files: a file wider than two
+                is mixed down at the head of its voice (namespace draft 156,
+                below), and a voice made wider would ask every plugin of the show
+                for as many channels. */
             write ("/godot/audio/tracks", std::to_string (std::max<std::size_t> (32, peak + 8)), -1);
-
-            if (widest > 2)
-                write ("/godot/audio/channelsPerTrack", std::to_string (std::min (widest, 64)), -1);
         }
 
         //  --- The mixes, in the order of their pairs (QK) -----------------------
@@ -1250,6 +1245,22 @@ namespace wfg::import::als
 
                     if (channels > 0)
                         attributes.push_back ({ "channels", std::to_string (channels) });
+
+                    /*  A FILE WIDER THAN TWO (namespace draft 156). Live plays
+                        mono and stereo files only, so one met here is a file
+                        changed on disk since the set was saved - or one Live
+                        never played. It keeps the track's direct out and
+                        sends, mixed down first; what its channels are is not
+                        guessed from how many there are (PRD 4.10), so it has no
+                        layout yet, and plays nothing until somebody picks one. */
+                    if (channels > 2)
+                    {
+                        attributes.push_back ({ "multichannel", "mixdown" });
+                        said (Note::Kind::approximated, step.scene, sound.trackName,
+                              "\"" + file + "\" has " + std::to_string (channels) + " channels, which Live does not "
+                              "play: it is mixed down onto the track's outputs once its layout is picked in its Channels "
+                              "panel, and plays nothing until then");
+                    }
                 }
 
                 if (std::abs (sound.levelDb) > 0.005)

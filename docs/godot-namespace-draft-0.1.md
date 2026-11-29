@@ -37696,11 +37696,20 @@ And of the panel, asked the same day when the rest was built:
   small mixer, top to bottom in the file's order, and the graph stands beside it at the panel's full height.
 - **BMU** **A level reads and is typed in decibels** (offered as "Decibels"): 0 dB, -3 dB, off; a level turned over
   keeps its decibels and wears a mark, and the mark is what turns it back. The show holds the multiplier.
+- **BMW** **A wide QLab cue by its crosspoints** (offered as "By its crosspoints"; asked 2026-11-29 with the
+  imports): everything on one output or one pair is a fold - a mixdown whose grid is QLab's own levels, the cue at
+  unity into that output; each channel on the next output at one level is a diagonal - the matrix from there; anything
+  else keeps its route, as before, and is said. The matrix's outputs take QLab's interface channels where no bus has
+  them, and stay unpatched otherwise (no summing at the patch).
 - **BMV** **To the matrix, a number and a sentence** (offered as "A number and a sentence"): the output it starts at,
   and where the file lands in words.
 
 Mine *(proposed)*, the author's to overrule:
 
+- **BMX** **A wide file in a Live set is mixed down with no layout.** Live plays mono and stereo files only, so one met
+  is a file changed on disk since the set was saved: it keeps the track's direct out and sends, mixed down first, and
+  plays nothing until its layout is picked; the report says so. Neither import widens the voices for a file mixed
+  down or sent to the matrix - only for one that still routes by its own matrix.
 - **BMJ** **One matrix, and last.** A third `bus/kind`, `matrix`; a show has one at most; it is packed after every
   direct out and mix whatever is added later, so resizing it moves no other output. It is in no direct-out menu, no
   send list, no mix, no surface page and takes no DCA mark.
@@ -37876,6 +37885,15 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   way, the layout, a level typed and an aim turned are each one write, and the lit way is marked`. Pictures of it,
   drawn off screen: `build/channels-51.png`, `channels-ambix.png`, `channels-714.png`, `channels-matrix.png`.
 - **MC.7**, in part (2026-11-29): the web page's rows for a sound cue in their order, the way it plays first.
+
+- **The imports** (2026-11-29, BMW, BMX). `qlab::Item::mixdown`, `mixdownWidth`, `directOut`, `matrixFrom`;
+  `Plan::matrix` and `routedWidest`; the walk's `wide`; the build writes the cue's rows and the matrix last, its
+  patch after every bus's. Live: `multichannel` mixdown and a note. The QLab importer used to raise
+  `channelsPerTrack` to the widest file and the Live importer did the same; now only a file still routed by its own
+  matrix does (QLab). Tests, C and fr_FR: `qlab walk: a file wider than two by its crosspoints...`, `qlab import: a
+  wide file folded is written mixed down...`, `als import: a file wider than two is a multichannel cue mixed
+  down...`; the import drivers green. The author's Sturbzep sets (Angers, Aix, Orléans) hold no file wider than two
+  (86 stereo and 28 mono WAVs read, 2026-11-29); Angers imports as before, 30 GOs and 79 sounds, valid.
 
 Owed: the author's hand on the panel - a level typed, the wheel over one, the pair dragged round while the cue
 sounds - and its words: "Channels", "Mixed down", "To the matrix", "Layout", "to", "Stereo", "Mono", "Left", "Right",

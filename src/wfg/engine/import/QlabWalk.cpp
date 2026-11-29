@@ -223,6 +223,7 @@ namespace wfg::import::qlab
             std::set<std::string> prefixesTaken;
             std::set<std::string> passcodesSaid;
             std::map<int, std::string> channelOwner;
+            std::set<int> matrixOutputs;                   ///< the lowest and highest QLab output a cue sends the matrix to
             int list = -1;
 
             //  --- Saying what was done ----------------------------------------
@@ -1559,6 +1560,16 @@ namespace wfg::import::qlab
                         if (level.row >= 1 && level.row <= channels->second && level.column >= 1)
                             outputs.insert (level.column);
 
+                    //  A file wider than two: a mixdown, the matrix, or as before (namespace draft 156).
+                    if (channels->second > 2 && wide (cue, item, channels->second, outputs, gainAt))
+                    {
+                        kindOf[cue.id] = "media";
+                        return item;
+                    }
+
+                    if (channels->second > 2)
+                        plan.routedWidest = std::max (plan.routedWidest, std::min (channels->second, 64));
+
                     /*  THE BUSES THE OUTPUTS LAND ON, in output order: a pair
                         once for both of its outputs (§113). */
                     std::vector<std::pair<std::string, std::pair<int, int>>> landing;
@@ -1624,6 +1635,130 @@ namespace wfg::import::qlab
 
                 kindOf[cue.id] = "media";
                 return item;
+            }
+
+            /*  A FILE WIDER THAN TWO, BY ITS CROSSPOINTS (namespace draft 156;
+                the author, 2026-11-29, "By its crosspoints"). Go.dot plays such a
+                file in the matrix at its full count, or folded to one channel
+                or two first - never as six channels summed straight onto a
+                mix - so QLab's crosspoints are read for which of the two they
+                said:
+
+                  - EVERYTHING ON ONE OUTPUT OR ONE PAIR is a fold: a mixdown
+                    whose grid is QLab's own levels, the cue at unity into that
+                    output - exact;
+                  - EACH CHANNEL ON THE NEXT OUTPUT, ALL AT ONE LEVEL, is a
+                    diagonal: the matrix from its first output, the level the
+                    cue's own - exact where the matrix's outputs have their
+                    interface channels (Matrix says when they do not);
+                  - anything else is left to the routes, as before, and said.
+
+                True when the cue was written one of the first two ways. */
+            template <typename GainAt>
+            bool wide (const Cue& cue, Item& item, int rows, const std::set<int>& outputs, const GainAt& gainAt)
+            {
+                const auto floor = workspace.minVolume;
+
+                const auto heard = [&] (int row, int output)
+                {
+                    const auto gain = gainAt (0, output, 1.0) * gainAt (row, 0, 1.0) * gainAt (row, output, 0.0);
+                    const auto db = decibels (gain, floor);
+                    return db <= silence ? 0.0 : std::round (std::pow (10.0, db / 20.0) * 1.0e6) / 1.0e6;
+                };
+
+                std::set<int> reached;
+
+                for (int row = 1; row <= rows; ++row)
+                    for (const auto output : outputs)
+                        if (heard (row, output) > 0.0)
+                            reached.insert (output);
+
+                if (reached.empty())
+                    return false;
+
+                const auto channelWord = std::to_string (rows) + " channels";
+
+                //  --- Onto one output or one pair: a mixdown ------------------------
+                const auto span = spanOf (cue.audioPatch, *reached.begin());
+
+                if (*reached.rbegin() < span.first + span.second)
+                {
+                    const auto [first, width] = span;
+                    const auto key = busFor (cue.audioPatch, first, width, cue);
+
+                    item.mixdownWidth = width;
+                    item.mixdown.assign (static_cast<std::size_t> (rows * width), 0.0);
+
+                    for (int row = 1; row <= rows; ++row)
+                        for (int column = 0; column < width; ++column)
+                            item.mixdown[static_cast<std::size_t> ((row - 1) * width + column)] = heard (row, first + column);
+
+                    if (width == 2)
+                        item.sends.push_back ({ key, 0.0, 0.0, 1.0, 0.0, false });
+                    else
+                        item.directOut = key;
+
+                    note (Note::Kind::info, cue, "its file has " + channelWord + ", which QLab folded onto "
+                          + (width == 2 ? "outputs " + std::to_string (first) + "-" + std::to_string (first + 1)
+                                        : "output " + std::to_string (first))
+                          + ": it is mixed down by QLab's own levels, a grid the Channels panel shows");
+                    return true;
+                }
+
+                //  --- Each channel on the next output, at one level: the matrix -----
+                double level = 0.0;
+                auto diagonal = true;
+                const auto from = *reached.begin();
+
+                for (int row = 1; row <= rows && diagonal; ++row)
+                    for (const auto output : reached)
+                    {
+                        const auto gain = heard (row, output);
+                        const auto wanted = output == from + row - 1;
+
+                        if (wanted && level <= 0.0)
+                            level = gain;
+
+                        if (wanted ? std::abs (gain - level) > 1.0e-4 || gain <= 0.0 : gain > 0.0)
+                        {
+                            diagonal = false;
+                            break;
+                        }
+                    }
+
+                if (! diagonal || level <= 0.0)
+                {
+                    note (Note::Kind::info, cue, "its file has " + channelWord + " whose crosspoints are neither folded onto "
+                          "one output or a pair nor one channel an output: they are kept as a route's matrix, which plays "
+                          "on voices as wide as the file");
+                    return false;
+                }
+
+                item.matrixFrom = from;
+
+                /*  ITS LEVEL INTO THE OUTPUTS is the cue's own here, added to its
+                    master's: the matrix takes each channel at unity. */
+                if (const auto db = decibels (level, floor); std::abs (db) > 0.005)
+                {
+                    auto master = 0.0;
+
+                    for (auto at = item.attributes.begin(); at != item.attributes.end(); ++at)
+                        if (at->first == "level")
+                        {
+                            master = osc::parseDouble (at->second).value_or (0.0);
+                            item.attributes.erase (at);
+                            break;
+                        }
+
+                    item.attributes.push_back ({ "level", number (std::clamp (master + db, -120.0, 12.0), 2) });
+                }
+
+                matrixOutputs.insert (from);
+                matrixOutputs.insert (from + rows - 1);
+
+                note (Note::Kind::info, cue, "its file has " + channelWord + ", one an output from QLab's output "
+                      + std::to_string (from) + ": it is sent to the matrix from there");
+                return true;
             }
 
             /*  THE FILE'S RANGES (ZT): the slices, each with its play count, or one
@@ -2171,6 +2306,37 @@ namespace wfg::import::qlab
                     return channel (a) != channel (b) ? channel (a) < channel (b) : a.key < b.key;
                 });
 
+                /*  THE MATRIX (namespace draft 156): QLab's outputs from the lowest
+                    a cue sends it to to the highest, each on the interface channel
+                    of its number - unless a bus has it already, the patch being one
+                    to one (the author, 2026-11-24: "No summing at the patch level is
+                    best"), when it is left unpatched and said. */
+                if (! matrixOutputs.empty())
+                {
+                    plan.matrix.first = *matrixOutputs.begin();
+
+                    std::string shared;
+
+                    for (int output = plan.matrix.first; output <= *matrixOutputs.rbegin(); ++output)
+                    {
+                        const auto taken = channelOwner.count (output) != 0;
+                        plan.matrix.channels.push_back (taken ? -1 : output - 1);
+
+                        if (taken)
+                            shared += (shared.empty() ? "" : ", ") + std::to_string (output);
+                    }
+
+                    plan.notes.push_back ({ Note::Kind::info, -1, {}, "the matrix is QLab's outputs "
+                                            + std::to_string (plan.matrix.first) + "-" + std::to_string (*matrixOutputs.rbegin())
+                                            + ", each on the interface output of the same number" });
+
+                    if (! shared.empty())
+                        plan.notes.push_back ({ Note::Kind::approximated, -1, {}, "QLab's output" + std::string (shared.find (',') != std::string::npos ? "s " : " ")
+                                                + shared + " also carried a mix or a direct out, and an interface output takes "
+                                                "one of Go.dot's outputs: the matrix's are left unpatched there - patch them, "
+                                                "or move what shares them (Show settings, Output patch)" });
+                }
+
                 if (! plan.buses.empty())
                     plan.notes.push_back ({ Note::Kind::info, -1, {}, "each QLab cue output in use is a mono bus on the "
                                             "interface output of the same number - a QLab patch that routed its cue outputs "
@@ -2497,7 +2663,7 @@ namespace wfg::import::qlab
 
     Plan walk (const Workspace& workspace, const WalkOptions& options)
     {
-        Walker walker { workspace, options, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, -1, {}, {} };
+        Walker walker { workspace, options, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, -1, {}, {} };
         walker.run();
         return std::move (walker.plan);
     }

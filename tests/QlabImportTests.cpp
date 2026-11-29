@@ -37,6 +37,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_graphics/juce_graphics.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -189,6 +190,65 @@ TEST_CASE ("qlab import: the plan written - groups, a sound and its routes, a de
     CHECK (at (document, "/godot/cue/" + fader + "/value") == "f:-18");
     CHECK (at (document, "/godot/cue/" + fader + "/duration") == "5");
     CHECK (at (document, "/godot/curve/" + idFor ("cue:" + built->faderId + ":curve:0") + "/points") == "0 -18 5 0");
+}
+
+TEST_CASE ("qlab import: a wide file folded is written mixed down, one channel an output sent to the matrix, and the matrix made last on QLab's channels (namespace draft 156)")
+{
+    fixture::Workspace w (5);
+
+    //  Six channels folded onto outputs 1-2 by QLab's crosspoints, at 0 and -3 dB.
+    const auto folded = w.audio ("Bed folded", "audio/bed.wav", { { 1, 1, 0.0 }, { 2, 2, 0.0 }, { 3, 1, -3.0 }, { 3, 2, -3.0 },
+                                                                  { 5, 1, -3.0 }, { 6, 2, -3.0 } });
+
+    //  Four channels, one an output from output 3.
+    const auto field = w.audio ("Field", "audio/field.wav", { { 1, 3, 0.0 }, { 2, 4, 0.0 }, { 3, 5, 0.0 }, { 4, 6, 0.0 } });
+
+    const auto list = w.group ("Main", 0, { folded, field });
+    const auto bytes = w.bytes ({ list });
+
+    const auto read = readWorkspaceBytes (bytes.data(), bytes.size());
+    REQUIRE (read.workspace.has_value());
+
+    WalkOptions options;
+    options.channels[w.idOf (folded)] = 6;
+    options.channels[w.idOf (field)] = 4;
+    const auto plan = walk (*read.workspace, options);
+
+    const std::map<std::string, std::pair<std::string, int>> media { { w.idOf (folded), { "bed.wav", 6 } },
+                                                                     { w.idOf (field), { "field.wav", 4 } } };
+    doc::ShowDocument document;
+    const auto show = build (*read.workspace, plan, media, document);
+
+    CHECK (document.validate().empty());
+
+    const auto bed = idFor ("cue:" + w.idOf (folded));
+    CHECK (at (document, "/godot/cue/" + bed + "/multichannel") == "mixdown");
+    CHECK (at (document, "/godot/cue/" + bed + "/mixdownWidth") == "2");
+    CHECK (at (document, "/godot/cue/" + bed + "/mixdown") == "1 0 0 1 0.707946 0.707946 0 0 0.707946 0 0 0.707946");
+
+    const auto sound = idFor ("cue:" + w.idOf (field));
+    CHECK (at (document, "/godot/cue/" + sound + "/multichannel") == "matrix");
+    CHECK (at (document, "/godot/cue/" + sound + "/matrixStart") == "1");
+
+    //  No route on either: a mixdown, and the matrix.
+    for (const auto& id : { bed, sound })
+        for (const auto& child : document.findById (id))
+            CHECK (child.getType().toString() != "Route");
+
+    //  The matrix: four outputs, after the pair, on QLab's interface channels 3-6.
+    const auto matrix = idFor ("matrix");
+    CHECK (at (document, "/godot/bus/" + matrix + "/kind") == "matrix");
+    CHECK (at (document, "/godot/bus/" + matrix + "/width") == "4");
+    CHECK (at (document, "/godot/bus/" + matrix + "/firstChannel") == "2");
+    CHECK (at (document, "/godot/audio/outputPatch") == "0 1 2 3 4 5");
+
+    //  The voices stay two wide: nothing routes a wide file by its own matrix.
+    CHECK (at (document, "/godot/audio/channelsPerTrack") == "2");
+    CHECK (show.lists == 1);
+
+    //  And the report says where the matrix is.
+    CHECK (std::any_of (plan.notes.begin(), plan.notes.end(), [] (const auto& note)
+                        { return note.text.find ("the matrix is QLab's outputs 3-6") != std::string::npos; }));
 }
 
 TEST_CASE ("qlab import: a QLab 4 sound found from the folder above the workspace, or from its own")

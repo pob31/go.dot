@@ -232,6 +232,20 @@ namespace wfg::import::qlab
         std::vector<Send> sends;    ///< into the stereo pairs its matrix fits as a place (§113)
         bool defaultRoute = false;  ///< QLab left the matrix as it was: Go.dot's default route
 
+        /*  A FILE WIDER THAN TWO (namespace draft 156, the author's pick of
+            2026-11-29: "By its crosspoints"). Its crosspoints onto one output
+            or one pair are a mixdown: `mixdown` the grid (the file's channels
+            by `mixdownWidth`, QLab's own levels), the cue a send at unity into
+            the pair or its direct out the one output (`directOut`, a
+            `Bus::key`). A diagonal from QLab output `matrixFrom` - each
+            channel on the next output, all at one level - goes to the matrix
+            from there; nought for a cue that does not. Anything else keeps its
+            routes, as before. */
+        std::vector<double> mixdown;
+        int mixdownWidth = 0;
+        std::string directOut;
+        int matrixFrom = 0;
+
         //  An OSC cue's curves.
         std::vector<Curve> curves;
 
@@ -258,10 +272,28 @@ namespace wfg::import::qlab
         bool cart = false;          ///< a QLab cart: a Go.dot cart (§100, AYM)
     };
 
+    /*  THE SHOW'S MATRIX (namespace draft 156), where a cue goes to it: QLab
+        outputs `first` to `first + channels.size() - 1`, and each one's
+        interface channel - QLab's output of the same number, or -1 where a
+        bus already has that channel, the patch being one to one. */
+    struct Matrix
+    {
+        int first = 0;
+        std::vector<int> channels;
+
+        bool made() const noexcept { return ! channels.empty(); }
+    };
+
     struct Plan
     {
         std::vector<List> lists;
         std::vector<Bus> buses;
+        Matrix matrix;
+
+        /*  The widest file a cue still routes with a matrix of its own - not
+            mixed down, not sent to the matrix - which the voices must carry:
+            two where there is none. */
+        int routedWidest = 2;
         std::vector<Device> devices;
         std::vector<Port> ports;
         std::vector<Camera> cameras;

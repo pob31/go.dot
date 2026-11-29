@@ -245,6 +245,29 @@ namespace wfg::import::qlab
 
                     if (named != media.end() && named->second.second > 0)
                         attributes.push_back ({ "channels", std::to_string (named->second.second) });
+
+                    /*  A FILE WIDER THAN TWO, AS ITS CROSSPOINTS SAID (namespace
+                        draft 156): mixed down by QLab's own levels, or sent to
+                        the matrix from the output it started at. */
+                    if (! item.mixdown.empty())
+                    {
+                        std::string grid;
+
+                        for (const auto g : item.mixdown)
+                            grid += (grid.empty() ? "" : " ") + number (g, 6);
+
+                        attributes.push_back ({ "multichannel", "mixdown" });
+                        attributes.push_back ({ "mixdownWidth", std::to_string (item.mixdownWidth) });
+                        attributes.push_back ({ "mixdown", grid });
+
+                        if (const auto out = made.find (item.directOut); ! item.directOut.empty() && out != made.end())
+                            attributes.push_back ({ "directOut", out->second });
+                    }
+                    else if (item.matrixFrom > 0 && plan.matrix.made())
+                    {
+                        attributes.push_back ({ "multichannel", "matrix" });
+                        attributes.push_back ({ "matrixStart", std::to_string (item.matrixFrom - plan.matrix.first + 1) });
+                    }
                 }
 
                 //  A PICTURE, A MOVIE OR A TEXT (§62): its canvas, and a picture's or a movie's file.
@@ -403,16 +426,15 @@ namespace wfg::import::qlab
             {
                 //  --- The voices: one per sound, with room ---------------------------
                 {
-                    int widest = 2;
-
-                    for (const auto& [cue, file] : media)
-                        widest = std::max (widest, file.second);
-
                     const auto voices = std::clamp (static_cast<int> (media.size()) + 8, 32, 256);
                     write ("/godot/audio/tracks", std::to_string (voices), {});
 
-                    if (widest > 2)
-                        write ("/godot/audio/channelsPerTrack", std::to_string (std::min (widest, 64)), {});
+                    /*  AS WIDE AS A FILE A CUE STILL ROUTES BY ITS OWN MATRIX: a
+                        mixdown needs no wider voice, and the matrix's own width
+                        is found when the graph is built (namespace draft 156) -
+                        and every plugin is asked for the width written here. */
+                    if (plan.routedWidest > 2)
+                        write ("/godot/audio/channelsPerTrack", std::to_string (plan.routedWidest), {});
                 }
 
                 /*  --- The outputs (ZU; §113, BCF): a stereo mix per pair of QLab
@@ -437,6 +459,24 @@ namespace wfg::import::qlab
 
                     for (int column = 0; column < bus.width; ++column)
                         patch += (patch.empty() ? "" : " ") + std::to_string (bus.channel < 0 ? -1 : bus.channel + column);
+                }
+
+                /*  AND THE MATRIX, LAST (namespace draft 156): QLab's outputs a
+                    wide cue went to one an output, each on its interface channel. */
+                if (plan.matrix.made())
+                {
+                    const auto id = ids.of ("matrix");
+                    const auto created = document.createBus ("matrix", static_cast<int> (plan.matrix.channels.size()), -1, id);
+
+                    if (created.ok)
+                    {
+                        for (const auto channel : plan.matrix.channels)
+                            patch += (patch.empty() ? "" : " ") + std::to_string (channel);
+                    }
+                    else
+                    {
+                        said (Note::Kind::dropped, "Matrix", "the matrix could not be made (" + created.reason + ")");
+                    }
                 }
 
                 if (! patch.empty())

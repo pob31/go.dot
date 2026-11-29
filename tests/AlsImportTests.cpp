@@ -224,6 +224,54 @@ TEST_CASE ("als import: the session fixture becomes a show - GOs, sounds, the fa
     CHECK (at (document, "/godot/cue/" + third + "/name") == "Scene 3");
 }
 
+TEST_CASE ("als import: a file wider than two is a multichannel cue mixed down, with no layout said, and the voices stay two wide (namespace draft 156)")
+{
+    /*  Live plays mono and stereo files only: a wider one here is a file
+        changed on disk since the set was saved. It keeps the track's outputs,
+        is mixed down first, and what its channels are is not guessed. */
+    auto built = std::make_unique<Built>();
+    const auto set = sessionFixture();
+
+    WalkOptions options;
+    options.scenes = { 0, 1, 2 };
+    built->walked = walk (set, options);
+
+    std::map<std::string, std::pair<std::string, int>> media;
+
+    for (const auto& step : built->walked.steps)
+        for (const auto& sound : step.sounds)
+            media[sound.key] = { sound.file.name, 2 };
+
+    const auto rain = idFor ("sound:37:14");
+    media["sound:37:14"].second = 6;
+
+    built->show = build (set, built->walked, "Session", media, built->document);
+    const auto& document = built->document;
+
+    CHECK (document.validate().empty());
+    CHECK (at (document, "/godot/cue/" + rain + "/channels") == "6");
+    CHECK (at (document, "/godot/cue/" + rain + "/multichannel") == "mixdown");
+    CHECK (at (document, "/godot/cue/" + rain + "/layout") == "none");
+    CHECK (at (document, "/godot/cue/" + rain + "/mixdown") == "");
+    CHECK (at (document, "/godot/audio/channelsPerTrack") == "2");
+
+    //  Its sends are the track's, as before.
+    auto sends = 0;
+
+    for (const auto* mix : { "return:0", "return:1", "master" })
+        if (document.findById (idFor (std::string ("sound:37:14:send:") + mix)).isValid())
+            ++sends;
+
+    CHECK (sends > 0);
+
+    //  And the report says why it plays nothing yet.
+    CHECK (std::any_of (built->show.notes.begin(), built->show.notes.end(), [] (const Note& note)
+                        { return note.text.find ("which Live does not play") != std::string::npos; }));
+
+    //  The other sound is an ordinary audio cue.
+    CHECK (at (document, "/godot/cue/" + idFor ("sound:37:27") + "/multichannel") == "off");
+}
+
 TEST_CASE ("als import: a sound is found on the disk by its path, or by its name and size with its accents folded")
 {
     juce::TemporaryFile folder;

@@ -307,6 +307,124 @@ TEST_CASE ("qlab walk: a sound - its level, speed, ranges and routes (ZT, ZU)")
     }
 }
 
+TEST_CASE ("qlab walk: a file wider than two by its crosspoints - folded is a mixdown, one channel an output the matrix, anything else a route (namespace draft 156)")
+{
+    /*  The author's pick, 2026-11-29: "By its crosspoints". Six channels, the
+        workspace's patch eight outputs wide. */
+    auto workspace = workspaceOf ({});
+    workspace.audioPatches[0].outputs = 8;
+
+    //  Folded onto outputs 1-2 by a 5.1 law of QLab's own, the LFE left out.
+    auto folded = cue ("Audio", "Folded");
+    folded.audioPatch = "A";
+    folded.levels = { { 1, 1, 1.0 }, { 2, 2, 1.0 }, { 3, 1, gain (-3.0) }, { 3, 2, gain (-3.0) },
+                      { 5, 1, gain (-3.0) }, { 6, 2, gain (-3.0) } };
+
+    //  Folded onto output 3 alone: a mono direct out.
+    auto mono = cue ("Audio", "Mono");
+    mono.audioPatch = "A";
+    mono.levels = { { 1, 3, gain (-6.0) }, { 2, 3, gain (-6.0) }, { 3, 3, 1.0 } };
+
+    //  One channel an output from output 3, all at -6 dB, the cue's master at -2.
+    auto bed = cue ("Audio", "Bed");
+    bed.audioPatch = "A";
+    bed.levels = { { 0, 0, gain (-2.0) } };
+
+    for (int channel = 1; channel <= 6; ++channel)
+        bed.levels.push_back ({ channel, channel + 2, gain (-6.0) });
+
+    //  Neither: channels 1-2 on outputs 1-2, channels 3-6 on outputs 5-8.
+    auto split = cue ("Audio", "Split");
+    split.audioPatch = "A";
+    split.levels = { { 1, 1, 1.0 }, { 2, 2, 1.0 }, { 3, 5, 1.0 }, { 4, 6, 1.0 }, { 5, 7, 1.0 }, { 6, 8, 1.0 } };
+
+    WalkOptions options;
+
+    for (const auto* one : { &folded, &mono, &bed, &split })
+        options.channels[one->id] = 6;
+
+    workspace.lists[0].children = { folded, mono, bed, split };
+    const auto plan = walk (workspace, options);
+    const auto& items = top (plan);
+    REQUIRE (items.size() == 4);
+
+    SUBCASE ("folded onto a pair: a mixdown by QLab's own levels, sent at unity into the pair")
+    {
+        const auto& item = items[0];
+        CHECK (item.mixdownWidth == 2);
+        REQUIRE (item.mixdown.size() == 12u);
+        CHECK (item.mixdown[0] == doctest::Approx (1.0));
+        CHECK (item.mixdown[3] == doctest::Approx (1.0));
+        CHECK (item.mixdown[4] == doctest::Approx (gain (-3.0)).epsilon (1e-5));
+        CHECK (item.mixdown[6] == doctest::Approx (0.0));               // the LFE
+        CHECK (item.mixdown[11] == doctest::Approx (gain (-3.0)).epsilon (1e-5));
+        CHECK (item.routes.empty());
+        REQUIRE (item.sends.size() == 1);
+        CHECK (item.sends[0].bus == "out:A:1-2");
+        CHECK (std::abs (item.sends[0].levelDb) < 1.0e-6);
+        CHECK (item.matrixFrom == 0);
+    }
+
+    SUBCASE ("folded onto one output of a pair: still that pair, its other side silent")
+    {
+        const auto& item = items[1];
+        CHECK (item.mixdownWidth == 2);
+        REQUIRE (item.mixdown.size() == 12u);
+        CHECK (item.mixdown[0] == doctest::Approx (gain (-6.0)).epsilon (1e-5));
+        CHECK (item.mixdown[1] == doctest::Approx (0.0));
+        REQUIRE (item.sends.size() == 1);
+        CHECK (item.sends[0].bus == "out:A:3-4");
+    }
+
+    SUBCASE ("one channel an output: the matrix from QLab's output 3, the cue's level carrying the crosspoints'")
+    {
+        const auto& item = items[2];
+        CHECK (item.matrixFrom == 3);
+        CHECK (item.mixdown.empty());
+        CHECK (item.routes.empty());
+        CHECK (item.sends.empty());
+        CHECK (attribute (item, "level") == "-8");
+    }
+
+    SUBCASE ("anything else keeps its routes, and says so")
+    {
+        const auto& item = items[3];
+        CHECK (item.matrixFrom == 0);
+        CHECK (item.mixdown.empty());
+        CHECK_FALSE (item.routes.empty());
+        CHECK (said (plan, "neither folded onto one output or a pair nor one channel an output"));
+        CHECK (plan.routedWidest == 6);
+    }
+
+    //  THE MATRIX: QLab's outputs 3-8, each on its interface channel unless a bus has it.
+    REQUIRE (plan.matrix.made());
+    CHECK (plan.matrix.first == 3);
+    REQUIRE (plan.matrix.channels.size() == 6u);
+
+    //  Outputs 3-4 are the mono cue's pair and 5-8 the split cue's: every one shared, left unpatched.
+    CHECK (plan.matrix.channels[0] == -1);
+    CHECK (said (plan, "the matrix is QLab's outputs 3-8"));
+    CHECK (said (plan, "the matrix's are left unpatched there"));
+
+    SUBCASE ("with nothing else on its outputs, the matrix is on QLab's own interface channels")
+    {
+        auto alone = workspaceOf ({});
+        alone.audioPatches[0].outputs = 8;
+        alone.lists[0].children = { bed };
+
+        WalkOptions just;
+        just.channels[bed.id] = 6;
+
+        const auto only = walk (alone, just);
+        REQUIRE (only.matrix.made());
+        CHECK (only.matrix.first == 3);
+        CHECK (only.matrix.channels == std::vector<int> { 2, 3, 4, 5, 6, 7 });
+        CHECK (only.buses.empty());
+        CHECK (only.routedWidest == 2);
+        CHECK_FALSE (said (only, "left unpatched"));
+    }
+}
+
 TEST_CASE ("qlab walk: a sound's slices, an untouched matrix, a file not found")
 {
     auto sliced = cue ("Audio", "Siren");
