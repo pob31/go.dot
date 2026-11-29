@@ -37454,3 +37454,58 @@ Built 2026-11-29: `Sound::panLane`, `envelopeValue` (AlsWalk), the send's `panLa
 `SurfacePanelComponent::panLaneOf` and the knob's `panRide`; `DeckBridge::flippedCue`, `rideWrite`,
 `letGoOfRides`. Tests, C and fr_FR: AlsWalkTests, DeckBridgeTests, RunPaneUiTests. Words owed: *Pan rec*,
 *no pan* on the panel.
+
+## 153. Lanes on the built-in EQ and dynamics
+
+The author, 2026-11-29, after the pan lanes (§152): *"Now I'd like to add the possibility to automate the built-in
+Eq and dynamic parameters. The surface can reflect the knobs for this again, instead of pan."*
+
+What it is, before its names: every number of a media cue's own EQ and dynamics can follow a curve over the file,
+drawn on the waveform as the level's is and recorded from the knobs in a pass - the EQ or Dynamics page on the
+flipped cue putting those numbers on the rotaries instead of the sends' pans.
+
+### 153.1 Decisions
+
+The author's, the options and their wording mine (all four recommended):
+
+- **BLD** **Every number takes a lane** (offered as "Every number"): the four bands' frequency, gain and Q, the
+  two filters' frequencies, the compressor's threshold, ratio, attack, release, knee and makeup, the gate's
+  threshold, range, attack, hold and release, and the key's two cuts - 27 rows (`cue/ParamLanes`). The
+  switches and the shapes stay as written: a switch flipping mid-cue is a click.
+- **BLE** **One EQ REC and one Dyn REC** (offered as "One EQ REC, one Dyn REC"): two more toggles on the REC row
+  (BKS), `lane.rec eq` and `lane.rec dyn`; each arms all its rows, and only what a knob moves is written.
+- **BLF** **A curve is the value itself** (offered as "The value itself"), as Live and most DAWs draw
+  automation: where it is drawn it is the parameter, newer than a fade's moved value and the lock's ride;
+  where none is, the row as written plays.
+- **BLG** **The EQ and Dynamics pages ride them** (offered as "EQ and Dyn pages"): while the faders are
+  flipped, the strip knobs ride the sends' pans (BKY); the EQ or Dynamics button puts the flipped cue's EQ
+  or dynamics on the rotaries - whatever is aimed - each number its ride, recorded in a pass; the button
+  again past the last page goes back to pan. The Stream Deck+'s EQ and Dynamics pages the same.
+
+Mine *(proposed)*:
+
+- **BLH** **The rows**: `media/<row>Lane`, (seconds, value) pairs within the row's own range, judged by
+  `doc::readParamLane`, carried through section edits; `/godot/surface/<row>Ride` while flipped, the value as
+  heard. A lane key in `lane.write` and `lanePass` is the row.
+- **BLI** **Heard one tick ahead**, as the level is - the EQ and the dynamics are set on the tick - and pushed
+  only when a value moves by a thousandth of its range, a frequency by a five-hundredth of itself.
+- **BLJ** **Recorded against what plays**: with no curve drawn, the ride is spliced onto the row as written
+  held from the file's start, so outside the ride it is what it was; a frequency is thinned on an octave's
+  scale.
+- **BLK** **In the window** the picker gains an *EQ* and a *Dynamics* menu, a row with a curve marked; a
+  picked row is drawn on its own range - a frequency on an octave's scale - its empty lane at the row as
+  written, where a point is added and a drag snaps; typed with its unit (*2.5 kHz*, *-6 dB*). The picker
+  is offered for every media cue now, sends or none.
+
+### 153.2 Not in this round
+
+Live's EQ Eight and Compressor envelopes into these lanes; a plugin parameter's lane; the switches.
+
+### 153.3 As built (2026-11-29)
+
+`cue/ParamLanes.h`; `doc::readParamLane`; `carryLaneText` reads any lane's pairs; `Run::paramLanes`,
+`paramLaneValue`, `movedWithLanes`, `paramLaneRevision`; `LaneBook::param`; `LaneTable::records` by family;
+the live door and the tree's rides; `SurfaceBridge::pageAim`, `pageRideHeld`; the deck's `isParamRide`,
+`touchRide`; `model::LaneAxis::param`, `laneValueAt`, `paramText`, `paramFrom`, `ParamLaneReading`,
+`WaveformEditorComponent::pickParam`. Tests, C and fr_FR: GoTests, LaneRecordTests, SurfaceBridgeTests,
+DeckBridgeTests, ClientTests, RunPaneUiTests. Words owed: the menu names, *EQ* / *Dyn* on the REC row.
