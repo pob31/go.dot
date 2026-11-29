@@ -4445,6 +4445,59 @@ TEST_CASE ("proxy: a voice's insert place is pointed at another lane, or at none
     CHECK (host.trackInsertTarget (0, 0) == nullptr);
 }
 
+TEST_CASE ("proxy: voices built wider for the matrix leave a plugin at the width the show declares")
+{
+    /*  NAMESPACE DRAFT 156 (BMQ). A plugin is asked for a layout as wide as
+        the voices first; with the voices built six wide for one file sent to
+        the matrix, every plugin of the show would be asked for six, and a
+        mono cue through one made six wide. So the places' plugins are asked
+        at `pluginChannels`, what the show declares - and without it, at the
+        voices' width as before. */
+    ScopedStorage storage;
+
+    for (const auto pluginChannels : { 2, 0 })
+    {
+        INFO ("plugin channels " << pluginChannels);
+
+        audio::AudioHost host { storage.path() };
+
+        audio::HostSettings settings;
+        settings.sampleRate = 48000;
+        settings.blockSize = 64;
+        settings.outputChannels = 8;
+        REQUIRE (host.start (settings));
+
+        plugin::PluginTable table;
+        audio::ProxyServices services;
+        services.table = &table;
+        services.launch = launchOfThisBinary();
+        host.setProxyServices (services);
+
+        auto spec = specWithPlugins (2, 1);
+        spec.channelsPerTrack = 6;
+        spec.pluginChannels = pluginChannels;
+        REQUIRE (host.buildEdit (spec));
+        CHECK (host.editChannelsPerTrack() == 6);
+
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds (10);
+
+        while (table.statusOf ("PG7N0001").state != "loaded" && std::chrono::steady_clock::now() < until)
+        {
+            host.pollProxies();
+            std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        }
+
+        REQUIRE (table.statusOf ("PG7N0001").state == "loaded");
+        CHECK (table.statusOf ("PG7N0001").inputs == (pluginChannels > 0 ? 2 : 6));
+
+        //  A block through it, six channels a voice: nothing of ours allocated, nothing past a lane's end.
+        for (int block = 0; block < 8; ++block)
+            host.processBlock();
+
+        host.stop();
+    }
+}
+
 TEST_CASE ("proxy: the set's plugins are pooled - one child a plugin, a few copies, its ids stay unique, and stop removes every region")
 {
     /*  Namespace draft 133, stage 3. It was one proxy per set entry on every

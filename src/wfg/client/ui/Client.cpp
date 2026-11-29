@@ -4993,6 +4993,33 @@ namespace wfg::client
                 send (gesture::setNode ("/godot/cue/" + cueId + "/channels",
                                         std::to_string (reader->numChannels)));
 
+                /*  A FILE WIDER THAN TWO IS A MULTICHANNEL CUE (namespace
+                    draft 156, BMK), and plays one of two ways. To the matrix
+                    from its first output where the show has one - the
+                    diagonal, which is a default as the first direct out is.
+                    Otherwise mixed down, WITH NO LAYOUT CHOSEN: four channels
+                    are a quad and a first-order field alike, and nothing here
+                    guesses which (PRD 4.10) - the cue is marked until somebody
+                    says, and the line below says so now. A template that said
+                    which way it plays is not overruled. */
+                auto wide = juce::String {};
+
+                if (reader->numChannels > 2
+                      && (latest == nullptr
+                            || model::text (*latest, "/godot/cue/" + cueId + "/multichannel").empty()
+                            || model::text (*latest, "/godot/cue/" + cueId + "/multichannel") == "off"))
+                {
+                    if (latest != nullptr && ! model::matrixIdOf (model::readOutputs (*latest)).empty())
+                    {
+                        send (gesture::setNode ("/godot/cue/" + cueId + "/multichannel", "matrix"));
+                        return {};
+                    }
+
+                    send (gesture::setNode ("/godot/cue/" + cueId + "/multichannel", "mixdown"));
+                    wide = "This file has " + juce::String (static_cast<int> (reader->numChannels))
+                             + " channels: say how it is mixed down, or add matrix outputs and send it there.";
+                }
+
                 /*  THE FIRST DIRECT OUT, which is a default and not an
                     assignment: PRD 3.9b's "no auto-assignment, ever" is about
                     nothing choosing a DESTINATION for a cue, and a show with
@@ -5006,14 +5033,14 @@ namespace wfg::client
                 /*  A TEMPLATE THAT SAID WHERE IT PLAYS is not overruled
                     (namespace draft §38): the cue was born with its direct out. */
                 if (latest != nullptr && ! model::text (*latest, "/godot/cue/" + cueId + "/directOut").empty())
-                    return {};
+                    return wide;
 
                 const auto lowest = firstDirectOut();
 
                 if (! lowest.empty())
                 {
                     send (gesture::setNode ("/godot/cue/" + cueId + "/directOut", lowest));
-                    return {};
+                    return wide;
                 }
 
                 /*  OR THE FIRST MIX, where the show has no direct out - which a
@@ -5028,12 +5055,12 @@ namespace wfg::client
 
                     if (std::any_of (strips.begin(), strips.end(),
                                      [] (const model::SendStrip& strip) { return strip.present(); }))
-                        return {};
+                        return wide;
 
                     if (! strips.empty())
                     {
                         send (gesture::createSend (cueId, strips.front().busId, std::nullopt));
-                        return {};
+                        return wide;
                     }
                 }
 

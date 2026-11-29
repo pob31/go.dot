@@ -170,6 +170,8 @@ namespace wfg::client::model
             {
                 addOnce (keys, "audio");
                 addOnce (keys, "slices:" + id);
+                addOnce (keys, "matrix:" + id);
+                addOnce (keys, "layout:" + id);
                 inserts();
                 file();
             }
@@ -350,10 +352,59 @@ namespace wfg::client::model
             out.sliced.push_back ({ cue, label.empty() ? cue : label, static_cast<int> (ranges.size()) });
         }
 
+        constexpr std::string_view cuePrefix = "/godot/cue/";
+
+        /*  AND THE MULTICHANNEL CUES (namespace draft 156), found by the one
+            row that makes a sound cue one, on the same walk-once terms. */
+        out.matrixOutputs = matrixOutputCount (outputs);
+
+        {
+            constexpr std::string_view wayRow = "/multichannel";
+
+            for (const auto* node : snapshot.all())
+            {
+                const auto& address = node->address;
+
+                if (address.size() <= cuePrefix.size() + wayRow.size()
+                      || address.compare (0, cuePrefix.size(), cuePrefix) != 0
+                      || address.compare (address.size() - wayRow.size(), wayRow.size(), wayRow) != 0)
+                    continue;
+
+                const auto way = text (node);
+
+                if (way != "matrix" && way != "mixdown")
+                    continue;
+
+                const auto cue = address.substr (cuePrefix.size(), address.size() - cuePrefix.size() - wayRow.size());
+                const auto base = "/godot/cue/" + cue + "/";
+
+                auto label = text (snapshot, base + "number");
+                auto name = text (snapshot, base + "name");
+
+                if (name.empty())
+                    name = text (snapshot, base + "autoName");
+
+                if (! name.empty())
+                    label += (label.empty() ? "" : " ") + name;
+
+                ObjectIndex::Wide wide;
+                wide.id = cue;
+                wide.label = label.empty() ? cue : label;
+                wide.way = way;
+                wide.channels = integer (snapshot, base + "channels");
+                wide.start = std::max (1, integer (snapshot, base + "matrixStart"));
+
+                //  A list, so `text` answers nothing for it: asked by how many values it holds.
+                if (const auto* grid = snapshot.find (base + "mixdown"))
+                    wide.laidOut = ! grid->values.empty();
+
+                out.wide.push_back (std::move (wide));
+            }
+        }
+
         /*  WHETHER ANYTHING IN THE SHOW WANTS SOUND: an interface that is not
             running is a problem for a show with sounds or mics, and not for a
             show that has none and never switched one on. */
-        constexpr std::string_view cuePrefix = "/godot/cue/";
         constexpr std::string_view kindRow = "/kind";
 
         for (const auto* node : snapshot.all())
@@ -496,6 +547,50 @@ namespace wfg::client::model
                          "Cue " + cue.label + " has " + std::to_string (cue.slices) + " slices and the audio was built"
                            " with room for " + std::to_string (slots) + " on one cue: GO plays nothing of it until"
                            " Apply while stopped");
+
+        /*  A MULTICHANNEL CUE WITH NOWHERE TO GO, OR NOT ALL OF IT (namespace
+            draft 156). Sent to the matrix: a show with none plays nothing of
+            it; channels that would land past the last output are not heard
+            (BML); and a file wider than the voices were built plays nothing
+            until they are built again (BMQ). Mixed down: until somebody has
+            said what its channels are, nothing (BMK) - put right on the cue,
+            so it names no page. */
+        const auto voiceChannels = integer (snapshot, "/godot/audio/voiceChannels");
+
+        for (const auto& cue : index.wide)
+        {
+            const auto channels = std::to_string (cue.channels);
+
+            if (cue.way == "mixdown")
+            {
+                if (cue.channels > 2 && ! cue.laidOut)
+                    out.push_back ({ {}, "layout:" + cue.id, "no layout",
+                                     "Cue " + cue.label + " has " + channels + " channels and nobody has said what they"
+                                     " are: GO plays nothing of it until it has a layout to be mixed down by, or is"
+                                     " sent to the matrix" });
+                continue;
+            }
+
+            if (index.matrixOutputs <= 0)
+            {
+                add (out, pageName::outputs, "matrix:" + cue.id, "no matrix",
+                     "Cue " + cue.label + " is sent to the matrix and this show has none: GO plays nothing of it");
+                continue;
+            }
+
+            //  What fits of it, which is what a voice has to carry.
+            const auto fits = std::min (cue.channels, std::max (0, index.matrixOutputs - (cue.start - 1)));
+
+            if (voiceChannels > 0 && fits > voiceChannels)
+                add (out, pageName::audioInterface, "matrix:" + cue.id, "too wide",
+                     "Cue " + cue.label + " has " + channels + " channels and the audio was built for "
+                       + std::to_string (voiceChannels) + " on one voice: GO plays nothing of it until Apply while stopped");
+            else if (const auto past = cue.start - 1 + cue.channels - index.matrixOutputs; past > 0)
+                add (out, pageName::outputs, "matrix:" + cue.id, "past the matrix",
+                     "Cue " + cue.label + " starts at matrix output " + std::to_string (cue.start) + " with " + channels
+                       + " channels and the matrix has " + std::to_string (index.matrixOutputs) + " outputs: its last "
+                       + std::to_string (std::min (past, cue.channels)) + " are not heard");
+        }
 
         for (const auto& input : index.inputs)
             if (const auto why = text (snapshot, "/godot/input/" + input.id + "/problem"); ! why.empty())

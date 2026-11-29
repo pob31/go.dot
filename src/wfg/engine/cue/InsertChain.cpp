@@ -163,6 +163,69 @@ namespace wfg::cue
         return static_cast<int> (schema.integer (cue, "media", "channels"));
     }
 
+    MultiMode multichannelOf (const juce::ValueTree& cue)
+    {
+        static const Reader schema;
+
+        if (! cue.hasType ("Media"))
+            return MultiMode::off;
+
+        const auto word = schema.text (cue, "media", "multichannel");
+
+        return word == "matrix" ? MultiMode::matrix
+             : word == "mixdown" ? MultiMode::mixdown
+                                 : MultiMode::off;
+    }
+
+    int fileChannelsOf (const juce::ValueTree& cue)
+    {
+        static const Reader schema;
+
+        return cue.hasType ("Media") ? static_cast<int> (schema.integer (cue, "media", "channels")) : 0;
+    }
+
+    int voiceChannelsFor (const juce::ValueTree& showRoot)
+    {
+        static const Reader schema;
+
+        const auto audio = showRoot.getChildWithName ("Audio");
+
+        /*  Through the schema's default, as every read of this row is: the
+            canonical writer leaves out a value equal to it. */
+        const auto declared = std::max (1, static_cast<int> (audio.getProperty ("channelsPerTrack", 2)));
+
+        auto matrixWidth = 0;
+
+        for (const auto bus : audio)
+            if (bus.hasType ("Bus") && bus.getProperty ("kind").toString() == "matrix")
+                matrixWidth = static_cast<int> (schema.integer (bus, "bus", "width"));
+
+        if (matrixWidth <= 0)
+            return std::min (declared, voiceChannelsAtMost);
+
+        /*  What fits of each: its file's channels, from the output it
+            starts at to the matrix's last. */
+        auto widest = 0;
+
+        const auto walk = [&widest, matrixWidth] (const juce::ValueTree& at, auto&& recurse) -> void
+        {
+            for (const auto child : at)
+            {
+                if (multichannelOf (child) == MultiMode::matrix)
+                {
+                    const auto start = std::max (0, static_cast<int> (schema.integer (child, "media", "matrixStart")) - 1);
+                    widest = std::max (widest, std::min (fileChannelsOf (child), std::max (0, matrixWidth - start)));
+                }
+
+                recurse (child, recurse);
+            }
+        };
+
+        walk (showRoot.getChildWithName ("Lists"), walk);
+
+        return std::clamp (std::max (declared, widest), 1, voiceChannelsAtMost);
+    }
+
     InsertChain chainOfCue (const juce::ValueTree& cue, const plugin::PluginTable* table, int trackChannels)
     {
         static const Reader schema;

@@ -88,7 +88,7 @@ namespace wfg::client::model
                     fades. The speed and its mode sit after where the file
                     starts: two more things said about how the file is played
                     (namespace draft §22.7). */
-                { "media",   { "file", "take", "lockedTo", "channels", "directOut",
+                { "media",   { "file", "take", "lockedTo", "channels", "multichannel", "matrixStart", "directOut",
                                "level", "startOffset", "rate", "rateMode", "followTempo", "delay", "delayBy",
                                "dca", "dcaCurve", "dcaOffset", "strip",
                                "initialLevel", "release",
@@ -195,6 +195,9 @@ namespace wfg::client::model
                 { "quantise", "starts on" },
                 { "bpm", "tempo" },
                 { "followTempo", "follows the tempo" },
+                //  A multichannel cue's two rows (namespace draft 156). Words mine, owed.
+                { "multichannel", "plays" },
+                { "matrixStart", "from matrix output" },
                 { "beatsPerBar", "beats per bar" },
                 { "shortName", "short name" },
                 { "secondPress", "second press" },
@@ -373,11 +376,35 @@ namespace wfg::client::model
         void fitToTheRig (const tree::TreeSnapshot& snapshot, const std::string& cueId,
                           std::vector<Field>& decided)
         {
+            /*  WHICH WAY THE CUE PLAYS (namespace draft 156, BMA): onto its
+                direct out and its sends, as every audio cue, mixed down first
+                when its file is wider than two - or to the matrix from a start
+                channel, where a direct out says nothing. Each row greyed where
+                it is the other way's. */
+            const auto way = text (snapshot, "/godot/cue/" + cueId + "/multichannel");
+
             for (auto& field : decided)
             {
+                if (field.name == "multichannel")
+                {
+                    if (field.writable)
+                        field.choices = { { "off", "to its direct out and sends" },
+                                          { "mixdown", "mixed down, to its direct out and sends" },
+                                          { "matrix", "to the matrix" } };
+
+                    continue;
+                }
+
+                if (field.name == "matrixStart")
+                {
+                    field.applies = field.applies && way == "matrix";
+                    continue;
+                }
+
                 if (field.name != "directOut")
                     continue;
 
+                field.applies = field.applies && way != "matrix";
                 field.control = Control::busRef;
 
                 /*  EMPTY IS A CHOICE AND NOT AN ABSENCE. No direct out is
@@ -2326,11 +2353,29 @@ namespace wfg::client::model
                     return block;
                 };
 
-                mediaDrawers.push_back (take ("output", { "directOut", "level" }, false));
+                /*  WHICH WAY IT PLAYS, AND FROM WHICH MATRIX OUTPUT (namespace
+                    draft 156): where it plays, on a multichannel cue - mixed
+                    down or sent to the matrix - and so in the open drawer,
+                    above the direct out. On an ordinary audio cue the pair is
+                    a shut drawer at the foot: it is how a mono or a stereo
+                    file is sent to the matrix (BMI), and nothing most cues
+                    are ever asked. */
+                auto multichannel = false;
+
+                for (const auto& field : doesBlock.fields)
+                    if (field.name == "multichannel")
+                        multichannel = field.value == "mixdown" || field.value == "matrix";
+
+                mediaDrawers.push_back (multichannel
+                                          ? take ("output", { "multichannel", "matrixStart", "directOut", "level" }, false)
+                                          : take ("output", { "directOut", "level" }, false));
                 mediaDrawers.push_back (take ("file", { "file", "take", "lockedTo", "channels" }, true));
                 mediaDrawers.push_back (take ("timeline", { "startOffset", "rangeJoin", "rangeJoinLength" }, true));
                 mediaDrawers.push_back (take ("speed", { "rate", "rateMode", "followTempo", "delay", "delayBy" }, true));
                 mediaDrawers.push_back (take ("DCA", { "dca", "dcaCurve", "dcaOffset" }, true));
+
+                if (! multichannel)
+                    mediaDrawers.push_back (take ("multichannel", { "multichannel", "matrixStart" }, true));
 
                 //  The short name is for a seven-character display: with the list's rows.
                 for (auto at = isBlock.fields.begin(); at != isBlock.fields.end(); ++at)

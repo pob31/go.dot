@@ -6937,6 +6937,80 @@ namespace wfg::cue
             return bus;
         };
 
+        /*  SENT TO THE MATRIX (namespace draft 156, BMB): the cue's channels
+            onto consecutive outputs of the show's matrix from the one it
+            starts at - channel to channel, at unity, and nothing else. No
+            direct out and no send: a cue plays one way or the other (BMA),
+            and the rows it was written with before it was sent here are kept
+            and not read. Its level, its lane and every fade are in the voice's
+            own level, after this.
+
+            AS ITS INSERTS MADE IT: a mono file a stereo reverb widened lands
+            on two outputs, the way it meets a stereo direct out.
+
+            WHAT WOULD LAND PAST THE LAST OUTPUT IS NOT HEARD (BML), and is
+            not wrapped: the cue plays what fits and its mark says the rest.
+            A show with no matrix has nowhere to put any of it, and that is a
+            routing the rig cannot honour. */
+        if (multichannelOf (cue) == MultiMode::matrix)
+        {
+            juce::ValueTree matrix;
+
+            for (const auto bus : audioNode)
+                if (bus.hasType ("Bus") && schema.text (bus, "bus", "kind") == "matrix")
+                    matrix = bus;
+
+            if (! matrix.isValid())
+            {
+                problem = "the cue is sent to the matrix and this show has none";
+                return {};
+            }
+
+            const auto fileChannels = sourceChannelsOf (cue);
+
+            if (fileChannels <= 0)
+            {
+                problem = "the cue's channel count is not known";
+                return {};
+            }
+
+            const auto channels = std::max (fileChannels, chainChannels);
+            const auto first = static_cast<int> (schema.integer (matrix, "bus", "firstChannel"));
+            const auto width = static_cast<int> (schema.integer (matrix, "bus", "width"));
+
+            //  Counted from one in the show, as the outputs are named; from nought here.
+            const auto start = std::max (0, static_cast<int> (schema.integer (cue, "media", "matrixStart")) - 1);
+
+            /*  AS MANY AS FIT, and a voice has to carry those: the voices are
+                built for what fits and no wider (`voiceChannelsFor`), so a
+                file wider than the matrix plays its first channels. A voice
+                too narrow for what fits is a graph built before the cue was
+                this wide, and is refused whole as a slice too many is - a
+                cue that says it cannot, not one that plays some of itself. */
+            const auto fits = std::min (channels, std::max (0, width - start));
+
+            if (fits > trackChannels)
+            {
+                problem = "the cue is wider than a track";
+                return {};
+            }
+
+            for (int channel = 0; channel < fits; ++channel)
+                out.push_back ({ channel, first + start + channel, 1.0f });
+
+            return out;
+        }
+
+        /*  MIXED DOWN, AND NOBODY HAS SAID HOW (namespace draft 156, BMK): a
+            file wider than two with no layout is six channels onto two with
+            no rule - what the refusal below has always said, in the words of
+            what is missing. */
+        if (multichannelOf (cue) == MultiMode::mixdown && sourceChannelsOf (cue) > 2)
+        {
+            problem = "the cue is mixed down and has no layout yet";
+            return {};
+        }
+
         /*  WHAT A SEND MAY NAME: a mix channel, or an aux (namespace draft
             §93) - a shared rack channel, which takes the send into its input
             past the rig's outputs. An exclusive channel is a mic cue's, and

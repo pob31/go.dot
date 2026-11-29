@@ -351,6 +351,81 @@ TEST_CASE ("problems: a file looked for and not there marks its cue, and a probl
     CHECK (cells.at ("SND2").icon == model::Icon::ready);
 }
 
+TEST_CASE ("problems: a multichannel cue with no matrix, no room on it, voices too narrow or no layout is said")
+{
+    /*  NAMESPACE DRAFT 156 (BMK, BML, BMQ). A cue sent to the matrix lacks
+        the matrix, room on it from where it starts, or voices built as wide
+        as its file; a cue mixed down lacks its layout. Each is said before a
+        GO finds it out, on the cue's row and on the page that puts it right -
+        the layout on the cue itself, so it names no page. */
+    std::map<std::string, Value> rows {
+        { "/godot/cue/M1/kind", word ("media") },
+        { "/godot/cue/M1/number", word ("3") },
+        { "/godot/cue/M1/name", word ("Bed") },
+        { "/godot/cue/M1/channels", word ("6") },
+        { "/godot/cue/M1/multichannel", word ("matrix") },
+        { "/godot/cue/M1/matrixStart", word ("1") },
+        { "/godot/cue/M2/kind", word ("media") },
+        { "/godot/cue/M2/name", word ("Field") },
+        { "/godot/cue/M2/channels", word ("4") },
+        { "/godot/cue/M2/multichannel", word ("mixdown") },
+        { "/godot/cue/M3/kind", word ("media") },
+        { "/godot/cue/M3/channels", word ("2") },
+        { "/godot/cue/M3/multichannel", word ("off") },
+        { "/godot/audio/status", word ("running") },
+        { "/godot/audio/hardwareOutputs", word ("16") },
+        { "/godot/audio/outputs", word ("10") },
+        { "/godot/audio/voiceChannels", word ("2") },
+        { "/godot/bus/B1/firstChannel", word ("0") },
+        { "/godot/bus/B1/width", word ("2") },
+    };
+
+    const auto said = [&rows]
+    {
+        const auto snapshot = snapshotOf (rows);
+        const auto index = model::indexObjects (snapshot);
+        return model::machineProblems (snapshot, index);
+    };
+
+    //  No matrix in the show.
+    auto problems = said();
+    CHECK (anySays (problems, "Cue 3 Bed is sent to the matrix and this show has none: GO plays nothing of it"
+                              " - Show settings, Outputs."));
+    CHECK (anySays (problems, "Cue Field has 4 channels and nobody has said what they are"));
+    CHECK (! anySays (problems, "M3"));
+
+    //  A matrix of eight, and voices still two wide.
+    rows["/godot/bus/MX/firstChannel"] = word ("2");
+    rows["/godot/bus/MX/width"] = word ("8");
+    rows["/godot/bus/MX/kind"] = word ("matrix");
+
+    problems = said();
+    CHECK (! anySays (problems, "this show has none"));
+    CHECK (anySays (problems, "Cue 3 Bed has 6 channels and the audio was built for 2 on one voice: GO plays nothing of"
+                              " it until Apply while stopped - Show settings, Audio interface."));
+
+    //  Built again, six wide: nothing is said of it - until it starts where it does not fit.
+    rows["/godot/audio/voiceChannels"] = word ("6");
+    CHECK (! anySays (said(), "Cue 3 Bed"));
+
+    rows["/godot/cue/M1/matrixStart"] = word ("5");
+    problems = said();
+    CHECK (anySays (problems, "Cue 3 Bed starts at matrix output 5 with 6 channels and the matrix has 8 outputs: its last"
+                              " 2 are not heard - Show settings, Outputs."));
+
+    //  And each cue is marked on its row by the same words.
+    const auto snapshot = snapshotOf (rows);
+    const auto index = model::indexObjects (snapshot);
+    const auto needs = model::needsOf (snapshot, { cueRow ("M1", "media"), cueRow ("M2", "media"), cueRow ("M3", "media") },
+                                       index);
+    const auto marks = model::cueProblems (needs, problems);
+    REQUIRE (marks.count ("M1") == 1);
+    CHECK (marks.at ("M1").text == "past the matrix");
+    REQUIRE (marks.count ("M2") == 1);
+    CHECK (marks.at ("M2").text == "no layout");
+    CHECK (marks.count ("M3") == 0);
+}
+
 TEST_CASE ("problems: a cue or an output past what the audio was built with is said, and where Apply puts it right")
 {
     /*  PRD §3.25: the graph's slots and output width are fixed when it is

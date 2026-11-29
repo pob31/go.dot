@@ -118,6 +118,28 @@ namespace wfg::client::model
 
         std::vector<Sliced> sliced;
 
+        /*  THE MULTICHANNEL CUES (namespace draft 156): every sound cue that
+            is mixed down or sent to the matrix, with which, how many channels
+            its file has, the matrix output it starts at (from one) and whether
+            a layout has been said - and how many outputs the show's matrix
+            has, nought for none. What a cue sent to the matrix can lack is
+            the matrix, room on it, or voices built wide enough; a cue mixed
+            down, its layout. */
+        struct Wide
+        {
+            std::string id;
+            std::string label;
+            std::string way;
+            int channels = 0;
+            int start = 1;
+            bool laidOut = false;
+
+            bool operator== (const Wide&) const = default;
+        };
+
+        std::vector<Wide> wide;
+        int matrixOutputs = 0;
+
         bool operator== (const ObjectIndex&) const = default;
     };
 

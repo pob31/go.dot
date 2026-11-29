@@ -1381,6 +1381,37 @@ namespace
             return runner.resolveRouting (document.findById (cueId), 2, problem, chainChannels);
         }
 
+        /*  AND ON VOICES OF ANOTHER WIDTH (namespace draft 156): a cue sent
+            to the matrix plays its file's full count, on voices built as wide. */
+        std::string spreadOn (int trackChannels, const std::string& cueId, std::string& problem)
+        {
+            std::string out;
+
+            for (const auto& one : runner.resolveRouting (document.findById (cueId), trackChannels, problem, 0))
+            {
+                if (! out.empty()) out += ' ';
+                out += std::to_string (one.input) + ">" + std::to_string (one.output) + "@"
+                         + juce::String (one.gain, 3).toStdString();
+            }
+
+            return out;
+        }
+
+        /*  The show's matrix, and a cue sent to it from an output of it. */
+        std::string addMatrix (int firstChannel, int width)
+        {
+            const auto id = addBus ("Matrix", firstChannel, width);
+            document.findById (id).setProperty (juce::Identifier ("kind"), "matrix", nullptr);
+            return id;
+        }
+
+        void sendToMatrix (const std::string& cueId, int start)
+        {
+            auto cue = document.findById (cueId);
+            cue.setProperty (juce::Identifier ("multichannel"), "matrix", nullptr);
+            cue.setProperty (juce::Identifier ("matrixStart"), start, nullptr);
+        }
+
         /** The spelling above, for a cue its inserts made `chainChannels` wide. */
         std::string widenedSpreadOf (const std::string& cueId, int chainChannels, std::string& problem)
         {
@@ -1424,6 +1455,119 @@ TEST_CASE ("routing: a bus is a place on the rig, and the cue never names a chan
     CHECK (routing[1].input == 1);
     CHECK (routing[1].output == 5);
     CHECK (routing[1].gain == doctest::Approx (1.0f));
+}
+
+TEST_CASE ("matrix cue: the file's channels land on consecutive outputs of the matrix, from the one it starts at")
+{
+    /*  NAMESPACE DRAFT 156 (BMA, BMB, BML). The matrix here is six outputs
+        from hardware channel 8. A cue sent to it plays its file channel to
+        channel, at unity, from a start channel - and nothing else: its direct
+        out and its sends are the other way of playing, kept and not read. */
+    RoutedRig rig;
+    std::string problem;
+
+    rig.addMatrix (8, 6);
+    rig.setMedia (rig.mediaId, 4);
+    rig.sendToMatrix (rig.mediaId, 1);
+
+    SUBCASE ("from its first output")
+    {
+        CHECK (rig.spreadOn (4, rig.mediaId, problem) == "0>8@1.000 1>9@1.000 2>10@1.000 3>11@1.000");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("from another, and what would land past the last output is not heard and not wrapped")
+    {
+        rig.sendToMatrix (rig.mediaId, 4);
+        CHECK (rig.spreadOn (4, rig.mediaId, problem) == "0>11@1.000 1>12@1.000 2>13@1.000");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("its direct out and its sends are not read")
+    {
+        rig.aimAt (rig.mediaId, rig.foldback);
+        rig.addSend (rig.mediaId, rig.main, 0.0);
+        CHECK (rig.spreadOn (4, rig.mediaId, problem) == "0>8@1.000 1>9@1.000 2>10@1.000 3>11@1.000");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("a stereo file goes there too")
+    {
+        rig.setMedia (rig.mediaId, 2);
+        rig.sendToMatrix (rig.mediaId, 5);
+        CHECK (rig.spreadOf (rig.mediaId, problem) == "0>12@1.000 1>13@1.000");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("a mono file its inserts made stereo lands on two")
+    {
+        rig.setMedia (rig.mediaId, 1);
+        CHECK (rig.widenedSpreadOf (rig.mediaId, 2, problem) == "0>8@1.000 1>9@1.000");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("on voices narrower than the file it fails the run, with the reason")
+    {
+        rig.routingOf (rig.mediaId, problem);
+        CHECK (problem == "the cue is wider than a track");
+    }
+
+    SUBCASE ("and a show with no matrix has nowhere to put it")
+    {
+        RoutedRig bare;
+        bare.setMedia (bare.mediaId, 4);
+        bare.sendToMatrix (bare.mediaId, 1);
+        bare.spreadOn (4, bare.mediaId, problem);
+        CHECK (problem == "the cue is sent to the matrix and this show has none");
+    }
+}
+
+TEST_CASE ("multichannel cue: mixed down with no layout said, it is refused in those words")
+{
+    /*  NAMESPACE DRAFT 156 (BMK): six channels onto two is a layout somebody
+        has to say, and until they have the cue does not play. */
+    RoutedRig rig;
+    std::string problem;
+
+    rig.setMedia (rig.mediaId, 6);
+    rig.aimAt (rig.mediaId, rig.foldback);
+    rig.document.findById (rig.mediaId).setProperty (juce::Identifier ("multichannel"), "mixdown", nullptr);
+
+    rig.spreadOn (6, rig.mediaId, problem);
+    CHECK (problem == "the cue is mixed down and has no layout yet");
+}
+
+TEST_CASE ("voices: built as wide as the widest file sent to the matrix, and no wider than it or than the show says")
+{
+    /*  NAMESPACE DRAFT 156 (BMQ): the width a show declares, or the widest
+        file a cue sends to the matrix - which the matrix's own width caps,
+        nothing past its last output being heard. A file mixed down, and a
+        show with no matrix, widen nothing. */
+    RoutedRig rig;
+    const auto root = rig.document.root();
+
+    CHECK (cue::voiceChannelsFor (root) == 2);
+
+    rig.setMedia (rig.mediaId, 6);
+    rig.sendToMatrix (rig.mediaId, 1);
+    CHECK (cue::voiceChannelsFor (root) == 2);       // no matrix yet
+
+    const auto matrix = rig.addMatrix (8, 8);
+    CHECK (cue::voiceChannelsFor (root) == 6);
+
+    rig.setMedia (rig.mediaId, 16);
+    CHECK (cue::voiceChannelsFor (root) == 8);       // the matrix is eight wide
+
+    rig.document.findById (matrix).setProperty (juce::Identifier ("width"), 80, nullptr);
+    rig.setMedia (rig.mediaId, 80);
+    CHECK (cue::voiceChannelsFor (root) == 64);      // and a voice is sixty-four at most
+
+    rig.setMedia (rig.mediaId, 6);
+    rig.document.findById (rig.mediaId).setProperty (juce::Identifier ("multichannel"), "mixdown", nullptr);
+    CHECK (cue::voiceChannelsFor (root) == 2);
+
+    rig.document.root().getChildWithName ("Audio").setProperty (juce::Identifier ("channelsPerTrack"), 4, nullptr);
+    CHECK (cue::voiceChannelsFor (root) == 4);
 }
 
 TEST_CASE ("direct out: a cue's channels spread across the output it is aimed at")

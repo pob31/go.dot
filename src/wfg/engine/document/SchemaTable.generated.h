@@ -50,6 +50,7 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_cue_prepare[] = { "idle", "preparing", "pending", "partial", "armed", "verified", "loaded" };
     inline constexpr std::string_view enum_media_rateMode[] = { "varispeed", "timestretch" };
     inline constexpr std::string_view enum_media_delay[] = { "none", "sound" };
+    inline constexpr std::string_view enum_media_multichannel[] = { "off", "mixdown", "matrix" };
     inline constexpr std::string_view enum_media_rangeJoin[] = { "gapless", "crossfade" };
     inline constexpr std::string_view enum_member_release[] = { "hold", "playOut" };
     inline constexpr std::string_view enum_member_secondPress[] = { "restart", "noop", "stop" };
@@ -1295,6 +1296,22 @@ namespace wfg::doc::generated
           "", 50.0, false, "park",
           "",
           "How many channels the file has, decided when it was imported and written into the cue rather than read off the disk whenever it is wanted. The file travels between machines and may be absent tonight, and the routing below is shaped by this number - a cue whose count nobody knows cannot be pointed at an output without guessing what a guess would cost. Nought means nobody has said, which is every show written before the number existed." },
+        { "media", "multichannel",
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "off",
+          false, 0.0, false, 0.0,
+          enum_media_multichannel, 3,
+          "", 50.0, false, "park",
+          "",
+          "Which way a multichannel cue plays its file (namespace draft 156), one or the other: mixdown - its channels summed to one or two by the grid in media/mixdown, after which it is a mono or a stereo cue onto its direct out and its sends like any other - or matrix - every channel of the file, through the cue's EQ and dynamics, onto consecutive outputs of the show's matrix from media/matrixStart, with no direct out and no send. Off, the default, is the audio cue as it always was: a file of one or two channels, and a wider one refused on a narrower output. A file of any width may be sent to the matrix; a mixdown is for a file wider than two. Read when the cue is armed, as its routing is." },
+        { "media", "matrixStart",
+          ValueType::integer, 'i', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "1",
+          true, 1.0, true, 512.0,
+          nullptr, 0,
+          "", 50.0, false, "park",
+          "",
+          "The output of the matrix the file's first channel lands on when media/multichannel is matrix (namespace draft 156, BMB), counted from one as the output list numbers them - Matrix 1, Matrix 2: the second channel lands on the next, and so on. A start channel is all the routing there is. Channels that would land past the matrix's last output are not heard, and the cue is marked; they are never wrapped round." },
         { "media", "levelLane",
           ValueType::number, 'd', true, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, "",
@@ -5023,6 +5040,14 @@ namespace wfg::doc::generated
           "", 1.0, false, "park",
           "",
           "How many output channels the graph was built with: the furthest channel of the show's outputs, or the output patch's length when that is longer, as they were when the graph was last built - the show opened, Apply while stopped or Load now. An output past it is not heard until the graph is built again." },
+        { "audio", "voiceChannels",
+          ValueType::integer, 'i', false, Access::read, Kind::state, Persist::none, Scope::show,
+          true, "0",
+          true, 0.0, false, 0.0,
+          nullptr, 0,
+          "", 1.0, false, "park",
+          "",
+          "How many channels one voice carries, as the graph was last built - the show opened, Apply while stopped or Load now: audio/channelsPerTrack, or the widest file a cue sends to the matrix when that is more (namespace draft 156, BMQ), no more than the matrix has outputs and never above 64. A cue sent to the matrix whose file is wider than this plays nothing until the graph is built again, and is marked. Nought before any graph is built." },
         { "audio", "slots",
           ValueType::integer, 'i', false, Access::read, Kind::state, Persist::none, Scope::show,
           true, "0",

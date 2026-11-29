@@ -212,6 +212,7 @@ namespace wfg::tree
         std::string audioDevice;
         int audioOutputs = 0;
         int audioSlots = 0;     ///< ranges one cue can play, fixed when the graph was built (namespace draft 81)
+        int audioVoiceChannels = 0; ///< channels one voice carries, fixed when the graph was built (namespace draft 156)
         std::string audioStatus = "stopped";
         std::string audioSettingsStatus = "ready", audioSettingsError;
         std::string audioAvailableBufferSizes;

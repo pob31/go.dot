@@ -1070,7 +1070,14 @@ namespace wfg::audio
                 spike timed at milliseconds. More copies are another child
                 (`growIfNeeded`), never made in one that may be sounding. */
             poolDeadline = spec.proxyDeadlineMicroseconds;
-            poolChannels = editChannels;
+
+            /*  AT THE WIDTH THE SHOW DECLARES, where the voices were built
+                wider for a file sent to the matrix (namespace draft 156,
+                BMQ): a plugin is asked for a layout as wide as this first, so
+                one six-channel bed must not have every stereo reverb in the
+                show asked for six. A voice wider than this passes a place
+                dry, whole (`ProxyLane::process`). */
+            poolChannels = spec.pluginChannels > 0 ? std::min (spec.pluginChannels, editChannels) : editChannels;
 
             for (const auto& entry : spec.plugins)
             {

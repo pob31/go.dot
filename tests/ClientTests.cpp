@@ -9184,6 +9184,75 @@ TEST_CASE ("client: a transport cue's verb is a worded menu, and what the verb l
     CHECK_FALSE (rowIn (panel, "curve")->applies);
 }
 
+TEST_CASE ("client: a multichannel cue says which way it plays above its direct out, and an audio cue keeps that in a shut drawer")
+{
+    /*  NAMESPACE DRAFT 156 (BMA, BMB, BMI). Which way a cue plays and the
+        matrix output it starts at are where it plays, on a cue mixed down or
+        sent to the matrix; on an ordinary audio cue they are a shut drawer at
+        the foot - how a mono or a stereo file is sent to the matrix, and
+        nothing most cues are asked. Each row greyed where it is the other
+        way's. */
+    Rig rig;
+
+    const auto media = rig.document.createCue ("7K2QM9X4", 0, "media", "Bed");
+    REQUIRE (media.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + media.id + "/channels", "6").ok);
+
+    rig.parameters.markStale();
+    auto snapshot = rig.publish (1);
+    auto panel = model::inspect (*snapshot, media.id);
+
+    CHECK (namesUnder (panel, "output") == std::vector<std::string> { "directOut", "level" });
+    CHECK (namesUnder (panel, "multichannel") == std::vector<std::string> { "multichannel", "matrixStart" });
+
+    for (const auto& block : panel.blocks)
+        if (block.heading == "multichannel")
+            CHECK (block.shut);
+
+    const auto* way = rowIn (panel, "multichannel");
+    REQUIRE (way != nullptr);
+    CHECK (way->label == "plays");
+    REQUIRE (way->choices.size() == 3u);
+    CHECK (way->choices[0].first == "off");
+    CHECK (way->choices[2].first == "matrix");
+
+    const auto* start = rowIn (panel, "matrixStart");
+    REQUIRE (start != nullptr);
+    CHECK (start->label == "from matrix output");
+    CHECK (start->value == "1");
+    CHECK_FALSE (start->applies);
+
+    //  Sent to the matrix: the pair is where it plays, and a direct out says nothing.
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + media.id + "/multichannel", "matrix").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + media.id + "/matrixStart", "3").ok);
+
+    rig.parameters.markStale();
+    snapshot = rig.publish (2);
+    panel = model::inspect (*snapshot, media.id);
+
+    CHECK (namesUnder (panel, "output")
+             == std::vector<std::string> { "multichannel", "matrixStart", "directOut", "level" });
+    CHECK (namesUnder (panel, "multichannel").empty());
+    REQUIRE (rowIn (panel, "matrixStart") != nullptr);
+    CHECK (rowIn (panel, "matrixStart")->applies);
+    CHECK (rowIn (panel, "matrixStart")->value == "3");
+    REQUIRE (rowIn (panel, "directOut") != nullptr);
+    CHECK_FALSE (rowIn (panel, "directOut")->applies);
+
+    //  Mixed down: onto its direct out again, and no start channel.
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + media.id + "/multichannel", "mixdown").ok);
+
+    rig.parameters.markStale();
+    snapshot = rig.publish (3);
+    panel = model::inspect (*snapshot, media.id);
+
+    CHECK (rowIn (panel, "directOut")->applies);
+    CHECK_FALSE (rowIn (panel, "matrixStart")->applies);
+
+    //  And the start channel is one of the matrix's outputs, counted from one.
+    CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + media.id + "/matrixStart", "0").ok);
+}
+
 TEST_CASE ("client: a cue's DCA is a menu of the show's DCAs, and the sampler rows follow what a media cue has")
 {
     Rig rig;

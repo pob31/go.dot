@@ -1,0 +1,17 @@
+<Show>
+  <Lists>
+    <List id="MC000001" name="Sound">
+      <Media id="MC000002" channels="6" file="bed.wav" matrixStart="3" multichannel="matrix" name="Bed" number="1"/>
+      <Cue id="MC000005" name="Clear" number="2"/>
+    </List>
+  </Lists>
+  <Mounts/>
+  <Audio tracks="2">
+    <Bus id="MC000003" kind="mix" name="Main L/R" width="2"/>
+    <Bus id="MC000004" firstChannel="2" kind="matrix" name="Matrix" width="8"/>
+  </Audio>
+  <MidiPorts/>
+  <Network/>
+  <Surfaces/>
+  <Dcas/>
+</Show>

@@ -155,6 +155,13 @@ namespace wfg::audio
         /** Channels per track, and so the width of a cue's source. */
         int channelsPerTrack = 2;
 
+        /*  HOW WIDE THE PLUGIN PLACES' PLUGINS ARE ASKED TO BE (namespace
+            draft 156, BMQ): what the show declares, where the voices above
+            were built wider for a file sent to the matrix. Nought is the
+            voices' own width, which is every graph before the matrix and
+            every one a test builds by hand. */
+        int pluginChannels = 0;
+
         /*  SLOTS PER TRACK, which is how many RANGES of one file a media cue
             can hold (§3.24): every range is a clip in a slot of its own, armed
             looping, and Go.dot places the boundary between them.

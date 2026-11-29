@@ -120,6 +120,30 @@ namespace wfg::cue
         for a mic that names none. */
     int sourceChannelsOf (const juce::ValueTree& cue);
 
+    /*  WHICH WAY A MULTICHANNEL CUE PLAYS (namespace draft 156, BMA):
+        `media/multichannel`. `off` is the audio cue as it always was, and
+        every element that is not a media cue. */
+    enum class MultiMode { off, mixdown, matrix };
+
+    MultiMode multichannelOf (const juce::ValueTree& cue);
+
+    /*  HOW MANY CHANNELS THE CUE'S FILE HAS, whatever the cue makes of them:
+        `media/channels`, nought where nobody has said. `sourceChannelsOf` is
+        what the cue PRESENTS to its chain and its outputs, which a mixdown
+        makes one or two; this is the file's, for what reads the file. */
+    int fileChannelsOf (const juce::ValueTree& cue);
+
+    /*  HOW WIDE THE VOICES ARE BUILT (namespace draft 156, BMQ), of a show's
+        root: `audio/channelsPerTrack`, or the widest file a cue sends to the
+        matrix when that is more - no wider than the matrix itself, since
+        nothing past its last output is heard, and never above
+        `voiceChannelsAtMost`. Derived, as a voice's insert places are from the
+        show's longest chain, so a wide file needs no setting found and
+        changed; the plugin places stay at what the show declares. */
+    inline constexpr int voiceChannelsAtMost = 64;
+
+    int voiceChannelsFor (const juce::ValueTree& showRoot);
+
     /** A rack channel's track is two channels wide, whatever its class (AudioHost). */
     inline constexpr int rackTrackChannels = 2;
 }

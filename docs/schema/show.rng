@@ -1385,6 +1385,25 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="matrixStart">
+          <a:documentation>The output of the matrix the file&apos;s first channel lands on when media/multichannel is matrix (namespace draft 156, BMB), counted from one as the output list numbers them - Matrix 1, Matrix 2: the second channel lands on the next, and so on. A start channel is all the routing there is. Channels that would land past the matrix&apos;s last output are not heard, and the cue is marked; they are never wrapped round.</a:documentation>
+          <data type="integer">
+            <param name="minInclusive">1</param>
+            <param name="maxInclusive">512</param>
+          </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="multichannel">
+          <a:documentation>Which way a multichannel cue plays its file (namespace draft 156), one or the other: mixdown - its channels summed to one or two by the grid in media/mixdown, after which it is a mono or a stereo cue onto its direct out and its sends like any other - or matrix - every channel of the file, through the cue&apos;s EQ and dynamics, onto consecutive outputs of the show&apos;s matrix from media/matrixStart, with no direct out and no send. Off, the default, is the audio cue as it always was: a file of one or two channels, and a wider one refused on a narrower output. A file of any width may be sent to the matrix; a mixdown is for a file wider than two. Read when the cue is armed, as its routing is.</a:documentation>
+          <choice>
+            <value>off</value>
+            <value>mixdown</value>
+            <value>matrix</value>
+          </choice>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="name">
           <a:documentation>The cue&apos;s name, as the operator reads it.</a:documentation>
           <data type="string"/>

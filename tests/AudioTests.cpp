@@ -1126,7 +1126,8 @@ namespace
         switching node above it, built into the graph at every track and
         processed every block whether or not it is sounding. That is the cost
         the slot design has to be affordable at. */
-    BlockCost measureBlockCost (int tracks, int outputs, int rate, int blockSize, int slots = 1)
+    BlockCost measureBlockCost (int tracks, int outputs, int rate, int blockSize, int slots = 1,
+                                int voiceChannels = 2, bool sounding = true)
     {
         HostRig rig;
 
@@ -1139,12 +1140,35 @@ namespace
 
         audio::EditSpec spec;
         spec.tracks = tracks;
-        spec.channelsPerTrack = 2;
+        spec.channelsPerTrack = voiceChannels;
         spec.slots = slots;
         REQUIRE (rig.host.buildEdit (spec));
 
         const auto tone = writeSteadyTone (rig.storage.folder, 2, rate);
         REQUIRE (tone.existsAsFile());
+
+        /*  IDLE (M91): the graph as it stands between two cues, nothing
+            launched - what every voice costs for being there. */
+        if (! sounding)
+        {
+            NullSink idleSink;
+            rig.host.setBlockSink (&idleSink);
+
+            for (int i = 0, blocks = static_cast<int> (0.2 * rate / blockSize); i < blocks; ++i)
+                rig.host.processBlock();
+
+            const auto idleBlocks = static_cast<int> (0.5 * rate / blockSize);
+            const auto idleStart = std::chrono::steady_clock::now();
+
+            for (int i = 0; i < idleBlocks; ++i)
+                rig.host.processBlock();
+
+            const auto idleElapsed = std::chrono::steady_clock::now() - idleStart;
+            rig.host.setBlockSink (nullptr);
+
+            return { std::chrono::duration<double, std::micro> (idleElapsed).count() / idleBlocks,
+                     1.0e6 * blockSize / rate, 0, slots };
+        }
 
         /*  Every track playing, and every track routed somewhere different, so
             no two matrices are doing the same work and nothing can be folded
@@ -1281,6 +1305,36 @@ TEST_CASE ("M3: thirty-two cues into sixty-four outputs, at ninety-six kilohertz
     threshold asserted on a shared CI runner is a flaky test, and Debug is not
     the number a show runs at. The numbers go in the PR.
 */
+TEST_CASE ("M91: what a block costs with voices two, eight and sixteen channels wide, idle and sounding")
+{
+    /*  NAMESPACE DRAFT 156 (BMQ, MC.2). One file sent to the matrix makes
+        every voice as wide as it: sixteen buffers through the EQ, the
+        dynamics, the plugin places and the output stage of each, whether or
+        not a cue uses them. What that costs the cues that stayed stereo is
+        what decides MC.8 - voices of two widths, or a voice that counts the
+        channels it has live - so it is measured here, in M3's rig: thirty-two
+        voices into sixty-four outputs at 96 kHz, every one playing a stereo
+        file, and the same graph with nothing launched.
+
+        It reports, as M3 does, and pins nothing to what this machine and a
+        Debug build happened to give. */
+    constexpr int rate = 96000;
+    constexpr int blockSize = 64;
+
+    for (const auto width : { 2, 8, 16 })
+    {
+        const auto sounding = measureBlockCost (32, 64, rate, blockSize, 1, width, true);
+        const auto idle = measureBlockCost (32, 64, rate, blockSize, 1, width, false);
+
+        MESSAGE (report (("M91 voices " + std::to_string (width) + " wide, 32 sounding").c_str(), sounding));
+        MESSAGE (report (("M91 voices " + std::to_string (width) + " wide, idle").c_str(), idle));
+
+        CHECK (sounding.tracksPlaying == 32);
+        CHECK (sounding.microsecondsPerBlock > 0.0);
+        CHECK (idle.microsecondsPerBlock > 0.0);
+    }
+}
+
 TEST_CASE ("M11: thirty-two cues, eight slots each, into sixty-four outputs at ninety-six kilohertz")
 {
     constexpr int rate = 96000;

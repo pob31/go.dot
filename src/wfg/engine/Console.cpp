@@ -2991,6 +2991,11 @@ namespace
             has to be one somebody can see and change. */
         int channelsPerTrack = 2;
 
+        /*  HOW WIDE A VOICE IS BUILT (namespace draft 156, BMQ): the number
+            above, or the widest file a cue sends to the matrix when that is
+            more. The plugin places keep the number above. */
+        int voiceChannels = 2;
+
         /*  SLOTS PER TRACK: the widest range count of any media cue in the
             show, plus room to work in. A property of the SHOW, like the track
             count, because §3.25 fixes the graph's shape when it is built and
@@ -3362,6 +3367,8 @@ namespace
         if (const auto declared = static_cast<int> (audio.getProperty ("channelsPerTrack", 2));
             declared > 0)
             shape.channelsPerTrack = declared;
+
+        shape.voiceChannels = std::max (shape.channelsPerTrack, wfg::cue::voiceChannelsFor (document.root()));
         shape.slots = std::max (slotFloor, widestRangeCount (document.root()) + slotHeadroom);
 
         /*  A BUS'S WIDTH THROUGH ITS DEFAULT TOO (found 2026-09-26): the
@@ -3489,7 +3496,8 @@ namespace
     {
         wfg::audio::EditSpec spec;
         spec.tracks = shape.tracks;
-        spec.channelsPerTrack = shape.channelsPerTrack;
+        spec.channelsPerTrack = shape.voiceChannels;
+        spec.pluginChannels = shape.channelsPerTrack;
         spec.slots = shape.slots;
         spec.plugins = shape.plugins;
         spec.insertPlaces = shape.insertPlaces;
@@ -8909,6 +8917,7 @@ namespace
                                 state.audioDevice = audioState.device;
                                 state.audioOutputs = audioState.outputs;
                                 state.audioSlots = runner.player() != nullptr ? runner.player()->slotCount() : 0;
+                                state.audioVoiceChannels = runner.player() != nullptr ? runner.player()->channelsPerTrack() : 0;
                                 state.audioStatus = audioState.status;
                                 state.audioSettingsStatus = audioState.settingsStatus;
                                 state.clock = deviceDriver != nullptr ? "device" : "dummy";

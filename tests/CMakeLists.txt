@@ -2115,6 +2115,20 @@ add_test(NAME blackbox.phase9b-width.fr_FR
 set_tests_properties(blackbox.phase9b-width.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
 
+# A multichannel cue sent to the matrix (namespace draft 156, MC.2), heard: a
+# six-channel file, a constant a channel, from the matrix's third output is on
+# six consecutive outputs in the file's order and nowhere else, on voices built
+# six wide for it; moved to the fifth output while it sounds, what fits is
+# heard and nothing is wrapped; and the session replays.
+add_test(NAME blackbox.multichannel.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/multichannel.py" --wfg-locale=C)
+set_tests_properties(blackbox.multichannel.C PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+add_test(NAME blackbox.multichannel.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/multichannel.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.multichannel.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+
 # An aux in a SERVED show (namespace draft 132, BGE): `wfg serve` says which
 # rack channels are auxes, so a send into a shared channel is heard on the
 # aux's own out. The host's tests fill the graph's spec by hand and never saw

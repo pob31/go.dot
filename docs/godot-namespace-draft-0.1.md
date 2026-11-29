@@ -37732,7 +37732,7 @@ Mine *(proposed)*, the author's to overrule:
 | `bus/kind` | enum | `direct` | gains `matrix` |
 | `bus/trims` | number list | empty | a trim in dB per output of the matrix, in order; those not written are 0 dB |
 | `media/multichannel` | `off`, `mixdown`, `matrix` | `off` | which way the cue plays; `off` is the audio cue as it was |
-| `media/matrixStart` | integer | 0 | the matrix output the file's first channel lands on, counted from nought; shown from one |
+| `media/matrixStart` | integer | 1 | the matrix output the file's first channel lands on, counted from one as the outputs are named |
 | `media/layout` | enum | empty | what the file's channels are: `ambix`, `fuma`, `lcr`, `quad`, `lcrs`, `51`, `51film`, `71`, `712`, `512`, `514`, `714` |
 | `media/mixdownWidth` | 1 or 2 | 2 | mono or stereo |
 | `media/mixdown` | number list | empty | the grid: the file's channels by the width, row by row, as gains |
@@ -37746,6 +37746,20 @@ a cell of the grid, the way of playing, the start channel and a trim are `node.s
 
 **M91**: what one block costs with voices 2, 8 and 16 channels wide, idle and sounding, beside M3. It reports, and
 it decides MC.8.
+
+First reading, 2026-11-29, this laptop, a Debug build, M3's rig (32 voices into 64 outputs at 96 kHz, blocks of 64,
+every voice playing a stereo file):
+
+| Voices | 32 sounding | idle |
+|---|---|---|
+| 2 wide | 4088 us a block | 2993 |
+| 8 wide | 5583 (1.37 times) | 4661 (1.56) |
+| 16 wide | 7103 (1.74 times) | 5762 (1.92) |
+
+A Debug build on a machine that is no show machine (§3.25's laptop): the numbers are too large by an order and only
+their ratios are read. One sixteen-channel bed nearly doubles what the graph costs every cue that stayed stereo, most
+of it paid idle - each voice's stages clearing and carrying buffers nobody fills. So MC.8 is worth building, and its
+cheaper form first: a voice that counts the channels its cue has live. A Release reading on the farm is owed.
 
 ### 156.5 Stages
 
@@ -37781,6 +37795,30 @@ it decides MC.8.
   `matrix: a show has one, after every other output, whatever is made or moved`, `matrix: a trim for each of its
   outputs...`, `matrix: each of its outputs plays at its own trim...`, `client: the matrix reads as a line for each of
   its outputs...`, and the Outputs tab's UI case.
+
+- **MC.2** (2026-11-29). `media/multichannel` and `media/matrixStart` - counted from one, as the outputs are named,
+  which the section first wrote from nought; `audio/voiceChannels`. `cue::multichannelOf`, `fileChannelsOf`,
+  `voiceChannelsFor`. `Runner::resolveRouting` sends a matrix cue's channels - as its inserts made them - onto the
+  matrix from its start, **as many as fit**: a file wider than the matrix plays its first channels, and the voices
+  are built for what fits; a voice too narrow for that is refused whole (`the cue is wider than a track`), as a slice
+  too many is. A cue mixed down with no layout is refused in those words until MC.4. `audioShapeOf` builds the
+  voices at `voiceChannelsFor` and gives the plugin places `EditSpec::pluginChannels`, what the show declares;
+  `ProxyLane::process` passes a cue wider than its lane dry, whole. The window: the inspector's "plays" and "from
+  matrix output" - in the open output drawer on a multichannel cue, a shut drawer of their own on any other;
+  import makes a file wider than two a multichannel cue (BMK) and says so; the marks "no matrix", "past the matrix",
+  "too wide" and "no layout" (`ObjectIndex::wide`). Tests, C and fr_FR: `matrix cue: the file's channels land on
+  consecutive outputs...`, `multichannel cue: mixed down with no layout said...`, `voices: built as wide as the
+  widest file sent to the matrix...`, `proxy: voices built wider for the matrix leave a plugin at the width the show
+  declares`, `problems: a multichannel cue with no matrix...`, `client: a multichannel cue says which way it
+  plays...`, M91, and the driver `blackbox.multichannel` (bundle `multichannel`): six channels, a constant each, from
+  the matrix's third output on six consecutive outputs and nowhere else, on voices built six wide; moved to the fifth
+  while sounding, four heard and nothing wrapped; replayed.
+
+Owed: the author's ear - a real 5.1 or a first-order file dropped on a show with matrix outputs, GO, and each
+channel where the patch says; the same file with no matrix in the show, and its mark. The words owed to him:
+"plays", "to its direct out and sends", "mixed down, to its direct out and sends", "to the matrix", "from matrix
+output", the drawer "multichannel", the import line "This file has 6 channels: say how it is mixed down, or add
+matrix outputs and send it there.", the marks' four words and their sentences.
 
 Owed: the author's look at the Outputs page - Show settings, Outputs: type a number in "Matrix outputs", click a
 "trim" on one of its lines; Output patch for its rows. The words owed to him: "Matrix outputs", "Plain numbered

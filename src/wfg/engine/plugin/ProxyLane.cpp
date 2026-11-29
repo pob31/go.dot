@@ -572,6 +572,13 @@ namespace wfg::plugin
             return;
         }
 
+        /*  A CUE WIDER THAN THE LANE CARRIES PASSES DRY, WHOLE (namespace
+            draft 156, BMQ): a voice built wider than the plugin places, for a
+            file sent to the matrix. Its first channels through the plugin
+            and the rest beside it would be half a cue wet. */
+        if (feedSaid > regionChannels)
+            return;
+
         const auto width = std::min (numChannels, regionChannels);
         const auto channels = feedSaid > 0 ? std::min (feedSaid, width) : width;
         const auto back = backSaid > 0 ? std::max (channels, std::min (backSaid, width)) : channels;
