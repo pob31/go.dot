@@ -1398,7 +1398,7 @@ namespace wfg::doc
             structural change, every repacked `firstChannel`, the document order
             and the patch. The eight layout commands are this and a
             `doc::LayoutEdit`. */
-        EditResult applyLayout (const LayoutEdit& edit, const std::string& id,
+        EditResult applyLayout (const LayoutEdit& asked, const std::string& id,
                                 const std::string& kind,
                                 LayoutSide side = LayoutSide::outputs);
 

@@ -597,6 +597,38 @@ TEST_CASE ("go.doh: a DCA the GO faded is trimmed back, and nothing logs a rejec
 }
 
 //==============================================================================
+TEST_CASE ("matrix: each of its outputs plays at its own trim, and the outputs before it at theirs")
+{
+    /*  NAMESPACE DRAFT 156, BMH: the matrix is so many separate lines, each
+        set against what it feeds - a gain an output from `bus/trims`, nought
+        where the list is short, beside the one trim of a direct out. */
+    Rig rig;
+
+    const auto front = rig.document.createBus ("direct", 2).id;
+    const auto matrix = rig.document.createBus ("matrix", 4).id;
+    REQUIRE (! front.empty());
+    REQUIRE (! matrix.empty());
+
+    rig.set ("/godot/bus/" + front + "/trim", "-3");
+    rig.set ("/godot/bus/" + matrix + "/trims", "-6 0 2.5");
+    rig.tickOnce();
+
+    CHECK (near (rig.audio.outputs.at (0), -3.0));
+    CHECK (near (rig.audio.outputs.at (1), -3.0));
+    CHECK (near (rig.audio.outputs.at (2), -6.0));
+    CHECK (near (rig.audio.outputs.at (3), 0.0));
+    CHECK (near (rig.audio.outputs.at (4), 2.5));
+    CHECK (near (rig.audio.outputs.at (5), 0.0));
+
+    //  One of them moved: that one alone.
+    rig.set ("/godot/bus/" + matrix + "/trims", "-6 -1 2.5");
+    rig.tickOnce();
+
+    CHECK (near (rig.audio.outputs.at (2), -6.0));
+    CHECK (near (rig.audio.outputs.at (3), -1.0));
+    CHECK (near (rig.audio.outputs.at (1), -3.0));
+}
+
 TEST_CASE ("dca: an output plays at its own trim plus every DCA above it, and a DCA on a cue and its output counts twice")
 {
     /*  Namespace draft §38: a trim and a DCA on an output. The output's gain

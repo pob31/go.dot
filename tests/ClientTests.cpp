@@ -7364,6 +7364,61 @@ TEST_CASE ("client: the output list reads up the interface, and says which regim
     CHECK (model::outputRegime (true).find ("keeps the channels") != std::string::npos);
 }
 
+TEST_CASE ("client: the matrix reads as a line for each of its outputs, each with its own trim")
+{
+    /*  NAMESPACE DRAFT 156: the matrix is one output in the show and so many
+        lines in the list - "Matrix 1", "Matrix 2" - after every other output,
+        a trim each and no DCA; the patch names its rows the same way. */
+    Rig rig;
+
+    rig.apply (0, "test", "bus.create",
+               { osc::Value::string ("matrix"), osc::Value::int32 (3), osc::Value::int32 (-1) });
+
+    auto rows = model::readOutputs (*rig.publish (1));
+    REQUIRE (rows.size() == 3);
+    CHECK (rows[2].kind == "matrix");
+    CHECK (rows[2].kindWord() == "Matrix");
+    CHECK (rows[2].widthWord() == "3 outputs");
+    CHECK (rows[2].channelWord() == "5-7");
+    CHECK (model::matrixOutputCount (rows) == 3);
+
+    const auto matrix = model::matrixIdOf (rows);
+    REQUIRE (! matrix.empty());
+
+    rig.apply (1, "test", "node.set",
+               { osc::Value::string ("/godot/bus/" + matrix + "/trims"), osc::Value::string ("-3 0 1.5") });
+
+    rows = model::readOutputs (*rig.publish (2));
+    REQUIRE (rows.size() == 3);
+    REQUIRE (rows[2].trims.size() == 3);
+
+    const auto lines = model::withMatrixOutputs (rows);
+    REQUIRE (lines.size() == 5);
+    CHECK (lines[1].matrixOutput == -1);
+    CHECK (lines[2].name == "Matrix 1");
+    CHECK (lines[2].matrixOutput == 0);
+    CHECK (lines[2].id == matrix);
+    CHECK (lines[2].channelWord() == "5");
+    CHECK (lines[2].widthWord().empty());
+    CHECK (lines[2].trimWord() == "-3 dB");
+    CHECK (lines[4].name == "Matrix 3");
+    CHECK (lines[4].trimWord() == "+1.5 dB");
+    CHECK (model::matrixOutputCount (lines) == 3);
+    CHECK (model::outputChannelCount (lines) == 7);
+
+    //  One output's trim typed: its place in the list, the others as they read.
+    CHECK (model::trimsWith (rows[2].trims, 1, "-6") == "-3 -6 1.5");
+    CHECK (model::trimsWith (rows[2].trims, 2, "0") == "-3");
+    CHECK (model::trimsWith ({}, 2, "-1.5") == "0 0 -1.5");
+    CHECK (model::trimsWith ({}, 0, "0").empty());
+
+    //  And the patch's rows are its numbers.
+    const auto labels = model::channelLabels (rows, 0);
+    REQUIRE (labels.size() == 7);
+    CHECK (labels[4] == "Matrix 1");
+    CHECK (labels[6] == "Matrix 3");
+}
+
 TEST_CASE ("client: a patch that is written, or a layout with a hole, has already settled")
 {
     Rig rig;

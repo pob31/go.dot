@@ -110,7 +110,7 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_sync_mtcInState[] = { "none", "absent", "running", "stopped" };
     inline constexpr std::string_view enum_audio_settingsStatus[] = { "ready", "applying", "error" };
     inline constexpr std::string_view enum_audio_status[] = { "stopped", "running", "noClock" };
-    inline constexpr std::string_view enum_bus_kind[] = { "direct", "mix" };
+    inline constexpr std::string_view enum_bus_kind[] = { "direct", "mix", "matrix" };
     inline constexpr std::string_view enum_slot_kind[] = { "processorInput", "rackChannel", "strip" };
     inline constexpr std::string_view enum_rackChannel_class[] = { "mono", "monoToStereo", "stereo" };
     inline constexpr std::string_view enum_rackChannel_access[] = { "exclusive", "shared" };
@@ -5075,10 +5075,10 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           true, "direct",
           false, 0.0, false, 0.0,
-          enum_bus_kind, 2,
+          enum_bus_kind, 3,
           "", 1.0, false, "park",
           "",
-          "Whether this bus is a direct out - where one cue's own channels land, chosen from that cue's direct-out menu - or a mix channel that many cues send into at a level. The word decides which menu the bus appears in and nothing about the hardware: both kinds are contiguous output channels and both are summing points, so a second cue sent to a direct out is mixed there like anywhere else rather than refused." },
+          "Whether this bus is a direct out - where one cue's own channels land, chosen from that cue's direct-out menu - or a mix channel that many cues send into at a level, or the matrix (namespace draft 156): the block of plain numbered outputs after every direct out and mix, where a multichannel cue lands its file's channels on consecutive outputs from a start channel. The word decides which menu the bus appears in and nothing about the hardware: every kind is contiguous output channels and a summing point, so a second cue sent to a direct out is mixed there like anywhere else rather than refused. A show has one matrix at most, made by bus.create and always last; the word is not written to or from matrix here, and the matrix is in no direct-out menu, no send list and takes no DCA." },
         { "bus", "firstChannel",
           ValueType::integer, 'i', false, Access::read, Kind::state, Persist::show, Scope::show,
           true, "0",
@@ -5103,6 +5103,14 @@ namespace wfg::doc::generated
           "dB", 50.0, false, "park",
           "",
           "A level trim on everything leaving this output, in dB, after every cue and send has reached it (namespace draft §38, the author-s request of 2026-10-07): the place an output is set against the room and the rest of the rig, written in the show because somebody decided it. Nought, the resting value, leaves the output as it was. Applied on the audio side as one gain per channel, smoothed over 20 ms, so a change is never a click; a double Esc leaves it where it is, as it leaves a DCA." },
+        { "bus", "trims",
+          ValueType::number, 'd', true, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          false, "",
+          true, -120.0, true, 12.0,
+          nullptr, 0,
+          "dB", 50.0, false, "park",
+          "",
+          "A trim in dB for each output of the matrix, in order, after every cue has reached it (namespace draft 156, BMH): the matrix has no one level, its outputs being so many separate lines, so each is set against what it feeds. Fewer numbers than outputs leaves the rest at nought, the resting value; more is refused, and a matrix made narrower drops those of the outputs it lost. Empty, the default, is every output as it was. The matrix's alone: a direct out and a mix have one trim, bus/trim. Applied as that one is - a gain per channel, smoothed over 20 ms." },
         { "bus", "dca",
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, "",

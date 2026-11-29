@@ -8983,6 +8983,33 @@ namespace wfg::cue
                     if (! bus.hasType ("Bus"))
                         continue;
 
+                    /*  THE MATRIX HAS A TRIM PER OUTPUT AND NO DCA (namespace
+                        draft 156, BMH): one source a channel, each its own
+                        number from the list, nought where the list is short.
+                        The audio side holds a gain per channel already, so
+                        this is all a matrix needs of it. */
+                    if (bus.getProperty ("kind").toString() == "matrix")
+                    {
+                        juce::StringArray trims;
+                        trims.addTokens (bus.getProperty ("trims").toString(), " ", {});
+                        trims.removeEmptyStrings();
+
+                        const auto first = static_cast<int> (bus.getProperty ("firstChannel", 0));
+                        const auto outputs = static_cast<int> (bus.getProperty ("width", 1));
+
+                        for (int output = 0; output < outputs; ++output)
+                        {
+                            OutputGainSource one;
+                            one.firstChannel = first + output;
+                            one.width = 1;
+                            one.trimDb = output < trims.size()
+                                           ? osc::parseDouble (trims[output].toStdString()).value_or (0.0) : 0.0;
+                            outputGainSources.push_back (std::move (one));
+                        }
+
+                        continue;
+                    }
+
                     OutputGainSource source;
                     source.firstChannel = static_cast<int> (bus.getProperty ("firstChannel", 0));
                     source.width = static_cast<int> (bus.getProperty ("width", 1));

@@ -224,6 +224,50 @@ TEST_CASE ("audio settings UI: the Outputs tab makes outputs, and a hand patch s
         CHECK (rig.sent.back().args[1].getInt32() == one.width);
     }
 
+    /*  AND THE MATRIX IS A COUNT (namespace draft 156, BMJ): typed, it is
+        made; typed again, made wider; at nought, removed - each a named
+        command, and the same number typed twice is none. */
+    {
+        auto* count = dynamic_cast<juce::TextEditor*> (withId (panel, "matrix outputs"));
+        REQUIRE (count != nullptr);
+        CHECK (count->getText() == "0");
+
+        auto before = rig.sent.size();
+        count->setText ("8", juce::dontSendNotification);
+        count->onReturnKey();
+
+        REQUIRE (rig.sent.size() == before + 1);
+        CHECK (rig.sent.back().command == "bus.create");
+        CHECK (rig.sent.back().args[0].getString() == "matrix");
+        CHECK (rig.sent.back().args[1].getInt32() == 8);
+
+        //  The engine's answer: the show has one, and the page reads it.
+        const auto made = rig.document.createBus ("matrix", 8);
+        REQUIRE (made.ok);
+        panel.refresh (*rig.publish());
+        CHECK (count->getText() == "8");
+
+        before = rig.sent.size();
+        count->onReturnKey();
+        CHECK (rig.sent.size() == before);
+
+        count->setText ("12", juce::dontSendNotification);
+        count->onReturnKey();
+        REQUIRE (rig.sent.size() == before + 1);
+        CHECK (rig.sent.back().command == "bus.width");
+        CHECK (rig.sent.back().args[0].getString() == made.id);
+        CHECK (rig.sent.back().args[1].getInt32() == 12);
+
+        count->setText ("0", juce::dontSendNotification);
+        count->onReturnKey();
+        REQUIRE (rig.sent.size() == before + 2);
+        CHECK (rig.sent.back().command == "bus.delete");
+        CHECK (rig.sent.back().args[0].getString() == made.id);
+
+        //  Left in the show for what follows: put back as the page reads it.
+        count->setText ("8", juce::dontSendNotification);
+    }
+
     /*  AND THE FIRST HAND EDIT OF THE PATCH SETTLES THE SHOW, before the edit
         lands rather than after: the engine's layout rule materialises the patch
         it had before repacking, so it has to already know the show has stopped

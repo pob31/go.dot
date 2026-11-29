@@ -588,8 +588,10 @@ namespace wfg::doc
             what each of these does to `audio/@outputPatch`. */
         registry.add ({ "bus.create",
                         "Adds an output to the show: a direct out, where one cue's channels land,"
-                        " or a mix channel many cues send into. Width is 1 for mono and 2 for"
-                        " stereo. Index is a position in the output list; -1 appends.",
+                        " a mix channel many cues send into, or the matrix - plain numbered outputs"
+                        " after every other, for multichannel cues, one to a show and always last."
+                        " Width is 1 for mono and 2 for stereo, or how many outputs the matrix has."
+                        " Index is a position in the output list; -1 appends.",
                         /*  `index` IS REQUIRED although -1 is the ordinary
                             answer, because the identifier after it is the
                             optional one: `withId` fills a trailing argument

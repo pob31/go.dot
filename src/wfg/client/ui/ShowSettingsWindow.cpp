@@ -573,6 +573,29 @@ namespace wfg::client::ui
 
                 polyphony.onReturnKey = [this] { commitPolyphony(); };
                 polyphony.onFocusLost = [this] { commitPolyphony(); };
+
+                /*  THE MATRIX, AS A COUNT (namespace draft 156, BMJ): plain
+                    numbered outputs after the direct outs and the mixes, which
+                    a multichannel cue lands its file's channels on. A number
+                    and not a button a press at a time, because a matrix is
+                    sixteen outputs or twenty-four and is said once; nought is
+                    none. Typed, it is `bus.create`, `bus.width` or
+                    `bus.delete`, and Ctrl-Z takes it back. */
+                addAndMakeVisible (matrixCount);
+                addAndMakeVisible (matrixLabel);
+                addAndMakeVisible (matrixNote);
+                matrixLabel.setText ("Matrix outputs", juce::dontSendNotification);
+                matrixNote.setText ("Plain numbered outputs after these, for multichannel cues.",
+                                    juce::dontSendNotification);
+                matrixNote.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink-dim"));
+                matrixCount.setTooltip ("How many outputs the matrix has. A multichannel cue sent to the matrix"
+                                        " lands its file's channels on consecutive ones, from the one it starts"
+                                        " at. Each has its own interface channel and its own trim. 0 is no matrix.");
+                matrixCount.setComponentID ("matrix outputs");
+                matrixCount.setJustification (juce::Justification::centredLeft);
+                matrixCount.setInputRestrictions (3, "0123456789");
+                matrixCount.onReturnKey = [this] { commitMatrix(); };
+                matrixCount.onFocusLost = [this] { commitMatrix(); };
             }
 
             void show (std::vector<model::OutputRow> outputs, bool settled, bool editable,
@@ -580,6 +603,10 @@ namespace wfg::client::ui
                        std::vector<std::pair<std::string, std::string>> dcaChoicesToShow,
                        const std::vector<std::string>& twice)
             {
+                /*  THE MATRIX OUTPUT BY OUTPUT (namespace draft 156): a line
+                    each, after every other output, with its own trim. */
+                outputs = model::withMatrixOutputs (outputs);
+
                 const auto sameRows = outputs.size() == rows.size()
                                         && dcaChoicesToShow == dcaChoices
                                         && std::equal (outputs.begin(), outputs.end(), rows.begin(),
@@ -588,6 +615,7 @@ namespace wfg::client::ui
                                                            return a.id == b.id && a.name == b.name
                                                                && a.kind == b.kind && a.width == b.width
                                                                && a.firstChannel == b.firstChannel
+                                                               && a.matrixOutput == b.matrixOutput
                                                                && a.trimWord() == b.trimWord() && a.dca == b.dca;
                                                        });
 
@@ -655,6 +683,12 @@ namespace wfg::client::ui
 
                 polyphony.setEnabled (editable);
 
+                if (const auto matrix = juce::String (model::matrixOutputCount (rows));
+                    ! matrixCount.hasKeyboardFocus (true) && matrixCount.getText() != matrix)
+                    matrixCount.setText (matrix, juce::dontSendNotification);
+
+                matrixCount.setEnabled (editable);
+
                 if (! sameRows)
                     list.updateContent();
 
@@ -686,6 +720,12 @@ namespace wfg::client::ui
                 bar.removeFromLeft (20);
                 polyphonyLabel.setBounds (bar.removeFromLeft (220));
                 polyphony.setBounds (bar.removeFromLeft (60).reduced (0, 2));
+                area.removeFromTop (6);
+                auto matrixBar = area.removeFromTop (26);
+                matrixLabel.setBounds (matrixBar.removeFromLeft (128).reduced (3, 0));
+                matrixCount.setBounds (matrixBar.removeFromLeft (60).reduced (0, 1));
+                matrixBar.removeFromLeft (10);
+                matrixNote.setBounds (matrixBar);
                 area.removeFromTop (8);
                 regime.setBounds (area.removeFromTop (34));
                 summary.setBounds (area.removeFromBottom (26));
@@ -716,7 +756,11 @@ namespace wfg::client::ui
                     away. Both are left out entirely under the lock rather than
                     dimmed, which is the window's rule for structure (the
                     new-cue bar does the same). */
-                if (! locked)
+                /*  AND NEITHER ON AN OUTPUT OF THE MATRIX (namespace draft
+                    156): it is not dragged - the matrix is last - and not
+                    deleted alone; the count above is where the matrix grows
+                    and goes. */
+                if (! locked && entry.matrixOutput < 0)
                 {
                     g.setColour (Look::colour (theme, "ink-off"));
                     g.setFont (Look::font (theme, 13.0f));
@@ -745,7 +789,8 @@ namespace wfg::client::ui
                 /*  ITS DCA AND ITS TRIM (namespace draft §38), in words - "no DCA"
                     and "0 dB" fainter than a DCA named or a trim set, the word
                     itself saying which, so it is not the shade alone. */
-                const auto dcaWord = dcaLabelOf (entry.dca);
+                //  The matrix takes no DCA (BMH): its cell is empty, not "no DCA" to be clicked.
+                const auto dcaWord = entry.matrixOutput >= 0 ? juce::String {} : dcaLabelOf (entry.dca);
                 g.setColour (Look::colour (theme, entry.dca.empty() ? "ink-off" : "ink"));
                 g.drawText (dcaWord, area.removeFromRight (dcaCellWidth), juce::Justification::centredLeft, true);
 
@@ -797,6 +842,15 @@ namespace wfg::client::ui
                 const auto trimCell = cells.getRight() - 24 - 74 - 80 - 96 - dcaCellWidth - trimCellWidth;
                 const auto dcaCell = trimCell + trimCellWidth;
 
+                //  An output of the matrix: its trim, and nothing else to press.
+                if (entry.matrixOutput >= 0)
+                {
+                    if (event.x >= trimCell && event.x < dcaCell)
+                        editTrimAt (row);
+
+                    return;
+                }
+
                 if (event.x > width - 32)
                     send (gesture::deleteBus (entry.id));
                 else if (event.x >= trimCell && event.x < dcaCell)
@@ -823,6 +877,8 @@ namespace wfg::client::ui
 
                 editing = entry.id;
                 editingTrim = true;
+                editingOutput = entry.matrixOutput;
+                editingTrims = entry.trims;
 
                 nameEditor.setBounds (juce::Rectangle<int> (right - trimCellWidth, place.getY(),
                                                             trimCellWidth, place.getHeight()));
@@ -974,7 +1030,8 @@ namespace wfg::client::ui
 
                 const auto row = selected[0];
 
-                if (row < 0 || static_cast<std::size_t> (row) >= rows.size())
+                if (row < 0 || static_cast<std::size_t> (row) >= rows.size()
+                      || rows[static_cast<std::size_t> (row)].matrixOutput >= 0)
                     return {};
 
                 return juce::var (juce::String (rows[static_cast<std::size_t> (row)].id));
@@ -1012,14 +1069,41 @@ namespace wfg::client::ui
                                         juce::String (wanted.getIntValue()).toStdString()));
             }
 
+            /*  THE MATRIX'S SIZE, typed: made when there was none, removed at
+                nought, made wider or narrower otherwise - at its end, so no
+                other output's channels move. */
+            void commitMatrix()
+            {
+                const auto typed = matrixCount.getText().trim();
+
+                if (! send || typed.isEmpty() || locked)
+                    return;
+
+                const auto wanted = typed.getIntValue();
+                const auto has = model::matrixOutputCount (rows);
+                const auto id = model::matrixIdOf (rows);
+
+                if (wanted == has)
+                    return;
+
+                if (id.empty())
+                    send (gesture::createBus ("matrix", wanted, -1));
+                else if (wanted <= 0)
+                    send (gesture::deleteBus (id));
+                else
+                    send (gesture::setBusWidth (id, wanted));
+            }
+
             void commitName()
             {
                 const auto typed = nameEditor.getText().trim().toStdString();
                 const auto id = editing;
                 const auto trim = editingTrim;
+                const auto output = editingOutput;
 
                 editing.clear();
                 editingTrim = false;
+                editingOutput = -1;
                 nameEditor.setVisible (false);
 
                 if (id.empty() || typed.empty() || send == nullptr)
@@ -1033,7 +1117,11 @@ namespace wfg::client::ui
                     const auto number = juce::String (typed).replaceCharacter (',', '.')
                                           .retainCharacters ("+-.0123456789");
 
-                    if (number.isNotEmpty())
+                    //  One output of the matrix: its place in the matrix's list of them.
+                    if (number.isNotEmpty() && output >= 0)
+                        send (gesture::setNode ("/godot/bus/" + id + "/trims",
+                                                model::trimsWith (editingTrims, output, number.toStdString())));
+                    else if (number.isNotEmpty())
                         send (gesture::setNode ("/godot/bus/" + id + "/trim", number.toStdString()));
 
                     return;
@@ -1056,13 +1144,18 @@ namespace wfg::client::ui
             std::string editing;
             bool editingTrim = false;
 
+            /*  And, when it is the trim of one output of the matrix, which
+                output and the matrix's trims as they stood. */
+            int editingOutput = -1;
+            std::vector<double> editingTrims;
+
             /*  The show's DCAs as the menu offers them, "(none)" first, and the
                 two cells' widths, which the painter and the click share. */
             std::vector<std::pair<std::string, std::string>> dcaChoices;
             static constexpr int trimCellWidth = 86, dcaCellWidth = 120;
 
-            juce::Label regime, summary, polyphonyLabel, dcaNote;
-            juce::TextEditor polyphony;
+            juce::Label regime, summary, polyphonyLabel, dcaNote, matrixLabel, matrixNote;
+            juce::TextEditor polyphony, matrixCount;
         };
 
         /*  THE INPUT LIST (Phase 9b, namespace draft §18.2): the show's named

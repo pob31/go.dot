@@ -4870,10 +4870,11 @@
       </optional>
       <optional>
         <attribute name="kind">
-          <a:documentation>Whether this bus is a direct out - where one cue&apos;s own channels land, chosen from that cue&apos;s direct-out menu - or a mix channel that many cues send into at a level. The word decides which menu the bus appears in and nothing about the hardware: both kinds are contiguous output channels and both are summing points, so a second cue sent to a direct out is mixed there like anywhere else rather than refused.</a:documentation>
+          <a:documentation>Whether this bus is a direct out - where one cue&apos;s own channels land, chosen from that cue&apos;s direct-out menu - or a mix channel that many cues send into at a level, or the matrix (namespace draft 156): the block of plain numbered outputs after every direct out and mix, where a multichannel cue lands its file&apos;s channels on consecutive outputs from a start channel. The word decides which menu the bus appears in and nothing about the hardware: every kind is contiguous output channels and a summing point, so a second cue sent to a direct out is mixed there like anywhere else rather than refused. A show has one matrix at most, made by bus.create and always last; the word is not written to or from matrix here, and the matrix is in no direct-out menu, no send list and takes no DCA.</a:documentation>
           <choice>
             <value>direct</value>
             <value>mix</value>
+            <value>matrix</value>
           </choice>
         </attribute>
       </optional>
@@ -4890,6 +4891,19 @@
             <param name="minInclusive">-120</param>
             <param name="maxInclusive">12</param>
           </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="trims">
+          <a:documentation>A trim in dB for each output of the matrix, in order, after every cue has reached it (namespace draft 156, BMH): the matrix has no one level, its outputs being so many separate lines, so each is set against what it feeds. Fewer numbers than outputs leaves the rest at nought, the resting value; more is refused, and a matrix made narrower drops those of the outputs it lost. Empty, the default, is every output as it was. The matrix&apos;s alone: a direct out and a mix have one trim, bus/trim. Applied as that one is - a gain per channel, smoothed over 20 ms.</a:documentation>
+          <list>
+            <zeroOrMore>
+              <data type="double">
+                <param name="minInclusive">-120</param>
+                <param name="maxInclusive">12</param>
+              </data>
+            </zeroOrMore>
+          </list>
         </attribute>
       </optional>
       <optional>

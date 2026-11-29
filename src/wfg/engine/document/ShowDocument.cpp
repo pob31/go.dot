@@ -1780,6 +1780,20 @@ namespace wfg::doc
                 && ! coefficientsFit (countTokens (canonical), destinationWidth (*this, target.node)))
                 return EditResult::failed (reason::badValue);
 
+            /*  A TRIM PER OUTPUT OF THE MATRIX (namespace draft 156, BMH), and
+                of nothing else: a direct out and a mix have one trim, their
+                own row. No more of them than the matrix has outputs; fewer
+                leaves the rest at nought. */
+            if (target.attribute->element == "Bus" && name == "trims" && ! canonical.empty())
+            {
+                const auto width = juce::String (getAttribute ("/godot/bus/" + target.node[idProperty].toString().toStdString()
+                                                                 + "/width").value_or ("1")).getIntValue();
+
+                if (target.node[juce::Identifier ("kind")].toString() != "matrix"
+                      || countTokens (canonical) > static_cast<std::size_t> (std::max (0, width)))
+                    return EditResult::failed (reason::badValue);
+            }
+
             const juce::Identifier property { juce::String (std::string (name)) };
             auto* const onto = historyFor (*target.attribute);
 
@@ -1924,6 +1938,22 @@ namespace wfg::doc
         {
             std::vector<int> patch;
             if (! audio::readPatch (std::string (text), patch)) return EditResult::failed (reason::badValue);
+        }
+
+        /*  THE MATRIX IS MADE AND NEVER BECOME (namespace draft 156, BMJ): a
+            show has one, after every other output, and `bus.create` is where
+            both are kept - so an output's word is not written to `matrix`
+            here, nor the matrix's to anything else. And it takes no DCA
+            (BMH): it is a patch and not a mix. */
+        if (target.attribute->element == "Bus")
+        {
+            const auto isMatrix = target.node[juce::Identifier ("kind")].toString() == "matrix";
+
+            if (target.attribute->name() == "kind" && (text == "matrix") != isMatrix)
+                return EditResult::failed (reason::badValue);
+
+            if (isMatrix && target.attribute->name() == "dca" && ! text.empty())
+                return EditResult::failed (reason::badValue);
         }
 
         /*  ONE REFERENTIAL INVARIANT, and it is named rather than generalised.
@@ -2920,9 +2950,12 @@ namespace wfg::doc
         return inputs;
     }
 
-    EditResult ShowDocument::applyLayout (const LayoutEdit& edit, const std::string& id,
+    EditResult ShowDocument::applyLayout (const LayoutEdit& asked, const std::string& id,
                                           const std::string& kind, LayoutSide side)
     {
+        //  What is done, which is what was asked unless the matrix has a say (below).
+        auto edit = asked;
+
         /*  ASKED HERE, not only at `insertObject`'s door, for the reason
             `createRackChannel` gives: everything below changes the document
             before any create is reached - the repacked channels, the reorder,
@@ -2949,6 +2982,41 @@ namespace wfg::doc
                                                : "/godot/audio/inputPatchSettled";
 
         const auto nodes = outputs ? busNodes() : inputNodes();
+
+        /*  ONE MATRIX, AND LAST (namespace draft 156, BMJ). The matrix is the
+            block of plain outputs after every direct out and mix, so whatever
+            is made or moved lands before it, and it is neither made twice nor
+            moved. Said here and not by the arithmetic, which knows nothing of
+            kinds: to it this is a create at an index. What follows from last
+            is worth having - the matrix grows and shrinks at the end of the
+            channels, and moves no other output's. */
+        auto matrixAt = -1;
+
+        if (outputs)
+            for (std::size_t at = 0; at < nodes.size(); ++at)
+                if (nodes[at][juce::Identifier ("kind")].toString() == "matrix")
+                    matrixAt = static_cast<int> (at);
+
+        if (edit.kind == LayoutEdit::Kind::create && kind == "matrix")
+        {
+            if (matrixAt >= 0)
+                return EditResult::failed (reason::badValue);
+
+            edit.index = -1;
+        }
+        else if (matrixAt >= 0 && edit.kind == LayoutEdit::Kind::create)
+        {
+            if (edit.index < 0 || edit.index > matrixAt)
+                edit.index = matrixAt;
+        }
+        else if (matrixAt >= 0 && edit.kind == LayoutEdit::Kind::move)
+        {
+            if (nodes[static_cast<std::size_t> (matrixAt)][idProperty].toString().toStdString() == id)
+                return EditResult::failed (reason::badValue);
+
+            if (edit.index < 0 || edit.index >= matrixAt)
+                edit.index = matrixAt - 1;
+        }
 
         std::vector<BusShape> before;
         before.reserve (nodes.size());
@@ -3052,8 +3120,10 @@ namespace wfg::doc
                           .value_or ("direct") == kind)
                         ++sameKind;
 
-                const auto name = (kind == "mix" ? std::string ("Mix ") : std::string ("Direct "))
-                                    + std::to_string (sameKind + 1);
+                //  The matrix is the one of its kind, and its outputs are numbers: no count in its name.
+                const auto name = kind == "matrix" ? std::string ("Matrix")
+                                                   : (kind == "mix" ? std::string ("Mix ") : std::string ("Direct "))
+                                                       + std::to_string (sameKind + 1);
 
                 const auto created = insertObject (audio, edit.index < 0 ? endOfSequence : edit.index,
                                                    "Bus", id, { { "kind", kind }, { "name", name } });
@@ -3205,6 +3275,27 @@ namespace wfg::doc
                 return result;
         }
 
+        /*  A MATRIX MADE NARROWER LOSES THE TRIMS OF THE OUTPUTS IT LOST
+            (namespace draft 156): a trim is one output's, and a list longer
+            than the matrix is one the write door refuses. */
+        if (outputs && edit.kind == LayoutEdit::Kind::resize)
+            if (const auto node = findById (id); node.isValid() && node[juce::Identifier ("kind")].toString() == "matrix")
+            {
+                juce::StringArray trims;
+                trims.addTokens (node[juce::Identifier ("trims")].toString(), " ", {});
+                trims.removeEmptyStrings();
+
+                if (trims.size() > edit.width)
+                {
+                    trims.removeRange (edit.width, trims.size() - edit.width);
+
+                    if (const auto result = setAttribute ("/godot/bus/" + id + "/trims",
+                                                          trims.joinIntoString (" ").toStdString());
+                        ! result.ok)
+                        return result;
+                }
+            }
+
         /*  AND THE PATCH LAST. `patchChanged` is false in the two cases that
             must not write: a show still following its list, where the patch
             stays empty and the outputs follow the order, and an edit that
@@ -3220,7 +3311,7 @@ namespace wfg::doc
     EditResult ShowDocument::createBus (const std::string& kind, int width, int index,
                                         const std::string& id)
     {
-        if (kind != "direct" && kind != "mix")
+        if (kind != "direct" && kind != "mix" && kind != "matrix")
             return EditResult::failed (reason::badValue);
 
         LayoutEdit edit;
@@ -7707,14 +7798,20 @@ namespace wfg::doc
                     const auto out = node[juce::Identifier ("directOut")].toString().toStdString();
 
                     if (! out.empty())
+                    {
                         say ("/Show/.../" + element + "[" + id + "]/@directOut", out, "direct out", "mix");
+                        say ("/Show/.../" + element + "[" + id + "]/@directOut", out, "direct out", "matrix");
+                    }
                 }
                 else if (element == "Send")
                 {
                     const auto bus = node[juce::Identifier ("bus")].toString().toStdString();
 
                     if (! bus.empty())
+                    {
                         say ("/Show/.../Send[" + id + "]/@bus", bus, "mix channel", "direct");
+                        say ("/Show/.../Send[" + id + "]/@bus", bus, "mix channel", "matrix");
+                    }
                 }
 
                 for (const auto& child : node)
@@ -7739,6 +7836,36 @@ namespace wfg::doc
                 }
 
         Kinds { problems, busKind }.visit (showNode);
+
+        /*  AND MORE THAN ONE MATRIX, OR ONE THAT IS NOT LAST (namespace draft
+            156, BMJ), which only a file written by hand can hold. A warning:
+            a cue sent to the matrix lands on the last of them, and every one
+            of them still carries what a Route puts on it. */
+        if (const auto audioNode = showNode.getChildWithName (juce::Identifier ("Audio")); audioNode.isValid())
+        {
+            auto matrices = 0;
+            auto afterMatrix = false;
+
+            for (const auto& bus : audioNode)
+                if (bus.hasType ("Bus"))
+                {
+                    const auto isMatrix = bus[juce::Identifier ("kind")].toString() == "matrix";
+
+                    if (matrices > 0 && ! isMatrix)
+                        afterMatrix = true;
+
+                    if (isMatrix)
+                        ++matrices;
+                }
+
+            if (matrices > 1)
+                problems.push_back ("/Show/Audio: " + std::to_string (matrices) + " matrices, where a show has one -"
+                                    " a cue sent to the matrix lands on the last");
+
+            if (afterMatrix)
+                problems.push_back ("/Show/Audio: an output after the matrix, which is meant to be the last -"
+                                    " it sounds as written, and the next output made goes before the matrix");
+        }
 
         /*  AND A CUE THAT ARRIVES AT ONE OUTPUT TWICE.
 

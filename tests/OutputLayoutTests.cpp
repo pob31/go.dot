@@ -507,6 +507,112 @@ TEST_CASE ("bus commands: firstChannel and width refuse every client that is not
     CHECK (document.setAttribute ("/godot/bus/J3MT5XYA/kind", "mix").ok);
 }
 
+TEST_CASE ("matrix: a show has one, after every other output, whatever is made or moved")
+{
+    /*  NAMESPACE DRAFT 156, BMJ. The matrix is the block of plain outputs at
+        the end of the show's outputs: what is made after it lands before it,
+        nothing is moved past it, and it is neither made twice nor moved. */
+    doc::ShowDocument document;
+    REQUIRE (doc::CanonicalXml::read (
+        "<Show><Lists><List id=\"7K2QM9X4\"/></Lists><Mounts/>"
+        "<Audio tracks=\"2\"/></Show>", document).ok);
+
+    document.beginTransaction ("bus.create", 0, "test", {});
+    const auto main = document.createBus ("mix", 2);
+    REQUIRE (main.ok);
+    const auto matrix = document.createBus ("matrix", 6);
+    REQUIRE (matrix.ok);
+
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/name") == "Matrix");
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/kind") == "matrix");
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/firstChannel") == "2");
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/width") == "6");
+
+    //  Not twice.
+    CHECK (document.createBus ("matrix", 4).reason == reason::badValue);
+
+    //  An output added at the end, and one asked for past the matrix: both before it.
+    const auto voice = document.createBus ("direct", 1);
+    REQUIRE (voice.ok);
+    const auto side = document.createBus ("direct", 1, 9);
+    REQUIRE (side.ok);
+
+    CHECK (document.getAttribute ("/godot/bus/" + voice.id + "/firstChannel") == "2");
+    CHECK (document.getAttribute ("/godot/bus/" + side.id + "/firstChannel") == "3");
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/firstChannel") == "4");
+
+    //  The matrix is not moved, and nothing is moved past it.
+    CHECK (document.moveBus (matrix.id, 0).reason == reason::badValue);
+    REQUIRE (document.moveBus (main.id, 3).ok);
+    CHECK (document.getAttribute ("/godot/bus/" + main.id + "/firstChannel") == "2");
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/firstChannel") == "4");
+
+    const auto audio = document.root().getChildWithName ("Audio");
+    CHECK (audio.getChild (3)["id"].toString().toStdString() == matrix.id);
+
+    //  Its word is made and never become, either way.
+    CHECK (document.setAttribute ("/godot/bus/" + matrix.id + "/kind", "mix").reason == reason::badValue);
+    CHECK (document.setAttribute ("/godot/bus/" + voice.id + "/kind", "matrix").reason == reason::badValue);
+    CHECK (document.setAttribute ("/godot/bus/" + voice.id + "/kind", "mix").ok);
+
+    //  Made wider and narrower at the end: no other output's channels move.
+    REQUIRE (document.resizeBus (matrix.id, 16).ok);
+    CHECK (document.getAttribute ("/godot/bus/" + main.id + "/firstChannel") == "2");
+    CHECK (document.getAttribute ("/godot/bus/" + matrix.id + "/width") == "16");
+
+    //  And nothing a show validates is said of it.
+    for (const auto& problem : document.validate())
+        CHECK (problem.find ("matri") == std::string::npos);
+
+    //  Removed, a second can be made.
+    REQUIRE (document.removeBus (matrix.id).ok);
+    CHECK (document.createBus ("matrix", 2).ok);
+}
+
+TEST_CASE ("matrix: a trim for each of its outputs, no more of them than it has, and none of its own on a mix")
+{
+    /*  NAMESPACE DRAFT 156, BMH. `bus/trims` is the matrix's: a number an
+        output, in order, the rest at nought - through a save and a load in
+        whatever locale, and cut to the matrix when it is made narrower. It
+        takes no DCA. */
+    doc::ShowDocument document;
+    REQUIRE (doc::CanonicalXml::read (
+        "<Show><Lists><List id=\"7K2QM9X4\"/></Lists><Mounts/>"
+        "<Audio tracks=\"2\"><Bus id=\"J3MT5XYA\" name=\"Main\" kind=\"mix\" width=\"2\"/></Audio></Show>",
+        document).ok);
+
+    document.beginTransaction ("bus.create", 0, "test", {});
+    const auto matrix = document.createBus ("matrix", 4);
+    REQUIRE (matrix.ok);
+
+    const auto trims = "/godot/bus/" + matrix.id + "/trims";
+
+    CHECK (document.getAttribute (trims) == "");
+    REQUIRE (document.setAttribute (trims, "-3 0 1.5").ok);
+    CHECK (document.getAttribute (trims) == "-3 0 1.5");
+
+    CHECK (document.setAttribute (trims, "0 0 0 0 -6").reason == reason::badValue);
+    CHECK_FALSE (document.setAttribute (trims, "0 13").ok);
+    CHECK (document.setAttribute ("/godot/bus/J3MT5XYA/trims", "-3").reason == reason::badValue);
+    CHECK (document.getAttribute (trims) == "-3 0 1.5");
+
+    //  Saved and read back, the same show.
+    const auto written = doc::CanonicalXml::write (document);
+    CHECK (written.find ("trims=\"-3 0 1.5\"") != std::string::npos);
+
+    doc::ShowDocument again;
+    REQUIRE (doc::CanonicalXml::read (written, again).ok);
+    CHECK (again.getAttribute (trims) == "-3 0 1.5");
+    CHECK (doc::CanonicalXml::write (again) == written);
+
+    //  Narrower: the trims of the outputs it lost go with them.
+    REQUIRE (document.resizeBus (matrix.id, 2).ok);
+    CHECK (document.getAttribute (trims) == "-3 0");
+
+    //  No DCA on the matrix; a mix still takes one.
+    CHECK (document.setAttribute ("/godot/bus/" + matrix.id + "/dca", "D3MT5XYA").reason == reason::badValue);
+}
+
 //==============================================================================
 /*  THE NAMED INPUTS (Phase 9b, namespace draft §18.2): the output layout's four
     commands for the other side of the interface. One arithmetic, a container

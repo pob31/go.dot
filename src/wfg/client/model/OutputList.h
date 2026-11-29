@@ -54,7 +54,7 @@ namespace wfg::client::model
         std::string id;
         std::string name;
 
-        /** "direct" or "mix", as the engine spells it. */
+        /** "direct", "mix" or "matrix", as the engine spells it. */
         std::string kind;
 
         int width = 1;
@@ -66,16 +66,28 @@ namespace wfg::client::model
         double trimDb = 0.0;
         std::string dca;
 
+        /*  THE MATRIX'S TRIMS (namespace draft 156, BMH), one per output and
+            in order, as `bus/trims` holds them: shorter than the matrix is
+            wide where the rest are at nought. Empty on every other output. */
+        std::vector<double> trims;
+
+        /*  WHICH OUTPUT OF THE MATRIX THIS ROW IS, counted from nought, on a
+            row `withMatrixOutputs` made; -1 on a row that is an output of its
+            own - the matrix as one row among them. */
+        int matrixOutput = -1;
+
         /*  The trim as a cell says it: "0 dB", "-3 dB", "+1.5 dB", to the
             tenth and in no locale's spelling. */
         std::string trimWord() const;
 
-        /** "Direct out" / "Mix channel", for a column somebody reads. */
+        /** "Direct out" / "Mix channel" / "Matrix", for a column somebody reads. */
         std::string kindWord() const;
 
         /*  "Mono", "Stereo", or "6 channels" for a processor send. The two
             words are what the author asked for; the number is the honest
-            answer for anything else and is not offered in the menu. */
+            answer for anything else and is not offered in the menu. The
+            matrix reads "16 outputs", and one output of it nothing: it is
+            one line and its number is in its name. */
         std::string widthWord() const;
 
         /*  The interface channels it occupies, one-based for a person:
@@ -90,6 +102,24 @@ namespace wfg::client::model
 
     /** How many interface channels the outputs occupy altogether. */
     int outputChannelCount (const std::vector<OutputRow>&);
+
+    /*  THE MATRIX, OUTPUT BY OUTPUT (namespace draft 156): the same rows with
+        the matrix's one row replaced by a row for each of its outputs -
+        "Matrix 1", "Matrix 2" - each one channel wide, with its own trim and
+        the matrix's identifier. For the list a person reads, where every
+        output of the matrix is a line of its own with a trim to set. */
+    std::vector<OutputRow> withMatrixOutputs (const std::vector<OutputRow>&);
+
+    /*  How many outputs the show's matrix has - nought when it has none - and
+        its identifier, empty likewise. */
+    int matrixOutputCount (const std::vector<OutputRow>&);
+    std::string matrixIdOf (const std::vector<OutputRow>&);
+
+    /*  `bus/trims` with one output's trim replaced by what was typed, for the
+        write: every trim before it written out, nought where there was none,
+        and nothing after the last that is not nought. `typed` is a number as
+        the engine reads one. */
+    std::string trimsWith (const std::vector<double>& trims, int output, const std::string& typed);
 
     /*  Whether the patch has stopped following the list. True when the engine
         says so, and also when a patch has been written or the layout is not

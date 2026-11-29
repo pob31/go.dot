@@ -37771,6 +37771,22 @@ it decides MC.8.
   failing on the unpatched reader, which was read and not run), `cue matrix: a coefficient below nought turns the
   signal over, and takes away where it meets another`.
 
+- **MC.1** (2026-11-29). `bus/kind` takes `matrix` and `bus/trims` is the matrix's. `ShowDocument::applyLayout`
+  keeps it one and last - a second is refused, an output made or moved lands before it, the matrix is not moved - and
+  cuts its trims when it is made narrower; the write door refuses a kind written to or from `matrix`, a DCA on it, and
+  trims on anything else or more of them than it has outputs; `validate` warns of two, or of an output after it.
+  `Runner::applyOutputLevels` gives each of its outputs its own gain. The window: `OutputRow::trims` and
+  `matrixOutput`, `withMatrixOutputs`, `matrixOutputCount`, `matrixIdOf`, `trimsWith`; the Outputs page's count
+  ("Matrix outputs") and a line per output with its trim; the patch's rows "Matrix 1"... Tests, C and fr_FR:
+  `matrix: a show has one, after every other output, whatever is made or moved`, `matrix: a trim for each of its
+  outputs...`, `matrix: each of its outputs plays at its own trim...`, `client: the matrix reads as a line for each of
+  its outputs...`, and the Outputs tab's UI case.
+
+Owed: the author's look at the Outputs page - Show settings, Outputs: type a number in "Matrix outputs", click a
+"trim" on one of its lines; Output patch for its rows. The words owed to him: "Matrix outputs", "Plain numbered
+outputs after these, for multichannel cues.", the count's tooltip, "Matrix" in the kind column and "Matrix 1" as an
+output's name.
+
 ### 156.7 Not in this round
 
 A picture per channel (BMS). LTC or a sidechain key on a matrix output. The QLab import writing a cue to the matrix:

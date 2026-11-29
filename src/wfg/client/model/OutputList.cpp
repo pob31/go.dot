@@ -82,11 +82,20 @@ namespace wfg::client::model
 
     std::string OutputRow::kindWord() const
     {
+        if (kind == "matrix")
+            return "Matrix";
+
         return kind == "mix" ? "Mix channel" : "Direct out";
     }
 
     std::string OutputRow::widthWord() const
     {
+        if (matrixOutput >= 0)
+            return {};
+
+        if (kind == "matrix")
+            return std::to_string (width) + (width == 1 ? " output" : " outputs");
+
         if (width == 1) return "Mono";
         if (width == 2) return "Stereo";
 
@@ -137,6 +146,14 @@ namespace wfg::client::model
             else if (name == "firstChannel") row.firstChannel = number (text (node), 0);
             else if (name == "trim")         row.trimDb = decimal (text (node), 0.0);
             else if (name == "dca")          row.dca = text (node);
+            else if (name == "trims")
+            {
+                //  A list, so `text` answers nothing for it: value by value.
+                row.trims.clear();
+
+                for (const auto& value : node->values)
+                    row.trims.push_back (decimal (text (value), 0.0));
+            }
         }
 
         std::vector<OutputRow> rows;
@@ -181,6 +198,97 @@ namespace wfg::client::model
             total = std::max (total, row.firstChannel + row.width);
 
         return total;
+    }
+
+    std::vector<OutputRow> withMatrixOutputs (const std::vector<OutputRow>& rows)
+    {
+        std::vector<OutputRow> out;
+        out.reserve (rows.size());
+
+        for (const auto& row : rows)
+        {
+            if (row.kind != "matrix")
+            {
+                out.push_back (row);
+                continue;
+            }
+
+            for (auto output = 0; output < row.width; ++output)
+            {
+                OutputRow one;
+                one.id = row.id;
+                one.kind = row.kind;
+                one.name = row.name + " " + std::to_string (output + 1);
+                one.width = 1;
+                one.firstChannel = row.firstChannel + output;
+                one.trimDb = static_cast<std::size_t> (output) < row.trims.size()
+                               ? row.trims[static_cast<std::size_t> (output)] : 0.0;
+                one.trims = row.trims;
+                one.matrixOutput = output;
+                out.push_back (std::move (one));
+            }
+        }
+
+        return out;
+    }
+
+    int matrixOutputCount (const std::vector<OutputRow>& rows)
+    {
+        auto count = 0;
+
+        for (const auto& row : rows)
+            if (row.kind == "matrix")
+                count = row.matrixOutput >= 0 ? std::max (count, row.matrixOutput + 1) : std::max (count, row.width);
+
+        return count;
+    }
+
+    std::string matrixIdOf (const std::vector<OutputRow>& rows)
+    {
+        for (const auto& row : rows)
+            if (row.kind == "matrix")
+                return row.id;
+
+        return {};
+    }
+
+    std::string trimsWith (const std::vector<double>& trims, int output, const std::string& typed)
+    {
+        if (output < 0)
+            return {};
+
+        std::vector<std::string> words;
+
+        for (std::size_t at = 0; at < std::max (trims.size(), static_cast<std::size_t> (output) + 1); ++at)
+        {
+            if (at == static_cast<std::size_t> (output))
+            {
+                words.push_back (typed);
+                continue;
+            }
+
+            /*  To the tenth, built from integers so no locale's comma gets
+                in - the cell's own precision, so a trim nobody touched is
+                written back as it read. */
+            const auto value = at < trims.size() ? trims[at] : 0.0;
+            const auto tenths = static_cast<long> (value * 10.0 + (value < 0.0 ? -0.5 : 0.5));
+            const auto whole = (tenths < 0 ? -tenths : tenths) / 10;
+            const auto part = (tenths < 0 ? -tenths : tenths) % 10;
+
+            words.push_back (std::string (tenths < 0 ? "-" : "") + std::to_string (whole)
+                               + (part != 0 ? "." + std::to_string (part) : std::string {}));
+        }
+
+        //  Nothing after the last that is not nought: a list is as long as it says something.
+        while (! words.empty() && decimal (words.back(), 0.0) > -0.05 && decimal (words.back(), 0.0) < 0.05)
+            words.pop_back();
+
+        std::string out;
+
+        for (const auto& word : words)
+            out += (out.empty() ? "" : " ") + word;
+
+        return out;
     }
 
     bool patchHasSettled (const tree::TreeSnapshot& snapshot)
@@ -240,7 +348,11 @@ namespace wfg::client::model
                     it would say, and "WFS send · 3" is what they would say for
                     a twelve-channel processor feed. A mono output is its own
                     name and nothing else - "Voice · 1" would be noise. */
-                if (row.width == 1)
+                /*  AND THE MATRIX'S ARE ITS NUMBERS (namespace draft 156):
+                    "Matrix 3", as the output list reads, one wide or sixty. */
+                if (row.kind == "matrix" && row.matrixOutput < 0)
+                    labels[at] = row.name + " " + std::to_string (channel + 1);
+                else if (row.width == 1)
                     labels[at] = row.name;
                 else if (row.width == 2)
                     labels[at] = row.name + " · " + (channel == 0 ? "L" : "R");
