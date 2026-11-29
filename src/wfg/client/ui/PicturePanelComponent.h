@@ -57,10 +57,12 @@
 
     ON A FADE (namespace draft §94) it is the target's picture where the fade
     takes it: the frame drawn where it arrives, and only what a fade moves -
-    how solid, the place, size and turn, a movie's speed, a blur cue's blur -
-    each with a tick saying whether the fade moves it, written through the
-    fade's door (`/godot/cue/<fade>/moves/video/<row>`). The rest is the
-    cue's, and not drawn here.
+    in its Geometry section how solid, the place, size and turn, a movie's
+    speed, a blur cue's blur; in its Grading section (§155) the grade's
+    contrast, saturation, gamma and hue - each with a tick saying whether the
+    fade moves it, written through the fade's door
+    (`/godot/cue/<fade>/moves/video/<row>`). The rest is the cue's, and not
+    drawn here.
 */
 
 #include <wfg/client/model/Foot.h>
@@ -203,7 +205,7 @@ namespace wfg::client::ui
             `fadeRowNames`' order; and a sentence saying what the panel is. */
         NumberSlider opacity, speed;
         juce::Label opacityLabel, speedLabel, fadeWords;
-        juce::ToggleButton fadeTicks[7];
+        juce::ToggleButton fadeTicks[11];
         juce::Slider* fadeSlider (int at);
         juce::Label* fadeLabel (int at);
         void tickFade (int at, bool moves);

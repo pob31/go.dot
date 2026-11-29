@@ -399,49 +399,6 @@ namespace wfg::client::ui
     };
 
     //==============================================================================
-    /*  ONE EQ NUMBER OR PLUGIN VALUE THE FADE MOVES: ticked, since it is in
-        the list; clearing the tick takes it out. */
-    struct FadeMixerComponent::MoveRow final : public juce::Component
-    {
-        MoveRow (FadeMixerComponent& ownerToUse, std::size_t atToUse)
-            : owner (ownerToUse), at (atToUse)
-        {
-            tick.setWantsKeyboardFocus (false);
-            tick.setToggleState (true, juce::dontSendNotification);
-            tick.setTooltip ("Clear to stop the fade moving this");
-            tick.onClick = [this]
-            {
-                if (! tick.getToggleState())
-                    owner.untickMove (at);
-            };
-            addAndMakeVisible (tick);
-        }
-
-        void paint (juce::Graphics& g) override
-        {
-            const auto& row = owner.reading.fadeMix.moves[at];
-            auto area = getLocalBounds().withTrimmedLeft (getHeight() + scaled (4, owner.theme));
-
-            g.setFont (Look::font (owner.theme, 12.0f));
-            g.setColour (Look::colour (owner.theme, "accent"));
-            g.drawText (juce::String (row.valueText), area.removeFromRight (scaled (70, owner.theme)),
-                        juce::Justification::centredRight, true);
-
-            g.setColour (Look::colour (owner.theme, "ink"));
-            g.drawFittedText (juce::String (row.label), area, juce::Justification::centredLeft, 1);
-        }
-
-        void resized() override
-        {
-            tick.setBounds (getLocalBounds().removeFromLeft (getHeight()));
-        }
-
-        FadeMixerComponent& owner;
-        std::size_t at;
-        juce::ToggleButton tick;
-    };
-
-    //==============================================================================
     FadeMixerComponent::FadeMixerComponent (const model::Theme& themeToUse, Actions actionsToUse)
         : theme (themeToUse), actions (std::move (actionsToUse))
     {
@@ -528,12 +485,6 @@ namespace wfg::client::ui
         for (const auto& strip : mix.strips)
             out += "|" + strip.kind + ":" + strip.busId;
 
-        for (const auto& row : mix.moves)
-            out += "|m:" + row.entry;
-
-        for (const auto& insert : mix.inserts)
-            out += "|i:" + insert.pluginId;
-
         return out;
     }
 
@@ -542,7 +493,7 @@ namespace wfg::client::ui
         const auto was = shapeOf();
         reading = readingToUse;
 
-        if (shapeOf() != was || (strips.empty() && rows.empty() && doors.empty()))
+        if (shapeOf() != was || (strips.empty() && doors.empty()))
             rebuild();
         else
             refresh();
@@ -552,7 +503,6 @@ namespace wfg::client::ui
     {
         releaseHolds();
         strips.clear();
-        rows.clear();
         doors.clear();
         removeAllChildren();
 
@@ -594,37 +544,15 @@ namespace wfg::client::ui
             doors.push_back (std::move (button));
         };
 
-        if (mix.hasEq)
-        {
-            door ("EQ...", "The target's EQ, for the bands this fade moves",
-                  [this, fadeId] { if (actions.openEq) actions.openEq (fadeId); });
-
-            //  The whole chain, each plugin saying what the fade moves on it (§94).
-            door ("FX...", "The target's plugins, each saying which of its values this fade moves",
-                  [this, fadeId] { if (actions.openFx) actions.openFx (fadeId); });
-        }
-
-        if (mix.hasPicture)
-            door ("Picture...", "Where the fade takes the picture: its place, size and turn, dragged on the canvas",
-                  [this, fadeId] { if (actions.openPicture) actions.openPicture (fadeId); });
-
-        for (const auto& insert : mix.inserts)
-        {
-            const auto pluginId = insert.pluginId;
-            door (juce::String (insert.name) + "...",
-                  "Opens " + juce::String (insert.name) + "'s own window on this fade: what you turn there, the fade moves",
-                  [this, fadeId, pluginId] { if (actions.editPlugin) actions.editPlugin (fadeId, pluginId); });
-        }
-
+        /*  ITS EQ, DYNAMICS AND PLUG-INS ARE SECTIONS OF THEIR OWN (namespace
+            draft §155), picked in the head with this one, each counting what
+            the fade moves in it: the mixer is the Sends, and no longer lists
+            or opens them - the author, "to avoid overloading the foot panel
+            with everything all at once". A picture's are Geometry and
+            Grading, which this mixer is not offered beside. */
         door ("Curve...", mix.hasPicture ? "The shape the fade takes - straight or S-shaped; drawn points shape a sound's level, not a picture"
                                          : "The shape the fade takes - drawn points shape the level",
               [this, fadeId] { if (actions.openCurve) actions.openCurve (fadeId); });
-
-        for (std::size_t at = 0; at < mix.moves.size(); ++at)
-        {
-            rows.push_back (std::make_unique<MoveRow> (*this, at));
-            addAndMakeVisible (*rows.back());
-        }
 
         applyTheme (theme);
         resized();
@@ -667,9 +595,6 @@ namespace wfg::client::ui
 
             strip->repaint();
         }
-
-        for (auto& row : rows)
-            row->repaint();
     }
 
     //==============================================================================
@@ -752,14 +677,6 @@ namespace wfg::client::ui
         actions.set (strip.switchAddress, moves ? "true" : "false");
     }
 
-    void FadeMixerComponent::untickMove (std::size_t at)
-    {
-        const auto& mix = reading.fadeMix;
-
-        if (at < mix.moves.size() && actions.set)
-            actions.set (mix.moves[at].address, {});
-    }
-
     //==============================================================================
     void FadeMixerComponent::paint (juce::Graphics& g)
     {
@@ -788,10 +705,10 @@ namespace wfg::client::ui
                             + (mix.targetKind == "dca" ? juce::String (" - the motorised fader follows") : juce::String()),
                           column.removeFromTop (scaled (18, theme)), juce::Justification::centredLeft, 1);
 
-        if (rows.empty() && mix.hasEq)
+        if (mix.hasEq)
         {
             g.setColour (Look::colour (theme, "ink-off"));
-            g.drawFittedText ("Moves no EQ number or plugin value - open EQ... or a plugin to set one.",
+            g.drawFittedText ("Its EQ, dynamics and plug-ins are sections of their own, picked above.",
                               column.withTrimmedTop (scaled (34, theme)).withHeight (scaled (36, theme)),
                               juce::Justification::topLeft, 2);
         }
@@ -832,10 +749,5 @@ namespace wfg::client::ui
 
         for (auto& door : doors)
             door->setBounds (buttons.removeFromLeft (std::max (doorWidth, scaled (60, theme))).reduced (2, 1));
-
-        column.removeFromTop (scaled (8, theme));
-
-        for (auto& row : rows)
-            row->setBounds (column.removeFromTop (scaled (20, theme)));
     }
 }

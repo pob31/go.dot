@@ -36,6 +36,7 @@
     std only, one snapshot door as every model file.
 */
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -128,6 +129,13 @@ namespace wfg::client::model
         a fade aimed at nothing, and for what is not a fade. Which panels a
         fade has follows it. */
     std::string fadeAimKind (const tree::TreeSnapshot&, const std::string& fadeId);
+
+    /*  HOW MANY THINGS A FADE MOVES IN EACH OF ITS SECTIONS (namespace draft
+        §155), by the section's subject word: `fade` its level, speed and each
+        send's level and place; `eq`, `dyn` and `fx` their lists; `picture` the
+        picture's geometry and how solid; `grade` its grade's numbers. A
+        section moving nothing is absent. */
+    std::map<std::string, int> fadeSectionCounts (const tree::TreeSnapshot&, const std::string& fadeId);
 
     /*  THE ADDRESS OF ONE ENTRY'S DOOR: `/godot/cue/<fade>/moves/<entry>` -
         a number sets it, an empty text takes it out (PF). */

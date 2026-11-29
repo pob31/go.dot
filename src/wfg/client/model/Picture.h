@@ -203,10 +203,20 @@ namespace wfg::client::model
 
         bool onFade() const noexcept { return ! fadeId.empty(); }
 
+        /*  WHICH OF A FADE'S SECTIONS THE PANEL SHOWS (namespace draft §155):
+            `geometry` - how solid, the place, size and turn, a speed, a blur -
+            or `grading`, the grade's four numbers. A cue's own panel shows
+            both, and reads neither. */
+        std::string fadeSection = "geometry";
+
         /*  WHAT A FADE MAY MOVE ON THIS SOURCE, by row (§36, VS; AKN): the
             opacity always; the place, size and turn on all but a blur cue,
-            whose frame is the canvas; a movie's speed; a blur cue's blur. */
+            whose frame is the canvas; a movie's speed; a blur cue's blur; and
+            on what is graded its contrast, saturation, gamma and hue (§155). */
         std::vector<std::string> fadeRows() const;
+
+        //  Of those, the section shown's.
+        std::vector<std::string> fadeSectionRows() const;
 
         /*  WHAT THIS SOURCE HAS: every source a place on its canvas (VW); a
             picture, a movie and a capture a grade; a fill and a mask a colour;
@@ -229,6 +239,10 @@ namespace wfg::client::model
         untouched - brightness's defaults, as wide as the whole scale - a green
         screen's tighter ones beside it, so it is one undo step. */
     std::vector<std::pair<std::string, std::string>> keyChoice (const PictureReading& reading, const std::string& key);
+
+    /*  A GRADE'S NUMBER - contrast, saturation, gamma, hue: what a fade's
+        Grading section moves (namespace draft §155). */
+    bool isGradeRow (const std::string& row);
 
     /*  THE ROWS EACH HALF OF THE PANEL EDITS, by name: what leaves the
         inspector for it. */

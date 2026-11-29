@@ -5854,6 +5854,76 @@ TEST_CASE ("picture panel: on a fade, only what a fade moves, each ticked or not
     MESSAGE ("wrote " << file.getFullPathName().toStdString());
 }
 
+TEST_CASE ("picture panel: a fade's Grading section shows the grade's four numbers alone, ticked through the fade's door (§155)")
+{
+    std::vector<std::pair<std::string, std::string>> sent;
+
+    ui::PicturePanelComponent::Actions actions;
+    actions.set = [&sent] (const std::string& address, const std::string& text) { sent.emplace_back (address, text); };
+
+    ui::PicturePanelComponent panel (model::Theme {}, actions);
+    panel.setSize (960, 230);
+
+    //  A fade on a still that takes its saturation to nought.
+    auto reading = keyedPicture ("none");
+    reading.subject = { model::Subject::Kind::grade, "FADE0001" };
+    reading.cueKind = "fade";
+    reading.picture.source = "picture";
+    reading.picture.fadeId = "FADE0001";
+    reading.picture.fadeSection = "grading";
+    reading.picture.fadeMoves = { { "saturation", 0.0 } };
+    reading.picture.saturation = 0.0;
+    panel.show (reading, nullptr);
+
+    //  The grade's numbers, and nothing of its place.
+    for (const auto* words : { "contrast", "saturation", "gamma", "hue" })
+    {
+        INFO (words);
+        REQUIRE (childSaying<juce::Label> (panel, words) != nullptr);
+        CHECK (childSaying<juce::Label> (panel, words)->isVisible());
+    }
+
+    for (const auto* words : { "opacity", "size", "turn" })
+    {
+        INFO (words);
+        CHECK_FALSE (childSaying<juce::Label> (panel, words)->isVisible());
+    }
+
+    //  The saturation moves; cleared, its pair goes.
+    auto* moves = childSaying<juce::ToggleButton> (panel, "moves");
+    REQUIRE (moves != nullptr);
+    moves->setToggleState (false, juce::dontSendNotification);
+    moves->onClick();
+    REQUIRE_FALSE (sent.empty());
+    CHECK (sent.back().first == "/godot/cue/FADE0001/moves/video/saturation");
+    CHECK (sent.back().second.empty());
+
+    //  The first that stays is the contrast: ticked, it is moved to where it stands.
+    auto* stays = childSaying<juce::ToggleButton> (panel, "stays");
+    REQUIRE (stays != nullptr);
+    stays->setToggleState (true, juce::dontSendNotification);
+    stays->onClick();
+    CHECK (sent.back().first == "/godot/cue/FADE0001/moves/video/contrast");
+    CHECK (sent.back().second == "100");
+
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {});
+
+    if (dir.isEmpty())
+        return;
+
+    const auto image = panel.createComponentSnapshot (panel.getLocalBounds());
+    const juce::File file { juce::File (dir).getChildFile ("picture-panel-fade-grading.png") };
+    file.getParentDirectory().createDirectory();
+    file.deleteFile();
+
+    juce::FileOutputStream out { file };
+    REQUIRE (out.openedOk());
+
+    juce::PNGImageFormat png;
+    CHECK (png.writeImageToStream (image, out));
+    MESSAGE ("wrote " << file.getFullPathName().toStdString());
+}
+
 namespace
 {
     /*  THE SLIDER ON THE SAME LINE AS ITS WORDS, the way an eye finds it. */

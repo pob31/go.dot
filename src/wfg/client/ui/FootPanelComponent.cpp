@@ -161,7 +161,8 @@ namespace wfg::client::ui
             auto button = std::make_unique<IconButton> (model::iconForPanel (door.word),
                                                         label.upToFirstOccurrenceOf (",", false, false).trim());
 
-            button->setTooltip ("Shows here: " + label + ". Pressed again, shuts the panel.");
+            button->setTooltip ("Shows here: " + label + (door.section ? juce::String (".")
+                                                                       : juce::String (". Pressed again, shuts the panel.")));
             button->setWantsKeyboardFocus (false);
 
             /*  INSIDE THE CLICK, as the inspector's: opening another subject
@@ -253,9 +254,12 @@ namespace wfg::client::ui
             }
 
             case model::Subject::Kind::picture:
+            case model::Subject::Kind::grade:
             {
                 /*  A VIDEO CUE'S PICTURE (namespace draft §47, AAG): its place
-                    on its canvas, its colour, its mask - dragged and typed. */
+                    on its canvas, its colour, its mask - dragged and typed. A
+                    fade's grade is the same panel on its Grading section
+                    (§155). */
                 PicturePanelComponent::Actions placing;
                 placing.set = actions.set;
                 placing.setMany = actions.setMany;
@@ -641,15 +645,17 @@ namespace wfg::client::ui
                 break;
 
             case model::Subject::Kind::fx:
-                wanted = "FX";
+                wanted = reading.cueKind == "fade" ? "Plug-ins" : "FX";
                 break;
 
             case model::Subject::Kind::take:
                 wanted = "Take";
                 break;
 
+            /*  A FADE'S SECTIONS BY THEIR NAMES (namespace draft §155): its
+                mixer is its Sends on a sound, its trim on a DCA or a group. */
             case model::Subject::Kind::fade:
-                wanted = "Fade";
+                wanted = reading.fadeMix.hasEq ? "Sends" : "Fade";
                 break;
 
             case model::Subject::Kind::messages:
@@ -657,7 +663,11 @@ namespace wfg::client::ui
                 break;
 
             case model::Subject::Kind::picture:
-                wanted = "Picture";
+                wanted = reading.cueKind == "fade" ? "Geometry" : "Picture";
+                break;
+
+            case model::Subject::Kind::grade:
+                wanted = "Grading";
                 break;
 
             case model::Subject::Kind::patch:

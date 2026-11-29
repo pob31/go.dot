@@ -105,7 +105,6 @@ namespace wfg::client::ui
             test: a value asked for (which ticks the strip), and the tick box. */
         void valueWanted (std::size_t strip, double value);
         void tickWanted (std::size_t strip, bool moves);
-        void untickMove (std::size_t row);
 
         /*  A SEND'S PLACE (namespace draft §113, BCK), by the strip's index:
             its lean or, `width`, its width - a value asked for, which ticks
@@ -129,7 +128,6 @@ namespace wfg::client::ui
 
     private:
         struct Strip;
-        struct MoveRow;
 
         void rebuild();
         void refresh();
@@ -142,7 +140,6 @@ namespace wfg::client::ui
         model::FootReading reading;
 
         std::vector<std::unique_ptr<Strip>> strips;
-        std::vector<std::unique_ptr<MoveRow>> rows;
 
         //  Whose turn it is, the mouse's or the fingers' (§125, BFE).
         model::PointerTurns turns;

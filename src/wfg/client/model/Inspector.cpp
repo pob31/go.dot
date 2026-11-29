@@ -1729,22 +1729,31 @@ namespace wfg::client::model
         }
         else if (kind == "fade")
         {
-            /*  OFFERED EVEN THOUGH PICKING A FADE OPENS IT, because the row is
-                also how it is SHUT: a panel that opened by itself and could
-                only be closed from somewhere else would be a trap. */
-            offer ("Mixer, what the fade moves and where to", "fade");
-
-            /*  AND ITS TARGET'S PANELS, the fade's changes over them (namespace
-                draft §94): a sound's EQ and chain, a picture's place. */
+            /*  A FADE'S SECTIONS (namespace draft §155, the author: "sections
+                in the fades to avoid overloading the foot panel"), one shown
+                at a time, each its target's panel with the fade's changes over
+                it (§94): on a sound its Sends - the level, the speed, each
+                send's level and place - then its EQ, its dynamics and its
+                plug-ins; on a picture its Geometry and, where it has one, its
+                Grading; on a DCA or a group the trim. `source` is the
+                TARGET's. */
             if (aim == "media" || aim == "mic" || aim == "aux")
             {
+                offer ("Sends, the level and each send's level and pan the fade moves", "fade");
                 offer ("EQ, the target's bands the fade moves", "eq");
                 offer ("Dyn, the target's dynamics the fade moves", "dyn");
-                offer ("FX, the target's plugin values the fade moves", "fx");
+                offer ("Plug-ins, the target's plugin values the fade moves", "fx");
             }
             else if (aim == "video")
             {
-                offer ("Picture, where the fade takes the picture", "picture");
+                offer ("Geometry, how solid the fade leaves the picture and where it takes it", "picture");
+
+                if (source == "picture" || source == "movie" || source == "capture")
+                    offer ("Grading, the contrast, saturation, gamma and hue the fade moves", "grade");
+            }
+            else
+            {
+                offer ("Level, what the fade moves and where to", "fade");
             }
 
             offer ("Curve, the shape of the fade", "curve");
@@ -2000,6 +2009,25 @@ namespace wfg::client::model
 
     namespace
     {
+        /*  EACH SECTION SAYS HOW MANY THINGS THE FADE MOVES IN IT (namespace
+            draft §155) - "EQ · 2" - in words beside the button's lit state, so
+            a move made in a section not showing is never hidden, and colour
+            never carries it alone (§4.8). The count before the label's comma,
+            which is the button's word. */
+        void countFadeSections (const tree::TreeSnapshot& snapshot, const std::string& fadeId, std::vector<Field>& panels)
+        {
+            const auto counts = fadeSectionCounts (snapshot, fadeId);
+
+            for (auto& panel : panels)
+                if (const auto count = counts.find (panel.value); count != counts.end())
+                {
+                    const auto comma = panel.label.find (',');
+                    const auto word = panel.label.substr (0, comma);
+                    const auto rest = comma == std::string::npos ? std::string {} : panel.label.substr (comma);
+                    panel.label = word + " · " + std::to_string (count->second) + rest;
+                }
+        }
+
         Inspection inspectSharing (const tree::TreeSnapshot& snapshot, const std::string& cueId, Shared& shared)
         {
             Inspection out;
@@ -2349,8 +2377,14 @@ namespace wfg::client::model
                 scroll away on any cue with a long list of rows - a media cue in a
                 sampler group most of all - and a door is quickest where the eye
                 lands first. */
-            out.panels = openersFor (out.kind, cueId, text (snapshot, "/godot/cue/" + cueId + "/source"),
+            /*  A FADE'S SECTIONS BY ITS TARGET'S SOURCE (§155), and each
+                saying how many things the fade moves in it. */
+            const auto sourceOf = out.kind == "fade" ? text (snapshot, "/godot/cue/" + cueId + "/target") : cueId;
+            out.panels = openersFor (out.kind, cueId, text (snapshot, "/godot/cue/" + sourceOf + "/source"),
                                      out.kind == "fade" ? fadeAimKind (snapshot, cueId) : std::string {});
+
+            if (out.kind == "fade")
+                countFadeSections (snapshot, cueId, out.panels);
             out.panelCue = cueId;
 
             if (out.kind == "media")

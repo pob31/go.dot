@@ -575,6 +575,13 @@ namespace wfg::client
                         expects of a control that has no other off switch. */
                     const auto already = shell->footSubject();
 
+                    /*  BUT A FADE'S SECTIONS ARE ONE SHOWN AT A TIME (namespace
+                        draft §155): pressed again, the section shown stays, as
+                        a tab does. The foot's own close shuts it. */
+                    if (already.kind == wanted && already.objectId == onCue && latest != nullptr
+                          && model::text (*latest, "/godot/cue/" + onCue + "/kind") == "fade")
+                        return;
+
                     shell->setFoot (already.kind == wanted && already.objectId == onCue
                                       ? model::Subject {}
                                       : model::Subject { wanted, onCue });
@@ -3665,17 +3672,25 @@ namespace wfg::client
                     then they open as before. */
                 const auto footFree = ! surfaceHoldsFoot;
 
+                /*  A FADE OPENS ON A SECTION (namespace draft §155): the one the
+                    foot already shows on a fade before it, when this fade has
+                    it - the last section looked at is the one wanted next -
+                    else its first, Sends on a sound and Geometry on a picture. */
+                const auto aSection = footKind == model::Subject::Kind::fade || footKind == model::Subject::Kind::curve
+                                   || footKind == model::Subject::Kind::eq || footKind == model::Subject::Kind::dyn
+                                   || footKind == model::Subject::Kind::fx || footKind == model::Subject::Kind::picture
+                                   || footKind == model::Subject::Kind::grade;
+
                 if (footFree && ! selection.anchor().empty()
                       && model::text (*snapshot, "/godot/cue/" + selection.anchor() + "/kind") == "fade"
                       && shutCurveFor != selection.anchor()
-                      && footKind != model::Subject::Kind::fade
-                      && footKind != model::Subject::Kind::curve
-                      && ! ((footKind == model::Subject::Kind::eq || footKind == model::Subject::Kind::fx
-                               || footKind == model::Subject::Kind::picture)
+                      && ! (aSection
                               && model::text (*snapshot, "/godot/cue/" + shell->footSubject().objectId + "/kind") == "fade"
                               && model::panelFits (*snapshot, footKind, selection.anchor())))
                 {
-                    shell->setFoot ({ model::Subject::Kind::fade, selection.anchor() });
+                    const auto first = model::fadeAimKind (*snapshot, selection.anchor()) == "video"
+                                         ? model::Subject::Kind::picture : model::Subject::Kind::fade;
+                    shell->setFoot ({ first, selection.anchor() });
                     menuItemsChanged();
                 }
 
@@ -3970,7 +3985,7 @@ namespace wfg::client
                     std::vector<ui::FootPanelComponent::PanelDoor> doors;
 
                     for (const auto& panel : model::openersFor ("aux", shell->footSubject().objectId))
-                        doors.push_back ({ panel.value, panel.label, panel.address });
+                        doors.push_back ({ panel.value, panel.label, panel.address, false });
 
                     shell->foot.setPanels (std::move (doors));
                 }
@@ -3988,7 +4003,8 @@ namespace wfg::client
                     for (const auto& panel : inspection.panels)
                         doors.push_back ({ panel.value, panel.label,
                                            model::footCueForPick (*snapshot, model::subjectKindFor (panel.value),
-                                                                  panel.address.empty() ? onCue : panel.address) });
+                                                                  panel.address.empty() ? onCue : panel.address),
+                                           inspection.kind == "fade" });
 
                     if (! footOnAux)
                         shell->foot.setPanels (std::move (doors));

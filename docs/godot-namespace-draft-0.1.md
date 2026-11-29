@@ -37534,3 +37534,72 @@ EQ Three and Multiband Dynamics, the sends' and the returns' devices.
 
 Built 2026-11-29: `Sound::deviceCurves` (AlsWalk), `curveRowOf` and `paramLaneText` (AlsImport). Tests, C and
 fr_FR: AlsImportTests.
+
+## 155. A fade's sections, and a picture's grade faded
+
+The author, 2026-11-29: *"I would like to be able to add fades on pans, the built in Eq and dynamic processing for
+fade cue on single media cues and on external plugins inserted and in racks. I would also like to be able to fade the
+geometry and grading of image cues. ... In any case it would be best to have sections in the fades to avoid
+overloading the foot panel with everything all at once: toggles to display sends (default); Eq; Dyn; Plug-ins;
+Geometry; Grading"*.
+
+What was found: most of it was there, behind buttons that did not say so. A fade on a media cue, a mic cue or an aux
+already moved each send's pan, balance and width (§113, BCK), the EQ's fourteen numbers (§26), the Dynamics stage's
+thirteen (§141, BIF) and plugin values - on the cue's own chain (§133), on a mic cue's rack channel and on an aux
+(`Runner::fxOf`). A fade on a picture - a still is a video cue whose source is `picture` - moved its opacity, place,
+size and turn (§36, VS). Its grade did not move (VV), by a ruling of the implementer's (§94, AWJ). And the fade's foot
+was a mixer with doors to an EQ panel, a chain, a plugin's window and a Picture panel, its moved EQ, dynamics and
+plugin values listed beside the sends.
+
+### 155.1 Decisions
+
+The author's, asked 2026-11-29 (the options and their wording mine):
+
+- **BLO** **One section at a time** (offered as "One at a time"): a row of buttons in the foot's head - the same row
+  the inspector's panel buttons are, §94's AWH - one lit, the section below it.
+- **BLP** **The grade's four numbers fade** (offered as "The four numbers"): contrast, saturation, gamma and hue,
+  each from where the picture stands to the fade's value, with a tick each. The four curves stay the cue's.
+
+Mine *(proposed)*, the author's to overrule:
+
+- **BLQ** **The sections are named as the author named them**: on a sound **Sends** (the mixer: the level, the
+  speed, each send's level and place), **EQ**, **Dyn**, **Plug-ins**; on a picture **Geometry** (how solid, place,
+  size, turn, a movie's speed, a blur cue's blur) and, on a picture, a movie or a capture, **Grading**; on a DCA or a
+  group **Level**; then **Curve** on every fade. The words after each button's word, in its tooltip, are mine.
+- **BLR** **Sends first on a sound, Geometry first on a picture**; picking another fade keeps the section shown when
+  the new fade has it (AWQ, now for every section, Dyn's included, which had been left out).
+- **BLS** **Each button says how many things the fade moves in it** - "EQ · 2", "Grading · 1" - so a move in a
+  section not showing is never hidden, and the lit button is not the only sign of anything (§4.8). The level counts
+  while its switch is on, as its strip is ticked.
+- **BLT** **A section pressed again stays shown**, as a tab does; the foot's own close shuts the panel.
+- **BLU** **The mixer is the Sends section only**: its EQ..., FX..., Picture... and plugin doors and its list of
+  moved EQ, dynamics and plugin values go, each now a section of its own that lists its own ticks. Curve... stays. A
+  fade on a picture has no mixer: Geometry holds how solid it is.
+- **BLV** **A gamma moves straight in its logarithm**, so a fade spends as long darkening as brightening (PA's rule);
+  contrast, saturation and hue straight in their numbers.
+- **BLW** **The grade on a fill, a mask, a text or a blur cue is not offered**: those sources have no grade. The door
+  takes the pair on any video cue, as it takes a blur on one that is not a blur cue, and the picture side passes it
+  over.
+
+### 155.2 Rows and doors
+
+No new row. `fade/video` takes `contrast`, `saturation`, `gamma` and `hue` pairs in their rows' ranges (0..400 %,
+0..400 %, 0.1..10, -180..180 deg); the door `/godot/cue/<fade>/moves/video/<row>` takes them. Doh! puts them back as it
+puts back a scale (AWL).
+
+### 155.3 As built (2026-11-29)
+
+- **S.1, the engine** (ef84ecda): `video::Property::contrast`, `saturation`, `gamma`, `hue`, a ring each
+  (`propertyCount` 12, region version 26); `video::gradeAt` (Compositor.h), the grade at a sample, read by the CPU
+  compositor, the native painter's `gradeOf` and the GL child's `setGrade`; `isMovableVideoRow` and `videoRowRange`;
+  the Runner's `pictureProperty`, `fireVideoFade`, the edit after a fade and the seeds.
+- **S.2-S.3, the window**: `Subject::Kind::grade` (word `grade`, a fade's only, `panelFits` on a graded target);
+  `PictureReading::fadeSection` and `fadeSectionRows`, `isGradeRow`; the Picture panel's fade mode on either
+  section; `openersFor`'s fade branch by the target's source, `fadeSectionCounts` and the inspector's counts; the
+  foot's titles (Sends, Geometry, Grading, Plug-ins), `PanelDoor::section`, a picked fade's first section, the
+  mixer slimmed (`FadeMixerComponent`'s move rows gone).
+
+Owed: the author's try - a fade on a still, Grading, saturation to nought and a turn of the hue, GO, Doh!; a fade on a
+sound walking its sections. The words owed to him: "Level" on a DCA's or a group's fade, each button's tooltip, the
+sentences "Where the fade takes the picture's grade. Its curves and key are the cue's." and "Its EQ, dynamics and
+plug-ins are sections of their own, picked above."

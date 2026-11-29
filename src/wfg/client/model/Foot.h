@@ -75,7 +75,11 @@ namespace wfg::client::model
     {
         /*  One per editor. `none` is the panel shut; every other value is an
             editor that exists, so a kind is added here when its editor is. */
-        enum class Kind { none, waveform, sends, timeline, curve, eq, fx, take, fade, messages, picture, patch, code, dyn };
+        /*  `grade` IS A FADE'S ONLY (namespace draft §155): the grade of the
+            picture it is aimed at, beside `picture`'s place - on a video cue
+            its own panel holds both. */
+        enum class Kind { none, waveform, sends, timeline, curve, eq, fx, take, fade, messages, picture, patch, code, dyn,
+                          grade };
 
         Kind kind = Kind::none;
         std::string objectId;

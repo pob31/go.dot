@@ -17,6 +17,7 @@
 #include <wfg/client/model/FadeMix.h>
 
 #include <wfg/client/model/Fx.h>
+#include <wfg/client/model/Picture.h>
 #include <wfg/client/model/Sends.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/engine/cue/FadeMoves.h>
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <utility>
 
@@ -171,6 +173,44 @@ namespace wfg::client::model
         //  Four significant figures, as the dial writes a speed (§22.7).
         const auto scale = std::pow (10.0, 3 - static_cast<int> (std::floor (std::log10 (speed))));
         return std::round (speed * scale) / scale;
+    }
+
+    std::map<std::string, int> fadeSectionCounts (const tree::TreeSnapshot& snapshot, const std::string& fadeId)
+    {
+        std::map<std::string, int> out;
+        const auto fade = "/godot/cue/" + fadeId + "/";
+
+        if (text (snapshot, fade + "kind") != "fade")
+            return out;
+
+        const auto add = [&out] (const char* word, std::size_t count)
+        {
+            if (count > 0)
+                out[word] += static_cast<int> (count);
+        };
+
+        const auto listed = [&snapshot, &fade] (const char* row) { return cue::parseMoveList (text (snapshot, fade + row)); };
+
+        if (fadeAimKind (snapshot, fadeId) == "video")
+        {
+            std::size_t place = 0, grade = 0;
+
+            for (const auto& [row, value] : listed ("video"))
+                ++(isGradeRow (row) ? grade : place);
+
+            add ("picture", place);
+            add ("grade", grade);
+            return out;
+        }
+
+        //  The level and the speed by their switches, as the mixer's strips are ticked (§26, OY).
+        add ("fade", (text (snapshot, fade + "levelOn") != "false" ? 1u : 0u)
+                       + (text (snapshot, fade + "rateOn") == "true" ? 1u : 0u)
+                       + listed ("sends").size() + listed ("places").size());
+        add ("eq", listed ("eq").size());
+        add ("dyn", listed ("dyn").size());
+        add ("fx", listed ("fx").size());
+        return out;
     }
 
     FadeMixReading readFadeMix (const tree::TreeSnapshot& snapshot, const std::string& fadeId)

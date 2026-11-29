@@ -300,6 +300,23 @@ namespace wfg::client::model
         if (blurred())
             out.emplace_back ("blur");
 
+        if (graded())
+            for (const auto* row : { "contrast", "saturation", "gamma", "hue" })
+                out.emplace_back (row);
+
+        return out;
+    }
+
+    bool isGradeRow (const std::string& row)
+    {
+        return row == "contrast" || row == "saturation" || row == "gamma" || row == "hue";
+    }
+
+    std::vector<std::string> PictureReading::fadeSectionRows() const
+    {
+        auto out = fadeRows();
+        const auto grading = fadeSection == "grading";
+        std::erase_if (out, [grading] (const std::string& row) { return isGradeRow (row) != grading; });
         return out;
     }
 
@@ -344,6 +361,10 @@ namespace wfg::client::model
             else if (row == "rotation")  out.rotation = value;
             else if (row == "rate")      out.rate = value;
             else if (row == "blur")      out.blur = value;
+            else if (row == "contrast")  out.contrast = value;
+            else if (row == "saturation") out.saturation = value;
+            else if (row == "gamma")     out.gamma = value;
+            else if (row == "hue")       out.hue = value;
         }
 
         return out;

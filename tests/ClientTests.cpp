@@ -17571,6 +17571,18 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
     CHECK_FALSE (model::panelFits (snapshot, Kind::eq, "FAD5"));
     CHECK (model::panelFits (snapshot, Kind::fade, "FAD5"));
 
+    /*  ITS SECTIONS (namespace draft §155): a fade on a picture has Geometry
+        and, on what is graded, Grading - and no mixer, Geometry holding how
+        solid it is; a blur cue has no grade. */
+    CHECK (model::panelFits (snapshot, Kind::grade, "FAD2"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::grade, "FAD3"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::grade, "FAD1"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::grade, "MOV1"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::fade, "FAD2"));
+    CHECK (model::panelFits (snapshot, Kind::fade, "FAD1"));
+    CHECK (model::wordFor (Kind::grade) == "grade");
+    CHECK (model::subjectKindFor ("grade") == Kind::grade);
+
     //  A fade on a picture and a fade on a sound each remember their own last panel (§90).
     CHECK (model::footTypeOf (snapshot, "FAD1") == "fade:media");
     CHECK (model::footTypeOf (snapshot, "FAD2") == "fade:video");
@@ -17592,9 +17604,25 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
         return out;
     };
 
-    CHECK (words (model::openersFor ("fade", "FAD2", {}, "video")) == std::vector<std::string> { "fade", "picture", "curve" });
+    CHECK (words (model::openersFor ("fade", "FAD2", "movie", "video")) == std::vector<std::string> { "picture", "grade", "curve" });
+    CHECK (words (model::openersFor ("fade", "FAD3", "blur", "video")) == std::vector<std::string> { "picture", "curve" });
     CHECK (words (model::openersFor ("fade", "FAD1", {}, "aux")) == std::vector<std::string> { "fade", "eq", "dyn", "fx", "curve" });
     CHECK (words (model::openersFor ("fade", "FAD4")) == std::vector<std::string> { "fade", "curve" });
+
+    //  Named as the author named them (§155), the button's word before the comma.
+    const auto sound = model::openersFor ("fade", "FAD1", {}, "media");
+    CHECK (sound[0].label.rfind ("Sends,", 0) == 0);
+    CHECK (sound[3].label.rfind ("Plug-ins,", 0) == 0);
+    const auto still = model::openersFor ("fade", "FAD2", "picture", "video");
+    CHECK (still[0].label.rfind ("Geometry,", 0) == 0);
+    CHECK (still[1].label.rfind ("Grading,", 0) == 0);
+
+    /*  AND HOW MANY THINGS EACH MOVES: the level by its switch, the EQ's
+        band, the two plugin values; the picture's place and how solid apart
+        from its grade. */
+    CHECK (model::fadeSectionCounts (snapshot, "FAD1") == std::map<std::string, int> { { "eq", 1 }, { "fade", 1 }, { "fx", 2 } });
+    CHECK (model::fadeSectionCounts (snapshot, "FAD2") == std::map<std::string, int> { { "grade", 1 }, { "picture", 2 } });
+    CHECK (model::fadeSectionCounts (snapshot, "MED1").empty());
 
     /*  THE MIXER ON A PICTURE: no level, which a picture does not read - how
         solid it is and a movie's speed, through the door; a blur cue's blur. */
@@ -17623,8 +17651,8 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
     CHECK (blur.strips[1].value == doctest::Approx (100.0));
 
     /*  THE PICTURE ON A FADE: the target's, the fade's pairs over it - and
-        only those its source can be moved by (a grade cannot, a blur cue's
-        frame is the canvas). */
+        only those its source can be moved by (a blur cue's frame is the
+        canvas, and it has no grade); its grade's four numbers since §155. */
     std::string notice;
     const auto picture = model::readFadePicture (snapshot, "FAD2", notice);
     CHECK (picture.cueId == "MOV1");
@@ -17632,9 +17660,11 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
     CHECK (picture.scale == doctest::Approx (150.0));
     CHECK (picture.opacity == doctest::Approx (0.0));
     CHECK (picture.fadeMoves.count ("scale") == 1u);
-    CHECK (picture.fadeMoves.count ("contrast") == 0u);
-    CHECK (picture.contrast == doctest::Approx (100.0));
-    CHECK (picture.fadeRows() == std::vector<std::string> { "opacity", "scale", "offsetX", "offsetY", "rotation", "rate" });
+    CHECK (picture.fadeMoves.count ("contrast") == 1u);
+    CHECK (picture.contrast == doctest::Approx (50.0));
+    CHECK (picture.fadeRows() == std::vector<std::string> { "opacity", "scale", "offsetX", "offsetY", "rotation", "rate",
+                                                            "contrast", "saturation", "gamma", "hue" });
+    CHECK (picture.fadeSectionRows() == std::vector<std::string> { "opacity", "scale", "offsetX", "offsetY", "rotation", "rate" });
 
     const auto blurred = model::readFadePicture (snapshot, "FAD3", notice);
     CHECK (blurred.fadeRows() == std::vector<std::string> { "opacity", "blur" });
@@ -17662,10 +17692,17 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
     CHECK_FALSE (model::readFadeFx (snapshot, "FAD2").present);
     CHECK_FALSE (model::readFadeFx (snapshot, "FAD5").present);
 
-    //  And the foot reads each on the fade.
+    //  And the foot reads each on the fade: its Geometry, and its Grading.
     const auto footPicture = model::readFoot (snapshot, { Kind::picture, "FAD2" }, {});
     CHECK (footPicture.picture.onFade());
+    CHECK (footPicture.picture.fadeSection == "geometry");
     CHECK (footPicture.notice.empty());
+
+    const auto footGrade = model::readFoot (snapshot, { Kind::grade, "FAD2" }, {});
+    CHECK (footGrade.picture.onFade());
+    CHECK (footGrade.picture.fadeSection == "grading");
+    CHECK (footGrade.picture.fadeSectionRows() == std::vector<std::string> { "contrast", "saturation", "gamma", "hue" });
+    CHECK (footGrade.notice.empty());
 
     const auto footChain = model::readFoot (snapshot, { Kind::fx, "FAD1" }, {});
     CHECK (footChain.fx.fadeId == "FAD1");

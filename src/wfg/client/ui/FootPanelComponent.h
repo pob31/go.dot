@@ -283,6 +283,10 @@ namespace wfg::client::ui
         {
             std::string word, label, cueId;
 
+            /*  A FADE'S SECTION (namespace draft §155): one is always shown,
+                so a second press keeps it rather than shutting the panel. */
+            bool section = false;
+
             bool operator== (const PanelDoor&) const = default;
         };
 

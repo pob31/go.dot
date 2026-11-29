@@ -50,6 +50,7 @@ namespace wfg::client::model
             case Subject::Kind::patch:     return "patch";
             case Subject::Kind::code:      return "code";
             case Subject::Kind::dyn:       return "dyn";
+            case Subject::Kind::grade:     return "grade";
             case Subject::Kind::none:      break;
         }
 
@@ -62,7 +63,7 @@ namespace wfg::client::model
                                  Subject::Kind::curve, Subject::Kind::eq, Subject::Kind::fx,
                                  Subject::Kind::take, Subject::Kind::fade, Subject::Kind::messages,
                                  Subject::Kind::picture, Subject::Kind::patch, Subject::Kind::code,
-                                 Subject::Kind::dyn })
+                                 Subject::Kind::dyn, Subject::Kind::grade })
             if (wordFor (kind) == word)
                 return kind;
 
@@ -136,6 +137,9 @@ namespace wfg::client::model
 
             //  AND A SOUND'S OWN DYNAMICS (namespace draft §141), for the EQ's reason.
             case Subject::Kind::dyn:       return true;
+
+            //  AND A FADE'S GRADE (namespace draft §155), for the picture's.
+            case Subject::Kind::grade:     return true;
             case Subject::Kind::none:      break;
         }
 
@@ -196,6 +200,7 @@ namespace wfg::client::model
             case Subject::Kind::messages:
             case Subject::Kind::patch:
             case Subject::Kind::code:
+            case Subject::Kind::grade:
             case Subject::Kind::none:      break;
         }
 
@@ -344,6 +349,7 @@ namespace wfg::client::model
 
             case Subject::Kind::waveform:
             case Subject::Kind::picture:
+            case Subject::Kind::grade:
                 return dual.movie;
 
             case Subject::Kind::none:
@@ -407,10 +413,26 @@ namespace wfg::client::model
             case Subject::Kind::fx:
             case Subject::Kind::eq:        return sound || fadeOnSound;
             case Subject::Kind::take:      return cueKind == "mic";
-            case Subject::Kind::curve:
-            case Subject::Kind::fade:      return cueKind == "fade";
+            case Subject::Kind::curve:     return cueKind == "fade";
+
+            /*  A FADE'S MIXER IS ITS SENDS, or a DCA's or a group's trim: a
+                fade on a picture has its Geometry instead, which holds how
+                solid it is with its place (namespace draft §155). */
+            case Subject::Kind::fade:      return cueKind == "fade" && aim != "video";
             case Subject::Kind::messages:  return cueKind == "osc";
             case Subject::Kind::picture:   return cueKind == "video" || aim == "video";
+
+            /*  A FADE'S GRADE (namespace draft §155): on a picture, a movie or
+                a capture, what has a grade. */
+            case Subject::Kind::grade:
+            {
+                if (aim != "video")
+                    return false;
+
+                const auto source = text (snapshot, "/godot/cue/" + text (snapshot, "/godot/cue/" + cue + "/target") + "/source");
+                return source == "picture" || source == "movie" || source == "capture";
+            }
+
             case Subject::Kind::patch:     return cueKind == "process";
             case Subject::Kind::code:      return cueKind == "script";
 
@@ -626,12 +648,14 @@ namespace wfg::client::model
 
         /*  A VIDEO CUE'S PICTURE (namespace draft §47, AAG), and why there
             is nothing to draw for a cue that has none. */
-        if (subject.kind == Subject::Kind::picture)
+        if (subject.kind == Subject::Kind::picture || subject.kind == Subject::Kind::grade)
         {
-            /*  OR A FADE'S, its pairs over its target's (namespace draft §94). */
+            /*  OR A FADE'S, its pairs over its target's (namespace draft §94):
+                its place and how solid, or its grade (§155). */
             std::string notice = "Only a video cue has a picture to place and colour.";
             out.picture = out.cueKind == "fade" ? readFadePicture (snapshot, out.subject.objectId, notice)
                                                 : readPicture (snapshot, out.subject.objectId);
+            out.picture.fadeSection = subject.kind == Subject::Kind::grade ? "grading" : "geometry";
             out.locked = out.picture.locked;
 
             if (out.picture.cueId.empty())

@@ -30,8 +30,11 @@ namespace wfg::client::ui
         constexpr const char* fitWords[3] { "fit", "fill", "stretch" };
 
         /*  WHAT A FADE MOVES ON A PICTURE (namespace draft §94), by row, in the
-            order the panel lists them; `fadeTicks` follows it. */
-        constexpr const char* fadeRowNames[7] { "opacity", "scale", "offsetX", "offsetY", "rotation", "rate", "blur" };
+            order the panel lists them - the Geometry section's, then the
+            Grading section's (§155); `fadeTicks` follows it. */
+        constexpr int fadeRowCount = 11;
+        constexpr const char* fadeRowNames[fadeRowCount] { "opacity", "scale", "offsetX", "offsetY", "rotation", "rate", "blur",
+                                                           "contrast", "saturation", "gamma", "hue" };
         constexpr const char* curveRows[4] { "curveLuma", "curveRed", "curveGreen", "curveBlue" };
         constexpr const char* curveWords[4] { "L", "R", "G", "B" };
 
@@ -949,7 +952,7 @@ namespace wfg::client::ui
         opacity.setTooltip ("How solid the fade leaves it, in %");
         speed.setTooltip ("The movie's speed the fade takes it to: one is the file's own");
 
-        for (int at = 0; at < 7; ++at)
+        for (int at = 0; at < fadeRowCount; ++at)
         {
             auto& tick = fadeTicks[at];
             tick.setWantsKeyboardFocus (false);
@@ -1044,7 +1047,7 @@ namespace wfg::client::ui
             pair, and so ticks it (§94). */
         if (reading.onFade())
         {
-            const auto movable = reading.fadeRows();
+            const auto movable = reading.fadeSectionRows();
             return std::find (movable.begin(), movable.end(), std::string (row)) != movable.end();
         }
 
@@ -1087,22 +1090,24 @@ namespace wfg::client::ui
 
     juce::Slider* PicturePanelComponent::fadeSlider (int at)
     {
-        juce::Slider* sliders[7] { &opacity, &scale, &offsetX, &offsetY, &rotation, &speed, &blurAmount };
-        return at >= 0 && at < 7 ? sliders[at] : nullptr;
+        juce::Slider* sliders[fadeRowCount] { &opacity, &scale, &offsetX, &offsetY, &rotation, &speed, &blurAmount,
+                                              &contrast, &saturation, &gamma, &hue };
+        return at >= 0 && at < fadeRowCount ? sliders[at] : nullptr;
     }
 
     juce::Label* PicturePanelComponent::fadeLabel (int at)
     {
-        juce::Label* labels[7] { &opacityLabel, &scaleLabel, &offsetXLabel, &offsetYLabel, &rotationLabel,
-                                 &speedLabel, &blurAmountLabel };
-        return at >= 0 && at < 7 ? labels[at] : nullptr;
+        juce::Label* labels[fadeRowCount] { &opacityLabel, &scaleLabel, &offsetXLabel, &offsetYLabel, &rotationLabel,
+                                            &speedLabel, &blurAmountLabel,
+                                            &contrastLabel, &saturationLabel, &gammaLabel, &hueLabel };
+        return at >= 0 && at < fadeRowCount ? labels[at] : nullptr;
     }
 
     void PicturePanelComponent::tickFade (int at, bool moves)
     {
         /*  TICKED, IT IS MOVED TO WHERE IT STANDS - nothing seen changes until
             the number is moved; CLEARED, the pair goes (§26, PF; §94). */
-        if (at < 0 || at >= 7 || ! reading.onFade() || reading.locked || actions.set == nullptr)
+        if (at < 0 || at >= fadeRowCount || ! reading.onFade() || reading.locked || actions.set == nullptr)
             return;
 
         if (moves)
@@ -1578,7 +1583,7 @@ namespace wfg::client::ui
         for (auto& tick : fadeTicks)
             tick.setVisible (false);
 
-        for (int at = 0; at < 7; ++at)
+        for (int at = 0; at < fadeRowCount; ++at)
             fadeSlider (at)->removeColour (juce::Slider::textBoxTextColourId);
 
         if (reading.onFade())
@@ -1587,9 +1592,9 @@ namespace wfg::client::ui
                 if (child != view.get())
                     child->setVisible (false);
 
-            const auto movable = reading.fadeRows();
+            const auto movable = reading.fadeSectionRows();
 
-            for (int at = 0; at < 7; ++at)
+            for (int at = 0; at < fadeRowCount; ++at)
             {
                 const auto row = std::string (fadeRowNames[at]);
 
@@ -1612,10 +1617,12 @@ namespace wfg::client::ui
                 fadeLabel (at)->setVisible (true);
             }
 
-            fadeWords.setText (reading.blurred()
+            fadeWords.setText (reading.fadeSection == "grading"
+                                 ? "Where the fade takes the picture's grade. Its curves and key are the cue's."
+                                 : reading.blurred()
                                  ? "Where the fade takes this blur. Its outline is the cue's."
                                  : "Where the fade takes the picture: drag the frame, or the numbers. "
-                                   "Its look, key and words are the cue's.",
+                                   "Its grade is under Grading; its key and words are the cue's.",
                                juce::dontSendNotification);
             fadeWords.setVisible (true);
         }
@@ -1706,7 +1713,7 @@ namespace wfg::client::ui
             auto column = controls.reduced (8, 6);
             fadeWords.setBounds (column.removeFromTop (row * 2));
 
-            for (int at = 0; at < 7; ++at)
+            for (int at = 0; at < fadeRowCount; ++at)
             {
                 if (! fadeTicks[at].isVisible())
                     continue;
