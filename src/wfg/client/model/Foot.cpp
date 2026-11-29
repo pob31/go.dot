@@ -516,7 +516,9 @@ namespace wfg::client::model
                     if (! strip.sendId.empty())
                         out.sendLanes.push_back ({ strip.sendId, strip.name,
                                                    readLaneAt (snapshot, sendLaneAddress (strip.sendId)),
-                                                   strip.busId, strip.levelDb });
+                                                   strip.busId, strip.levelDb,
+                                                   readLaneAt (snapshot, panLaneAddress (strip.sendId)),
+                                                   strip.leanRow(), strip.lean() });
 
             /*  AND THE CUE'S OWN LEVEL, which the level lane is an offset on
                 (namespace draft §34): a flipped fader rides the number as

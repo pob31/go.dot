@@ -70,6 +70,30 @@ namespace wfg::client::model
         `/godot/send/<id>/levelLane`. The same rules, on a send's level. */
     std::string sendLaneAddress (const std::string& sendId);
 
+    /*  The address a send's PAN lane is written at (namespace draft 152):
+        `/godot/send/<id>/panLane` - offsets within -1..1 on its lean. */
+    std::string panLaneAddress (const std::string& sendId);
+
+    /*  WHAT A LANE'S NUMBERS ARE (namespace draft 152, BKZ): decibels on a
+        level, drawn on the fader's throw; or a LEAN within -1..1, drawn
+        straight, the right at the top and the centre half way. Every verb
+        below that reads a height or bounds a number takes one; a level is the
+        default, as every lane was before a pan had one. */
+    enum class LaneAxis { level, lean };
+
+    /** The height of a number on an axis, 0 at the bottom to 1 at the top, and its inverse. */
+    double laneHeightOn (LaneAxis, double value);
+    double laneValueOn (LaneAxis, double height);
+
+    /** The number nought sits at on an axis' height: unity, or the centre. */
+    double laneRestHeight (LaneAxis);
+
+    /*  A lean as the window writes it: "C", "L 30", "R 100" - the pan pages'
+        words (§113, BCI) - and one somebody typed: those, or a number within
+        -1..1. `nullopt` for anything else. */
+    std::string leanText (double lean);
+    std::optional<double> leanFrom (const std::string& typed);
+
     /*  The lane the tree publishes for a media cue, in order. Empty for none,
         for a cue that is not media, and for a list that is not pairs. */
     std::vector<LanePoint> readLane (const tree::TreeSnapshot&, const std::string& cueId);
@@ -99,23 +123,26 @@ namespace wfg::client::model
         by what counts as near on it, so a point is picked by how close it
         LOOKS and not by which axis has the bigger numbers. */
     std::size_t nearestLanePoint (const std::vector<LanePoint>&, double seconds, double height,
-                                  double secondsTolerance, double heightTolerance);
+                                  double secondsTolerance, double heightTolerance,
+                                  LaneAxis = LaneAxis::level);
 
     /** Whether the pointer is on the drawn line, near enough to add a point to it. */
     bool onLaneLine (const std::vector<LanePoint>&, double seconds, double height,
-                     double heightTolerance);
+                     double heightTolerance, LaneAxis = LaneAxis::level);
 
     /*  WHERE A DRAGGED POINT WOULD LAND: held strictly between its neighbours
         in time - two points at one second are a jump, which the door refuses -
         nought or later, no later than the file's end when that is known, and
         a level clamped to what a cue may be written at. */
     LanePoint dragLanePoint (const std::vector<LanePoint>&, std::size_t at,
-                             double seconds, double levelDb, double fileLength);
+                             double seconds, double levelDb, double fileLength,
+                             LaneAxis = LaneAxis::level);
 
     /*  THE LANE WITH THAT POINT MOVED, which is the list a drag or a typed
         number sends: `dragLanePoint`'s answer put in its place. */
     std::vector<LanePoint> withLanePoint (const std::vector<LanePoint>&, std::size_t at,
-                                          double seconds, double levelDb, double fileLength);
+                                          double seconds, double levelDb, double fileLength,
+                                          LaneAxis = LaneAxis::level);
 
     /*  THE LANE WITH ONE MORE POINT, at that second, ON THE LINE it already
         draws there - so adding a point changes nothing until somebody moves
@@ -136,7 +163,7 @@ namespace wfg::client::model
     std::string writeLane (const std::vector<LanePoint>&);
 
     /** Why this is not a lane, in words; empty when it is one (or is none). */
-    std::string whyNotALane (const std::vector<LanePoint>&);
+    std::string whyNotALane (const std::vector<LanePoint>&, LaneAxis = LaneAxis::level);
 
     /*  A level somebody typed: "-6", "-6.5 dB", "+3", or "silence". `nullopt`
         for anything else, so a slip of the keyboard moves nothing. */

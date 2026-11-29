@@ -178,8 +178,71 @@ namespace wfg::client::model
         return 0.5 * (low + high);
     }
 
+    std::string panLaneAddress (const std::string& sendId)
+    {
+        return "/godot/send/" + sendId + "/panLane";
+    }
+
+    double laneHeightOn (LaneAxis axis, double value)
+    {
+        return axis == LaneAxis::lean ? (std::clamp (value, -1.0, 1.0) + 1.0) * 0.5 : laneHeightFor (value);
+    }
+
+    double laneValueOn (LaneAxis axis, double height)
+    {
+        return axis == LaneAxis::lean ? std::clamp (height * 2.0 - 1.0, -1.0, 1.0) : laneLevelForHeight (height);
+    }
+
+    double laneRestHeight (LaneAxis axis)
+    {
+        return laneHeightOn (axis, 0.0);
+    }
+
+    std::string leanText (double lean)
+    {
+        const auto percent = std::lround (std::abs (std::clamp (lean, -1.0, 1.0)) * 100.0);
+
+        if (percent == 0)
+            return "C";
+
+        return (lean < 0.0 ? "L " : "R ") + std::to_string (percent);
+    }
+
+    std::optional<double> leanFrom (const std::string& typed)
+    {
+        std::string word;
+
+        for (const auto c : typed)
+            if (std::isspace (static_cast<unsigned char> (c)) == 0)
+                word += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
+
+        if (word == "c" || word == "centre" || word == "center")
+            return 0.0;
+
+        //  "L 30" and "R 30" as the window writes them, a share of a side in hundredths.
+        if (word.size() > 1 && (word.front() == 'l' || word.front() == 'r'))
+        {
+            const auto share = osc::parseDouble (word.substr (1));
+
+            if (! share.has_value() || *share < 0.0 || *share > 100.0)
+                return std::nullopt;
+
+            return (word.front() == 'l' ? -*share : *share) / 100.0;
+        }
+
+        if (! word.empty() && word.front() == '+')
+            word.erase (word.begin());
+
+        const auto lean = osc::parseDouble (word);
+
+        if (! lean.has_value() || *lean < -1.0 || *lean > 1.0)
+            return std::nullopt;
+
+        return *lean;
+    }
+
     std::size_t nearestLanePoint (const std::vector<LanePoint>& points, double seconds, double height,
-                                  double secondsTolerance, double heightTolerance)
+                                  double secondsTolerance, double heightTolerance, LaneAxis axis)
     {
         auto best = static_cast<std::size_t> (-1);
 
@@ -191,7 +254,7 @@ namespace wfg::client::model
         for (std::size_t at = 0; at < points.size(); ++at)
         {
             const auto ds = std::abs (points[at].seconds - seconds);
-            const auto dh = std::abs (laneHeightFor (points[at].levelDb) - height);
+            const auto dh = std::abs (laneHeightOn (axis, points[at].levelDb) - height);
 
             if (ds > secondsTolerance || dh > heightTolerance)
                 continue;
@@ -209,13 +272,13 @@ namespace wfg::client::model
     }
 
     bool onLaneLine (const std::vector<LanePoint>& points, double seconds, double height,
-                     double heightTolerance)
+                     double heightTolerance, LaneAxis axis)
     {
-        return std::abs (laneHeightFor (laneLevelAt (points, seconds)) - height) <= heightTolerance;
+        return std::abs (laneHeightOn (axis, laneLevelAt (points, seconds)) - height) <= heightTolerance;
     }
 
     LanePoint dragLanePoint (const std::vector<LanePoint>& points, std::size_t at,
-                             double seconds, double levelDb, double fileLength)
+                             double seconds, double levelDb, double fileLength, LaneAxis axis)
     {
         if (at >= points.size())
             return {};
@@ -237,18 +300,19 @@ namespace wfg::client::model
 
         LanePoint moved;
         moved.seconds = std::clamp (std::max (seconds, 0.0), low, high);
-        moved.levelDb = std::clamp (levelDb, silenceDb, loudestDb);
+        moved.levelDb = axis == LaneAxis::lean ? std::clamp (levelDb, -1.0, 1.0)
+                                               : std::clamp (levelDb, silenceDb, loudestDb);
 
         return moved;
     }
 
     std::vector<LanePoint> withLanePoint (const std::vector<LanePoint>& points, std::size_t at,
-                                          double seconds, double levelDb, double fileLength)
+                                          double seconds, double levelDb, double fileLength, LaneAxis axis)
     {
         auto out = points;
 
         if (at < out.size())
-            out[at] = dragLanePoint (points, at, seconds, levelDb, fileLength);
+            out[at] = dragLanePoint (points, at, seconds, levelDb, fileLength, axis);
 
         return out;
     }
@@ -303,7 +367,7 @@ namespace wfg::client::model
         return out;
     }
 
-    std::string whyNotALane (const std::vector<LanePoint>& points)
+    std::string whyNotALane (const std::vector<LanePoint>& points, LaneAxis axis)
     {
         for (std::size_t at = 0; at < points.size(); ++at)
         {
@@ -313,7 +377,10 @@ namespace wfg::client::model
             if (at > 0 && ! (points[at].seconds > points[at - 1].seconds))
                 return "two points at the same moment";
 
-            if (points[at].levelDb < silenceDb || points[at].levelDb > loudestDb)
+            if (axis == LaneAxis::lean && (points[at].levelDb < -1.0 || points[at].levelDb > 1.0))
+                return "a lean past a side";
+
+            if (axis == LaneAxis::level && (points[at].levelDb < silenceDb || points[at].levelDb > loudestDb))
                 return "a level no cue may be written at";
         }
 

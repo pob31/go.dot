@@ -37392,8 +37392,8 @@ Mine *(proposed)*:
   - so nought is the send as written (CZ, PY). Read one coefficient glide ahead (PZ). A media cue's send
   only (QA). Silent where the send has no lean (placement `none`), and kept, as §113 keeps every row.
 - **BKX** **The knob's ride is `/godot/bus/<mix>/panRide`**, published while flipped for a mix the cue
-  sends to with a lean; absent otherwise, and the knob then turns nothing and its screen says *no send* or
-  *mono*, as the Pan page does. The lane's key in `lane.write` and `lanePass` is `<mix>/pan`; its REC is
+  sends to with a lean; absent otherwise, and the knob then turns nothing and its screen says *no pan* for
+  a second. The lane's key in `lane.write` and `lanePass` is `<mix>/pan`; its REC is
   the mix's.
 - **BKY** **A turn is a touch.** A knob has no touch sense: its first detent touches the ride and latches
   it (DH), a press centres the lean, and half a second without a turn lets go - the lean held, as a fader
@@ -37401,10 +37401,30 @@ Mine *(proposed)*:
   D700's middle row reads *L 30* / *C* / *R 30* for a second after a turn. A V-pot press on a flipped strip
   never fires the strip.
 - **BKZ** **The picker lists a send's pan lane after its level**: *Send to Reverb - pan* (*- balance* on
-  a stereo cue), drawn on its own axis - left at the top, the centre a dim line - and edited with the
+  a stereo cue), drawn on its own axis - the right at the top, the centre a dim line - and edited with the
   level lane's gestures, the centre where nought snaps. One lane drawn at a time still (QB).
 
 ### 152.2 Not in this round
 
 Live's pan envelopes into the pan lane (§113 BCH drops them still), a width lane, pan on the window's
 virtual panel (it has no knob but a DCA's), the Stream Deck+ dials during a flip.
+
+### 152.3 As built (2026-11-29)
+
+Engine: `send/panLane` and `bus/panRide` in the parameter table; `doc::readPanLane` (the level lanes' judge,
+bounded by `Send/pan`); the door, `validate` and `carryLanes` take it beside `levelLane`. The pan lane rides in
+the run's send-lane maps under `<mix>/pan` (`cue::panLaneKeyOf`, `isPanLaneKey`), read one glide ahead, moved
+at a five-hundredth of a lean (`panLaneStep`), and `resolveRouting`'s `placementOf` adds it to the pan and
+the balance both - a shape hears one of them only. `recordLane` keeps a pan book per mix the cue sends to with
+a lean (`leanRowOfSend`, which the tree's `send/placement` now reads too), armed by the mix's REC
+(`LaneTable::records`), thinned to a quarter of a detent, judged and written in the same `lane.write`, which
+takes `<mix>/pan` on a send that is there and never makes one for it. `SurfaceBridge::flushPanRides` is the
+knob: the D700's and a Mackie's through the one decoder. Window: `model::LaneAxis`, `leanText` / `leanFrom`,
+`panLaneAddress`; `SendLaneReading` carries the pan lane, its row and the written lean; `LaneFaderReading`
+the knob's ride; the waveform's picker, its axis, and the REC toggles (`recToggleFor`, `recTogglesOnHead`),
+260 pixels of words kept beside the clock before they move to their own row. Tests, C and fr_FR:
+SendLaneTests, GoTests, LaneRecordTests, SurfaceBridgeTests, ClientTests, RunPaneUiTests.
+
+Owed: the author's try on the D700 and the X-Touch - the ring, the screen's *L 30*, the half second before a
+knob lets go - and his words: *Send to … - pan* / *- balance*, *no pan*, the toggles' dots and tooltips, the
+guides' new row, all mine.

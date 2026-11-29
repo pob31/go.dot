@@ -5602,6 +5602,62 @@ TEST_CASE ("client: the faders flipped to a cue read as the tree says, a lane to
     CHECK_FALSE (model::laneKeyOfRide ("/godot/dca/D1/trim").has_value());
 }
 
+TEST_CASE ("client: a pan lane's axis is a lean - drawn straight, said and typed as the pan pages say it (152)")
+{
+    using model::LaneAxis;
+
+    //  The right at the top, the centre half way, straight between (BKZ).
+    CHECK (model::laneHeightOn (LaneAxis::lean, -1.0) == doctest::Approx (0.0));
+    CHECK (model::laneHeightOn (LaneAxis::lean, 0.0) == doctest::Approx (0.5));
+    CHECK (model::laneHeightOn (LaneAxis::lean, 0.5) == doctest::Approx (0.75));
+    CHECK (model::laneValueOn (LaneAxis::lean, 0.75) == doctest::Approx (0.5));
+    CHECK (model::laneRestHeight (LaneAxis::lean) == doctest::Approx (0.5));
+
+    //  A level's axis is the fader's, as it always was.
+    CHECK (model::laneHeightOn (LaneAxis::level, -6.0) == doctest::Approx (model::laneHeightFor (-6.0)));
+    CHECK (model::laneRestHeight (LaneAxis::level) == doctest::Approx (model::laneHeightFor (0.0)));
+
+    //  The pan pages' words (BCI), and what a hand may type.
+    CHECK (model::leanText (0.0) == "C");
+    CHECK (model::leanText (-0.3) == "L 30");
+    CHECK (model::leanText (1.0) == "R 100");
+    CHECK (model::leanFrom ("L 30") == std::optional<double> (-0.3));
+    CHECK (model::leanFrom ("r100") == std::optional<double> (1.0));
+    CHECK (model::leanFrom ("C") == std::optional<double> (0.0));
+    CHECK (model::leanFrom ("-0.25") == std::optional<double> (-0.25));
+    CHECK_FALSE (model::leanFrom ("1.5").has_value());
+    CHECK_FALSE (model::leanFrom ("L 130").has_value());
+    CHECK_FALSE (model::leanFrom ("-6 dB").has_value());
+
+    //  A dragged lean is held to a side; a lean past one is no lane; a level is judged as a level.
+    const std::vector<model::LanePoint> points { { 1.0, 0.0 }, { 3.0, 0.5 } };
+    CHECK (model::withLanePoint (points, 1, 3.0, 4.0, 10.0, LaneAxis::lean)[1].levelDb == doctest::Approx (1.0));
+    CHECK (model::whyNotALane ({ { 1.0, 1.5 } }, LaneAxis::lean) == "a lean past a side");
+    CHECK (model::whyNotALane ({ { 1.0, -6.0 } }).empty());
+    CHECK (model::panLaneAddress ("SND00001") == "/godot/send/SND00001/panLane");
+
+    //  Picked by its height on its own axis.
+    CHECK (model::nearestLanePoint (points, 3.0, 0.75, 0.1, 0.05, LaneAxis::lean) == 1u);
+    CHECK (model::nearestLanePoint (points, 3.0, 0.75, 0.1, 0.05) == static_cast<std::size_t> (-1));
+}
+
+TEST_CASE ("client: a pass that wrote a send's pan names it by its mix (152)")
+{
+    Rig rig ("surfaces");
+    cue::LaneTable lanes;
+    rig.parameters.setLanes (&lanes);
+
+    lanes.flip ("SRF00005");
+    lanes.startPass ("RN000001");
+
+    //  A mix the tree has no name for is said by its identifier, as a level lane's mix is.
+    lanes.endPass ("4242 SRF00005 kept 7 12 41.5 level MIX00009/pan");
+    rig.parameters.markStale();
+    const auto reading = model::readLaneRecord (*rig.publish (1));
+
+    CHECK (reading.pass.lanes == std::vector<std::string> { "Level", "MIX00009 pan" });
+}
+
 TEST_CASE ("client: what a lane's last pass ended in is read from the tree and said in words, a full stop in every locale")
 {
     /*  Namespace draft §30.4, §34: `lanePass` says what the pass did - the

@@ -161,6 +161,14 @@ namespace wfg::client::model
         /*  The send's written level, which its lane is an offset on: what a
             flipped fader's ride, the number as heard, is drawn less of. */
         double writtenDb = 0.0;
+
+        /*  ITS PAN LANE (namespace draft 152, BKZ): the points, the row its
+            shape leans by - `pan`, `balance`, or empty for none, when there is
+            no pan lane to draw - and the lean as written, which a knob's ride
+            is drawn less of. */
+        std::vector<LanePoint> panPoints;
+        std::string leanRow;
+        double writtenLean = 0.0;
     };
 
     /*  Everything the foot needs for one pass, read while the window has its

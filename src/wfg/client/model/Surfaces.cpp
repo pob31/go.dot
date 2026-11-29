@@ -451,8 +451,14 @@ namespace wfg::client::model
             if (key == "level")
                 return std::string ("Level");
 
-            const auto name = text (snapshot, "/godot/bus/" + key + "/name");
-            return name.empty() ? key : name;
+            /*  A send's pan lane (namespace draft 152, BKX), `<mix>/pan`: the
+                mix's name and the word. */
+            constexpr std::string_view pan = "/pan";
+            const auto isPan = key.size() > pan.size() && key.compare (key.size() - pan.size(), pan.size(), pan) == 0;
+            const auto mix = isPan ? key.substr (0, key.size() - pan.size()) : key;
+            const auto name = text (snapshot, "/godot/bus/" + mix + "/name");
+
+            return (name.empty() ? mix : name) + (isPan ? " pan" : "");
         };
 
         auto keys = words (text (snapshot, "/godot/audio/mixes"));
@@ -473,6 +479,14 @@ namespace wfg::client::model
                 {
                     fader.hasRide = true;
                     fader.rideDb = *ride;
+                }
+
+            //  And the knob's, a send's lean, where the cue sends here with one (152).
+            if (out.flipped && key != "level")
+                if (const auto lean = osc::parseDouble (text (snapshot, "/godot/bus/" + key + "/panRide")))
+                {
+                    fader.hasLean = true;
+                    fader.lean = *lean;
                 }
 
             out.faders.push_back (std::move (fader));

@@ -202,6 +202,9 @@ namespace wfg::client::ui
             std::function<void (double fromSeconds)> laneRecord;
             std::function<void()> laneStop;
 
+            /*  A LANE'S REC from the waveform's row (namespace draft 152, BKS). */
+            std::function<void (const std::string& laneKey, bool on)> laneRec;
+
             /*  COPY AND PASTE OF THE PART THE PANEL SHOWS (namespace draft
                 §38): its EQ, its sends, its chain, its time and loops - the
                 part's word, `model::partForPanel`'s. */

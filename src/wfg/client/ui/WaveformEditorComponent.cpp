@@ -356,7 +356,7 @@ namespace wfg::client::ui
             }
 
             sendLane (model::withLanePoint (points, pickedPoint, *asked,
-                                            points[pickedPoint].levelDb, reading.fileLength));
+                                            points[pickedPoint].levelDb, reading.fileLength, axis()));
         };
 
         pointLevel.onTextChange = [this]
@@ -366,20 +366,23 @@ namespace wfg::client::ui
             if (pickedPoint >= points.size())
                 return;
 
-            const auto asked = model::levelFrom (pointLevel.getText().toStdString());
+            const auto lean = axis() == model::LaneAxis::lean;
+            const auto asked = lean ? model::leanFrom (pointLevel.getText().toStdString())
+                                    : model::levelFrom (pointLevel.getText().toStdString());
 
             if (! asked.has_value())
             {
                 showPicked();
 
                 if (actions.say != nullptr)
-                    actions.say ("that is not a level: decibels from -120 to 12, or silence");
+                    actions.say (lean ? "that is not a lean: C, L 30, R 30, or a number from -1 to 1"
+                                      : "that is not a level: decibels from -120 to 12, or silence");
 
                 return;
             }
 
             sendLane (model::withLanePoint (points, pickedPoint, points[pickedPoint].seconds,
-                                            *asked, reading.fileLength));
+                                            *asked, reading.fileLength, axis()));
         };
 
         applyTheme (theme);
@@ -397,12 +400,25 @@ namespace wfg::client::ui
         picked send's mix. */
     std::string WaveformEditorComponent::pickedKey() const
     {
+        if (const auto* send = pickedSendReading())
+            return pickedPan ? send->busId + "/pan" : send->busId;
+
+        return "level";
+    }
+
+    const model::SendLaneReading* WaveformEditorComponent::pickedSendReading() const
+    {
         if (sendPicked())
             for (const auto& send : reading.sendLanes)
                 if (send.sendId == pickedSend)
-                    return send.busId;
+                    return &send;
 
-        return "level";
+        return nullptr;
+    }
+
+    model::LaneAxis WaveformEditorComponent::axis() const
+    {
+        return pickedPan && pickedSendReading() != nullptr ? model::LaneAxis::lean : model::LaneAxis::level;
     }
 
     /*  WHERE THE DRAWN LANE'S FADER IS, on the lane's own axis, while this
@@ -414,6 +430,19 @@ namespace wfg::client::ui
             return std::nullopt;
 
         const auto key = pickedKey();
+
+        /*  A PAN LANE'S RIDE is the knob's above its mix's fader (152): the
+            lean as heard, less the lean as written. */
+        if (const auto* send = pickedSendReading(); send != nullptr && pickedPan)
+        {
+            const auto* fader = reading.laneRecord.faderOf (send->busId);
+
+            if (fader == nullptr || ! fader->hasLean)
+                return std::nullopt;
+
+            return std::clamp (fader->lean - send->writtenLean, -1.0, 1.0);
+        }
+
         const auto* fader = reading.laneRecord.faderOf (key);
 
         if (fader == nullptr || ! fader->hasRide)
@@ -458,18 +487,17 @@ namespace wfg::client::ui
 
     const std::vector<model::LanePoint>& WaveformEditorComponent::shownLane() const
     {
-        if (sendPicked())
-            for (const auto& send : reading.sendLanes)
-                if (send.sendId == pickedSend)
-                    return send.points;
+        if (const auto* send = pickedSendReading())
+            return pickedPan ? send->panPoints : send->points;
 
         return reading.lane;
     }
 
     std::string WaveformEditorComponent::shownLaneAddress() const
     {
-        return sendPicked() ? model::sendLaneAddress (pickedSend)
-                            : model::laneAddress (reading.subject.objectId);
+        return ! sendPicked() ? model::laneAddress (reading.subject.objectId)
+             : pickedPan      ? model::panLaneAddress (pickedSend)
+                              : model::sendLaneAddress (pickedSend);
     }
 
     /*  THE PICKER'S MENU: *Level*, then a line per send, the one drawn
@@ -480,27 +508,37 @@ namespace wfg::client::ui
         juce::PopupMenu menu;
         menu.addItem (1, "Level", true, ! sendPicked());
 
+        /*  Each send's level, and after it its pan lane where its shape leans
+            (namespace draft 152, BKZ): "- pan" for a mono cue, "- balance" for
+            a stereo one. Two ids a send: its level, then its lean. */
         for (std::size_t at = 0; at < reading.sendLanes.size(); ++at)
         {
             const auto& send = reading.sendLanes[at];
-            menu.addItem (static_cast<int> (at) + 2, "Send to " + juce::String (send.busName), true,
-                          send.sendId == pickedSend);
+            const auto id = 2 + 2 * static_cast<int> (at);
+
+            menu.addItem (id, "Send to " + juce::String (send.busName), true,
+                          send.sendId == pickedSend && ! pickedPan);
+
+            if (! send.leanRow.empty())
+                menu.addItem (id + 1, "Send to " + juce::String (send.busName) + " - " + juce::String (send.leanRow),
+                              true, send.sendId == pickedSend && pickedPan);
         }
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&lanePick),
                             [safe = juce::Component::SafePointer<WaveformEditorComponent> (this)] (int chosen)
                             {
                                 if (safe != nullptr && chosen > 0)
-                                    safe->pickLaneAt (chosen == 1 ? -1 : chosen - 2);
+                                    safe->pickLaneAt (chosen == 1 ? -1 : (chosen - 2) / 2, chosen > 1 && (chosen - 2) % 2 == 1);
                             });
     }
 
-    void WaveformEditorComponent::pickLaneAt (int sendIndex)
+    void WaveformEditorComponent::pickLaneAt (int sendIndex, bool pan)
     {
         const auto at = static_cast<std::size_t> (sendIndex);
 
         pickedSend = sendIndex < 0 || at >= reading.sendLanes.size() ? std::string {}
                                                                       : reading.sendLanes[at].sendId;
+        pickedPan = pan && ! pickedSend.empty() && ! reading.sendLanes[at].leanRow.empty();
         held.reset();
         grabbedPoint = hoverPoint = pickedPoint = noPoint;
 
@@ -520,9 +558,9 @@ namespace wfg::client::ui
 
         juce::String word = "Level";
 
-        for (const auto& send : reading.sendLanes)
-            if (send.sendId == pickedSend)
-                word = "Send to " + juce::String (send.busName);
+        if (const auto* send = pickedSendReading())
+            word = "Send to " + juce::String (send->busName)
+                     + (pickedPan ? " - " + juce::String (send->leanRow) : juce::String());
 
         lanePick.setButtonText (word + " " + juce::String::fromUTF8 ("\xe2\x96\xbe"));
         lanePick.setTooltip ("Which lane is drawn over the waveform: the level, or one send's");
@@ -716,9 +754,21 @@ namespace wfg::client::ui
                                [this] (const model::SendLaneReading& send) { return send.sendId == pickedSend; }))
         {
             pickedSend.clear();
+            pickedPan = false;
             held.reset();
             grabbedPoint = hoverPoint = pickedPoint = noPoint;
         }
+
+        /*  A PAN LANE PICKED ON A SEND WHOSE SHAPE NO LONGER LEANS - the file
+            made mono into a mono mix - gives that send's level back (152). */
+        if (const auto* send = pickedSendReading(); pickedPan && send != nullptr && send->leanRow.empty())
+        {
+            pickedPan = false;
+            held.reset();
+            grabbedPoint = hoverPoint = pickedPoint = noPoint;
+        }
+
+        sayRecToggles();
 
         sayWhichLane();
         sayCuts();
@@ -928,7 +978,7 @@ namespace wfg::client::ui
         const auto bar = barArea();
 
         return static_cast<float> (bar.getBottom())
-                 - static_cast<float> (model::laneHeightFor (levelDb) * bar.getHeight());
+                 - static_cast<float> (model::laneHeightOn (axis(), levelDb) * bar.getHeight());
     }
 
     juce::Point<float> WaveformEditorComponent::pointPosition (const model::LanePoint& lanePoint) const
@@ -952,7 +1002,7 @@ namespace wfg::client::ui
             return noPoint;
 
         return model::nearestLanePoint (lane(), secondsAt (at.x), heightAt (at.y),
-                                        toleranceSeconds(), toleranceHeight());
+                                        toleranceSeconds(), toleranceHeight(), axis());
     }
 
     void WaveformEditorComponent::sendLane (const std::vector<model::LanePoint>& points)
@@ -960,7 +1010,7 @@ namespace wfg::client::ui
         /*  REFUSED HERE rather than at the door, in words, for the shapes the
             door would refuse - which the verbs in `model/Lane` never make, so
             this is the backstop and not the rule. */
-        if (const auto why = model::whyNotALane (points); ! why.empty())
+        if (const auto why = model::whyNotALane (points, axis()); ! why.empty())
         {
             if (actions.say != nullptr)
                 actions.say (juce::String (why));
@@ -1021,7 +1071,8 @@ namespace wfg::client::ui
             pointAt.setText (juce::String (model::timeText (shown.seconds)), juce::dontSendNotification);
 
         if (! pointLevel.isBeingEdited())
-            pointLevel.setText (juce::String (model::faderText (shown.levelDb)) + " dB",
+            pointLevel.setText (axis() == model::LaneAxis::lean ? juce::String (model::leanText (shown.levelDb))
+                                                               : juce::String (model::faderText (shown.levelDb)) + " dB",
                                 juce::dontSendNotification);
     }
 
@@ -1063,10 +1114,121 @@ namespace wfg::client::ui
         return pictureArea().removeFromTop (row);
     }
 
+    /*  THE REC TOGGLES' WIDTH, each as wide as its word and a row's height
+        of margin, measured in the font the buttons draw in. */
+    int WaveformEditorComponent::recTogglesWidth() const
+    {
+        const auto height = headArea().getHeight();
+        auto wide = 0;
+
+        for (const auto* toggle : recToggles)
+        {
+            const auto font = toggle->getLookAndFeel().getTextButtonFont (const_cast<juce::TextButton&> (*toggle), height);
+            wide += juce::GlyphArrangement::getStringWidthInt (font, toggle->getButtonText()) + height;
+        }
+
+        return wide;
+    }
+
+    int WaveformEditorComponent::leftBlockWidth() const
+    {
+        return headArea().getHeight() * 2 + recWidth() + pickWidth();
+    }
+
+    /*  ON THE FIRST ROW WHEN THEY FIT (BKS): beside the left block, leaving
+        the clock and a line of words their room, and short of the cuts'
+        ticks at the right. */
+    bool WaveformEditorComponent::recTogglesOnHead() const
+    {
+        if (recToggles.isEmpty())
+            return false;
+
+        constexpr int roomForWords = 260;
+        return leftBlockWidth() + recTogglesWidth() + roomForWords + cutsWidth() <= headArea().getWidth();
+    }
+
+    juce::Rectangle<int> WaveformEditorComponent::recRowArea() const
+    {
+        if (recToggles.isEmpty() || recTogglesOnHead())
+            return {};
+
+        auto area = pictureArea();
+        area.removeFromTop (headArea().getHeight());
+        return area.removeFromTop (headArea().getHeight());
+    }
+
+    juce::TextButton* WaveformEditorComponent::recToggleFor (const std::string& laneKey)
+    {
+        for (std::size_t at = 0; at < recKeys.size() && at < static_cast<std::size_t> (recToggles.size()); ++at)
+            if (recKeys[at] == laneKey)
+                return recToggles[static_cast<int> (at)];
+
+        return nullptr;
+    }
+
+    /*  ONE REC A LANE, while the faders are flipped to this cue (namespace
+        draft 152, BKS): the level, then each mix, named as the strips' first
+        row names them. A dot says armed - filled, or a ring for not - so the
+        colour is never the only thing that says so (§4.8); lit in the standby
+        colour while armed, in the recording colour while a pass writes it. A
+        mix's REC arms its level and its pan (BKT), and says so. Nothing under
+        the lock: a lane is the show's. Rebuilt only when the lanes change. */
+    void WaveformEditorComponent::sayRecToggles()
+    {
+        const auto& record = reading.laneRecord;
+        std::vector<std::string> keys, names;
+
+        if (laneIsMine() && reading.cueKind == "media" && reading.notice.empty())
+            for (const auto& fader : record.faders)
+            {
+                keys.push_back (fader.key);
+                names.push_back (fader.name);
+            }
+
+        if (keys != recKeys || names != recNames)
+        {
+            recToggles.clear();
+            recKeys = keys;
+            recNames = names;
+
+            for (std::size_t at = 0; at < keys.size(); ++at)
+            {
+                auto* toggle = recToggles.add (new juce::TextButton());
+                toggle->setWantsKeyboardFocus (false);
+                toggle->onClick = [this, key = keys[at]]
+                {
+                    if (const auto* fader = reading.laneRecord.faderOf (key); fader != nullptr && actions.laneRec)
+                        actions.laneRec (key, ! fader->armed);
+                };
+                addAndMakeVisible (toggle);
+            }
+
+            resized();
+        }
+
+        for (std::size_t at = 0; at < recKeys.size(); ++at)
+        {
+            auto* toggle = recToggles[static_cast<int> (at)];
+            const auto* fader = record.faderOf (recKeys[at]);
+            const auto armed = fader != nullptr && fader->armed;
+            const auto writing = armed && record.recording;
+            const auto name = juce::String::fromUTF8 (recNames[at].c_str());
+
+            toggle->setButtonText (juce::String::fromUTF8 (armed ? "\xe2\x97\x8f " : "\xe2\x97\x8b ") + name);
+            toggle->setToggleState (armed, juce::dontSendNotification);
+            toggle->setColour (juce::TextButton::buttonOnColourId, Look::colour (theme, writing ? "failed" : "standby"));
+            toggle->setEnabled (! reading.locked);
+            toggle->setTooltip ("REC for " + name + (recKeys[at] == "level" ? juce::String (": arms the cue's level lane")
+                                                                             : juce::String (": arms this send's level lane and its pan lane"))
+                                + " - only what a hand moves is written");
+        }
+    }
+
     juce::Rectangle<int> WaveformEditorComponent::barArea() const
     {
         auto area = pictureArea();
-        area.removeFromTop (headArea().getHeight() + buttonsArea().getHeight() + sectionsArea().getHeight());
+        area.removeFromTop (headArea().getHeight() + recRowArea().getHeight() + buttonsArea().getHeight()
+                            + sectionsArea().getHeight());
         area.removeFromBottom (rulerArea().getHeight());
         return area.reduced (2, 4);
     }
@@ -1656,6 +1818,14 @@ namespace wfg::client::ui
             return;
         }
 
+        //  A PAN LANE'S CENTRE, a dim line where nought is (152, BKZ).
+        if (axis() == model::LaneAxis::lean)
+        {
+            g.setColour (Look::colour (theme, "ink-off").withAlpha (0.5f));
+            g.drawHorizontalLine (juce::roundToInt (yForLevel (0.0)), static_cast<float> (bar.getX()),
+                                  static_cast<float> (bar.getRight()));
+        }
+
         g.setColour (juce::Colours::black.withAlpha (0.8f));
         g.strokePath (line, juce::PathStrokeType (3.0f));
         g.setColour (Look::colour (theme, "ink"));
@@ -1748,7 +1918,7 @@ namespace wfg::client::ui
         wants "exactly when". */
     void WaveformEditorComponent::paintHead (juce::Graphics& g, juce::Rectangle<int> head)
     {
-        auto area = head.withTrimmedLeft (head.getHeight() * 2 + recWidth() + pickWidth() + 8)
+        auto area = head.withTrimmedLeft (leftBlockWidth() + (recTogglesOnHead() ? recTogglesWidth() : 0) + 8)
                         .withTrimmedRight (cutsWidth());
 
         g.setFont (Look::font (theme, 12.0f));
@@ -1778,7 +1948,7 @@ namespace wfg::client::ui
         {
             auto boxes = pointBoxes();
 
-            g.drawText (sendPicked() ? "send point at" : "level point at",
+            g.drawText (axis() == model::LaneAxis::lean ? "pan point at" : sendPicked() ? "send point at" : "level point at",
                         boxes.removeFromLeft (boxes.getWidth() - 2 * 64 - 6).withTrimmedRight (4),
                         juce::Justification::centredRight, true);
             return;
@@ -1819,7 +1989,8 @@ namespace wfg::client::ui
 
         const auto lanes = reading.cueKind == "media" && ! reading.locked
                              ? juce::String ("  ") + juce::String::fromUTF8 ("\xc2\xb7")
-                                 + (sendPicked() ? "  double-click the send's line to add a point"
+                                 + (axis() == model::LaneAxis::lean ? "  double-click the pan's line to add a point"
+                                    : sendPicked() ? "  double-click the send's line to add a point"
                                                  : "  double-click the level line to add a point")
                              : juce::String();
 
@@ -2228,7 +2399,7 @@ namespace wfg::client::ui
             return {};
 
         auto area = pictureArea();
-        area.removeFromTop (headArea().getHeight());
+        area.removeFromTop (headArea().getHeight() + recRowArea().getHeight());
         return area.removeFromTop (juce::roundToInt (theme.row * theme.type * 0.8));
     }
 
@@ -2238,7 +2409,7 @@ namespace wfg::client::ui
             return {};
 
         auto area = pictureArea();
-        area.removeFromTop (headArea().getHeight() + buttonsArea().getHeight());
+        area.removeFromTop (headArea().getHeight() + recRowArea().getHeight() + buttonsArea().getHeight());
         return area.removeFromTop (juce::roundToInt (theme.row * theme.type * 0.8)).reduced (2, 0);
     }
 
@@ -2522,6 +2693,20 @@ namespace wfg::client::ui
 
         if (lanePick.isVisible())
             lanePick.setBounds (head.removeFromLeft (pickWidth()).reduced (2, 1));
+
+        //  THE REC TOGGLES (152, BKS): after the left block, or on their own row.
+        if (! recToggles.isEmpty())
+        {
+            auto row = recTogglesOnHead() ? head.removeFromLeft (recTogglesWidth()) : recRowArea();
+            const auto height = headArea().getHeight();
+
+            for (auto* toggle : recToggles)
+            {
+                const auto font = toggle->getLookAndFeel().getTextButtonFont (*toggle, height);
+                const auto wide = juce::GlyphArrangement::getStringWidthInt (font, toggle->getButtonText()) + height;
+                toggle->setBounds (row.removeFromLeft (juce::jmin (wide, juce::jmax (0, row.getWidth()))).reduced (2, 1));
+            }
+        }
 
         /*  A MOVIE'S TWO TICKS AT THE RIGHT, as wide as their words, from
             what the buttons on the left have left over. */
@@ -3648,28 +3833,31 @@ namespace wfg::client::ui
         if (grabbedPoint != noPoint && held.has_value())
         {
             auto seconds = secondsAt (event.x);
-            auto level = model::laneLevelForHeight (heightAt (event.y));
+            auto level = model::laneValueOn (axis(), heightAt (event.y));
 
             /*  SNAPPED unless Alt says otherwise, as an edge is: its second to
                 a slice's edges and the file's ends, its level to unity - the
-                cue as written, the one level a hand most often means. */
+                cue as written, the one level a hand most often means - and a
+                lean to the centre (152). */
             if (! event.mods.isAltDown())
             {
                 seconds = model::snapTo (seconds, model::snapTargets (reading.ranges, {}, reading.fileLength),
                                          toleranceSeconds());
 
-                if (std::abs (heightAt (event.y) - model::laneHeightFor (0.0)) < toleranceHeight() * 0.5)
+                if (std::abs (heightAt (event.y) - model::laneRestHeight (axis())) < toleranceHeight() * 0.5)
                     level = 0.0;
             }
 
-            held = model::withLanePoint (*held, grabbedPoint, seconds, level, reading.fileLength);
+            held = model::withLanePoint (*held, grabbedPoint, seconds, level, reading.fileLength, axis());
             pointMoved = true;
 
             const auto& moved = (*held)[grabbedPoint];
 
             if (actions.say != nullptr)
-                actions.say ("level point at " + clockText (moved.seconds) + ", "
-                               + juce::String (model::faderText (moved.levelDb)) + " dB");
+                actions.say (axis() == model::LaneAxis::lean
+                               ? "pan point at " + clockText (moved.seconds) + ", " + juce::String (model::leanText (moved.levelDb))
+                               : "level point at " + clockText (moved.seconds) + ", "
+                                   + juce::String (model::faderText (moved.levelDb)) + " dB");
 
             showPicked();
             repaint();
@@ -3784,7 +3972,7 @@ namespace wfg::client::ui
 
             const auto seconds = secondsAt (event.x);
 
-            if (model::onLaneLine (points, seconds, heightAt (event.y), toleranceHeight()))
+            if (model::onLaneLine (points, seconds, heightAt (event.y), toleranceHeight(), axis()))
             {
                 if (const auto added = model::insertLanePoint (points, seconds, reading.fileLength))
                 {

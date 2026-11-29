@@ -931,6 +931,10 @@ namespace wfg::client
 
                 footActions.laneStop = [this] { send (gesture::laneStop()); };
 
+                //  And a lane's REC from the waveform's row, as a panel strip's pad sends it (152).
+                footActions.laneRec = [this] (const std::string& laneKey, bool on)
+                                      { send (gesture::laneRec (laneKey, on)); };
+
                 auto content = std::make_unique<ui::Shell> (theme, std::move (actions),
                                                             std::move (listActions),
                                                             std::move (runActions),

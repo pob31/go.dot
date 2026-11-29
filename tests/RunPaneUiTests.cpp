@@ -1648,6 +1648,94 @@ TEST_CASE ("surface panel: with the faders flipped, a column's pad is its lane's
         CHECK (event.command != "lane.rec");
 }
 
+TEST_CASE ("waveform: with the faders flipped every lane has its REC on the head row, and a send's pan lane is picked and drawn (152)")
+{
+    /*  Namespace draft 152. BKS: a REC toggle a lane - the level, then each
+        mix - on the first row after its left block when they fit, else on a
+        row of their own under it, a click asking `lane.rec`. BKZ: the picker
+        offers a send's pan lane after its level, written at its own address
+        and drawn on a lean's axis, the right at the top. */
+    std::vector<std::pair<std::string, std::string>> written;
+    std::vector<std::string> asked;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.set = [&] (const std::string& address, const std::string& value) { written.emplace_back (address, value); };
+    actions.laneRec = [&] (const std::string& key, bool on) { asked.push_back (key + (on ? " on" : " off")); };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setSize (2400, 240);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 10.0;
+    reading.sendLanes = { { "SND00001", "Loin", {}, "MIX00001", 0.0, {}, "pan", 0.0 } };
+
+    //  Not flipped: no toggles at all.
+    editor.show (reading, nullptr);
+    CHECK (editor.recToggleFor ("level") == nullptr);
+
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.faders = { { "level", "Level", false, true, 0.0 },
+                                  { "MIX00001", "Loin", true, true, -6.0, true, 0.2 } };
+    editor.show (reading, nullptr);
+
+    auto* level = editor.recToggleFor ("level");
+    auto* loin = editor.recToggleFor ("MIX00001");
+    REQUIRE (level != nullptr);
+    REQUIRE (loin != nullptr);
+    CHECK_FALSE (level->getToggleState());
+    CHECK (loin->getToggleState());
+    CHECK (loin->getButtonText().contains ("Loin"));
+    CHECK (loin->getButtonText() != level->getButtonText().replace ("Level", "Loin"));   // the dot says which is armed
+
+    //  Wide enough - the table takes up to half - on the first row, beside the left block.
+    CHECK (editor.recTogglesOnHead());
+    CHECK (level->getY() < 6);
+
+    level->onClick();
+    loin->onClick();
+    CHECK (asked == std::vector<std::string> { "level on", "MIX00001 off" });
+
+    //  Narrow: the row under it.
+    editor.setSize (700, 240);
+    CHECK_FALSE (editor.recTogglesOnHead());
+    CHECK (level->getY() > 6);
+
+    //  THE PAN LANE PICKED: drawn on its own axis, right above left, and a point is written as a lean.
+    editor.setSize (2400, 240);
+    editor.pickLaneAt (0, true);
+    CHECK (editor.pointPosition ({ 3.0, 1.0 }).y < editor.pointPosition ({ 3.0, 0.0 }).y);
+    CHECK (editor.pointPosition ({ 3.0, 0.0 }).y < editor.pointPosition ({ 3.0, -1.0 }).y);
+
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const juce::ModifierKeys left { juce::ModifierKeys::leftButtonModifier };
+    const auto at = editor.pointPosition ({ 3.0, 0.0 });
+    const auto now = juce::Time::getCurrentTime();
+    editor.mouseDoubleClick (juce::MouseEvent (source, at, left, juce::MouseInputSource::defaultPressure,
+                                               0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor, now, at, now, 2, false));
+
+    REQUIRE (written.size() == 1u);
+    CHECK (written.back().first == "/godot/send/SND00001/panLane");
+    const auto parsed = wfg::doc::readPanLane (written.back().second);
+    REQUIRE (parsed.problem.empty());
+    REQUIRE (parsed.points.size() == 1u);
+    CHECK (parsed.points[0].levelDb == doctest::Approx (0.0));
+
+    //  A send whose shape has no lean offers no pan lane: picking one gives its level.
+    reading.sendLanes[0].leanRow.clear();
+    editor.show (reading, nullptr);
+    editor.pickLaneAt (0, true);
+    editor.mouseDoubleClick (juce::MouseEvent (source, editor.pointPosition ({ 5.0, 0.0 }), left,
+                                               juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                               &editor, &editor, now, editor.pointPosition ({ 5.0, 0.0 }), now, 2, false));
+    REQUIRE (written.size() == 2u);
+    CHECK (written.back().first == "/godot/send/SND00001/levelLane");
+}
+
 TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - saying which")
 {
     /*  Namespace draft §34 (after §20.9): one button, three states read from

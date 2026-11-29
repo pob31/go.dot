@@ -178,6 +178,11 @@ namespace wfg::client::model
         bool armed = false;
         bool hasRide = false;
         double rideDb = 0.0;
+
+        /*  AND THE KNOB ABOVE IT (namespace draft 152): a send's lean as it is
+            heard, where the cue sends into this mix with one to ride. */
+        bool hasLean = false;
+        double lean = 0.0;
     };
 
     /*  THE FADERS FLIPPED TO A CUE (namespace draft §34), as the tree says:

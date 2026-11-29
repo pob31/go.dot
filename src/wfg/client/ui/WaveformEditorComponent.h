@@ -123,6 +123,10 @@ namespace wfg::client::ui
             std::function<void()> laneFree;
             std::function<void (double fromSeconds)> laneRecord;
             std::function<void()> laneStop;
+
+            /*  A LANE'S REC from the window (namespace draft 152, BKS): `level`
+                or a mix's identifier, and whether to arm it - `lane.rec`. */
+            std::function<void (const std::string& laneKey, bool on)> laneRec;
         };
 
         WaveformEditorComponent (const model::Theme&, Actions);
@@ -171,7 +175,15 @@ namespace wfg::client::ui
         /*  PICKS THE LANE DRAWN, as the picker's menu does: -1 for the level,
             else a send by its place in the reading's `sendLanes`. Public so a
             test can pick without a menu, which a test cannot click. */
-        void pickLaneAt (int sendIndex);
+        void pickLaneAt (int sendIndex, bool pan = false);
+
+        /*  A LANE'S REC TOGGLE on the head row (namespace draft 152, BKS), by
+            its key - `level` or a mix's identifier - or null while the faders
+            are not flipped to this cue. Public so a test can click one. */
+        juce::TextButton* recToggleFor (const std::string& laneKey);
+
+        /** Whether the toggles found room on the first row, or took the row under it. */
+        bool recTogglesOnHead() const;
 
         void mouseMove (const juce::MouseEvent&) override;
         void mouseDown (const juce::MouseEvent&) override;
@@ -236,6 +248,20 @@ namespace wfg::client::ui
 
         juce::Rectangle<int> headArea() const;
         juce::Rectangle<int> barArea() const;
+
+        /*  THE REC TOGGLES (namespace draft 152, BKS): one a lane while the
+            faders are flipped to this cue, on the first row after its left
+            block when they fit beside room for the clock and a line of words,
+            else on a row of their own under it - the author's "To the right of
+            the lefthand block on the first row if there's room, otherwise skip
+            to the line below". */
+        juce::Rectangle<int> recRowArea() const;
+        int recTogglesWidth() const;
+        int leftBlockWidth() const;
+        void sayRecToggles();
+        juce::OwnedArray<juce::TextButton> recToggles;
+        std::vector<std::string> recKeys;
+        std::vector<std::string> recNames;
 
         /*  THE SECTIONS' TWO ROWS under the head (namespace draft §55), for a
             sound: the buttons, then the blocks drawn over the bar's own
@@ -372,6 +398,12 @@ namespace wfg::client::ui
         void sayWhichLane();
         int pickWidth() const;
         bool sendPicked() const { return ! pickedSend.empty(); }
+
+        /*  AND WHETHER IT IS THAT SEND'S PAN LANE (namespace draft 152, BKZ),
+            drawn on its own axis: a lean within -1..1, the right at the top. */
+        bool pickedPan = false;
+        model::LaneAxis axis() const;
+        const model::SendLaneReading* pickedSendReading() const;
 
         /** The points of the lane picked, as the reading has them. */
         const std::vector<model::LanePoint>& shownLane() const;
