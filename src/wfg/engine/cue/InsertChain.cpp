@@ -160,7 +160,43 @@ namespace wfg::cue
         if (cue.hasType ("Media") && cue.getProperty ("take").toString().isNotEmpty())
             return 2;
 
+        /*  MIXED DOWN (namespace draft 156, BMM): one channel or two from the
+            head of its voice on, whatever its file has - so its chain, its
+            direct out and its sends meet a mono or a stereo cue. With no
+            grid yet it is still its file's width, and refused as that. */
+        if (const auto mix = mixdownOf (cue); mix.on())
+            return mix.width;
+
         return static_cast<int> (schema.integer (cue, "media", "channels"));
+    }
+
+    audio::MixdownSettings mixdownOf (const juce::ValueTree& cue)
+    {
+        static const Reader schema;
+
+        audio::MixdownSettings out;
+
+        if (multichannelOf (cue) != MultiMode::mixdown)
+            return out;
+
+        const auto width = std::clamp (static_cast<int> (schema.integer (cue, "media", "mixdownWidth")), 1, 2);
+
+        juce::StringArray tokens;
+        tokens.addTokens (cue.getProperty ("mixdown").toString(), " ", {});
+        tokens.removeEmptyStrings();
+
+        if (tokens.isEmpty() || tokens.size() % width != 0)
+            return out;
+
+        out.width = width;
+        out.inputs = tokens.size() / width;
+        out.gains.reserve (static_cast<std::size_t> (tokens.size()));
+
+        //  JUCE's own reading of a number, which is no locale's.
+        for (const auto& token : tokens)
+            out.gains.push_back (static_cast<float> (token.getDoubleValue()));
+
+        return out;
     }
 
     MultiMode multichannelOf (const juce::ValueTree& cue)
@@ -284,7 +320,10 @@ namespace wfg::cue
                 }
         }
 
-        return chainOf (static_cast<int> (schema.integer (cue, "media", "channels")), trackChannels,
-                        switchedIn, shapesOf (slots, table));
+        //  As wide as it is at the head of its voice: its file's channels, or its mixdown's one or two.
+        const auto mix = mixdownOf (cue);
+
+        return chainOf (mix.on() ? mix.width : static_cast<int> (schema.integer (cue, "media", "channels")),
+                        trackChannels, switchedIn, shapesOf (slots, table));
     }
 }

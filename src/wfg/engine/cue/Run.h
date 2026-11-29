@@ -50,6 +50,7 @@
 #include <wfg/engine/audio/DynSettings.h>
 #include <wfg/engine/audio/EqSettings.h>
 #include <wfg/engine/audio/KeySource.h>
+#include <wfg/engine/audio/MixdownSettings.h>
 #include <wfg/engine/clock/RateClock.h>
 #include <wfg/engine/cue/FadeJob.h>
 #include <wfg/engine/document/LevelLane.h>
@@ -775,6 +776,10 @@ namespace wfg::cue
             what changed for THIS run and push only that, and a tick with no
             edit compares nothing at all. Never logged: the rows are. */
         audio::EqSettings eq;
+
+        /*  And its mixdown as the voice was last given it (namespace draft
+            156), for the same question: what changed since. */
+        audio::MixdownSettings mixdown;
 
         /*  Its dynamics stage and key as last given (namespace draft §141), as
             `eq`; and the deepest reduction the stage applied over the last

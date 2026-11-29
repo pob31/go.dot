@@ -18,6 +18,7 @@
 #include <wfg/engine/audio/CueMatrix.h>
 #include <wfg/engine/audio/DynSettings.h>
 #include <wfg/engine/audio/EqSettings.h>
+#include <wfg/engine/audio/MixdownSettings.h>
 #include <wfg/engine/audio/KeySource.h>
 #include <wfg/engine/audio/LoopVoice.h>
 #include <wfg/engine/audio/TakeWriter.h>
@@ -64,6 +65,7 @@ namespace wfg::audio
 {
     class CueDyn;
     class CueEq;
+    class CueMixdown;
     class Looper;
 
     /** How the hosted audio interface is opened. No defaults: a rate Go.dot
@@ -940,6 +942,18 @@ namespace wfg::audio
             cleared at the next block, while the voice is silent. Message
             thread, beside setTrackRouting. */
         void snapTrackEq (int trackIndex, const EqSettings& settings) noexcept;
+
+        /*  A VOICE'S MIXDOWN (namespace draft 156, BMM): the stage at its
+            head that sums a file wider than two to one channel or two. Null
+            for a track that is not a voice. `set` glides to the grid, for a
+            cue that is sounding; `snap` begins the next block at it, for an
+            arm; a width of nought switches it off, which is every cue that
+            is not a multichannel cue mixed down. And how many channels the
+            head of the voice has been handed at most, which a test asks. */
+        CueMixdown* trackMixdown (int trackIndex) noexcept;
+        void setTrackMixdown (int trackIndex, const MixdownSettings& settings) noexcept;
+        void snapTrackMixdown (int trackIndex, const MixdownSettings& settings) noexcept;
+        int trackHeadChannelsSeen (int trackIndex) const noexcept;
 
         /*  A track's dynamics stage of Go.dot's own (namespace draft §141),
             after its EQ: what a cue's dyn* rows write, as the EQ's. Null for

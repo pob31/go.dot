@@ -43,6 +43,7 @@
 #include <wfg/engine/audio/CardSound.h>
 #include <wfg/engine/audio/CompressedSound.h>
 #include <wfg/engine/audio/CueMatrix.h>
+#include <wfg/engine/audio/CueMixdown.h>
 #include <wfg/engine/audio/MediaInfo.h>
 
 #include <functional>
@@ -1070,6 +1071,102 @@ TEST_CASE ("multichannel: a file's channels past the thirty-second are heard")
                             { 32, 40, 1.0f },
                             { 35, 63, 1.0f } },
                   wideAmplitude);
+}
+
+TEST_CASE ("mixdown: a six-channel file on a voice built for two is handed whole to the voice's head, and heard mixed down")
+{
+    /*  NAMESPACE DRAFT 156, MC.3 (BMM) - THE PIN THE DESIGN RESTS ON. A voice
+        is two channels wide in almost every show, and a multichannel cue
+        mixed down plays a file of six. The clip's node is as wide as its
+        file, and the mixdown stage, first on the voice, answers "as many as
+        arrive" - so it is handed all six on a voice built for two, and no
+        show has its voices made wider for a mixdown. Read in Tracktion's
+        graph builder on 2026-11-29; this is it run.
+
+        The left takes the file's first and third channels and the right its
+        second and half its sixth, so each side says the far channels reached
+        it; the stage off, the same voice plays the file's first two, as it
+        did before the stage existed. */
+    constexpr int rate = 48000;
+    constexpr int outputs = 4;
+
+    for (const auto mixedDown : { true, false })
+    {
+        INFO ("mixed down " << mixedDown);
+
+        HostRig rig;
+
+        audio::HostSettings settings;
+        settings.sampleRate = rate;
+        settings.blockSize = 128;
+        settings.outputChannels = outputs;
+        REQUIRE (rig.host.start (settings));
+
+        audio::EditSpec spec;
+        spec.tracks = 1;
+        spec.channelsPerTrack = 2;
+        REQUIRE (rig.host.buildEdit (spec));
+
+        const auto tone = writeSteadyTone (rig.storage.folder, 6, rate);
+        REQUIRE (tone.existsAsFile());
+        REQUIRE (rig.host.setTrackSource (0, 0, tone.getFullPathName().toStdString()));
+
+        auto* matrix = rig.host.trackMatrix (0);
+        REQUIRE (matrix != nullptr);
+        matrix->setLevelDb (0.0f);
+        matrix->setGain (0, 0, 1.0f);
+        matrix->setGain (1, 1, 1.0f);
+        matrix->snapToTargets();
+
+        REQUIRE (rig.host.trackMixdown (0) != nullptr);
+        CHECK_FALSE (rig.host.trackMixdown (0)->isOn());
+
+        if (mixedDown)
+        {
+            audio::MixdownSettings grid;
+            grid.inputs = 6;
+            grid.width = 2;
+            grid.gains = { 1.0f, 0.0f,
+                           0.0f, 1.0f,
+                           1.0f, 0.0f,
+                           0.0f, 0.0f,
+                           0.0f, 0.0f,
+                           0.0f, 0.5f };
+            rig.host.snapTrackMixdown (0, grid);
+        }
+
+        PeakSink sink;
+        sink.reset (outputs);
+        rig.host.setBlockSink (&sink);
+
+        for (int i = 0; i < 8; ++i)
+            rig.host.processBlock();
+
+        REQUIRE (rig.host.waitForTrackSourceReady (0, 10000));
+        REQUIRE (rig.host.launchTrack (0));
+
+        for (int i = 0; i < 32; ++i)
+            rig.host.processBlock();
+
+        sink.reset (outputs);
+
+        for (int i = 0; i < 100; ++i)
+            rig.host.processBlock();
+
+        CHECK (rig.host.isTrackPlaying (0));
+        rig.host.setBlockSink (nullptr);
+
+        //  Every channel of the file, at the head of a voice two channels wide.
+        CHECK (rig.host.trackHeadChannelsSeen (0) == 6);
+
+        const auto left = mixedDown ? sourceAmplitude (0) + sourceAmplitude (2) : sourceAmplitude (0);
+        const auto right = mixedDown ? sourceAmplitude (1) + 0.5f * sourceAmplitude (5) : sourceAmplitude (1);
+
+        CHECK (sink[0] == doctest::Approx (left).epsilon (0.02));
+        CHECK (sink[1] == doctest::Approx (right).epsilon (0.02));
+        CHECK (sink[2] < 0.001f);
+        CHECK (sink[3] < 0.001f);
+    }
 }
 
 //==============================================================================

@@ -2,11 +2,17 @@
   <Lists>
     <List id="MC000001" name="Sound">
       <Media id="MC000002" channels="6" file="bed.wav" matrixStart="3" multichannel="matrix" name="Bed" number="1"/>
-      <Cue id="MC000005" name="Clear" number="2"/>
+      <Media id="MC000006" channels="6" file="bed.wav" layout="5.1" mixdown="1 0 0 1 0.7071 0.7071 0 0 0.7071 0 0 0.7071" multichannel="mixdown" name="Bed, mixed down" number="2">
+        <Send id="MC000007" bus="MC000003"/>
+      </Media>
+      <Media id="MC000008" channels="4" file="field.wav" layout="ambix" mixdown="0.5 0.5 0.5 -0.5 0 0 0 0" multichannel="mixdown" name="Field" number="3">
+        <Send id="MC000009" bus="MC000003"/>
+      </Media>
+      <Cue id="MC000005" name="Clear" number="4"/>
     </List>
   </Lists>
   <Mounts/>
-  <Audio tracks="2">
+  <Audio tracks="3">
     <Bus id="MC000003" kind="mix" name="Main L/R" width="2"/>
     <Bus id="MC000004" firstChannel="2" kind="matrix" name="Matrix" width="8"/>
   </Audio>

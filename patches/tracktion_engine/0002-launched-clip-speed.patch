@@ -119,6 +119,15 @@ rebuilt in the middle of a change of speed needs nothing carried across it.
   32 (2026-11-29, namespace draft section 156, BMR). Past the thirty-second it
   cleared the destination and said nothing, so a fifth-order Ambisonic file
   played its first 32 channels. The array is of pointers, on the stack.
+- And WaveNodeRealTime takes the per-channel state of the node it replaces
+  only when that state has a sample for every channel it plays (2026-11-29,
+  the same section, MC.3). It took it whatever its size, and processSection
+  clears every channel past the state's end: a launcher clip built on a
+  two-channel file and then pointed at a six-channel one played its first two
+  channels and silence in the other four, behind a jassert that says the state
+  "should always have been made big enough". WaveNode, beside it, checks the
+  size. Found by Go.dot's mixdown stage, which is handed a wide file on a
+  voice built for two. Upstreamable as it stands.
 
 With no speed source, or one at exactly one, every read is the same doubles as
 before. Each file it touches carries a notice that Go.dot modified it (GPL-3,
@@ -485,7 +494,7 @@ index 5beb171f4cc..97b9a36f5b2 100644
              }
  
 diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
-index 1993f02782b..23e2a8ea4ef 100644
+index 1993f02782b..7f9433a55c9 100644
 --- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
 +++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
 @@ -106,6 +106,12 @@ public:
@@ -1654,7 +1663,25 @@ index 1993f02782b..23e2a8ea4ef 100644
          auto editToClipBeatReader    = std::make_unique<EditToClipBeatReader> (std::move (beatRangeReader), editPositionBeats, dynamicOffsetBeats);
          basicEditReader = std::make_unique<EditReader> (std::move (editToClipBeatReader), nullptr);
      }
-@@ -2348,6 +3159,7 @@ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
+@@ -2337,7 +3148,16 @@ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
+         return;
+ 
+     // This will be used to fade out the last block if the state hash is different
+-    channelState = other.channelState;
++    //
++    // MODIFIED BY GO.DOT, 2026-11-29 (patch 0002): only when it holds a sample for
++    // every channel this node plays. It was taken whatever its size, and
++    // processSection clears every channel past it - so a clip whose file was changed
++    // for a wider one (a voice built on a two-channel placeholder, then given six)
++    // played its first two channels and silence in the rest, where WaveNode beside
++    // it checks the size. Too small, it is left for prepareToPlay to make anew.
++    if (other.channelState != nullptr
++         && other.channelState->size() >= (size_t) std::max (channelsToUse.getNumChannels(), destChannels.getNumChannels()))
++        channelState = other.channelState;
+ 
+     if (other.stateHash != stateHash)
+         return;
+@@ -2348,6 +3168,7 @@ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
      editReader = other.editReader;
      pitchAdjustReader = other.pitchAdjustReader;
      dynamicOffsetBeats = other.dynamicOffsetBeats;
@@ -1662,7 +1689,7 @@ index 1993f02782b..23e2a8ea4ef 100644
  }
  
  void WaveNodeRealTime::processSection (ProcessContext& pc)
-@@ -2355,6 +3167,40 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
+@@ -2355,6 +3176,40 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
      const auto sectionEditBeats = getEditBeatRange();
      const auto sectionEditTime = getEditTimeRange();
  
@@ -1703,7 +1730,7 @@ index 1993f02782b..23e2a8ea4ef 100644
      // Check that the number of channels requested matches the destination buffer num channels
      assert (destChannels.getNumChannels() == (int) pc.buffers.audio.getNumChannels());
  
-@@ -2401,7 +3247,7 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
+@@ -2401,7 +3256,7 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
          }
          else if (fileTempoSequence != nullptr)
          {
@@ -1712,7 +1739,7 @@ index 1993f02782b..23e2a8ea4ef 100644
              auto sourceBeats = BeatPosition::fromBeats (offsetIntoClip.inBeats() + offsetBeats.inBeats());
  
              if (! loopSectionBeats.isEmpty() && sourceBeats >= loopSectionBeats.getStart())
-@@ -2440,12 +3286,52 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
+@@ -2440,12 +3295,52 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
      if (pitchAdjustReader != nullptr)
          pitchAdjustReader->setKey (getKeyToSyncTo (sectionEditTime.getStart()));
  

@@ -49,6 +49,7 @@
 
 #include <wfg/engine/audio/DynSettings.h>
 #include <wfg/engine/audio/EqSettings.h>
+#include <wfg/engine/audio/MixdownSettings.h>
 #include <wfg/engine/audio/EditRenderTable.h>
 #include <wfg/engine/audio/MediaInfo.h>
 #include <wfg/engine/clock/ShowHold.h>
@@ -310,6 +311,11 @@ namespace wfg::cue
             the reason everything else here is one. */
         audio::EqSettings eq;
 
+        /*  The cue's mixdown (namespace draft 156, BMM), snapped at the arm
+            as the EQ is: off for every cue that is not a multichannel cue
+            mixed down. */
+        audio::MixdownSettings mixdown;
+
         /*  Go.dot's own dynamics (namespace draft §141), and what it listens
             to, resolved as an insert's key is: snapped at the arm with the EQ. */
         audio::DynSettings dyn;
@@ -545,6 +551,12 @@ namespace wfg::cue
             by default rather than pure, so a Player that plays no EQ - a
             replay's, a test's - is still a complete configuration. */
         virtual void setEq (int, const audio::EqSettings&) {}
+
+        /*  A sounding cue's mixdown, changed under it (namespace draft 156):
+            a level of its grid, or the aim of an Ambisonic field turned by
+            hand. Tick thread, on an edit; atomics and a glide on the audio
+            side. A no-op by default, as setEq. */
+        virtual void setMixdown (int, const audio::MixdownSettings&) {}
 
         /*  A sounding cue's inserts, changed under it (Phase 9a, PR 9a.8):
             one entry switched in or out, one value moved - or `-1`, which

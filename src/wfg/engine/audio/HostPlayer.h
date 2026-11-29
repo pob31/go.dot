@@ -108,6 +108,7 @@ namespace wfg::audio
         double stretchLeadSamples (double speed) const override;
         void setRouting (int track, const std::vector<cue::Coefficient>&) override;
         void setEq (int track, const EqSettings&) override;
+        void setMixdown (int track, const MixdownSettings&) override;
         void setFxEnabled (int track, int slot, bool enabled) override;
         void setFxParameter (int track, int slot, int parameter, float normalised) override;
         void setBeatClock (const cue::BeatClockState& state) override;

@@ -201,6 +201,11 @@ namespace wfg::audio
             previous cue's tail is not in them (Phase 9a). */
         audioHost.snapTrackEq (request.track, request.eq);
 
+        /*  And its mixdown (namespace draft 156), snapped while the voice is
+            silent - off, for every cue that is not a multichannel cue mixed
+            down, which is also what clears the last cue's from the voice. */
+        audioHost.snapTrackMixdown (request.track, request.mixdown);
+
         /*  And Go.dot's own dynamics (namespace draft §141), its key first,
             snapped with the EQ and cleared at the next block for its reason. */
         audioHost.setTrackDynKey (request.track, request.dynKey);
@@ -584,6 +589,12 @@ namespace wfg::audio
 
                     sends->setGain (input, column, gain);
                 }
+    }
+
+    void HostPlayer::setMixdown (int track, const MixdownSettings& settings)
+    {
+        //  The tick thread, on an edit: relaxed stores, and the audio side glides.
+        audioHost.setTrackMixdown (track, settings);
     }
 
     void HostPlayer::setEq (int track, const EqSettings& settings)

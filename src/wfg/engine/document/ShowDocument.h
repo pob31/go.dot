@@ -249,6 +249,17 @@ namespace wfg::doc
                                    const Attributes& attributes = {});
         /** Import convenience: explicitly route an unassigned cue to the first
             output bus. Existing routes and processor feeds are preserved. */
+        /*  A MULTICHANNEL CUE'S MIXDOWN, FROM A PRESET (namespace draft 156,
+            BMC): the grid filled for what the file's channels are - `layout`,
+            one of cue/Mixdown.h's - and for one channel or two, with the
+            layout and the width written beside it and the cue set to be
+            mixed down, in one step. Refused, with nothing written, for no
+            such layout or a file with fewer channels than it has. And a
+            field's turned to an aim, in degrees anticlockwise from straight
+            ahead: the grid alone, which is where an aim lives (BMN). */
+        EditResult presetMixdown (const std::string& cueId, const std::string& layout, int width);
+        EditResult aimMixdown (const std::string& cueId, double degrees);
+
         EditResult defaultMediaRoute (const std::string& cueId, int channels,
                                       const std::string& id = {});
 

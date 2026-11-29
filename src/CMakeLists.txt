@@ -144,6 +144,8 @@ add_library(wfg_engine STATIC
     wfg/engine/cue/InsertChain.cpp
     wfg/engine/cue/SendPlacement.h
     wfg/engine/cue/SendPlacement.cpp
+    wfg/engine/cue/Mixdown.h
+    wfg/engine/cue/Mixdown.cpp
     wfg/engine/cue/CueList.h
     wfg/engine/cue/TriggerIndex.h
     wfg/engine/cue/TriggerIndex.cpp
@@ -350,6 +352,11 @@ add_library(wfg_engine STATIC
     wfg/engine/audio/DynPlugin.cpp
     wfg/engine/audio/EqPlugin.h
     wfg/engine/audio/EqPlugin.cpp
+    wfg/engine/audio/MixdownSettings.h
+    wfg/engine/audio/CueMixdown.h
+    wfg/engine/audio/CueMixdown.cpp
+    wfg/engine/audio/MixdownPlugin.h
+    wfg/engine/audio/MixdownPlugin.cpp
     wfg/engine/audio/LiveInputPlugin.h
     wfg/engine/audio/LiveInputPlugin.cpp
     wfg/engine/audio/Looper.h

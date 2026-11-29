@@ -44,6 +44,7 @@
 #include <wfg/engine/cue/CueList.h>
 #include <wfg/engine/cue/DcaTable.h>
 #include <wfg/engine/cue/InsertChain.h>
+#include <wfg/engine/cue/Mixdown.h>
 #include <wfg/engine/cue/Override.h>
 #include <wfg/engine/cue/FxRows.h>
 #include <wfg/engine/cue/LaneCommands.h>
@@ -104,7 +105,22 @@ namespace
             arms.push_back (request);
             lastArmEq = request.eq;
             lastArmFx = request.fx;
+            lastArmMixdown = request.mixdown;
         }
+
+        /*  The mixdown the last arm carried, and the one a voice was last
+            given while sounding (namespace draft 156), counted as the EQ's
+            is and for its reason. */
+        audio::MixdownSettings lastArmMixdown;
+
+        void setMixdown (int track, const audio::MixdownSettings& settings) override
+        {
+            mixdowns[track] = settings;
+            ++mixdownPushes;
+        }
+
+        std::map<int, audio::MixdownSettings> mixdowns;
+        int mixdownPushes = 0;
 
         /** The EQ the last arm carried (Phase 9a); `completeArms` clears `arms`. */
         audio::EqSettings lastArmEq;
@@ -1535,6 +1551,156 @@ TEST_CASE ("multichannel cue: mixed down with no layout said, it is refused in t
 
     rig.spreadOn (6, rig.mediaId, problem);
     CHECK (problem == "the cue is mixed down and has no layout yet");
+}
+
+TEST_CASE ("multichannel cue: mixed down, it is a stereo cue to its outputs and its sends, and a mono one when it is mixed to one")
+{
+    /*  NAMESPACE DRAFT 156 (BMM). A six-channel file with a 5.1 grid is two
+        channels wide from the head of its voice on: channel to channel onto
+        a stereo direct out, folded onto a mono one, a stereo send with its
+        width and balance - the same rule every stereo cue is routed by,
+        which learns nothing. Mixed to one channel it is a mono cue, spread
+        across a stereo out. */
+    RoutedRig rig;
+    std::string problem;
+
+    rig.setMedia (rig.mediaId, 6);
+    rig.aimAt (rig.mediaId, rig.foldback);
+
+    rig.document.beginTransaction ("media.mixdown", 0, "test", {});
+    REQUIRE (rig.document.presetMixdown (rig.mediaId, "5.1", 2).ok);
+
+    const auto cue = rig.document.findById (rig.mediaId);
+    CHECK (cue::multichannelOf (cue) == cue::MultiMode::mixdown);
+    CHECK (cue::fileChannelsOf (cue) == 6);
+    CHECK (cue::sourceChannelsOf (cue) == 2);
+
+    const auto mix = cue::mixdownOf (cue);
+    CHECK (mix.on());
+    CHECK (mix.inputs == 6);
+    CHECK (mix.width == 2);
+    REQUIRE (mix.gains.size() == 12u);
+    CHECK (mix.gains[4] == doctest::Approx (0.7071f));       // the centre into the left
+    CHECK (mix.gains[6] == doctest::Approx (0.0f));          // the LFE, left out
+
+    //  On voices two channels wide, which is what a mixdown is for.
+    CHECK (rig.spreadOf (rig.mediaId, problem) == "0>4@1.000 1>5@1.000");
+    CHECK (problem.empty());
+
+    SUBCASE ("onto a mono out it is folded, as any stereo cue is")
+    {
+        rig.aimAt (rig.mediaId, rig.addBus ("Voice", 8, 1));
+        CHECK (rig.spreadOf (rig.mediaId, problem) == "0>8@0.500 1>8@0.500");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("mixed to one channel, it is a mono cue across a stereo out")
+    {
+        REQUIRE (rig.document.presetMixdown (rig.mediaId, "5.1", 1).ok);
+        CHECK (cue::sourceChannelsOf (cue) == 1);
+        CHECK (cue::mixdownOf (cue).gains.size() == 6u);
+        CHECK (rig.spreadOf (rig.mediaId, problem) == "0>4@1.000 0>5@1.000");
+        CHECK (problem.empty());
+    }
+
+    SUBCASE ("its arm carries the grid, and a level changed while it sounds reaches the voice once")
+    {
+        const auto runId = rig.play();
+        CHECK (rig.audio.lastArmMixdown == mix);
+        CHECK (rig.audio.mixdownPushes == 0);
+
+        //  The LFE brought in by hand, on the left.
+        auto grid = mix.gains;
+        grid[6] = 0.3f;
+        std::string text;
+
+        for (const auto gain : grid)
+            text += (text.empty() ? "" : " ") + juce::String (gain).toStdString();
+
+        rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/" + rig.mediaId + "/mixdown"),
+                                         osc::Value::string (text) });
+        rig.tickOnce();
+
+        REQUIRE (rig.audio.mixdownPushes == 1);
+        const auto track = rig.runs.find (runId)->track;
+        CHECK (rig.audio.mixdowns.at (track).gains[6] == doctest::Approx (0.3f));
+
+        //  And a quiet tick reaches it not at all.
+        rig.tickOnce();
+        CHECK (rig.audio.mixdownPushes == 1);
+    }
+
+    SUBCASE ("an ordinary cue's arm carries none")
+    {
+        rig.document.findById (rig.mediaId).setProperty (juce::Identifier ("multichannel"), "off", nullptr);
+        rig.setMedia (rig.mediaId, 2);
+        rig.play();
+        CHECK_FALSE (rig.audio.lastArmMixdown.on());
+    }
+}
+
+TEST_CASE ("media.mixdown and media.aim: a preset fills the grid in one step, and a field's is turned")
+{
+    /*  NAMESPACE DRAFT 156 (BMC, BMN, BMO). */
+    RoutedRig rig;
+    const auto base = "/godot/cue/" + rig.mediaId + "/";
+    const auto at = [&rig, &base] (const char* row) { return rig.document.getAttribute (base + row).value_or ("?"); };
+
+    rig.setMedia (rig.mediaId, 4);
+
+    //  A layout the file has too few channels for, a width that is neither, a word that is no layout: nothing written.
+    rig.document.beginTransaction ("media.mixdown", 0, "test", {});
+    CHECK (rig.document.presetMixdown (rig.mediaId, "5.1", 2).reason == reason::badValue);
+    CHECK (rig.document.presetMixdown (rig.mediaId, "quad", 3).reason == reason::badValue);
+    CHECK (rig.document.presetMixdown (rig.mediaId, "octophonic", 2).reason == reason::badValue);
+    CHECK (at ("multichannel") == "off");
+    CHECK (at ("mixdown") == "");
+
+    //  A first-order field, to stereo.
+    rig.document.beginTransaction ("media.mixdown", 1, "test", {});
+    rig.submitAndTick ("media.mixdown", { osc::Value::string (rig.mediaId), osc::Value::string ("ambix"),
+                                          osc::Value::int32 (2) });
+
+    CHECK (at ("multichannel") == "mixdown");
+    CHECK (at ("layout") == "ambix");
+    CHECK (at ("mixdownWidth") == "2");
+    CHECK (at ("mixdown") == "0.5 0.5 0.5 -0.5 0 0 0 0");
+
+    //  Turned to face the left: the grid alone, which is where an aim lives.
+    rig.document.beginTransaction ("media.aim", 2, "test", {});
+    rig.submitAndTick ("media.aim", { osc::Value::string (rig.mediaId), osc::Value::float64 (90.0) });
+    CHECK (at ("mixdown") == "0.5 0.5 0 0 0 0 -0.5 0.5");
+    CHECK (at ("layout") == "ambix");
+
+    const auto mix = cue::mixdownOf (rig.document.findById (rig.mediaId));
+    const auto aim = cue::mixdown::aimOf ("ambix", 2, std::vector<double> (mix.gains.begin(), mix.gains.end()));
+    CHECK (aim.kind == cue::mixdown::Aim::Kind::aimed);
+    CHECK (aim.degrees == doctest::Approx (90.0));
+
+    //  To mono in one step, though the width changes under a grid it would not divide.
+    CHECK (rig.document.setAttribute (base + "mixdown", "0.5 0.5 0.5").reason == reason::badValue);
+    rig.document.beginTransaction ("media.mixdown", 3, "test", {});
+    rig.submitAndTick ("media.mixdown", { osc::Value::string (rig.mediaId), osc::Value::string ("ambix"),
+                                          osc::Value::int32 (1) });
+    CHECK (at ("mixdownWidth") == "1");
+    CHECK (at ("mixdown") == "1 0 0 0");
+
+    //  And one undo takes the whole preset back.
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    CHECK (at ("mixdownWidth") == "2");
+    CHECK (at ("mixdown") == "0.5 0.5 0 0 0 0 -0.5 0.5");
+
+    //  The width alone is not changed under a grid of an odd number of levels... which a mono one of four is not.
+    REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
+    rig.document.beginTransaction ("node.set", 4, "test", {});
+    CHECK (rig.document.setAttribute (base + "mixdown", "1 0 0").ok);
+    CHECK (rig.document.setAttribute (base + "mixdownWidth", "2").reason == reason::badValue);
+
+    //  A 5.1 has no aim to turn.
+    rig.setMedia (rig.mediaId, 6);
+    rig.document.beginTransaction ("media.mixdown", 5, "test", {});
+    REQUIRE (rig.document.presetMixdown (rig.mediaId, "5.1", 2).ok);
+    CHECK (rig.document.aimMixdown (rig.mediaId, 30.0).reason == reason::badValue);
 }
 
 TEST_CASE ("voices: built as wide as the widest file sent to the matrix, and no wider than it or than the show says")

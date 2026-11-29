@@ -37711,10 +37711,13 @@ Mine *(proposed)*, the author's to overrule:
   nothing exceeds unity, and left plus right is W. Turned by an angle a: `L = ½W + ½(Y cos a - X sin a)`. **To mono
   it is W alone** - every direction alike; dragging the handle makes it a cardioid that way,
   `½W + ½(X cos a + Y sin a)`. FuMa reads W from the first channel at √2, X the second, Y the third.
-- **BMP** **Surround layouts follow ITU-R BS.775**: left and right at unity, the centre and the surrounds 3 dB down,
-  the LFE left out; mono is the pair summed. Heights, which that text does not cover, 3 dB down onto their side.
-  Nothing is normalised: a file loud in every channel comes out above one channel's level, and the cue's level is
-  where that is managed. One preset per channel order, named by its channels.
+- **BMP** **Surround layouts follow ITU-R BS.775**, Table 2, read in BS.775-3 on 2026-11-29: to stereo, left and
+  right at unity and the centre and each surround at 0.7071 onto its side; to mono, the table's own line -
+  `0.7071 L + 0.7071 R + C + 0.5 Ls + 0.5 Rs`, the pair summed and 3 dB down. The LFE is in none of its lines and is
+  left out. What the table does not hold follows its rule and is mine: a second pair of surrounds and the heights at
+  0.7071 onto their side, a single rear channel at 0.7071 into both. Nothing is normalised: a file loud in every
+  channel comes out above one channel's level, and the cue's level is where that is managed. One preset per channel
+  order, named by its channels.
 - **BMQ** **A voice's width is never a setting the user meets.** The graph is built with voices as wide as the
   widest cue sent to the matrix, capped by the matrix's own width and by 64; `audio/channelsPerTrack` stays what the
   show declares, and the plugin places stay at it - a wider voice passes them dry, as §133 has a cue wider than its
@@ -37733,7 +37736,7 @@ Mine *(proposed)*, the author's to overrule:
 | `bus/trims` | number list | empty | a trim in dB per output of the matrix, in order; those not written are 0 dB |
 | `media/multichannel` | `off`, `mixdown`, `matrix` | `off` | which way the cue plays; `off` is the audio cue as it was |
 | `media/matrixStart` | integer | 1 | the matrix output the file's first channel lands on, counted from one as the outputs are named |
-| `media/layout` | enum | empty | what the file's channels are: `ambix`, `fuma`, `lcr`, `quad`, `lcrs`, `51`, `51film`, `71`, `712`, `512`, `514`, `714` |
+| `media/layout` | enum | `none` | what the file's channels are: `ambix`, `fuma`, `lcr`, `quad`, `lcrs`, `5.1`, `5.1film`, `7.1`, `5.1.2`, `5.1.4`, `7.1.2`, `7.1.4` |
 | `media/mixdownWidth` | 1 or 2 | 2 | mono or stereo |
 | `media/mixdown` | number list | empty | the grid: the file's channels by the width, row by row, as gains |
 | `audio/voiceChannels` | integer, read | - | how wide the voices were built |
@@ -37813,6 +37816,27 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   plays...`, M91, and the driver `blackbox.multichannel` (bundle `multichannel`): six channels, a constant each, from
   the matrix's third output on six consecutive outputs and nowhere else, on voices built six wide; moved to the fifth
   while sounding, four heard and nothing wrapped; replayed.
+
+- **MC.3** (2026-11-29). `audio::CueMixdown` - a grid of at most 64 channels by two, linear glides of 50 ms, a snap
+  at an arm, off untouched to the bit - in `MixdownPlugin`, first on every voice (`AudioHost::trackMixdown`,
+  `setTrackMixdown`, `snapTrackMixdown`); `ArmRequest::mixdown`, `Player::setMixdown`. **The pin, and what it
+  found**: a voice built for two is handed a six-channel file whole at its head - six channels wide - but only the
+  first two held sound. Tracktion's `WaveNodeRealTime` took the per-channel state of the node it replaced whatever
+  its size and cleared every channel past it, so a clip built on the two-channel placeholder and then pointed at a
+  wider file played two channels of it; mended in our patch 0002 (the state is taken only when it is large enough),
+  and upstreamable. With it, no voice is made wider for a mixdown. Tests: `mixdown: off, the voice is not touched by
+  a bit` and the five beside it (`CueMixdownTests.cpp`), `mixdown: a six-channel file on a voice built for two is
+  handed whole to the voice's head, and heard mixed down`.
+- **MC.4** (2026-11-29). `media/layout`, `media/mixdownWidth`, `media/mixdown`; `cue/Mixdown.h` - the layouts with
+  each channel's place, `preset`, `aimed`, `aimOf`, `rowLabel`; `ShowDocument::presetMixdown` and `aimMixdown`
+  behind `media.mixdown` and `media.aim`, the grid held to whole rows at the write door; `cue::mixdownOf`, and
+  `sourceChannelsOf` answering one or two for a cue mixed down, so the routing, the chain and the placement word are
+  untouched; the Runner arming a voice with its grid and following it while it sounds, in the EQ's pass. Tests:
+  `mixdown presets: 5.1 to stereo and to mono are ITU-R BS.775's own lines` and the five beside it
+  (`MixdownTests.cpp`), `multichannel cue: mixed down, it is a stereo cue to its outputs and its sends...`,
+  `media.mixdown and media.aim: a preset fills the grid in one step, and a field's is turned`; the driver now plays
+  the same six channels mixed down into the stereo mix at the table's levels, and a first-order field hard left -
+  left only, then right only with its aim turned to 180 while it sounds.
 
 Owed: the author's ear - a real 5.1 or a first-order file dropped on a show with matrix outputs, GO, and each
 channel where the patch says; the same file with no matrix in the show, and its mark. The words owed to him:

@@ -13,17 +13,26 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""A multichannel cue sent to the matrix, heard (namespace draft 156, MC.2).
+"""A multichannel cue, both ways it plays, heard (namespace draft 156, MC.2 and MC.4).
 
-WHAT THIS PROVES, end to end and through nothing but the product's own doors:
-a six-channel file, each channel a different constant, sent to the show's
-matrix from its third output, is heard on six consecutive outputs of the
+WHAT THIS PROVES, end to end and through nothing but the product's own doors.
+
+SENT TO THE MATRIX: a six-channel file, each channel a different constant,
+from the matrix's third output, is heard on six consecutive outputs of the
 matrix in the file's own order and nowhere else - not on the stereo mix before
 the matrix, not on the matrix's first two outputs; the voices were built six
 channels wide for it though the show declares two; moved to start at the fifth
 output while it sounds, its first four channels are heard on the last four
-outputs and its last two not at all, never wrapped round; and the session
-replays.
+outputs and its last two not at all, never wrapped round.
+
+MIXED DOWN: the same file with a 5.1 grid, sent into the stereo mix, is heard
+there at ITU-R BS.775's levels - left and right at unity, the centre and each
+surround at 0.7071 onto its side, the LFE not at all - while the first cue
+goes on playing to the matrix. And a first-order Ambisonic field holding a
+source hard left is heard on the left of the mix and not on the right; its
+aim turned to face backwards while it sounds, on the right and not the left.
+
+And the session replays.
 
 A CONSTANT A CHANNEL, so an output does not merely say that something arrived
 but which channel of the file it was.
@@ -48,6 +57,12 @@ FIXTURE = REPO_ROOT / "tests" / "fixtures" / "bundles" / "multichannel"
 RATE = 48000
 BLOCK = 64
 BED = "MC000002"
+FIELD = "MC000008"
+
+# The field's four channels in AmbiX's order, W Y Z X: a source hard left,
+# which is as much Y as W and nothing ahead or above.
+FIELD_FRAME = (0.4, 0.4, 0.0, 0.0)
+ROOT_HALF = 0.7071
 FILE_CHANNELS = 6
 MIX_WIDTH = 2          # the stereo mix before the matrix: hardware channels 0 and 1
 MATRIX_OUTPUTS = 8     # then the matrix: hardware channels 2 to 9
@@ -67,6 +82,26 @@ def write_bed(path: Path, seconds: float = 20.0) -> None:
         out.setsampwidth(2)
         out.setframerate(RATE)
         out.writeframes(frame * frames)
+
+
+def write_field(path: Path, seconds: float = 20.0) -> None:
+    frames = int(RATE * seconds)
+    frame = struct.pack("<hhhh", *[int(value * 32767) for value in FIELD_FRAME])
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(4)
+        out.setsampwidth(2)
+        out.setframerate(RATE)
+        out.writeframes(frame * frames)
+
+
+def values_of(server: Server, address: str):
+    status, body = common.http_get(server.http_port, f"{address}?VALUE")
+    if status != 200:
+        return None
+    try:
+        return common.json.loads(body)["VALUE"]
+    except Exception:
+        return None
 
 
 def level(samples: "list[float]", start_frame: int, seconds: float = 1.0) -> float:
@@ -127,8 +162,9 @@ def run(locale: "str | None") -> int:
         replayed = room / "replayed"
         (bundle / "media").mkdir(exist_ok=True)
         write_bed(bundle / "media" / "bed.wav")
+        write_field(bundle / "media" / "field.wav")
 
-        moved_at = 0
+        moved_at = mixed_at = field_at = turned_at = 0
 
         with Server(bundle, log=log, locale=locale, sample_rate=RATE, buffer_size=BLOCK, hosted=True,
                     render=render, engine_folder=room / "engine") as server:
@@ -150,6 +186,33 @@ def run(locale: "str | None") -> int:
                              "moved to start at the matrix's fifth output while it sounds")
                 report.check(wait_for_frames(render, moved_at + int(RATE * 3.0)),
                              "and the render runs three seconds past the move")
+
+                # The same file mixed down, into the stereo mix, the first cue still on the matrix.
+                mixed_at = first_sound.frames_on_disk(render)
+                hand.send("/godot/cmd/go")
+                report.check(wait_for_frames(render, mixed_at + int(RATE * 3.0)),
+                             "the second GO, the file mixed down, and three seconds of it")
+
+                # Everything stopped, and its second of fade played out, before the field.
+                hand.send("/godot/cmd/run/stopAll")
+                stopped_at = first_sound.frames_on_disk(render)
+                report.check(wait_for_frames(render, stopped_at + int(RATE * 2.5)), "both stopped, and faded out")
+
+                field_at = first_sound.frames_on_disk(render)
+                hand.send("/godot/cmd/go")
+                report.check(wait_for_frames(render, field_at + int(RATE * 3.0)),
+                             "the third GO, the Ambisonic field, and three seconds of it")
+
+                turned_at = first_sound.frames_on_disk(render)
+                hand.send("/godot/cmd/media/aim", [FIELD, 180.0])
+                # W Y Z X by left and right: Y into the left is what a half turn takes from 0.5 to -0.5.
+                report.check(common.wait_until(
+                                 lambda: (values_of(server, f"/godot/cue/{FIELD}/mixdown") or [0] * 3)[2] == -0.5,
+                                 timeout=20.0),
+                             "its aim turned to face backwards while it sounds",
+                             str(values_of(server, f"/godot/cue/{FIELD}/mixdown")))
+                report.check(wait_for_frames(render, turned_at + int(RATE * 3.0)),
+                             "and the render runs three seconds past the turn")
                 first_sound.wait_for_render_tail(render)
             finally:
                 hand.close()
@@ -197,6 +260,44 @@ def run(locale: "str | None") -> int:
                     heard = level(data[quiet], then)
                     report.check(heard <= 0.001,
                                  f"and hardware channel {quiet + 1} is quiet: nothing wrapped round", f"{heard:.4f}")
+
+                # MIXED DOWN, on the stereo mix: BS.775's line for each side.
+                left = amplitude(0) + ROOT_HALF * amplitude(2) + ROOT_HALF * amplitude(4)
+                right = amplitude(1) + ROOT_HALF * amplitude(2) + ROOT_HALF * amplitude(5)
+                mixed = mixed_at + int(RATE * 1.5)
+
+                if len(data[0]) > turned_at + int(RATE * 2.5):
+                    heard_left, heard_right = level(data[0], mixed), level(data[1], mixed)
+                    report.check(abs(heard_left - left) <= TOLERANCE,
+                                 "mixed down, the left of the mix is L + 0.7071 C + 0.7071 Ls, and no LFE",
+                                 f"{heard_left:.4f} for {left:.4f}")
+                    report.check(abs(heard_right - right) <= TOLERANCE,
+                                 "and the right R + 0.7071 C + 0.7071 Rs",
+                                 f"{heard_right:.4f} for {right:.4f}")
+                    heard = level(data[fifth], mixed)
+                    report.check(abs(heard - amplitude(0)) <= TOLERANCE,
+                                 "while the first cue goes on playing to the matrix", f"{heard:.4f}")
+
+                    # THE FIELD: a source hard left, on the left of the pair and not the right...
+                    ahead = field_at + int(RATE * 1.5)
+                    heard_left, heard_right = level(data[0], ahead), level(data[1], ahead)
+                    report.check(abs(heard_left - FIELD_FRAME[0]) <= TOLERANCE,
+                                 "the field's source, hard left, is full on the left of the mix",
+                                 f"{heard_left:.4f} for {FIELD_FRAME[0]:.4f}")
+                    report.check(heard_right <= 0.001, "and not on the right at all", f"{heard_right:.4f}")
+                    report.check(level(data[fifth], ahead) <= 0.001,
+                                 "and the matrix is quiet: the first cue was stopped",
+                                 f"{level(data[fifth], ahead):.4f}")
+
+                    # ...and with the pair faced backwards, the other way round.
+                    behind = turned_at + int(RATE * 1.5)
+                    heard_left, heard_right = level(data[0], behind), level(data[1], behind)
+                    report.check(heard_left <= 0.001, "turned to face backwards, it is off the left",
+                                 f"{heard_left:.4f}")
+                    report.check(abs(heard_right - FIELD_FRAME[0]) <= TOLERANCE,
+                                 "and full on the right", f"{heard_right:.4f} for {FIELD_FRAME[0]:.4f}")
+                else:
+                    report.check(False, "the render reaches the end of the last cue", f"{len(data[0])} frames")
             else:
                 report.check(False, "the render is long enough to read every window", f"{len(data[0])} frames")
 

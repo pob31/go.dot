@@ -5175,6 +5175,13 @@ namespace wfg::cue
             what changed later. */
         request.eq = eqOf (cue);
         run.eq = request.eq;
+
+        /*  AND ITS MIXDOWN (namespace draft 156, BMM), the same way: the
+            grid a file wider than two is summed by at the head of the voice,
+            off for every cue that is not mixed down - which is also what
+            takes the last cue's off the voice. */
+        request.mixdown = live ? audio::MixdownSettings {} : mixdownOf (cue);
+        run.mixdown = request.mixdown;
         request.dyn = dynOf (cue);
         run.dyn = request.dyn;
         request.dynKey = dynKeyOf (cue);
@@ -27299,6 +27306,14 @@ namespace wfg::cue
             {
                 run->eq = wanted;
                 audio->setEq (run->track, wanted);
+            }
+
+            /*  And its mixdown (namespace draft 156): a level of its grid
+                changed, a field's aim turned by hand - heard as it turns. */
+            if (const auto mixWanted = mixdownOf (cue); mixWanted != run->mixdown)
+            {
+                run->mixdown = mixWanted;
+                audio->setMixdown (run->track, mixWanted);
             }
 
             //  And its own dynamics and their key (namespace draft §141), the same way.

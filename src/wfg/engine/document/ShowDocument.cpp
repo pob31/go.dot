@@ -21,6 +21,7 @@
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/KeyChord.h>
+#include <wfg/engine/cue/Mixdown.h>
 #include <wfg/engine/cue/Override.h>
 #include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/TriggerIndex.h>
@@ -1780,6 +1781,17 @@ namespace wfg::doc
                 && ! coefficientsFit (countTokens (canonical), destinationWidth (*this, target.node)))
                 return EditResult::failed (reason::badValue);
 
+            /*  A MIXDOWN IS WHOLE ROWS (namespace draft 156): a level for
+                each side, for as many channels of the file as it has rows. */
+            if (target.attribute->element == "Media" && name == "mixdown")
+            {
+                const auto width = juce::String (getAttribute ("/godot/cue/" + target.node[idProperty].toString().toStdString()
+                                                                 + "/mixdownWidth").value_or ("2")).getIntValue();
+
+                if (! coefficientsFit (countTokens (canonical), width))
+                    return EditResult::failed (reason::badValue);
+            }
+
             /*  A TRIM PER OUTPUT OF THE MATRIX (namespace draft 156, BMH), and
                 of nothing else: a direct out and a mix have one trim, their
                 own row. No more of them than the matrix has outputs; fewer
@@ -1938,6 +1950,16 @@ namespace wfg::doc
         {
             std::vector<int> patch;
             if (! audio::readPatch (std::string (text), patch)) return EditResult::failed (reason::badValue);
+        }
+
+        /*  AND ITS WIDTH IS NOT CHANGED UNDER A GRID IT NO LONGER DIVIDES
+            (namespace draft 156): `media.mixdown` changes the two together. */
+        if (target.attribute->element == "Media" && target.attribute->name() == "mixdownWidth")
+        {
+            const auto rows = countTokens (target.node[juce::Identifier ("mixdown")].toString().toStdString());
+
+            if (! coefficientsFit (rows, juce::String (std::string (text)).getIntValue()))
+                return EditResult::failed (reason::badValue);
         }
 
         /*  THE MATRIX IS MADE AND NEVER BECOME (namespace draft 156, BMJ): a
@@ -2741,6 +2763,93 @@ namespace wfg::doc
             }
         return insertObject (cue, endOfSequence, "Route", id,
                              { { "bus", destination[idProperty].toString().toStdString() }, { "gains", gains } });
+    }
+
+    namespace
+    {
+        /*  A grid as the document holds it: numbers with a space between,
+            spelled the way every number here is, whatever the locale. */
+        std::string gridText (const std::vector<double>& grid)
+        {
+            std::string out;
+
+            for (const auto gain : grid)
+            {
+                if (! out.empty())
+                    out += ' ';
+
+                out += osc::formatDouble (gain);
+            }
+
+            return out;
+        }
+    }
+
+    EditResult ShowDocument::presetMixdown (const std::string& cueId, const std::string& layout, int width)
+    {
+        if (auto refusal = refuseIfLocked())
+            return *refusal;
+
+        const auto cue = findById (cueId);
+
+        if (! cue.isValid())
+            return EditResult::failed (reason::unknownId);
+
+        if (! cue.hasType ("Media"))
+            return EditResult::failed (reason::typeMismatch);
+
+        const auto base = "/godot/cue/" + cueId + "/";
+        const auto channels = juce::String (getAttribute (base + "channels").value_or ("0")).getIntValue();
+
+        /*  NO SUCH LAYOUT, A WIDTH THAT IS NOT ONE OR TWO, OR A FILE WITH
+            FEWER CHANNELS THAN THE LAYOUT HAS: nothing is written. A file
+            with more is taken - a master's objects after its bed, a field's
+            higher orders - and those rows are nought. */
+        const auto grid = cue::mixdown::preset (layout, width, channels);
+
+        if (grid.empty())
+            return EditResult::failed (reason::badValue);
+
+        /*  THE GRID EMPTIED FIRST, so the width may change under it; then
+            what the channels are, the grid, and that the cue is mixed down -
+            choosing how is choosing to. One transaction, the command's. */
+        for (const auto& [row, value] : std::vector<std::pair<std::string, std::string>> {
+                 { "mixdown", {} },
+                 { "mixdownWidth", std::to_string (width) },
+                 { "layout", layout },
+                 { "mixdown", gridText (grid) },
+                 { "multichannel", "mixdown" } })
+            if (const auto result = setAttribute (base + row, value); ! result.ok)
+                return result;
+
+        return EditResult::succeeded (cueId);
+    }
+
+    EditResult ShowDocument::aimMixdown (const std::string& cueId, double degrees)
+    {
+        if (auto refusal = refuseIfLocked())
+            return *refusal;
+
+        const auto cue = findById (cueId);
+
+        if (! cue.isValid())
+            return EditResult::failed (reason::unknownId);
+
+        if (! cue.hasType ("Media"))
+            return EditResult::failed (reason::typeMismatch);
+
+        const auto base = "/godot/cue/" + cueId + "/";
+        const auto channels = juce::String (getAttribute (base + "channels").value_or ("0")).getIntValue();
+        const auto width = juce::String (getAttribute (base + "mixdownWidth").value_or ("2")).getIntValue();
+
+        //  A field's alone: a 5.1 has no aim to turn.
+        const auto grid = cue::mixdown::aimed (getAttribute (base + "layout").value_or (std::string {}),
+                                               width, channels, degrees);
+
+        if (grid.empty() || ! std::isfinite (degrees))
+            return EditResult::failed (reason::badValue);
+
+        return setAttribute (base + "mixdown", gridText (grid));
     }
 
     EditResult ShowDocument::createSlot (const std::string& mountId,

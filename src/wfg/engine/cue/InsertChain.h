@@ -44,6 +44,7 @@
     runner sends a cue's inserts (slots are the graph's when there is one).
 */
 
+#include <wfg/engine/audio/MixdownSettings.h>
 #include <wfg/engine/plugin/PluginTable.h>
 
 #include <juce_data_structures/juce_data_structures.h>
@@ -132,6 +133,13 @@ namespace wfg::cue
         what the cue PRESENTS to its chain and its outputs, which a mixdown
         makes one or two; this is the file's, for what reads the file. */
     int fileChannelsOf (const juce::ValueTree& cue);
+
+    /*  A CUE'S MIXDOWN, AS THE VOICE TAKES IT (namespace draft 156, BMM):
+        `media/mixdown` in rows of `media/mixdownWidth`, for a cue that is
+        mixed down and has a grid - off for every other cue, and for a grid
+        that is not whole rows. A cue whose mixdown is on presents its width,
+        one channel or two, to its chain and its outputs (`sourceChannelsOf`). */
+    audio::MixdownSettings mixdownOf (const juce::ValueTree& cue);
 
     /*  HOW WIDE THE VOICES ARE BUILT (namespace draft 156, BMQ), of a show's
         root: `audio/channelsPerTrack`, or the widest file a cue sends to the

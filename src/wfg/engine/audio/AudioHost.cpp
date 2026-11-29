@@ -21,6 +21,7 @@
 #include <wfg/engine/audio/AuxPlugins.h>
 #include <wfg/engine/audio/CueOutputPlugin.h>
 #include <wfg/engine/audio/EqPlugin.h>
+#include <wfg/engine/audio/MixdownPlugin.h>
 #include <wfg/engine/audio/DynPlugin.h>
 #include <wfg/engine/audio/LiveInputPlugin.h>
 #include <wfg/engine/audio/Looper.h>
@@ -350,6 +351,7 @@ namespace wfg::audio
                 PluginManager::initialise has already run inside it. */
             engine->getPluginManager().createBuiltInType<CueOutputPlugin>();
             engine->getPluginManager().createBuiltInType<EqPlugin>();
+            engine->getPluginManager().createBuiltInType<MixdownPlugin>();
             engine->getPluginManager().createBuiltInType<DynPlugin>();
             engine->getPluginManager().createBuiltInType<ProxyPlugin>();
             engine->getPluginManager().createBuiltInType<LiveInputPlugin>();
@@ -492,6 +494,7 @@ namespace wfg::audio
             edit.reset();
             matrices.clear();
             eqs.clear();
+            mixdowns.clear();
             dynStages.clear();
             plugins.clear();
             liveInputs.clear();
@@ -667,6 +670,37 @@ namespace wfg::audio
                     }
                 }
 
+                /*  THE MIXDOWN, FIRST OF ALL (namespace draft 156, BMM): a
+                    file wider than two summed to one channel or two before
+                    anything else on the voice sees it, so the EQ, the
+                    dynamics, the plugin places and the output stage are
+                    handed a mono or a stereo cue. Off - and then it does not
+                    look at the buffer - until an arm gives it a grid. It is
+                    handed the file's every channel on a voice built for two,
+                    which is why it is a stage of its own and why it is here. */
+                {
+                    auto mixdownPlugin = track->pluginList.insertPlugin (
+                        MixdownPlugin::create (spec.channelsPerTrack), -1);
+
+                    auto* mixdownStage = dynamic_cast<MixdownPlugin*> (mixdownPlugin.get());
+
+                    if (mixdownStage == nullptr)
+                    {
+                        error = "the mixdown plugin would not insert";
+                        edit.reset();
+                        matrices.clear();
+                        trackLanes.clear();
+                        trackPlaces.clear();
+                        voiceInserts.clear();
+                        eqs.clear();
+                        mixdowns.clear();
+                        dynStages.clear();
+                        return false;
+                    }
+
+                    mixdowns.push_back (mixdownStage);
+                }
+
                 /*  A PAD ON THE LIVE TAKE, AT THE HEAD (namespace draft §105,
                     AZR): every voice can play a slice of a take instead of its
                     clips, ahead of everything a file goes through. Adds
@@ -687,6 +721,7 @@ namespace wfg::audio
                     trackPlaces.clear();
                     voiceInserts.clear();
                     eqs.clear();
+                    mixdowns.clear();
                     dynStages.clear();
                     return false;
                 }
@@ -710,6 +745,7 @@ namespace wfg::audio
                     trackPlaces.clear();
                     voiceInserts.clear();
                     eqs.clear();
+                    mixdowns.clear();
                     dynStages.clear();
                     return false;
                 }
@@ -732,6 +768,7 @@ namespace wfg::audio
                     trackPlaces.clear();
                     voiceInserts.clear();
                     eqs.clear();
+                    mixdowns.clear();
                     dynStages.clear();
                     return false;
                 }
@@ -764,6 +801,7 @@ namespace wfg::audio
                         edit.reset();
                         matrices.clear();
                         eqs.clear();
+                        mixdowns.clear();
                         dynStages.clear();
                         return false;
                     }
@@ -786,6 +824,7 @@ namespace wfg::audio
                     edit.reset();
                     matrices.clear();
                     eqs.clear();
+                    mixdowns.clear();
                     dynStages.clear();
                     return false;
                 }
@@ -804,6 +843,7 @@ namespace wfg::audio
                     trackPlaces.clear();
                     voiceInserts.clear();
                     eqs.clear();
+                    mixdowns.clear();
                     dynStages.clear();
                     return false;
                 }
@@ -851,6 +891,7 @@ namespace wfg::audio
                 trackPlaces.clear();
                 voiceInserts.clear();
                 eqs.clear();
+                mixdowns.clear();
                 dynStages.clear();
                 return false;
             }
@@ -1587,6 +1628,7 @@ namespace wfg::audio
                 trackPlaces.clear();
                 voiceInserts.clear();
                 eqs.clear();
+                mixdowns.clear();
                 dynStages.clear();
                 liveInputs.clear();
                 clearAuxes();
@@ -2125,6 +2167,7 @@ namespace wfg::audio
             edit.reset();
             matrices.clear();
             eqs.clear();
+            mixdowns.clear();
             dynStages.clear();
             plugins.clear();
             handles.clear();
@@ -3405,6 +3448,10 @@ namespace wfg::audio
         std::unique_ptr<te::Edit> edit;
         std::vector<CueMatrix*> matrices;
         std::vector<CueEq*> eqs;
+
+        /*  Each voice's mixdown stage, by track (namespace draft 156): the
+            voices only - a rack channel has none. */
+        std::vector<MixdownPlugin*> mixdowns;
         std::vector<DynPlugin*> dynStages;  // every track's own dynamics (§141), by its index
         std::vector<CueOutputPlugin*> plugins;
 
@@ -4127,6 +4174,36 @@ namespace wfg::audio
     {
         if (auto* eq = trackEq (trackIndex))
             eq->set (settings);
+    }
+
+    CueMixdown* AudioHost::trackMixdown (int trackIndex) noexcept
+    {
+        if (trackIndex < 0 || trackIndex >= static_cast<int> (impl->mixdowns.size())
+              || impl->mixdowns[static_cast<std::size_t> (trackIndex)] == nullptr)
+            return nullptr;
+
+        return &impl->mixdowns[static_cast<std::size_t> (trackIndex)]->mixdown();
+    }
+
+    int AudioHost::trackHeadChannelsSeen (int trackIndex) const noexcept
+    {
+        if (trackIndex < 0 || trackIndex >= static_cast<int> (impl->mixdowns.size())
+              || impl->mixdowns[static_cast<std::size_t> (trackIndex)] == nullptr)
+            return 0;
+
+        return impl->mixdowns[static_cast<std::size_t> (trackIndex)]->widestSeen();
+    }
+
+    void AudioHost::setTrackMixdown (int trackIndex, const MixdownSettings& settings) noexcept
+    {
+        if (auto* mixdown = trackMixdown (trackIndex))
+            mixdown->set (settings);
+    }
+
+    void AudioHost::snapTrackMixdown (int trackIndex, const MixdownSettings& settings) noexcept
+    {
+        if (auto* mixdown = trackMixdown (trackIndex))
+            mixdown->snap (settings);
     }
 
     CueDyn* AudioHost::trackDyn (int trackIndex) noexcept

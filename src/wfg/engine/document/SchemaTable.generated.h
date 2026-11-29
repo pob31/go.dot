@@ -51,6 +51,7 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_media_rateMode[] = { "varispeed", "timestretch" };
     inline constexpr std::string_view enum_media_delay[] = { "none", "sound" };
     inline constexpr std::string_view enum_media_multichannel[] = { "off", "mixdown", "matrix" };
+    inline constexpr std::string_view enum_media_layout[] = { "none", "ambix", "fuma", "lcr", "quad", "lcrs", "5.1", "5.1film", "7.1", "5.1.2", "5.1.4", "7.1.2", "7.1.4" };
     inline constexpr std::string_view enum_media_rangeJoin[] = { "gapless", "crossfade" };
     inline constexpr std::string_view enum_member_release[] = { "hold", "playOut" };
     inline constexpr std::string_view enum_member_secondPress[] = { "restart", "noop", "stop" };
@@ -1312,6 +1313,30 @@ namespace wfg::doc::generated
           "", 50.0, false, "park",
           "",
           "The output of the matrix the file's first channel lands on when media/multichannel is matrix (namespace draft 156, BMB), counted from one as the output list numbers them - Matrix 1, Matrix 2: the second channel lands on the next, and so on. A start channel is all the routing there is. Channels that would land past the matrix's last output are not heard, and the cue is marked; they are never wrapped round." },
+        { "media", "layout",
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "none",
+          false, 0.0, false, 0.0,
+          enum_media_layout, 13,
+          "", 50.0, false, "park",
+          "",
+          "What the channels of a multichannel cue's file are, as somebody said when they picked the preset its mixdown was filled from (namespace draft 156, BMN): an Ambisonic field in AmbiX or FuMa, LCR, a quad or L R C S, 5.1 in a WAV's order or the film's, 7.1, and those with heights - each named by its channels in the file's own order. Never guessed from a channel count: four channels are a quad and a first-order field alike. It says where each channel sits for the graph, and names the rows of the grid; what is heard is media/mixdown, which a hand may have changed since. None, the default, is nobody having said." },
+        { "media", "mixdownWidth",
+          ValueType::integer, 'i', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "2",
+          true, 1.0, true, 2.0,
+          nullptr, 0,
+          "", 50.0, false, "park",
+          "",
+          "What a multichannel cue is mixed down to: two channels, a stereo cue from there on, or one, a mono cue (namespace draft 156). It is the width of each row of media/mixdown, so it is not changed under a grid whose rows it would no longer divide; media.mixdown changes both together." },
+        { "media", "mixdown",
+          ValueType::number, 'd', true, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          false, "",
+          false, 0.0, false, 0.0,
+          nullptr, 0,
+          "", 50.0, false, "park",
+          "",
+          "The grid a multichannel cue is mixed down by (namespace draft 156, BMC): for each channel of the file in turn, its level into the left and into the right - or into the one, when media/mixdownWidth is 1 - as plain multipliers, row by row. Filled by a preset (media.mixdown) and then anybody's to change number by number; a level may be below nought, as half an Ambisonic pair's are. Channels of the file past the last row are not heard. Summed at the head of the voice, before its EQ, its dynamics and its plugins, so everything after is handed a mono or a stereo cue. Its length is a whole number of rows; empty, the default, is no mixdown said yet, and a file wider than two then plays nothing." },
         { "media", "levelLane",
           ValueType::number, 'd', true, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, "",

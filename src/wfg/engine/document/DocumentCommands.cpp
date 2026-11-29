@@ -434,6 +434,30 @@ namespace wfg::doc
                         } });
 
         //----------------------------------------------------------------------
+        /*  A MULTICHANNEL CUE'S MIXDOWN (namespace draft 156). The grid's
+            cells, the way the cue plays and its start on the matrix are
+            `node.set`; these two are what fills a grid whole. */
+        registry.add ({ "media.mixdown",
+                        "Fills a multichannel cue's mixdown from a preset: what its file's channels are -"
+                        " ambix, fuma, lcr, quad, lcrs, 5.1, 5.1film, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4 - and"
+                        " whether it is mixed down to 2 channels or 1. Sets the cue to be mixed down. One step.",
+                        { { "cue", 's', false }, { "layout", 's', false }, { "width", 'i', false } }, true,
+                        [&document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            return fromEdit (document.presetMixdown (args[0].getString(), args[1].getString(),
+                                                                     args[2].getInt32()), args);
+                        } });
+
+        registry.add ({ "media.aim",
+                        "Turns the mixdown of a cue whose file is an Ambisonic field: where its stereo pair faces,"
+                        " or its mono microphone points, in degrees anticlockwise from straight ahead.",
+                        { { "cue", 's', false }, { "degrees", 'd', false } }, true,
+                        [&document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            return fromEdit (document.aimMixdown (args[0].getString(), args[1].getFloat64()), args);
+                        } });
+
+        //----------------------------------------------------------------------
         registry.add ({ "range.create",
                         "Adds a range to a media cue: a named region of its file, and one"
                         " entry in the playlist the cue plays instead of the whole thing. `toEnd`"
