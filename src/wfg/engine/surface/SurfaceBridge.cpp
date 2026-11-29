@@ -965,8 +965,8 @@ namespace wfg::surface
         std::string pageAim (Page page) const
         {
             if (page == Page::eq || page == Page::dyn)
-                if (const auto& flipped = textAt (published.get(), "/godot/surface/lane"); ! flipped.empty())
-                    return std::string (flipped);
+                if (const auto flipped = std::string (textAt (published.get(), "/godot/surface/lane")); ! flipped.empty())
+                    return flipped;
 
             return aimNow();
         }

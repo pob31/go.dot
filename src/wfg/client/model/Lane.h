@@ -98,7 +98,9 @@ namespace wfg::client::model
             return { Kind::param, low, high, frequency, rest };
         }
 
-        bool operator== (const LaneAxis&) const = default;
+        /*  The same KIND of axis: a level, a lean, or a parameter - which is all a
+            caller asks; its numbers are its own (and doubles are not compared). */
+        bool operator== (const LaneAxis& other) const noexcept { return kind == other.kind; }
 
         static const LaneAxis level;
         static const LaneAxis lean;

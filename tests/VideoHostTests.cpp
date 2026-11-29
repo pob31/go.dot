@@ -3065,7 +3065,7 @@ TEST_CASE ("video mapping: Identify is a frame in the output's colour and its nu
 
     //  Every bar inside the picture, and the digits on their plate.
     for (const auto number : { 1, 8, 12, 99, 128 })
-        for (const auto [width, height] : { std::pair { 1920, 1080 }, std::pair { 1080, 1920 }, std::pair { 64, 36 } })
+        for (const auto& [width, height] : { std::pair { 1920, 1080 }, std::pair { 1080, 1920 }, std::pair { 64, 36 } })
         {
             CAPTURE (number);
             CAPTURE (width);
