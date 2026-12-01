@@ -38268,7 +38268,7 @@ Mine, proposed:
   request): `MCPResourceRegistry` and `MCPPromptRegistry` take an application's own catalog, a page held in memory
   (`ResourceEntry::text`); `MCPDispatcher::setHandlerThread (callerThread)` runs a tool on the HTTP worker that
   received it, never the message thread. WFS-DIY's behaviour is the default and unchanged; spatcore's tests pass.
-  Go.dot's submodule is pinned to the branch's commit until it is merged.
+  Merged by the author 2026-12-01 (bf0368a); Go.dot's submodule is on spatcore's main.
 - **MCP.5** `mcp/AgentServer`: spatcore's transport (127.0.0.1, what only a web page sends refused) and dispatcher
   (handlers on the caller's thread), four tools - `godot_read` (the tree under an address to a depth, 400 nodes at
   most, said when cut), `godot_find` (address, value or description holding a word), `godot_commands` (parameters,
@@ -38310,7 +38310,6 @@ Mine, proposed:
 - **For the author**: `document.save` is the operator's (an agent's edits stay unsaved until a person saves) -
   proposed; a backup that has taken over leading answers an agent - proposed; the steps are listed by command name,
   not described in words.
-- **spatcore #40** merged, then Go.dot's submodule moved to spatcore's main.
 - **MCP.9**: the protocol revisions 2025-11-25 and 2026-07-28 (stateless; final since that date) in spatcore, for
   both applications. Today's server answers 2025-06-18, 2025-03-26 and 2024-11-05, which current clients still
   speak.
