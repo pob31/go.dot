@@ -38103,9 +38103,10 @@ graph: a click adds a point, a drag moves it, a double-click takes it off, writt
 (QLab's Linear)) - each greyed where it means nothing, never hidden (`model::Control::shape`,
 `ui/FadeShapeDrawing`). A picture, `fade-shape-inspector.png`, with `WFG_SNAPSHOT_DIR`.
 
-Owed: the author's hand on the drawing, and every word above - "shape", "intensity", "drawn", "falling", "as it
-rises", "falling intensity", "falling drawn", "law", "Decibels", "Slider (QLab's)", "Gain (QLab's Linear)", the
-drawing's tooltip; the report's sentences ("QLab's fade shape N is none QLab 5 draws: taken as linear", "QLab's
+The words - "shape", "intensity", "drawn", "falling", "as it rises", "falling intensity", "falling drawn", "law",
+"Decibels", "Slider (QLab's)", "Gain (QLab's Linear)", the drawing's tooltip, and the tablet's in English and French
+(0.1.17) - were the implementer's; the author accepted them as offered, 2026-12-01 ("Words are okay"). Owed: his hand
+on the drawing, on the desktop and the tablet; and these words of the import report's, not yet put to him: the report's sentences ("QLab's fade shape N is none QLab 5 draws: taken as linear", "QLab's
 fade shape taken as Go.dot's S-curve: a MIDI fade is straight or an S-curve", "QLab's fade shape, sampled at
 seventeen points").
 
