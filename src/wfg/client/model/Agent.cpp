@@ -122,18 +122,31 @@ namespace wfg::client::model
 
 namespace wfg::client::gesture
 {
+    namespace
+    {
+        //  Each field named, the answer left null: an operator's command waits for nothing.
+        Event fromWindow (const char* command, osc::Value argument)
+        {
+            Event event;
+            event.origin = origin::window;
+            event.command = command;
+            event.args = { std::move (argument) };
+            return event;
+        }
+    }
+
     Event allowAgent (bool on)
     {
-        return { origin::window, "agent.allow", { osc::Value::boolean (on) } };
+        return fromWindow ("agent.allow", osc::Value::boolean (on));
     }
 
     Event allowAgentRun (bool on)
     {
-        return { origin::window, "agent.allowRun", { osc::Value::boolean (on) } };
+        return fromWindow ("agent.allowRun", osc::Value::boolean (on));
     }
 
     Event undoAgentStep (std::uint64_t number)
     {
-        return { origin::window, "agent.undo", { osc::Value::int32 (static_cast<std::int32_t> (number)) } };
+        return fromWindow ("agent.undo", osc::Value::int32 (static_cast<std::int32_t> (number)));
     }
 }
