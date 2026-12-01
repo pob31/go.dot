@@ -1580,6 +1580,70 @@ namespace wfg::client::ui
 
                 addAndMakeVisible (summary);
                 summary.setJustificationType (juce::Justification::centredLeft);
+
+                /*  WINDOWS' MIDI SERVICE STUCK (engine/midi/MidiService.h; the
+                    author, 2026-12-01: "add a button in the MIDI panel for the
+                    restart if it's detected as stuck. This way the user can
+                    chose when to do it"). Here and nowhere else, and only while
+                    it is so: this is where somebody comes when a device does
+                    not show. */
+                addChildComponent (serviceNote);
+                serviceNote.setJustificationType (juce::Justification::centredLeft);
+                serviceNote.setMinimumHorizontalScale (1.0f);
+                serviceNote.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
+
+                addChildComponent (restartService);
+                restartService.setTooltip ("Restarts Windows' MIDI service, which Windows asks your permission for,"
+                                           " then looks for the MIDI devices again. Every MIDI device on this"
+                                           " computer is cut for a moment.");
+                restartService.onClick = [this]
+                {
+                    if (send)
+                        send (gesture::midiRestartService());
+                };
+            }
+
+            /*  What Windows' MIDI service is doing, every pass: the note and its
+                button shown only while a device some port wants is plugged in
+                with no port, or a restart is on its way. */
+            void showService (model::MidiService now)
+            {
+                if (now == service)
+                    return;
+
+                service = std::move (now);
+
+                juce::String devices;
+
+                for (std::size_t at = 0; at < service.stuck.size(); ++at)
+                    devices << (at == 0 ? "" : at + 1 == service.stuck.size() ? " and " : ", ")
+                            << "the " << juce::String::fromUTF8 (service.stuck[at].c_str());
+
+                const auto restarting = service.restart == "restarting";
+                const auto stuck = ! service.stuck.empty();
+                const auto plural = service.stuck.size() > 1;
+
+                juce::String words;
+
+                if (restarting)
+                    words = "Restarting Windows' MIDI service: answer Yes at Windows' prompt. The MIDI devices"
+                            " are looked for again as soon as it is done.";
+                else if (stuck && service.restart == "done")
+                    words = "Windows' MIDI service was restarted, and " + devices + (plural ? " still have" : " still has")
+                            + " no port. Restart the computer (Start > Restart, not Shut down).";
+                else if (stuck)
+                    words = (service.restart == "refused"
+                               ? juce::String ("The last restart did not happen - refused at Windows' prompt, or it failed. ")
+                               : juce::String())
+                            + "Windows' MIDI service is stuck: " + devices + (plural ? " are" : " is")
+                            + " plugged in and working, but Windows gives " + (plural ? "them" : "it")
+                            + " no port. Restarting the service cuts every MIDI device on this computer for a moment:"
+                              " do it when nothing is playing.";
+
+                serviceNote.setText (words, juce::dontSendNotification);
+                serviceNote.setVisible (words.isNotEmpty());
+                restartService.setVisible (stuck && ! restarting);
+                resized();
             }
 
             void show (std::vector<model::PortRow> ports, std::vector<std::string> inputsNow,
@@ -1659,6 +1723,18 @@ namespace wfg::client::ui
 
                 auto bar = area.removeFromTop (30);
                 addPort.setBounds (bar.removeFromLeft (128).reduced (3, 0));
+
+                //  The stuck service's note, under the bar, its button at the right.
+                if (serviceNote.isVisible())
+                {
+                    area.removeFromTop (6);
+                    auto note = area.removeFromTop (44);
+
+                    if (restartService.isVisible())
+                        restartService.setBounds (note.removeFromRight (230).withSizeKeepingCentre (230, 30));
+
+                    serviceNote.setBounds (note.reduced (3, 0));
+                }
 
                 summary.setBounds (area.removeFromBottom (32));
 
@@ -2014,6 +2090,11 @@ namespace wfg::client::ui
             juce::TextButton addPort { "ADD" };
             juce::Label summary;
             juce::Rectangle<int> heading;
+
+            //  Windows' MIDI service, when it is stuck (showService).
+            juce::Label serviceNote;
+            juce::TextButton restartService { "Restart Windows' MIDI service" };
+            model::MidiService service;
 
             juce::Label cellEditor;
             CellChooser chooser;
@@ -10693,6 +10774,8 @@ namespace wfg::client::ui
                         model::readMidiOutputs (snapshot),
                         ! model::isYes (model::flag (snapshot, "/godot/document/locked")),
                         model::readMidiScans (snapshot));
+
+            midi->showService (model::readMidiService (snapshot));
 
             serialPage->show (model::readSerialPorts (snapshot), model::readSystemSerialPorts (snapshot),
                               ! model::isYes (model::flag (snapshot, "/godot/document/locked")),

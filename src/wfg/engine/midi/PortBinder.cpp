@@ -18,6 +18,7 @@
 
 #include <wfg/engine/midi/MidiInputs.h>
 #include <wfg/engine/midi/MidiSender.h>
+#include <wfg/engine/midi/MidiService.h>
 
 #include <algorithm>
 #include <utility>
@@ -275,7 +276,7 @@ namespace wfg::midi
 
     void PortBinder::rescan()
     {
-        DeviceLists found { MidiInputs::availableDevices(), MidiSender::availableDevices() };
+        DeviceLists found { MidiInputs::availableDevices(), MidiSender::availableDevices(), pluggedSoundDevices() };
         std::vector<PortBound> results;
 
         for (const auto& id : portsToRetry (applied, lastBound, found.inputs, found.outputs))

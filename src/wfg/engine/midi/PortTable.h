@@ -116,6 +116,26 @@ namespace wfg::midi
         void countScan() noexcept { ++scans_; }
         int scans() const noexcept { return scans_; }
 
+        /*  THE DEVICES WINDOWS SAYS ARE PLUGGED IN AND WORKING, read with the
+            lists (midi/MidiService.h): what tells Windows' MIDI service stuck
+            from a cable pulled. True when they changed, which the show's half
+            of the tree reads - a port's sentence says which it is. */
+        bool setPlugged (std::vector<std::string> names)
+        {
+            if (names == plugged_)
+                return false;
+
+            plugged_ = std::move (names);
+            return true;
+        }
+
+        const std::vector<std::string>& plugged() const noexcept { return plugged_; }
+
+        /*  Where the last `midi.restartService` stands: "", restarting, done,
+            refused. */
+        void setRestart (std::string word) { restart_ = std::move (word); }
+        const std::string& restart() const noexcept { return restart_; }
+
         /*  The names, one per line. NEWLINE and not space, because a device
             name contains spaces and nothing else would split it back - the
             same argument `document/warnings` makes. */
@@ -194,5 +214,7 @@ namespace wfg::midi
         std::map<std::string, Binding> bindings;
         std::vector<Device> inputs_, outputs_;
         int scans_ = 0;
+        std::vector<std::string> plugged_;
+        std::string restart_;
     };
 }

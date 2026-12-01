@@ -126,6 +126,10 @@ namespace wfg::midi
         struct DeviceLists
         {
             std::vector<Device> inputs, outputs;
+
+            /*  And what Windows says is plugged in and working (midi/
+                MidiService.h): read in the same look, on the same thread. */
+            std::vector<std::string> plugged;
         };
 
         /*  TICK THREAD: the lists the last `rescan` found, once; nothing, with

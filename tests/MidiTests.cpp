@@ -42,6 +42,7 @@
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/log/EventLog.h>
 #include <wfg/engine/midi/MidiInputs.h>
+#include <wfg/engine/midi/MidiService.h>
 #include <wfg/engine/midi/PortTable.h>
 
 #include <algorithm>
@@ -4647,4 +4648,31 @@ TEST_CASE ("midi cue: Esc ends a fade where it is; no time sends the end at once
         REQUIRE (rig.sink.sent.size() == 1u);
         CHECK (rig.sink.sent.front().bytes == midi::Bytes { 0x90, 14, 60 });
     }
+}
+
+TEST_CASE ("midi: Windows' MIDI service stuck is told from a cable pulled (2026-12-01)")
+{
+    /*  A port wants "MIDIIN2 (D 700)" and has nothing; Windows says a "D 700"
+        is plugged in and working: that is the service, not the cable. An
+        interface that is no part of any wanted name says nothing, and nothing
+        plugged in says nothing. */
+    const std::vector<std::string> wanted { "D 700", "MIDIIN2 (D 700)", "" };
+
+    CHECK (midi::stuckAmong (wanted, { "RME Digiface Dante USB 3.0", "D 700" })
+             == std::vector<std::string> { "D 700" });
+
+    //  Case ignored, and each device once however many ports want it.
+    CHECK (midi::stuckAmong ({ "x-touch", "MIDIIN2 (X-Touch)" }, { "X-TOUCH" })
+             == std::vector<std::string> { "X-TOUCH" });
+
+    CHECK (midi::stuckAmong (wanted, { "RME Digiface Dante USB 3.0" }).empty());
+    CHECK (midi::stuckAmong (wanted, {}).empty());
+    CHECK (midi::stuckAmong ({}, { "D 700" }).empty());
+
+    //  A name too short to mean anything matches nothing.
+    CHECK (midi::stuckAmong (wanted, { "D", " " }).empty());
+
+    const auto said = midi::stuckSentence ("D 700");
+    CHECK (said.find ("the D 700 is plugged in") != std::string::npos);
+    CHECK (said.find ("Windows' MIDI service") != std::string::npos);
 }

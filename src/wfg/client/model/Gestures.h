@@ -86,6 +86,10 @@ namespace wfg::client::gesture
     Event midiRescan();
     Event serialRescan();
 
+    /*  Windows' MIDI service restarted, from the MIDI tab's button, which is
+        there only while the service is stuck (engine/midi/MidiService.h). */
+    Event midiRestartService();
+
     /*  Where GO would act next, and where it would act before: the cue
         list's arrows. Not a selection - this list has none yet - but the
         pointer itself, which is what the page's arrows move too. */

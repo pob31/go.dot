@@ -3789,3 +3789,94 @@ TEST_CASE ("show settings UI: the AI Agent page switches the server and the run 
         MESSAGE ("wrote " << file.getFullPathName().toStdString());
     }
 }
+
+TEST_CASE ("show settings UI: the MIDI tab offers to restart Windows' MIDI service only while it is stuck")
+{
+    /*  The author, 2026-12-01: "add a button in the MIDI panel for the restart
+        if it's detected as stuck. This way the user can chose when to do it."
+        A port wants the D 700 and has no port for it, while Windows says a
+        "D 700" is plugged in and working (engine/midi/MidiService.h): the
+        port's own sentence says so, and the tab offers the restart. */
+    Rig rig;
+    midi::PortTable ports;
+    rig.parameters.setMidiPorts (&ports);
+
+    const auto made = rig.document.createPort ("Desk");
+    REQUIRE (made.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/port/" + made.id + "/inputDevice", "MIDIIN2 (D 700)").ok);
+
+    const auto textOf = [] (const tree::TreeSnapshot& snapshot, const std::string& address)
+    {
+        const auto* node = snapshot.find (address);
+        return node != nullptr && node->soleValue() != nullptr ? node->soleValue()->getString() : std::string {};
+    };
+
+    std::function<juce::Label* (juce::Component&, const juce::String&)> labelHolding;
+    labelHolding = [&labelHolding] (juce::Component& root, const juce::String& words) -> juce::Label*
+    {
+        if (auto* label = dynamic_cast<juce::Label*> (&root))
+            if (label->isVisible() && label->getText().contains (words))
+                return label;
+
+        for (auto* child : root.getChildren())
+            if (auto* found = labelHolding (*child, words))
+                return found;
+
+        return nullptr;
+    };
+
+    //  Nothing plugged in: a cable pulled, said as it always was, and no button.
+    auto snapshot = rig.publish();
+    CHECK (textOf (*snapshot, "/godot/port/stuck").empty());
+    CHECK (textOf (*snapshot, "/godot/port/" + made.id + "/problem").find ("Windows' MIDI service") == std::string::npos);
+
+    client::ui::ShowSettingsWindow panel (rig.theme, *snapshot,
+        [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+    panel.setSize (1400, 740);
+
+    auto* tabs = component<juce::TabbedComponent> (panel);
+    REQUIRE (tabs != nullptr);
+    tabs->setCurrentTabIndex (tabs->getTabNames().indexOf ("MIDI"));
+    auto* page = tabs->getCurrentContentComponent();
+    REQUIRE (page != nullptr);
+
+    auto* restart = button (*page, "Restart Windows' MIDI service");
+    REQUIRE (restart != nullptr);
+    CHECK_FALSE (restart->isVisible());
+
+    //  Windows says the D 700 is plugged in and working: the service is stuck.
+    ports.setPlugged ({ "RME Digiface Dante USB 3.0", "D 700" });
+    snapshot = rig.publish();
+    CHECK (textOf (*snapshot, "/godot/port/plugged") == "RME Digiface Dante USB 3.0\nD 700");
+    CHECK (textOf (*snapshot, "/godot/port/stuck") == "D 700");
+    CHECK (textOf (*snapshot, "/godot/port/" + made.id + "/problem").find ("the D 700 is plugged in") != std::string::npos);
+
+    panel.refresh (*snapshot);
+    CHECK (restart->isVisible());
+    CHECK (labelHolding (*page, "Windows' MIDI service is stuck: the D 700 is plugged in") != nullptr);
+
+    //  The user chooses when: the button is the ask.
+    rig.sent.clear();
+    restart->onClick();
+    REQUIRE (rig.sent.size() == 1u);
+    CHECK (rig.sent.back().command == "midi.restartService");
+
+    //  While Windows asks, no second press; the words say what to do.
+    ports.setRestart ("restarting");
+    panel.refresh (*rig.publish());
+    CHECK_FALSE (restart->isVisible());
+    CHECK (labelHolding (*page, "answer Yes at Windows' prompt") != nullptr);
+
+    //  Refused: offered again, saying so.
+    ports.setRestart ("refused");
+    panel.refresh (*rig.publish());
+    CHECK (restart->isVisible());
+    CHECK (labelHolding (*page, "The last restart did not happen") != nullptr);
+
+    //  Done, and the port bound: nothing left to say.
+    ports.setRestart ("done");
+    ports.setPlugged ({});
+    panel.refresh (*rig.publish());
+    CHECK_FALSE (restart->isVisible());
+    CHECK (labelHolding (*page, "Windows' MIDI service") == nullptr);
+}

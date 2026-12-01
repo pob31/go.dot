@@ -67,6 +67,7 @@ namespace wfg::tree
 #include <wfg/engine/cue/PlayedMedia.h>
 #include <wfg/engine/cue/Preparedness.h>
 
+#include <wfg/engine/midi/MidiService.h>
 #include <wfg/engine/midi/PortTable.h>
 #include <wfg/engine/cue/LiveEdits.h>
 #include <wfg/engine/surface/SurfaceTable.h>
@@ -2770,6 +2771,40 @@ namespace wfg::tree
                         nodes.push_back (makeLeaf (std::string (godot) + "/port/order", *row,
                                                    orderOf (container, "Port")));
 
+                /*  WINDOWS' MIDI SERVICE STUCK (midi/MidiService.h, 2026-12-01):
+                    a port with no device whose device Windows says is plugged
+                    in and working. Its sentence says so in place of "no MIDI
+                    device", and `ports/stuck` names the devices, which is what
+                    Show settings > MIDI offers its restart by. */
+                const auto stuckFor = [this] (const juce::ValueTree& port)
+                {
+                    if (ports == nullptr || ports->plugged().empty()
+                          || ports->isBound (port[idProperty].toString().toStdString()))
+                        return std::vector<std::string> {};
+
+                    return midi::stuckAmong ({ port["inputDevice"].toString().toStdString(),
+                                              port["outputDevice"].toString().toStdString() },
+                                            ports->plugged());
+                };
+
+                {
+                    std::vector<std::string> stuck;
+
+                    for (const auto& port : container)
+                        for (const auto& device : stuckFor (port))
+                            if (std::find (stuck.begin(), stuck.end(), device) == stuck.end())
+                                stuck.push_back (device);
+
+                    std::string text;
+
+                    for (const auto& device : stuck)
+                        text += (text.empty() ? "" : "\n") + device;
+
+                    for (const auto* row : doc::Schema::rowsForOwner ("ports"))
+                        if (row->name == "stuck")
+                            nodes.push_back (makeLeaf (std::string (godot) + "/port/stuck", *row, text));
+                }
+
                 for (const auto& port : container)
                 {
                     const auto id = port[idProperty].toString().toStdString();
@@ -2789,7 +2824,11 @@ namespace wfg::tree
                         if (name == "bound")
                             text = ports != nullptr && ports->isBound (id) ? "true" : "false";
                         else if (name == "problem")
-                            text = ports != nullptr ? ports->problemOf (id) : std::string {};
+                        {
+                            const auto stuck = stuckFor (port);
+                            text = ! stuck.empty() ? midi::stuckSentence (stuck.front())
+                                 : ports != nullptr ? ports->problemOf (id) : std::string {};
+                        }
                         else
                             text = storedText (attribute, port);
 
@@ -4675,7 +4714,7 @@ namespace wfg::tree
             std::string text;
 
             //  The document's half, with the ports themselves (above).
-            if (name == "order")
+            if (name == "order" || name == "stuck")
                 continue;
 
             if (name == "inputs" && ports != nullptr)
@@ -4684,6 +4723,13 @@ namespace wfg::tree
                 text = midi::PortTable::namesOf (ports->outputs());
             else if (name == "scans" && ports != nullptr)
                 text = std::to_string (ports->scans());
+            else if (name == "plugged" && ports != nullptr)
+            {
+                for (const auto& device : ports->plugged())
+                    text += (text.empty() ? "" : "\n") + device;
+            }
+            else if (name == "restart" && ports != nullptr)
+                text = ports->restart();
             else
                 text = std::string (row->defaultText);
 

@@ -171,6 +171,11 @@ namespace wfg::client::model
         return std::atoi (text (snapshot, "/godot/port/scans").c_str());
     }
 
+    MidiService readMidiService (const tree::TreeSnapshot& snapshot)
+    {
+        return { lines (text (snapshot, "/godot/port/stuck")), text (snapshot, "/godot/port/restart") };
+    }
+
     std::vector<std::pair<std::string, std::string>> portChoices (const std::vector<PortRow>& rows)
     {
         std::vector<std::pair<std::string, std::string>> choices;

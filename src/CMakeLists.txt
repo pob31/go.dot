@@ -201,6 +201,8 @@ add_library(wfg_engine STATIC
     wfg/engine/mcp/AgentServer.h
     wfg/engine/midi/MidiInputs.h
     wfg/engine/midi/MidiInputs.cpp
+    wfg/engine/midi/MidiService.cpp
+    wfg/engine/midi/MidiService.h
     wfg/engine/midi/MidiSink.h
     wfg/engine/midi/MidiMessages.h
     wfg/engine/midi/MidiMessages.cpp
@@ -804,7 +806,7 @@ target_link_libraries(wfg_engine
 # Windows' half of app/MachinePower.h (namespace draft §108): the active power
 # plan and the processors' limits are powrprof's.
 if(WIN32)
-    target_link_libraries(wfg_engine PRIVATE powrprof)
+    target_link_libraries(wfg_engine PRIVATE powrprof setupapi cfgmgr32)
 endif()
 
 # Linux's half of app/MachinePower.h and app/RealtimeRights.h (namespace draft

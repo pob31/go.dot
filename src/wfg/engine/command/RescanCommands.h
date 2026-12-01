@@ -29,6 +29,11 @@
       done on the message thread on this explicit ask, never on an idle tick.
     - `serial.rescan`: the serial ports listed at once rather than at the next
       five-second look.
+    - `midi.restartService`: Windows' MIDI service restarted, with the right
+      Windows asks the person for, and the MIDI devices looked for again - for
+      a service stuck after missing a device (midi/MidiService.h, the author,
+      2026-12-01). Offered by Show settings > MIDI only when it is stuck, and
+      done only when asked: a restart cuts every MIDI device for a moment.
 
     Both are this machine's alone (namespace draft §58, RD.3): never sent to a
     backup, no step of undo, nothing in the show. Taken and ignored by every
@@ -41,5 +46,6 @@ namespace wfg { class CommandRegistry; }
 
 namespace wfg
 {
-    void registerRescanCommands (CommandRegistry& registry, std::function<void()> midi, std::function<void()> serial);
+    void registerRescanCommands (CommandRegistry& registry, std::function<void()> midi, std::function<void()> serial,
+                                 std::function<void()> midiRestart = {});
 }

@@ -38370,3 +38370,39 @@ The author tried the agent on his own show the same evening (2026-12-01), from C
   descriptions, the paragraph at `initialize`, the page's two sentences, the guides' paragraph. Tests: AgentHubTests
   (routing, naming, the tool list, no show, a show that does not answer, the offer beside the claim),
   AgentServerTests (through a real hub over HTTP to a real server), blackbox.mcp (the direct way, unchanged).
+
+## 160. Windows' MIDI service stuck: told apart from a pulled cable, restarted when asked
+
+### 160.1 What it is, before its names
+
+On Windows 11 with Windows MIDI Services, every program's MIDI goes through one service, `midisrv`. When it misses a
+device arriving - a race Microsoft confirmed and is rolling a fix out for, met most often as the computer wakes - it
+gives devices no port until it is restarted. The device is plugged in and working by Windows' own word, and no program
+can reach it: three times in a month on the author's machine (an X-Touch on 2026-11-02, the D700 on 11-23 and 12-01),
+each looking like Go.dot's fault, each put right by restarting the service.
+
+### 160.2 Decisions
+
+- **BOL** (the author, 2026-12-01: "add a button in the MIDI panel to for the restart if it's detected as stuck. This
+  way the user can chose when to do it. They probably will come to the MIDI settings tab to check") The restart is a
+  button on Show settings > MIDI, shown only while the service is stuck, and done only when pressed - never by
+  itself: a restart cuts every MIDI device on the computer for a moment, a surface or a timecode gone mid-cue in a
+  performance. Offered as an automatic restart when nothing plays, and a one-time permission so Windows stops asking;
+  neither taken.
+- **BOM** (mine) Stuck is said from the show's own words: a port with no device, whose wanted name holds the name of a
+  USB device of the sound class that Windows says is plugged in and working (`midi::stuckAmong`). Asked only where the
+  service is installed. An interface with no MIDI never says so, being no part of a wanted name; the cost is the other
+  way: a device whose ports are named apart from it (the RME's "Dante Midi Port 1") is not recognised alone - the
+  service loses every device at once, so another one shows it.
+- **BON** (mine) `midi.restartService`, machine-local, restarts the service through Windows' own prompt for the right
+  to (`runas`), on a thread of its own since the prompt waits for the person, then looks for the devices again
+  (`midi.rescan`'s look). `ports/plugged` (what Windows says is plugged in), `ports/stuck` (the devices some port wants
+  and cannot have) and `ports/restart` (restarting, done, refused) are published; a stuck port's own sentence says the
+  device is plugged in and Windows gives it no port, so the warning, the port's row and an agent's `godot_check` all say
+  it. After a restart that did not help, the tab says to restart the computer (Start > Restart; Shut down keeps the
+  stuck service while Fast Startup is on).
+
+Words mine, owed: the tab's three sentences, the button, the port's sentence, the guides' row. Tests: MidiTests (the
+rule), ShowSettingsUiTests (nothing plugged: no button; plugged and unbound: the sentence, `ports/stuck`, the button and
+its command; restarting, refused, done). The real query read the D 700, the RME and a dock's audio on the author's
+machine; a stuck service was not to hand to try it on.

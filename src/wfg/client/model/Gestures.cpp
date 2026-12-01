@@ -46,6 +46,7 @@ namespace wfg::client::gesture
     Event play()    { return plain ("run.playAll"); }
     Event flagLastGo() { return plain ("go.flag"); }
     Event midiRescan() { return plain ("midi.rescan"); }
+    Event midiRestartService() { return plain ("midi.restartService"); }
     Event serialRescan() { return plain ("serial.rescan"); }
 
     Event standbyNext()     { return plain ("standby.next"); }

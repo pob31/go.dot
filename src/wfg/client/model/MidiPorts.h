@@ -108,6 +108,21 @@ namespace wfg::client::model
         moves past what it saw when it asked. Nought before the engine says. */
     int readMidiScans (const tree::TreeSnapshot&);
 
+    /*  WINDOWS' MIDI SERVICE STUCK (engine/midi/MidiService.h, the author,
+        2026-12-01): the devices a port wants that are plugged in and working
+        but have no port (`/godot/port/stuck`), and where the last restart
+        stands (`/godot/port/restart`: "", restarting, done, refused). The MIDI
+        tab offers the restart only while `stuck` names something. */
+    struct MidiService
+    {
+        std::vector<std::string> stuck;
+        std::string restart;
+
+        bool operator== (const MidiService&) const = default;
+    };
+
+    MidiService readMidiService (const tree::TreeSnapshot&);
+
     /*  The menu a MIDI cue's `port` row offers: the identifier it writes,
         paired with the name somebody reads. "(none)" first, because a cue with
         no port is a cue somebody has not finished writing and has to be

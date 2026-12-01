@@ -22,7 +22,8 @@
 
 namespace wfg
 {
-    void registerRescanCommands (CommandRegistry& registry, std::function<void()> midi, std::function<void()> serial)
+    void registerRescanCommands (CommandRegistry& registry, std::function<void()> midi, std::function<void()> serial,
+                                 std::function<void()> midiRestart)
     {
         registry.add (machineLocal ({ "midi.rescan",
                         "Lists this machine's MIDI devices again (namespace draft 64): a declared port with no"
@@ -35,6 +36,22 @@ namespace wfg
                         {
                             if (look)
                                 look();
+
+                            return Outcome::ok (args);
+                        } }));
+
+        registry.add (machineLocal ({ "midi.restartService",
+                        "Restarts Windows' MIDI service, which Windows asks the person's permission for, then lists"
+                        " this machine's MIDI devices again: for a service that missed a device arriving and gives it"
+                        " no port (ports/stuck). Every MIDI device on the computer is cut for a moment, so it is done"
+                        " only when asked. ports/restart says how it went. Taken and ignored where nothing listens,"
+                        " and off Windows.",
+                        {},
+                        false,
+                        [restart = std::move (midiRestart)] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            if (restart)
+                                restart();
 
                             return Outcome::ok (args);
                         } }));

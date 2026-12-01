@@ -140,7 +140,7 @@ namespace
         "pair.adoptShow",
 
         /*  And §64's: this machine's devices looked for again. */
-        "midi.rescan", "serial.rescan",
+        "midi.rescan", "serial.rescan", "midi.restartService",
 
         /*  And §68's: a tablet connected to this machine asked to show itself. */
         "remote.find"

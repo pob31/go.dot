@@ -203,6 +203,7 @@ namespace wfg
             { "plugin.scan", C::machine },
             { "plugin.scanRetry", C::machine },
             { "midi.rescan", C::machine },
+            { "midi.restartService", C::machine },
             { "serial.rescan", C::machine },
             { "preset.rescan", C::machine },
             { "preset.save", C::machine },

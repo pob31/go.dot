@@ -99,6 +99,7 @@
 #include <wfg/engine/video/VideoHost.h>
 #include <wfg/engine/video/VideoRenderChild.h>
 #include <wfg/engine/surface/SurfaceTable.h>
+#include <wfg/engine/midi/MidiService.h>
 #include <wfg/engine/mcp/AgentCommands.h>
 #include <wfg/engine/mcp/AgentHub.h>
 #include <wfg/engine/mcp/AgentServer.h>
@@ -184,6 +185,8 @@
 #include <cstdint>
 #include <cstring>
 #include <atomic>
+#include <future>
+#include <memory>
 #include <chrono>
 #include <thread>
 #include <csignal>
@@ -5650,6 +5653,7 @@ namespace
         wfg::midi::PortTable midiPorts;
         midiPorts.setDevices (wfg::midi::MidiInputs::availableDevices(),
                               wfg::midi::MidiSender::availableDevices());
+        midiPorts.setPlugged (wfg::midi::pluggedSoundDevices());
         midiPorts.countScan();
         parameters.setMidiPorts (&midiPorts);
 
@@ -6046,12 +6050,71 @@ namespace
             same look, on the same thread, it has always had. */
         bool serialLookAgain = false;
         int serialScans = 0;
+
+        /*  WINDOWS' MIDI SERVICE RESTARTED WHEN SOMEBODY ASKS (midi/
+            MidiService.h, the author, 2026-12-01). On a thread of its own:
+            Windows' prompt waits for the person as long as they take, which
+            neither the message thread nor the tick may. The devices are looked
+            for again after, on the message thread, as a rescan's are - unless
+            the show is closing, which `alive` says. */
+        struct MidiServiceRestart
+        {
+            std::atomic<int> state { 0 };     // 0 never asked, 1 restarting, 2 done, 3 refused
+            std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
+            std::future<void> running;
+
+            ~MidiServiceRestart()
+            {
+                alive->store (false);
+
+                if (running.valid())
+                    running.wait();
+            }
+
+            std::string word() const
+            {
+                switch (state.load (std::memory_order_relaxed))
+                {
+                    case 1:  return "restarting";
+                    case 2:  return "done";
+                    case 3:  return "refused";
+                    default: return {};
+                }
+            }
+        } midiServiceRestart;
+
         wfg::registerRescanCommands (engine.commands(),
                                      [&portBinder]
                                      {
                                          juce::MessageManager::callAsync ([&portBinder] { portBinder.rescan(); });
                                      },
-                                     [&serialLookAgain] { serialLookAgain = true; });
+                                     [&serialLookAgain] { serialLookAgain = true; },
+                                     [&midiServiceRestart, &portBinder]
+                                     {
+                                         juce::MessageManager::callAsync ([&midiServiceRestart, &portBinder]
+                                         {
+                                             //  One at a time: a second press while Windows asks is the same ask.
+                                             if (midiServiceRestart.state.load() == 1)
+                                                 return;
+
+                                             midiServiceRestart.state.store (1);
+                                             const auto alive = midiServiceRestart.alive;
+
+                                             midiServiceRestart.running = std::async (std::launch::async,
+                                                 [&midiServiceRestart, &portBinder, alive]
+                                                 {
+                                                     const auto done = wfg::midi::restartMidiService();
+                                                     midiServiceRestart.state.store (done ? 2 : 3);
+
+                                                     if (done && alive->load())
+                                                         juce::MessageManager::callAsync ([&portBinder, alive]
+                                                         {
+                                                             if (alive->load())
+                                                                 portBinder.rescan();
+                                                         });
+                                                 });
+                                         });
+                                     });
 
         /*  AN AGENT ON THE SHOW (namespace draft §159, MCP.5): the MCP server on
             127.0.0.1, a client like any other - its commands go through the
@@ -9477,7 +9540,17 @@ namespace
                                 {
                                     midiPorts.setDevices (std::move (looked->inputs), std::move (looked->outputs));
                                     midiPorts.countScan();
+
+                                    /*  And what Windows says is plugged in: a
+                                        port's sentence, on the show's half,
+                                        says whether its device is unplugged
+                                        or Windows' MIDI service is stuck. */
+                                    if (midiPorts.setPlugged (std::move (looked->plugged)))
+                                        parameters.markStale();
                                 }
+
+                                //  Where a restart of Windows' MIDI service stands (midi.restartService).
+                                midiPorts.setRestart (midiServiceRestart.word());
 
                                 if (showRevisionNow != showRevisionSeen)
                                 {

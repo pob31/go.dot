@@ -432,6 +432,9 @@ serial,lastLine,"The last line heard on this port, to check something is talking
 ports,inputs,"The MIDI inputs this machine has, one per line. Read when the show opens and on midi.rescan."
 ports,outputs,"The MIDI outputs this machine has, one per line. Read when the show opens and on midi.rescan."
 ports,scans,How many times Go.dot has looked for this machine's MIDI devices: once when the show opens and again on each midi.rescan.
+ports,plugged,"The USB sound and MIDI devices Windows says are plugged in and working, one per line. Only on Windows with its MIDI service; empty elsewhere."
+ports,stuck,"Devices the show's MIDI ports want that are plugged in and working but have no port, one per line: Windows' MIDI service is stuck. Show settings > MIDI then offers to restart it (midi.restartService). Empty when all is well."
+ports,restart,"How the last restart of Windows' MIDI service went: empty before any, restarting, done, or refused (permission refused at Windows' prompt, or it failed)."
 ports,order,"The show's MIDI ports in the order the MIDI tab lists them, a new one last. Go.dot fills this in."
 runs,order,"The cues running now (and those that finished in the last five seconds), oldest first. Go.dot fills this in."
 run,cue,The cue this running copy is playing. The cue holds what was written; the run holds what is happening now.
