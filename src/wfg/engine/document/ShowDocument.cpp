@@ -18,6 +18,7 @@
 
 #include <wfg/engine/cue/AutoName.h>
 #include <wfg/engine/cue/CueList.h>
+#include <wfg/engine/cue/FadeShape.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/KeyChord.h>
@@ -1725,6 +1726,11 @@ namespace wfg::doc
 
             if (target.attribute->element == "Fade" && name == "points"
                 && ! readFadePoints (canonical).problem.empty())
+                return EditResult::failed (reason::badValue);
+
+            //  A custom shape as a shape (namespace draft §158): pairs within 0..1, times not going back.
+            if (target.attribute->element == "Fade" && (name == "curveShape" || name == "fallShape")
+                && ! cue::readShapePoints (canonical).has_value())
                 return EditResult::failed (reason::badValue);
 
             /*  And a media cue's level lane as a lane (namespace §20.3): pairs,
@@ -7034,6 +7040,12 @@ namespace wfg::doc
 
                             if (! curve.problem.empty())
                                 problems.push_back (here + ": \"points\" " + curve.problem);
+                        }
+                        else if (elementName == "Fade" && (attributeName == "curveShape" || attributeName == "fallShape")
+                                 && ! cue::readShapePoints (canonical).has_value())
+                        {
+                            problems.push_back (here + ": \"" + attributeName + "\" is not pairs within 0..1 whose times "
+                                                "do not go back");
                         }
                         else if (elementName == "Curve" && (attributeName == "points" || attributeName == "range"))
                         {

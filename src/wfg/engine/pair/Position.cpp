@@ -72,6 +72,26 @@ namespace wfg::pair
             std::string& out;
         };
 
+        /*  A FADE'S SHAPES (namespace draft §158), after its line: one line for
+            the rising shape when it is more than its kind - an intensity, a
+            drawing - and one for a falling shape of its own. A plain linear or
+            S fade, as every fade was before, writes none. */
+        void writeShapes (std::string& out, const char* word, const cue::FadeShapes& shapes)
+        {
+            const auto plain = [] (const cue::FadeShape& shape)
+            {
+                return shape.kind == cue::FadeShape::Kind::linear || shape.kind == cue::FadeShape::Kind::sCurve;
+            };
+
+            if (! plain (shapes.rising))
+                Line (out, word).b (false).i (static_cast<int> (shapes.rising.kind)).d (shapes.rising.intensity)
+                                .s (cue::shapePointsText (shapes.rising.points));
+
+            if (shapes.falling.has_value())
+                Line (out, word).b (true).i (static_cast<int> (shapes.falling->kind)).d (shapes.falling->intensity)
+                                .s (cue::shapePointsText (shapes.falling->points));
+        }
+
         //======================================================================
         /*  ONE LINE BEING READ: its atoms in order, each taken as the type the
             line's word says it is. A wrong type, or too few, marks it bad and
@@ -329,8 +349,10 @@ namespace wfg::pair
                 .s (fade.target).s (fade.dca).b (fade.movesRate).d (fade.fromRate).d (fade.toRate)
                 .s (fade.move).s (fade.moveRun).i (static_cast<int> (fade.moveDomain)).d (fade.fromValue).d (fade.toValue)
                 .s (fade.self).b (fade.reportsSelf).d (fade.fromDb).d (fade.toDb).i (fade.ticksTotal).i (fade.ticksDone)
-                .i (static_cast<int> (fade.curve)).b (fade.stopWhenDone).h (fade.stopsAtTick).s (fade.failure)
+                .i (static_cast<int> (fade.curve.rising.kind)).b (fade.stopWhenDone).h (fade.stopsAtTick).s (fade.failure)
                 .b (fade.waitsForLaunch);
+
+            writeShapes (out, "fadeshape", fade.curve);
 
             for (const auto& point : fade.points)
                 Line (out, "fadepoint").d (point.t).d (point.levelDb);
@@ -338,7 +360,8 @@ namespace wfg::pair
             if (fade.then.has_value())
             {
                 const auto& then = *fade.then;
-                Line (out, "fadethen").d (then.toDb).i (then.ticks).i (static_cast<int> (then.curve)).b (then.stopWhenDone);
+                Line (out, "fadethen").d (then.toDb).i (then.ticks).i (static_cast<int> (then.curve.rising.kind)).b (then.stopWhenDone);
+                writeShapes (out, "fadethenshape", then.curve);
 
                 for (const auto& point : then.points)
                     Line (out, "fadethenpoint").d (point.t).d (point.levelDb);
@@ -675,12 +698,35 @@ namespace wfg::pair
                 fade.failure = a.s();
                 fade.waitsForLaunch = a.b();
 
-                if (! a.ok() || domain < 0 || domain > 2 || curve < 0 || curve > 1)
+                if (! a.ok() || domain < 0 || domain > 2 || curve < 0 || curve > 3)
                     return bad();
 
                 fade.moveDomain = static_cast<cue::MoveDomain> (domain);
-                fade.curve = static_cast<cue::FadeCurve> (curve);
+                fade.curve = cue::FadeShapes {};
+                fade.curve.rising.kind = static_cast<cue::FadeShape::Kind> (curve);
                 at.fades.push_back (std::move (fade));
+            }
+            else if (word == "fadeshape" || word == "fadethenshape")
+            {
+                /*  A SHAPE THAT IS NOT ONE OF THE TWO WORDS, or a falling one of
+                    its own (namespace draft §158): after its fade's line. */
+                auto* fade = lastFade();
+                const auto falling = a.b();
+                const auto kind = a.i();
+                const auto intensity = a.d();
+                const auto drawn = cue::readShapePoints (a.s());
+
+                if (fade == nullptr || ! a.ok() || kind < 0 || kind > 3 || ! drawn.has_value()
+                      || (word == "fadethenshape" && ! fade->then.has_value()))
+                    return bad();
+
+                cue::FadeShape shape;
+                shape.kind = static_cast<cue::FadeShape::Kind> (kind);
+                shape.intensity = intensity;
+                shape.points = *drawn;
+
+                auto& shapes = word == "fadeshape" ? fade->curve : fade->then->curve;
+                (falling ? shapes.falling.emplace() : shapes.rising) = std::move (shape);
             }
             else if (word == "fadepoint" || word == "fadethenpoint")
             {
@@ -703,10 +749,11 @@ namespace wfg::pair
                 const auto curve = a.i();
                 then.stopWhenDone = a.b();
 
-                if (fade == nullptr || ! a.ok() || curve < 0 || curve > 1)
+                if (fade == nullptr || ! a.ok() || curve < 0 || curve > 3)
                     return bad();
 
-                then.curve = static_cast<cue::FadeCurve> (curve);
+                then.curve = cue::FadeShapes {};
+                then.curve.rising.kind = static_cast<cue::FadeShape::Kind> (curve);
                 fade->then = std::move (then);
             }
             else if (word == "dca")

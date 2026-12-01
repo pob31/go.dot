@@ -51,32 +51,14 @@
 
 namespace wfg::cue
 {
-    /*  The shape a fade takes between its two levels, when nobody has drawn
-        one.
-
-        Both are monotonic: a fade that overshot would put a level somewhere
-        nobody asked for, briefly, and briefly is enough. A drawn curve is not
-        bound by that (it may dip and come back, because somebody drew it to),
-        and is the other overload of fadeLevelDb below.
-    */
-    enum class FadeCurve
-    {
-        /** Straight in dB - what a hand on a fader does. */
-        linear,
-
-        /** Eased at both ends, for a fade that should not announce itself. */
-        sCurve
-    };
-
-    /** From the document's spelling. Anything unknown reads as linear. */
-    FadeCurve fadeCurveFrom (const std::string& text) noexcept;
-
-    /*  The level at a point through a fade, in dB.
+    /*  The level at a point through a fade, in dB, along its shape
+        (FadeShape.h, §158) - the two old words, a parametric bend, or a
+        custom shape. A drawn curve in dB is the other overload below.
 
         `progress` runs 0 to 1 and is clamped, so a caller that overshot by a
         tick gets the destination rather than a level past it.
     */
-    double fadeLevelDb (double fromDb, double toDb, double progress, FadeCurve) noexcept;
+    double fadeLevelDb (double fromDb, double toDb, double progress, const FadeShape&) noexcept;
 
     /*  The level at a point through a DRAWN fade (`Fade/@points`, PR 5.16a):
         straight in dB between the two breakpoints either side of `progress`.
@@ -111,7 +93,7 @@ namespace wfg::cue
     {
         double toDb = 0.0;
         int ticks = 0;
-        FadeCurve curve = FadeCurve::linear;
+        FadeShapes curve = FadeCurve::linear;
         std::vector<doc::FadePoint> points;
         bool stopWhenDone = false;
     };
@@ -201,7 +183,10 @@ namespace wfg::cue
         int ticksTotal = 0;
         int ticksDone = 0;
 
-        FadeCurve curve = FadeCurve::linear;
+        /*  ITS SHAPES (§158): what rises follows one, what falls the other - the
+            same unless the fade said otherwise. Each value the job moves takes
+            the one of its own direction, from where it starts to where it goes. */
+        FadeShapes curve = FadeCurve::linear;
 
         /*  THE CURVE SOMEBODY DREW, when they drew one; empty means `curve`
             applies. Where it is not empty it is the whole of the shape and
@@ -271,7 +256,7 @@ namespace wfg::cue
 
             const auto progress = static_cast<double> (ticksDone) / ticksTotal;
 
-            return points.empty() ? fadeLevelDb (fromDb, toDb, progress, curve)
+            return points.empty() ? fadeLevelDb (fromDb, toDb, progress, curve.toward (fromDb, toDb))
                                   : fadeLevelDb (fromDb, points, progress);
         }
 
@@ -285,7 +270,7 @@ namespace wfg::cue
                 return toRate;
 
             const auto progress = static_cast<double> (ticksDone) / ticksTotal;
-            return fadeLevelDb (fromRate, toRate, progress, curve);
+            return fadeLevelDb (fromRate, toRate, progress, curve.toward (fromRate, toRate));
         }
 
         /*  The moved value now, for a job that moves one of the target's own
@@ -297,7 +282,7 @@ namespace wfg::cue
                 return toValue;
 
             const auto progress = static_cast<double> (ticksDone) / ticksTotal;
-            return moveValueAt (fromValue, toValue, progress, curve == FadeCurve::sCurve, moveDomain);
+            return moveValueAt (fromValue, toValue, progress, curve.toward (fromValue, toValue), moveDomain);
         }
     };
 }

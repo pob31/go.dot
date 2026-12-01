@@ -2873,6 +2873,93 @@ TEST_CASE ("fade curve: dB, monotonic, and it arrives exactly")
     CHECK (cue::fadeCurveFrom ("wobble") == FadeCurve::linear);
 }
 
+TEST_CASE ("fade shape: parametric bends one way by its intensity, custom follows its drawing, and both ends are exact (namespace draft 158)")
+{
+    using cue::FadeShape;
+
+    FadeShape parametric;
+    parametric.kind = FadeShape::Kind::parametric;
+
+    //  Nought is straight; 100 the fourth root of the time; -100 its fourth power.
+    CHECK (parametric.along (0.5) == doctest::Approx (0.5));
+    parametric.intensity = 100.0;
+    CHECK (parametric.along (0.5) == doctest::Approx (std::pow (0.5, 0.25)));
+    parametric.intensity = -100.0;
+    CHECK (parametric.along (0.5) == doctest::Approx (0.0625));
+
+    //  Custom: straight between the points, from (0, 0) to (1, 1) whatever is drawn at the ends.
+    FadeShape custom;
+    custom.kind = FadeShape::Kind::custom;
+    custom.points = { { 0.0, 0.3 }, { 0.5, 0.9 }, { 1.0, 0.4 } };
+    CHECK (custom.along (0.25) == doctest::Approx (0.45));
+    CHECK (custom.along (0.5) == doctest::Approx (0.9));
+    CHECK (custom.along (0.75) == doctest::Approx (0.95));
+
+    for (const auto* shape : { &parametric, &custom })
+    {
+        CHECK (shape->along (0.0) == doctest::Approx (0.0));
+        CHECK (shape->along (1.0) == doctest::Approx (1.0));
+        CHECK (shape->along (-1.0) == doctest::Approx (0.0));
+        CHECK (shape->along (2.0) == doctest::Approx (1.0));
+    }
+
+    //  A level along a shape: from where it was to where it goes, in dB.
+    CHECK (cue::fadeLevelDb (0.0, -40.0, 0.5, custom) == doctest::Approx (-36.0));
+
+    //  The document's list: pairs within 0..1, times not going back - or refused.
+    CHECK (cue::readShapePoints ("0 0 0.5 0.9 1 1").has_value());
+    CHECK (cue::readShapePoints ("").has_value());
+    CHECK_FALSE (cue::readShapePoints ("0 0 0.5").has_value());
+    CHECK_FALSE (cue::readShapePoints ("0 0 0.5 1.2").has_value());
+    CHECK_FALSE (cue::readShapePoints ("0.6 0.1 0.5 0.2").has_value());
+    CHECK_FALSE (cue::readShapePoints ("0 x").has_value());
+    CHECK (cue::shapePointsText ({ { 0.25, 0.5 }, { 1.0, 1.0 } }) == "0.25 0.5 1 1");
+
+    //  A custom shape whose drawing will not read plays straight; "same" is no falling shape.
+    CHECK (cue::fadeShapeFrom ("custom", 0.0, "0 2").kind == FadeShape::Kind::linear);
+    CHECK_FALSE (cue::fadeShapesFrom ("sCurve", 0.0, "", "same", 0.0, "").falling.has_value());
+
+    //  Rising and falling: each value takes the shape of its own direction.
+    const auto both = cue::fadeShapesFrom ("sCurve", 0.0, "", "parametric", -100.0, "");
+    CHECK (both.toward (-20.0, 0.0).kind == FadeShape::Kind::sCurve);
+    CHECK (both.toward (0.0, -20.0).kind == FadeShape::Kind::parametric);
+}
+
+TEST_CASE ("fade: what falls follows the falling shape and what rises the rising one, in one fade (namespace draft 158)")
+{
+    FadeRig rig;
+    rig.setCue (rig.fadeId, "curve", "linear");
+    rig.setCue (rig.fadeId, "fallCurve", "custom");
+    rig.setCue (rig.fadeId, "fallShape", "0.5 0.9");
+
+    const auto mediaRun = rig.startMedia();
+    rig.fire (rig.fadeId);
+
+    //  Halfway through a one-second fade from 0 to -20 dB: nine tenths of the way down, as drawn.
+    for (int i = 0; i < 25; ++i)
+        rig.tickOnce();
+
+    CHECK (rig.runs.find (mediaRun)->level == doctest::Approx (-18.0).epsilon (0.02));
+
+    for (int i = 0; i < 30; ++i)
+        rig.tickOnce();
+
+    CHECK (rig.runs.find (mediaRun)->level == doctest::Approx (-20.0));
+
+    //  Back up to 0 dB: the rising shape, straight - halfway is half way.
+    rig.setCue (rig.fadeId, "level", "0");
+    rig.fire (rig.fadeId);
+
+    for (int i = 0; i < 25; ++i)
+        rig.tickOnce();
+
+    CHECK (rig.runs.find (mediaRun)->level == doctest::Approx (-10.0).epsilon (0.02));
+
+    //  And the door refuses a drawing that is not a shape.
+    CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + rig.fadeId + "/fallShape", "0.5 1.5").ok);
+    CHECK (rig.document.validate().empty());
+}
+
 TEST_CASE ("fade curve: a drawn curve meets every breakpoint after the first, and leaves from where the run is")
 {
     /*  The arithmetic of `Fade/@points` on its own (PR 5.16a, §14.6). */

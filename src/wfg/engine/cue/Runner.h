@@ -2239,6 +2239,11 @@ namespace wfg::cue
             `ShowDocument::getAttribute` resolves the row and supplies the
             default, which is what having one door is for. */
         std::string textOf (const juce::ValueTree& cue, const char* name) const;
+
+        /*  A FADE CUE'S SHAPES (namespace draft §158): `curve`, `curveIntensity`
+            and `curveShape` for what rises, and `fallCurve`, `fallIntensity`
+            and `fallShape` for what falls - "same" for none of its own. */
+        FadeShapes shapesOf (const juce::ValueTree& fade) const;
         double numberOf (const juce::ValueTree& cue, const char* name) const;
 
         /*  What a process cue or a script cue runs (§51, §66): a patch's text
@@ -2875,7 +2880,7 @@ namespace wfg::cue
                         const std::string& selfCueId,
                         const std::string& targetCueId,
                         const std::string& selfRunId, const std::string& kind,
-                        double toDb, double seconds, FadeCurve, bool stopWhenDone,
+                        double toDb, double seconds, const FadeShapes&, bool stopWhenDone,
                         std::vector<doc::FadePoint> points,
                         int stopLagTicks = 0);
 
@@ -2891,7 +2896,7 @@ namespace wfg::cue
             both. Answers whether a job now moves the speed. */
         bool beginRateFade (std::int64_t tick,
                             const std::string& targetCueId, const std::string& selfRunId,
-                            double toRate, double seconds, FadeCurve, bool stopWhenDone,
+                            double toRate, double seconds, const FadeShapes&, bool stopWhenDone,
                             bool alone);
 
         /*  A FADE ON WHAT THE TARGET OWNS (namespace draft §26): one job per
@@ -2902,7 +2907,7 @@ namespace wfg::cue
             carries the stop when asked. Answers whether any job began. */
         bool beginMoveFades (std::int64_t tick,
                              const std::string& targetCueId, const std::string& selfRunId,
-                             const std::vector<FadeMove>& moves, double seconds, FadeCurve,
+                             const std::vector<FadeMove>& moves, double seconds, const FadeShapes&,
                              bool stopWhenDone, bool alone);
 
         /*  Where a run's entry stands now: what a fade moved it to, else what
@@ -2922,7 +2927,7 @@ namespace wfg::cue
             No run to find and nothing to stop: the show holds an aux. */
         void beginAuxFade (std::int64_t tick, const std::string& auxId, const std::string& selfRunId,
                            bool levelOn, double toDb, const std::vector<FadeMove>& moves,
-                           double seconds, FadeCurve curve, std::vector<doc::FadePoint> points);
+                           double seconds, const FadeShapes& curve, std::vector<doc::FadePoint> points);
 
         /*  THE AUXES' OWN SOUND, ONE TICK (namespace draft §93): every aux the
             graph was built with given its level, routing, EQ and inserts - the
@@ -2964,7 +2969,7 @@ namespace wfg::cue
             fade already moving the same DCA, from where that one had got to. */
         void beginDcaFade (std::int64_t tick,
                            const std::string& dcaId, const std::string& selfRunId,
-                           double toDb, double seconds, FadeCurve,
+                           double toDb, double seconds, const FadeShapes&,
                            std::vector<doc::FadePoint> points);
 
         /*  THE DCAS ABOVE A CUE, nearest first: its own mark, the DCA that one
@@ -3970,7 +3975,7 @@ namespace wfg::cue
             double rateFrom = 1.0;
             std::int64_t startTick = 0;
             int ticks = 0;
-            bool sCurve = false;
+            FadeShapes shape;               // §158: what rises, what falls
             bool stopWhenDone = false;
             bool begun = false;
             bool done = false;

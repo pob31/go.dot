@@ -186,6 +186,8 @@ add_library(wfg_engine STATIC
     wfg/engine/cue/FxRows.cpp
     wfg/engine/cue/FadeMoves.h
     wfg/engine/cue/FadeMoves.cpp
+    wfg/engine/cue/FadeShape.cpp
+    wfg/engine/cue/FadeShape.h
     wfg/engine/cue/FadeMoveRows.h
     wfg/engine/cue/FadeMoveRows.cpp
     wfg/engine/midi/MidiInputs.h

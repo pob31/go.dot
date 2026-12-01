@@ -447,6 +447,17 @@ namespace wfg::cue
         return static_cast<double> (ownGrid - sampleOfTick (tick)) / static_cast<double> (audio->sampleRate());
     }
 
+    FadeShapes Runner::shapesOf (const juce::ValueTree& fade) const
+    {
+        const auto number = [this, &fade] (const char* name)
+        {
+            return osc::parseDouble (textOf (fade, name)).value_or (0.0);
+        };
+
+        return fadeShapesFrom (textOf (fade, "curve"), number ("curveIntensity"), textOf (fade, "curveShape"),
+                               textOf (fade, "fallCurve"), number ("fallIntensity"), textOf (fade, "fallShape"));
+    }
+
     std::string Runner::textOf (const juce::ValueTree& cue, const char* name) const
     {
         const auto id = cue[idProperty].toString().toStdString();
@@ -7568,7 +7579,7 @@ namespace wfg::cue
             beginAuxFade (tick, auxId, runId, levelOn, toDb,
                           readFadeMoves (textOf (cue, "sends"), textOf (cue, "eq"), textOf (cue, "fx"),
                                          textOf (cue, "places"), textOf (cue, "dyn")),
-                          numberOf (cue, "duration"), fadeCurveFrom (textOf (cue, "curve")),
+                          numberOf (cue, "duration"), shapesOf (cue),
                           std::move (drawn.points));
             return;
         }
@@ -7581,7 +7592,7 @@ namespace wfg::cue
         if (const auto dcaId = textOf (cue, "dca"); ! dcaId.empty())
         {
             beginDcaFade (tick, dcaId, runId, toDb, numberOf (cue, "duration"),
-                          fadeCurveFrom (textOf (cue, "curve")), std::move (drawn.points));
+                          shapesOf (cue), std::move (drawn.points));
             return;
         }
 
@@ -7603,7 +7614,7 @@ namespace wfg::cue
                                   && beginRateFade (tick, textOf (cue, "target"), runId,
                                                     osc::parseDouble (textOf (cue, "rate")).value_or (1.0),
                                                     numberOf (cue, "duration"),
-                                                    fadeCurveFrom (textOf (cue, "curve")),
+                                                    shapesOf (cue),
                                                     stopWhenDone && ! levelOn,
                                                     ! levelOn && moves.empty());
 
@@ -7612,7 +7623,7 @@ namespace wfg::cue
             only when nothing else here moves either. */
         if (! moves.empty())
             beginMoveFades (tick, textOf (cue, "target"), runId, moves,
-                            numberOf (cue, "duration"), fadeCurveFrom (textOf (cue, "curve")),
+                            numberOf (cue, "duration"), shapesOf (cue),
                             stopWhenDone && ! levelOn && ! speedMoves,
                             ! levelOn && ! speedMoves);
 
@@ -7622,7 +7633,7 @@ namespace wfg::cue
                               runId, "fade",
                               toDb,
                               numberOf (cue, "duration"),
-                              fadeCurveFrom (textOf (cue, "curve")),
+                              shapesOf (cue),
                               stopWhenDone,
                               std::move (drawn.points),
                               speedMoves ? latencyTicks() + 1 : 0);
@@ -7998,7 +8009,7 @@ namespace wfg::cue
                             const std::string& selfCueId,
                             const std::string& targetCueId,
                             const std::string& selfRunId, const std::string& kind,
-                            double toDb, double seconds, FadeCurve curve,
+                            double toDb, double seconds, const FadeShapes& curve,
                             bool stopWhenDone, std::vector<doc::FadePoint> points,
                             int stopLagTicks)
     {
@@ -8214,7 +8225,7 @@ namespace wfg::cue
 
     bool Runner::beginRateFade (std::int64_t tick,
                                 const std::string& targetCueId, const std::string& selfRunId,
-                                double toRate, double seconds, FadeCurve curve,
+                                double toRate, double seconds, const FadeShapes& curve,
                                 bool stopWhenDone, bool alone)
     {
         auto* selfRun = runs.find (selfRunId);
@@ -8329,7 +8340,7 @@ namespace wfg::cue
 
     void Runner::beginDcaFade (std::int64_t tick,
                                const std::string& dcaId, const std::string& selfRunId,
-                               double toDb, double seconds, FadeCurve curve,
+                               double toDb, double seconds, const FadeShapes& curve,
                                std::vector<doc::FadePoint> points)
     {
         auto* selfRun = runs.find (selfRunId);
@@ -8391,7 +8402,7 @@ namespace wfg::cue
 
     void Runner::beginAuxFade (std::int64_t tick, const std::string& auxId, const std::string& selfRunId,
                                bool levelOn, double toDb, const std::vector<FadeMove>& moves,
-                               double seconds, FadeCurve curve, std::vector<doc::FadePoint> points)
+                               double seconds, const FadeShapes& curve, std::vector<doc::FadePoint> points)
     {
         auto* selfRun = runs.find (selfRunId);
 
@@ -8506,7 +8517,7 @@ namespace wfg::cue
 
     bool Runner::beginMoveFades (std::int64_t tick,
                                  const std::string& targetCueId, const std::string& selfRunId,
-                                 const std::vector<FadeMove>& moves, double seconds, FadeCurve curve,
+                                 const std::vector<FadeMove>& moves, double seconds, const FadeShapes& curve,
                                  bool stopWhenDone, bool alone)
     {
         auto* selfRun = runs.find (selfRunId);
@@ -12246,7 +12257,7 @@ namespace wfg::cue
             segment.toDb = drawn.points.empty() ? numberOf (fadeCue, "level") : drawn.points.back().levelDb;
             segment.ticks = std::max (ticksFor (numberOf (fadeCue, "duration"))
                                         - static_cast<int> (tick - fadeRun->launchRequestedAtTick), 1);
-            segment.curve = fadeCurveFrom (textOf (fadeCue, "curve"));
+            segment.curve = shapesOf (fadeCue);
             segment.points = std::move (drawn.points);
             segment.stopWhenDone = textOf (fadeCue, "stopWhenDone") == "true";
 
@@ -14784,7 +14795,8 @@ namespace wfg::cue
             const auto done = before->ticksDone + (tick - stop.goTick);
             const auto progress = std::clamp (static_cast<double> (done) / before->ticksTotal, 0.0, 1.0);
 
-            level = before->points.empty() ? fadeLevelDb (before->fromDb, before->toDb, progress, before->curve)
+            level = before->points.empty() ? fadeLevelDb (before->fromDb, before->toDb, progress,
+                                                         before->curve.toward (before->fromDb, before->toDb))
                                            : fadeLevelDb (before->fromDb, before->points, progress);
 
             const auto left = before->ticksTotal - done;
@@ -22613,7 +22625,7 @@ namespace wfg::cue
         job.self = runId;
         job.startTick = tick;
         job.ticks = ticksFor (numberOf (fade, "duration"));
-        job.sCurve = fadeCurveFrom (textOf (fade, "curve")) == FadeCurve::sCurve;
+        job.shape = shapesOf (fade);
         job.stopWhenDone = textOf (fade, "stopWhenDone") == "true";
 
         for (const auto& word : juce::StringArray::fromTokens (juce::String (textOf (fade, "video")), " ", ""))
@@ -23146,12 +23158,14 @@ namespace wfg::cue
                 straight. */
             for (const auto& [property, value] : fade.to)
                 placeVideoPoint (*job, property, { at, moveValueAt (fade.from[static_cast<std::size_t> (property)],
-                                                                   value, progress, fade.sCurve,
+                                                                   value, progress,
+                                                                   fade.shape.toward (fade.from[static_cast<std::size_t> (property)], value),
                                                                    property == video::Property::gamma ? MoveDomain::logarithm
                                                                                                       : MoveDomain::linear) });
 
             if (fade.movesRate)
-                job->rate = moveValueAt (fade.rateFrom, fade.rateTo, progress, fade.sCurve, MoveDomain::linear);
+                job->rate = moveValueAt (fade.rateFrom, fade.rateTo, progress, fade.shape.toward (fade.rateFrom, fade.rateTo),
+                                         MoveDomain::linear);
 
             if (progress < 1.0)
                 continue;

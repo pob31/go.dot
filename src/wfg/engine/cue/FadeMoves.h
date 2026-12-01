@@ -32,6 +32,8 @@
     own parser.
 */
 
+#include <wfg/engine/cue/FadeShape.h>
+
 #include <map>
 #include <string>
 #include <vector>
@@ -112,6 +114,10 @@ namespace wfg::cue
 
     /** The value along a move: `progress` 0..1, shaped by `sCurve` when asked. */
     double moveValueAt (double from, double to, double progress, bool sCurve, MoveDomain);
+
+    /*  And along any shape a fade cue can take (§158): how far along is the
+        shape's, the domain the entry's. */
+    double moveValueAt (double from, double to, double progress, const FadeShape& shape, MoveDomain);
 
     /*  A MIDI FADE'S SECOND BYTE `seconds` into it (namespace draft §100, AXY;
         §115): `from` towards `to` over `duration`, straight or eased, rounded
