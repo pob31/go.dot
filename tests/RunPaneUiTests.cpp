@@ -8978,7 +8978,8 @@ TEST_CASE ("import window: the named scenes that do something are ticked, and Im
     juce::File into;
 
     ui::ImportWindow::Actions actions;
-    actions.import = [&] (const std::vector<int>& ticked, const juce::File& where, const std::vector<std::string>&, bool)
+    actions.import = [&] (const std::vector<int>& ticked, const juce::File& where, const std::vector<std::string>&,
+                          const std::vector<wfg::ImportOutput>&)
     {
         handed = ticked;
         into = where;
@@ -9039,7 +9040,8 @@ TEST_CASE ("import window: a QLab workspace's files counted, the missing listed,
     std::vector<std::string> foldersHanded { "something" };
 
     ui::ImportWindow::Actions actions;
-    actions.import = [&] (const std::vector<int>&, const juce::File&, const std::vector<std::string>& folders, bool)
+    actions.import = [&] (const std::vector<int>&, const juce::File&, const std::vector<std::string>& folders,
+                          const std::vector<wfg::ImportOutput>&)
     {
         foldersHanded = folders;
     };
@@ -9104,12 +9106,123 @@ TEST_CASE ("import window: a QLab workspace's files counted, the missing listed,
     wfg::ImportScenes scenes;
     scenes.scenes = { { 0, "one", "", true, true } };
     ui::ImportWindow::Actions live;
-    live.import = [] (const std::vector<int>&, const juce::File&, const std::vector<std::string>&, bool) {};
+    live.import = [] (const std::vector<int>&, const juce::File&, const std::vector<std::string>&,
+                     const std::vector<wfg::ImportOutput>&) {};
     ui::ImportWindow liveWindow (model::Theme {}, juce::StringArray { "set" }, scenes, parent, "set", live);
 
     addFolder = nullptr;
     find (liveWindow);
     CHECK ((addFolder == nullptr || ! addFolder->isVisible()));
+}
+
+TEST_CASE ("import window: a QLab workspace's outputs listed with what each becomes and why, changed by hand, handed back (namespace draft 157)")
+{
+    /*  The author, 2026-12-01: outputs named after a processor are probably
+        direct outs, a left and a right a stereo mix, a C a mono mix - "When
+        importing it might be good to clarify this with the user." The window
+        asks for the outputs as it opens, a row each with a menu, the doubtful
+        marked (?) in words; Import hands back what the menus say. With
+        WFG_SNAPSHOT_DIR set, import-outputs.png. */
+    wfg::ImportScenes lists;
+    lists.title = "Import QLab workspace";
+    lists.scenes = { { 0, "Main Cue List", "12 cue(s)", true, true } };
+
+    std::vector<std::vector<int>> asked;
+    std::vector<wfg::ImportOutput> handed;
+
+    ui::ImportWindow::Actions actions;
+    actions.findOutputs = [&] (const std::vector<int>& ticked, const std::vector<std::string>&,
+                               std::function<void (const wfg::ImportOutputs&)> answer)
+    {
+        asked.push_back (ticked);
+        wfg::ImportOutputs found;
+        found.outputs = { { "A", { 1, 2 }, true, "Face L / Face R", "a left and a right of one name", false },
+                          { "A", { 3 }, true, "Face C", "C taken for Centre - it may be Cour, its Jardin not named", true },
+                          { "A", { 5, 6 }, false, "WFS L / WFS R", "named after a processor (WFS), a left and a right", false } };
+        answer (found);
+    };
+    actions.findFiles = [] (const std::vector<std::string>&, std::function<void (const wfg::ImportFiles&)> answer)
+    {
+        wfg::ImportFiles files;
+        files.total = 12;
+        answer (files);
+    };
+    actions.import = [&] (const std::vector<int>&, const juce::File&, const std::vector<std::string>&,
+                          const std::vector<wfg::ImportOutput>& outputs) { handed = outputs; };
+
+    const auto parent = juce::File::getSpecialLocation (juce::File::tempDirectory);
+    const model::Theme theme {};        // the window keeps it by reference, and paints with it
+    ui::ImportWindow window (theme, juce::StringArray { "Show" }, lists, parent, "Show", actions);
+
+    REQUIRE (asked.size() == 1);
+    CHECK (asked[0] == std::vector<int> { 0 });
+
+    std::vector<juce::ComboBox*> menus;
+    std::vector<juce::Label*> labels;
+    juce::TextButton* importButton = nullptr;
+
+    std::function<void (juce::Component&)> find = [&] (juce::Component& component)
+    {
+        for (auto* child : component.getChildren())
+        {
+            if (auto* menu = dynamic_cast<juce::ComboBox*> (child))
+                menus.push_back (menu);
+
+            if (auto* label = dynamic_cast<juce::Label*> (child))
+                labels.push_back (label);
+
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText() == "Import")
+                importButton = button;
+
+            find (*child);
+        }
+    };
+
+    find (window);
+
+    REQUIRE (menus.size() == 3u);
+    CHECK (menus[0]->getText() == "Stereo mix");
+    CHECK (menus[1]->getText() == "Mono mix");
+    CHECK (menus[2]->getText() == "Stereo direct out");
+    CHECK (std::any_of (labels.begin(), labels.end(), [] (const juce::Label* l) { return l->getText().startsWith ("(?) C taken"); }));
+    CHECK (std::any_of (labels.begin(), labels.end(), [] (const juce::Label* l) { return l->getText().contains ("check the 1 marked (?)"); }));
+
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        auto* content = window.getContentComponent();
+        REQUIRE (content != nullptr);
+        juce::Image picture (juce::Image::ARGB, content->getWidth(), content->getHeight(), true);
+        {
+            juce::Graphics g (picture);
+            content->paintEntireComponent (g, false);
+        }
+        const juce::File file { juce::File (dir).getChildFile ("import-outputs.png") };
+        file.getParentDirectory().createDirectory();
+        file.deleteFile();
+
+        juce::FileOutputStream out { file };
+        REQUIRE (out.openedOk());
+        CHECK (juce::PNGImageFormat().writeImageToStream (picture, out));
+        MESSAGE ("wrote " << file.getFullPathName().toStdString());
+    }
+
+    //  The WFS pair split into two direct outs, Face C kept as it was offered.
+    menus[2]->setSelectedItemIndex (3, juce::dontSendNotification);
+
+    REQUIRE (importButton != nullptr);
+    importButton->onClick();
+
+    REQUIRE (handed.size() == 4u);
+    CHECK (handed[0].outputs == std::vector<int> { 1, 2 });
+    CHECK (handed[0].mix);
+    CHECK (handed[1].outputs == std::vector<int> { 3 });
+    CHECK (handed[1].mix);
+    CHECK (handed[1].why.find ("Centre") != std::string::npos);
+    CHECK (handed[2].outputs == std::vector<int> { 5 });
+    CHECK_FALSE (handed[2].mix);
+    CHECK (handed[2].why == "chosen at the import");
+    CHECK (handed[3].outputs == std::vector<int> { 6 });
+    CHECK_FALSE (handed[3].mix);
 }
 
 //==============================================================================

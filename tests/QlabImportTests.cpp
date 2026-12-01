@@ -34,6 +34,7 @@
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/import/QlabImport.h>
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 #include <juce_graphics/juce_graphics.h>
 
@@ -679,4 +680,99 @@ TEST_CASE ("qlab import: MIDI cues on their port, triggers, devices under their 
     //  The cart a cart, with no standby.
     const auto pads = idFor ("list:" + read.workspace->lists[1].id);
     CHECK (at (document, "/godot/list/" + pads + "/kind") == "cart");
+}
+
+TEST_CASE ("qlab import: each cue's lines of the report in its notes, after its own, and a cue with something not imported flagged (namespace draft 157)")
+{
+    /*  The author, 2026-12-01: "Flag cues which are not completely imported.
+        Please add to the notes whatever was not resolved by the importer. Same
+        as in the report." His picks: every line in the notes, after the cue's
+        own; the flag on what was not imported. */
+    fixture::Workspace w (5);
+
+    //  A sound whose file was not found: its routing is not known - not imported.
+    const auto lost = w.audio ("Lost", "audio/lost.wav", { { 1, 1, 0.0 } });
+    w.notes (lost, "Cue it on the door.");
+
+    //  A sound whose routing QLab left as it was: approximated only - the show
+    //  having an output for Go.dot's default route, from the sound after it.
+    const auto kept = w.audio ("Kept", "audio/kept.wav", {});
+    const auto front = w.audio ("Front", "audio/front.wav", { { 1, 1, 0.0 }, { 2, 2, 0.0 } });
+
+    //  A kind Go.dot has none of: a memo, its notes saying why already.
+    const auto lights = w.cue ("LightCue", "Lights");
+
+    const auto list = w.group ("Main", 0, { lost, kept, front, lights });
+    const auto bytes = w.bytes ({ list });
+
+    const auto read = readWorkspaceBytes (bytes.data(), bytes.size());
+    REQUIRE (read.workspace.has_value());
+
+    WalkOptions options;
+    options.channels[w.idOf (kept)] = 2;
+    options.channels[w.idOf (front)] = 2;
+    const auto plan = walk (*read.workspace, options);
+
+    const std::map<std::string, std::pair<std::string, int>> media { { w.idOf (kept), { "kept.wav", 2 } },
+                                                                     { w.idOf (front), { "front.wav", 2 } } };
+    doc::ShowDocument document;
+    build (*read.workspace, plan, media, document);
+    CHECK (document.validate().empty());
+
+    const auto lostId = idFor ("cue:" + w.idOf (lost));
+    const auto lostNotes = at (document, "/godot/cue/" + lostId + "/notes");
+    CHECK (lostNotes.rfind ("Cue it on the door.\n\nImport:\n- Not imported: its file was not found", 0) == 0);
+    CHECK (at (document, "/godot/cue/" + lostId + "/flagged") == "true");
+
+    const auto keptId = idFor ("cue:" + w.idOf (kept));
+    CHECK (at (document, "/godot/cue/" + keptId + "/notes").rfind ("Import:\n- Approximated: QLab's routing was left as it was", 0) == 0);
+    CHECK (at (document, "/godot/cue/" + keptId + "/flagged") == "false");
+
+    //  The memo: flagged, its own words not said twice.
+    const auto lightsId = idFor ("cue:" + w.idOf (lights));
+    const auto lightsNotes = at (document, "/godot/cue/" + lightsId + "/notes");
+    CHECK (lightsNotes.rfind ("Not imported: Go.dot has no Light cue", 0) == 0);
+    CHECK (lightsNotes.find ("Import:") == std::string::npos);
+    CHECK (at (document, "/godot/cue/" + lightsId + "/flagged") == "true");
+}
+
+TEST_CASE ("qlab import: the outputs proposed for the window are those the import makes, with their reasons (namespace draft 157)")
+{
+    const auto folder = juce::File::createTempFile ("wfg-qlab-outputs");
+    REQUIRE (folder.createDirectory());
+
+    fixture::Workspace w (5);
+    const auto front = w.audio ("Front", "front.wav", { { 1, 1, 0.0 }, { 2, 2, 0.0 } });
+    const auto list = w.group ("Main", 0, { front });
+    const auto bytes = w.bytes ({ list });
+
+    const auto file = folder.getChildFile ("show.qlab5");
+    REQUIRE (file.replaceWithData (bytes.data(), bytes.size()));
+
+    //  A stereo file beside the workspace, so its channels are counted.
+    {
+        juce::WavAudioFormat format;
+        std::unique_ptr<juce::OutputStream> stream { folder.getChildFile ("front.wav").createOutputStream() };
+        REQUIRE (stream != nullptr);
+        auto writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                        .withSampleRate (48000.0)
+                                                        .withNumChannels (2)
+                                                        .withBitsPerSample (16));
+        REQUIRE (writer != nullptr);
+        juce::AudioBuffer<float> silence (2, 480);
+        silence.clear();
+        writer->writeFromAudioSampleBuffer (silence, 0, 480);
+    }
+
+    const auto read = readWorkspace (file);
+    REQUIRE (read.workspace.has_value());
+
+    const auto offered = proposeOutputs (*read.workspace, file, {}, {});
+    REQUIRE (offered.size() == 1);
+    CHECK (offered[0].outputs == std::vector<int> { 1, 2 });
+    CHECK (offered[0].mix);
+    CHECK (offered[0].name == "FOH L / FOH R");
+    CHECK (offered[0].why.find ("a left and a right") != std::string::npos);
+
+    folder.deleteRecursively();
 }

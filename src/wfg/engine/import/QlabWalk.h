@@ -89,6 +89,31 @@ namespace wfg::import::qlab
             two interface channels from `channel`; an odd last output, or every
             output with pairing off, is a mono direct bus as before. */
         int width = 1;
+
+        /*  WHAT IT IS, AND WHY (namespace draft §157): a mix or a direct out,
+            mono or a pair, as the outputs' names said it, or as somebody
+            chose in the import window - else by the outputs' order as above.
+            `outputs` are QLab's, left then right; `channels` the interface's
+            of each, from nought, -1 for none. */
+        std::string patch;
+        std::vector<int> outputs;
+        std::vector<int> channels;
+        bool mix = false;
+        std::string why;
+        bool doubt = false;
+    };
+
+    /*  ONE OUTPUT OR PAIR AS IT IS TO BE MADE (namespace draft §157): what the
+        import window proposes - every bus the import would make, with the
+        reason for it - and what it hands back once somebody has looked. */
+    struct OutputChoice
+    {
+        std::string patch;          ///< QLab's audio patch
+        std::vector<int> outputs;   ///< its cue outputs, from one: one, or a pair left then right
+        bool mix = true;            ///< a mix; false a direct out
+        std::string name;           ///< as the bus will be named
+        std::string why;            ///< the reason, empty for none
+        bool doubt = false;         ///< a guess the name leaves open
     };
 
     /*  A DEVICE for one QLab network patch (ZW): an opaque mount, its prefix the
@@ -323,6 +348,11 @@ namespace wfg::import::qlab
             output is a mono direct bus and every matrix a route, as before -
             for a rig whose outputs are single speakers. */
         bool pairOutputs = true;
+
+        /*  WHAT THE OUTPUTS ARE, AS SOMEBODY SAID (namespace draft §157): an
+            output in one of these is made as it says, whatever its name; any
+            other is read from its name, then from its place, as above. */
+        std::vector<OutputChoice> layout;
 
         /*  EACH PICTURE'S AND MOVIE'S OWN SIZE IN PIXELS, by QLab cue UUID, where
             its file was found and read: what a cue QLab drew at its own size is

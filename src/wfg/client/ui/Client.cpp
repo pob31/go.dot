@@ -5571,7 +5571,7 @@ namespace wfg::client
 
                 ui::ImportWindow::Actions actions;
                 actions.import = [this, sets] (const std::vector<int>& ticked, const juce::File& into,
-                                               const std::vector<std::string>&, bool)
+                                               const std::vector<std::string>&, const std::vector<wfg::ImportOutput>&)
                 {
                     startImport (sets, ticked, into, {}, host.importSets);
                 };
@@ -5620,12 +5620,27 @@ namespace wfg::client
 
                 ui::ImportWindow::Actions actions;
                 actions.import = [this, sets] (const std::vector<int>& ticked, const juce::File& into,
-                                               const std::vector<std::string>& folders, bool pairs)
+                                               const std::vector<std::string>& folders,
+                                               const std::vector<wfg::ImportOutput>& outputs)
                 {
-                    startImport (sets, ticked, into, folders, host.importQlab, pairs);
+                    startImport (sets, ticked, into, folders, host.importQlab, outputs);
                 };
                 actions.cancel = [this] { closeImportWindow(); };
-                actions.offerPairs = true;      // QLab's outputs are mono: pairs, unless told otherwise (§113)
+
+                /*  ITS OUTPUTS, WHAT EACH WOULD BE MADE AS (namespace draft §157),
+                    read off the message thread - the files are found to count
+                    their channels - for somebody to confirm before the import. */
+                if (host.findQlabOutputs)
+                    actions.findOutputs = [find = host.findQlabOutputs, workspace = sets.front()]
+                                          (const std::vector<int>& lists, const std::vector<std::string>& folders,
+                                           std::function<void (const wfg::ImportOutputs&)> answer)
+                    {
+                        std::thread ([find, workspace, lists, folders, reply = std::move (answer)]
+                        {
+                            auto outputs = find (workspace, lists, folders);
+                            juce::MessageManager::callAsync ([reply, found = std::move (outputs)] { reply (found); });
+                        }).detach();
+                    };
 
                 /*  ITS FILES LOOKED FOR (namespace draft §100, AXX) off the message
                     thread - a folder picked may be a whole drive - and the answer
@@ -5768,7 +5783,7 @@ namespace wfg::client
                               const std::vector<std::string>& searchFolders,
                               const std::function<wfg::ImportResult (const wfg::ImportRequest&,
                                                                      const std::function<void (const std::string&)>&)>& importer,
-                              bool pairOutputs = true)
+                              const std::vector<wfg::ImportOutput>& outputs = {})
             {
                 if (importing || ! importer)
                     return;
@@ -5788,7 +5803,7 @@ namespace wfg::client
                 request.scenes = ticked;
                 request.into = into.getFullPathName().toStdString();
                 request.searchFolders = searchFolders;
-                request.pairOutputs = pairOutputs;
+                request.outputs = outputs;
 
                 /*  OFF THE MESSAGE THREAD: a tour copies a gigabyte of sound. Every
                     word back is posted to it, and nothing is touched once this

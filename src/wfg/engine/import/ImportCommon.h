@@ -35,6 +35,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wfg::doc { class ShowDocument; }
@@ -48,11 +49,49 @@ namespace wfg::import
         QLab workspace's cue list (-1 for the whole) and cue. */
     struct Note
     {
-        enum class Kind { info, approximated, dropped } kind = Kind::info;
+        enum class Kind { info, approximated, dropped };
+
+        /*  CONSTRUCTED, NOT AGGREGATE: the importers write `{ kind, scene,
+            track, text }` in some sixty places, and the two rows after them
+            (§157) are left out there - which an aggregate would have the
+            strict build call a missing initializer each time. */
+        Note() = default;
+
+        Note (Kind kindToUse, int sceneToUse, std::string trackToUse, std::string textToUse,
+              std::string cueToUse = {}, bool toldToUse = false)
+            : kind (kindToUse), scene (sceneToUse), track (std::move (trackToUse)), text (std::move (textToUse)),
+              cue (std::move (cueToUse)), told (toldToUse)
+        {
+        }
+
+        Kind kind = Kind::info;
         int scene = -1;             ///< where in the source, -1 for the source as a whole
         std::string track;          ///< what in it, empty for nothing in particular
         std::string text;
+
+        /*  THE CUE IT IS ABOUT, as the importer keys it before the show has
+            identifiers - a QLab cue's "cue:<UUID>" - empty for none or where
+            the importer finds the cue another way (namespace draft §157). */
+        std::string cue;
+
+        /*  ALREADY SAID IN THAT CUE'S OWN NOTES - a memo standing in for a QLab
+            cue says why in its notes - so not written there twice, though it
+            still flags the cue. */
+        bool told = false;
     };
+
+    /*  THE REPORT ON THE CUES THEMSELVES (namespace draft §157; the author,
+        2026-12-01: "Flag cues which are not completely imported. Please add
+        to the notes whatever was not resolved by the importer. Same as in the
+        report."). Each cue's lines of the report, by its identifier in the
+        show, are written into its notes AFTER its own, under "Import:", a
+        line each, in the report's words and order - not imported, then
+        approximated, then to know (his picks, both offered as recommended:
+        every line in the notes, after the cue's own); and a cue with something
+        not imported is flagged (namespace draft §63), as F flags a cue to be
+        looked at afterwards. The flag is a state row: it goes to state.xml
+        with the show. */
+    void markCues (doc::ShowDocument&, const std::vector<std::pair<std::string, const Note*>>& lines);
 
     /*  ROUNDED BEFORE THEY ARE WRITTEN: `decimals` places, through the
         engine's own formatter, so the file reads and no locale moves a digit. */

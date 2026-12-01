@@ -755,6 +755,25 @@ namespace wfg::import::als
         return out;
     }
 
+    void markNotedCues (doc::ShowDocument& document, const BuiltShow& built, const std::vector<Note>& notes)
+    {
+        std::vector<std::pair<std::string, const Note*>> lines;
+
+        for (const auto& note : notes)
+        {
+            if (note.scene < 0)
+                continue;
+
+            if (const auto cue = built.cueOfTrack.find ({ note.scene, note.track });
+                  ! note.track.empty() && cue != built.cueOfTrack.end())
+                lines.push_back ({ cue->second, &note });
+            else if (const auto go = built.cueOfScene.find (note.scene); go != built.cueOfScene.end())
+                lines.push_back ({ go->second, &note });
+        }
+
+        import::markCues (document, lines);
+    }
+
     BuiltShow build (const LiveSet& set, const Walk& walked, const std::string& listName,
                      const std::map<std::string, std::pair<std::string, int>>& media,
                      doc::ShowDocument& document,
@@ -1166,6 +1185,7 @@ namespace wfg::import::als
                 }
 
                 parent = groupId;
+                built.cueOfScene[step.scene] = groupId;
             }
 
             ++built.gos;
@@ -1335,6 +1355,10 @@ namespace wfg::import::als
                 }
 
                 cueOf[sound.key] = cueId;
+                built.cueOfTrack.emplace (std::make_pair (step.scene, sound.trackName), cueId);
+
+                if (alone)
+                    built.cueOfScene[step.scene] = cueId;
                 (sound.live ? built.lives : built.sounds) += 1;
 
                 //  --- Its ranges --------------------------------------------------
@@ -1749,6 +1773,8 @@ namespace wfg::import::als
             doc::ShowDocument document;
             const auto built = build (set, walked, listName, placed.media, document, knownPlugins);
             notes.insert (notes.end(), built.notes.begin(), built.notes.end());
+
+            markNotedCues (document, built, notes);
 
             const auto saved = import::saveShow (document, folder, "set");
             outcome.problems = saved.problems;

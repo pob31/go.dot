@@ -24,6 +24,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -215,11 +216,15 @@ namespace wfg::import::qlab
             Identities ids { "wfg-qlab:" };
             std::map<std::string, std::string> made;        ///< plan key to the identifier written
             std::map<std::string, int> widthOf;             ///< a bus's width by its plan key (§113)
-            std::vector<std::pair<std::string, std::string>> targets;   ///< cue identifier, target key
+            std::vector<std::array<std::string, 3>> targets;            ///< cue identifier, target key, its own key
+
+            /*  THE ITEM BEING WRITTEN, whose key a note about it carries, so the
+                cue's notes say it too (namespace draft §157); empty outside one. */
+            std::string about;
 
             void said (Note::Kind kind, const std::string& where, const std::string& text)
             {
-                built.notes.push_back ({ kind, -1, where, text });
+                built.notes.push_back ({ kind, -1, where, text, about });
             }
 
             bool write (const std::string& address, const std::string& text, const std::string& where)
@@ -235,6 +240,7 @@ namespace wfg::import::qlab
 
             void item (const Item& item, const std::string& parent)
             {
+                about = item.key;
                 const auto id = ids.of (item.key);
                 auto attributes = item.attributes;
 
@@ -304,7 +310,7 @@ namespace wfg::import::qlab
                 ++built.cues;
 
                 if (! item.target.empty())
-                    targets.push_back ({ id, item.target });
+                    targets.push_back ({ id, item.target, item.key });
 
                 //  --- What fires it besides GO (§100, AXZ) ---------------------------
                 for (std::size_t at = 0; at < item.triggers.size(); ++at)
@@ -420,6 +426,8 @@ namespace wfg::import::qlab
 
                 for (const auto& child : item.children)
                     this->item (child, id);
+
+                about.clear();
             }
 
             void run()
@@ -445,7 +453,7 @@ namespace wfg::import::qlab
                 for (const auto& bus : plan.buses)
                 {
                     const auto id = ids.of (bus.key);
-                    const auto created = document.createBus (bus.width == 2 ? "mix" : "direct", bus.width, -1, id);
+                    const auto created = document.createBus (bus.mix ? "mix" : "direct", bus.width, -1, id);
 
                     if (! created.ok)
                     {
@@ -458,7 +466,12 @@ namespace wfg::import::qlab
                     write ("/godot/bus/" + id + "/name", bus.name, bus.name);
 
                     for (int column = 0; column < bus.width; ++column)
-                        patch += (patch.empty() ? "" : " ") + std::to_string (bus.channel < 0 ? -1 : bus.channel + column);
+                    {
+                        const auto channel = static_cast<std::size_t> (column) < bus.channels.size()
+                                               ? bus.channels[static_cast<std::size_t> (column)]
+                                               : (bus.channel < 0 ? -1 : bus.channel + column);
+                        patch += (patch.empty() ? "" : " ") + std::to_string (channel);
+                    }
                 }
 
                 /*  AND THE MATRIX, LAST (namespace draft 156): QLab's outputs a
@@ -608,9 +621,10 @@ namespace wfg::import::qlab
 
                 /*  TARGETS ONCE EVERY CUE EXISTS: QLab may aim a fade at a sound
                     further down the list. */
-                for (const auto& [id, key] : targets)
+                for (const auto& [id, key, own] : targets)
                 {
                     const auto target = made.find (key);
+                    about = own;
 
                     if (target == made.end())
                     {
@@ -620,6 +634,20 @@ namespace wfg::import::qlab
 
                     write ("/godot/cue/" + id + "/target", target->second, id);
                 }
+
+                about.clear();
+
+                /*  --- The report on the cues themselves (namespace draft §157):
+                    each cue's lines in its notes, a cue with something not
+                    imported flagged. */
+                std::vector<std::pair<std::string, const Note*>> lines;
+
+                for (const auto* notes : std::array<const std::vector<Note>*, 2> { &plan.notes, &built.notes })
+                    for (const auto& note : *notes)
+                        if (const auto cue = made.find (note.cue); ! note.cue.empty() && cue != made.end())
+                            lines.push_back ({ cue->second, &note });
+
+                markCues (document, lines);
             }
         };
 
@@ -643,11 +671,27 @@ namespace wfg::import::qlab
 
             if (! plan.buses.empty())
             {
-                out << "\n## The outputs\n\nA mono bus for each QLab cue output in use, on the interface output of the "
-                       "same number.\n\n| Bus | Interface output |\n|---|---|\n";
+                out << "\n## The outputs\n\nAn output for each QLab cue output in use, or for a pair of them, on the "
+                       "interface outputs of the same numbers: what each is, and why - its name, a choice made at the "
+                       "import, or its place (namespace draft §157). A reason marked (?) is one the name leaves open.\n\n"
+                       "| Output | QLab's | Made as | Why | Interface |\n|---|---|---|---|---|\n";
 
                 for (const auto& bus : plan.buses)
-                    out << "| " << bus.name << " | " << (bus.channel < 0 ? std::string ("none") : std::to_string (bus.channel + 1)) << " |\n";
+                {
+                    std::string qlab, interface;
+
+                    for (std::size_t at = 0; at < bus.outputs.size(); ++at)
+                        qlab += (at == 0 ? "" : ", ") + std::to_string (bus.outputs[at]);
+
+                    for (std::size_t at = 0; at < bus.channels.size(); ++at)
+                        interface += (at == 0 ? "" : ", ")
+                                     + (bus.channels[at] < 0 ? std::string ("none") : std::to_string (bus.channels[at] + 1));
+
+                    out << "| " << bus.name << " | " << qlab << " | "
+                        << (bus.width == 2 ? "stereo " : "mono ") << (bus.mix ? "mix" : "direct out") << " | "
+                        << bus.why << (bus.doubt ? " (?)" : "") << " | " << (interface.empty() ? std::string ("none") : interface)
+                        << " |\n";
+                }
             }
 
             if (! plan.devices.empty())
@@ -830,10 +874,55 @@ namespace wfg::import::qlab
         return out;
     }
 
+    std::vector<OutputChoice> proposeOutputs (const Workspace& workspace, const juce::File& workspaceFile,
+                                              const std::set<int>& lists, const std::vector<FolderIndex>& folders)
+    {
+        std::vector<const Cue*> audio;
+
+        for (std::size_t at = 0; at < workspace.lists.size(); ++at)
+            if (lists.empty() || lists.count (static_cast<int> (at)) != 0)
+                sounds (workspace.lists[at], audio);
+
+        WalkOptions options;
+        options.lists = lists;
+
+        /*  EACH SOUND'S CHANNELS, read from its file where it is found: QLab
+            keeps a row of crosspoints for every input a file might have, and
+            only the file says which are real. */
+        std::map<juce::String, int> read;
+
+        for (const auto* sound : audio)
+        {
+            if (sound->type == "Video")
+                continue;
+
+            const auto file = findMedia (sound->file, workspaceFile.getParentDirectory(), folders);
+
+            if (file == juce::File())
+                continue;
+
+            auto known = read.find (file.getFullPathName());
+
+            if (known == read.end())
+                known = read.emplace (file.getFullPathName(), channelsOf (file)).first;
+
+            if (known->second > 0)
+                options.channels[sound->id] = known->second;
+        }
+
+        const auto plan = walk (workspace, options);
+        std::vector<OutputChoice> out;
+
+        for (const auto& bus : plan.buses)
+            out.push_back ({ bus.patch, bus.outputs, bus.mix, bus.name, bus.why, bus.doubt });
+
+        return out;
+    }
+
     BuiltShow build (const Workspace& workspace, const Plan& plan,
                      const std::map<std::string, std::pair<std::string, int>>& media, doc::ShowDocument& document)
     {
-        Builder builder { workspace, plan, media, document, {}, Identities ("wfg-qlab:"), {}, {}, {} };
+        Builder builder { workspace, plan, media, document, {}, Identities ("wfg-qlab:"), {}, {}, {}, {} };
         builder.run();
         return std::move (builder.built);
     }
@@ -901,6 +990,7 @@ namespace wfg::import::qlab
         WalkOptions walkOptions;
         walkOptions.lists = options.lists;
         walkOptions.pairOutputs = options.pairOutputs;
+        walkOptions.layout = options.layout;
 
         /*  THE FOLDERS SOMEBODY POINTED AT (§100, AXX), each walked once - and
             only when a file is not where the workspace says. */

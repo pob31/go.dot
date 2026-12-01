@@ -237,6 +237,14 @@ namespace wfg
             too: each folder walked once, so asked off the message thread. */
         std::function<ImportFiles (const std::string& workspace, const std::vector<std::string>& folders)>
             findQlabFiles {};
+
+        /*  ITS OUTPUTS AS THE IMPORT WOULD MAKE THEM (namespace draft §157), for
+            somebody to confirm: the lists ticked, their files found as the
+            import finds them - in the folders given too - so asked off the
+            message thread. */
+        std::function<ImportOutputs (const std::string& workspace, const std::vector<int>& lists,
+                                     const std::vector<std::string>& folders)>
+            findQlabOutputs {};
         std::function<ImportResult (const ImportRequest&, const std::function<void (const std::string&)>& progress)>
             importQlab {};
 

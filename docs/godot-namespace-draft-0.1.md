@@ -34248,6 +34248,9 @@ buses that no fader, rotary or import option could read as a pan.
   `Route` with it onto the pair, said in the report. The import window offers the tick *Pair the outputs
   into stereo mixes*, on; `wfg import-qlab --no-pairs` and the tick off keep every output a mono bus and
   every matrix a route, as before, for a rig whose outputs are single speakers. ZU is amended.
+  *(Amended 2026-12-01, §157: an output's name is read before its place - after a processor a direct out,
+  a left and a right of one name a stereo mix, a centre a mono mix - and the window's tick is replaced by a
+  list of the outputs, each with a menu; `--no-pairs` stands.)*
 - **BCH** *(proposed)* **A Live track's pan rides into its sends**: a pan on a mono file, a balance on a
   stereo one (Live's stereo pan is a balance too), on every send of the cue, into a stereo mix or the fold
   of a mono one; said as approximated for the law's 3 dB. The pans of carrier, group, return and master
@@ -37923,3 +37926,103 @@ from the file's own description - rendering, which the EBU's ADM renderer does a
 Atmos object decoder: not needed for a fold to mono or stereo, since the core is the whole mix. A sound-only `.mp4`
 or `.mkv`: by its name it is a movie to the list, and is asked about as one; its sound comes in under another name
 (`.mka`, `.ec3`) until the list asks the file what it holds before it decides.
+
+## 157. What a QLab output's name says it is, and the report on the cues themselves
+
+The author, 2026-12-01, four points for the QLab import, the last for the Live import too:
+
+1. *"If an output channel is named after a processor: WFS\*, Holo\*, L-Isa, Fletcher, Soundscape these channels are
+   most probably direct outs. When importing it might be good to clarify this with the user. Stereo will come in
+   pairs L&R, G&D, J&C (jardin cour) and the equivalent in other languages too."*
+2. *"If an output channel named FOH L||R or Face L||R||G||D Upstage L||R, Loin\* L||R||G||D, Surround L||R||G||D (or
+   Srnd) These are probably a stereo mix pair. When importing it might be good to clarify this with the user."*
+3. *"If an output channel like FOH C, Face C and the like are probably mono mixes. When importing it might be good to
+   clarify this with the user. In French C might stand for Cour as well as Centre."*
+4. *"Flag cues which are not completly imported. Please add to the notes whatever was not resolved by the importer.
+   Same as in the report. Do this for QLab and Ableton Live."*
+
+### 157.1 What it is, before its names
+
+- **An output's name is read for what it is.** Until now a QLab workspace's cue outputs were paired by their place
+  alone - 1-2, 3-4 a stereo mix each (§113) - whatever they were called. Now the name comes first:
+  - named **after a processor** (WFS..., Holo..., L-ISA, Fletcher, Soundscape): a **direct out**, one per output - or
+    a stereo direct out where a left and a right of one name make a pair;
+  - **a left and a right of one name** (FOH L and FOH R, Face G and Face D, Lointain J and Lointain C, Surround L and
+    R): a **stereo mix**, wherever the two outputs are - left first;
+  - **a centre, or a mix's name alone** (FOH C, Face C, Lointain, Sub): a **mono mix**.
+  The sides are read in English (L/R, Left/Right), French (G/D, Gauche/Droite, J/C, Jardin/Cour), German (Links/
+  Rechts), Spanish (Izq/Der) and Italian (Sx/Dx). **C** is Cour beside a J of the same name, the centre beside any
+  other side, and taken for the centre - with a doubt said - alone.
+- **An output whose name says none of this** - an interface's own name, "DVS OUT 3", "UBMADI 9", "Dante Virtual
+  Soundcard 5", QLab's "Output 3" - is paired by its place as before, unless its neighbour's name claimed the
+  neighbour.
+- **Each guess is offered before the import.** The import window lists every output or pair the import would make -
+  the QLab numbers, the name, a menu of what it becomes, and the reason - and the ones a name leaves open are marked
+  **(?)**, in words and in colour. A pair can be made a stereo mix, a stereo direct out, two mono mixes or two direct
+  outs; one output a mono mix or a direct out. What the menus say is what is made. The report's outputs table says
+  the same - what each became and why - for an import made without the window (`wfg import-qlab`).
+- **The report is written onto the cues too**, QLab's and Live's. Each cue's lines of the report go into its notes,
+  after its own notes, under *Import:*, a line each, in the report's words - *Not imported:*, then *Approximated:*,
+  then *To know:*. A cue with something not imported is **flagged** (§63), so it shows the flag F gives a cue to look
+  at afterwards.
+
+### 157.2 Decisions
+
+The author's, 2026-12-01, in his request: the processors' names, the mixes' names and their sides, C as Cour or
+Centre, "clarify this with the user", the flag, "the notes", "Same as in the report", QLab and Live.
+
+The author's, asked the same day (the options and their wording mine):
+
+- **BMY** **Every report line about a cue goes into its notes; only what was not imported flags it** (offered as
+  "Both in notes, flag on 'Not imported'"). An approximation - QLab's fade shape taken as Go.dot's S-curve, on nearly
+  every fade of Hécube - is said in the notes and does not flag.
+- **BMZ** **After the cue's own notes** (offered as "After the cue's own notes"): a blank line, *Import:*, a line
+  each.
+
+Mine, proposed:
+
+- **BNA** The name is read before the place, and a hand's choice before both; `--no-pairs` (pairing off) still makes
+  every output its own direct out, whatever its name - it is the rig of single speakers.
+- **BNB** The window asks for the outputs as it opens, and again when a list is ticked or a folder added - each
+  sound's file is found and its channels counted, as the import does, so the list is what the import will make; a
+  choice made by hand is kept for an output still there.
+- **BNC** A mix's own name alone is a mono mix: FOH, Face, Front, Upstage, Main, PA, Rear, Arrière, Loin..., Surr...,
+  Srnd, Sub..., Centre, LFE, Mono. A side whose other side is not named is a mono mix, in doubt.
+- **BND** A mono mix takes a send, as a stereo mix does: one gain is its level; two - a stereo file - its level and a
+  balance (`fitPlacement`, now with one into one).
+- **BNE** A line about something other than the cue - an output it was the first to use - stays the report's. A memo
+  standing in for a QLab cue is flagged, its notes already saying why, not twice. A Live device with no equivalent,
+  already said on its cue as *Live: ... - not imported.* (QM), flags it.
+- **BNF** Live: a line about a track in a scene goes on that track's cue in the GO, one about the scene on the GO's
+  own cue (its group, or its one sound); a line about the set as a whole (a return, a hand on a fader) on none.
+
+### 157.3 What is built
+
+`import/OutputNames.{h,cpp}` (`guessOutputs`, pure: names in, guesses out); the QLab walk's `spanOf` - a choice,
+pairing off, the name, the place - and `Bus` with its outputs, channels, kind and reason; `OutputChoice`,
+`WalkOptions::layout`, `ImportOptions::layout`, `proposeOutputs`; the report's outputs table (*Output, QLab's, Made
+as, Why, Interface*) and a line for each doubt; `ImportCommon`'s `Note::cue` and `Note::told` and `markCues`; the
+QLab builder's notes carrying their cue; Live's `BuiltShow::cueOfTrack`/`cueOfScene` and `markNotedCues`. The window:
+`ImportOutput`/`ImportOutputs`, `ClientHost::findQlabOutputs`, the Outputs part in place of the pairing tick.
+
+Measured, 2026-12-01: `output names: ...`, `qlab walk: outputs made as their names say...`, `qlab import: each cue's
+lines of the report in its notes...`, `qlab import: the outputs proposed for the window...`, `als import: a report
+line about a track in a scene...` and `import window: a QLab workspace's outputs listed...` (a picture,
+`import-outputs.png`, with `WFG_SNAPSHOT_DIR`), in both locales, with every QLab and Live import test before them
+and the import drivers. The author's workspaces: La Clairière's *Lointain*, which the place had paired with an
+unnamed output 4, is a mono mix; Hécube, La Reprise, PUNK and Justice-s, whose outputs carry the interface's names,
+import as before.
+
+Owed: the author's look at the window on one of his workspaces, and his words: "What each output becomes - check the
+N marked (?):", "Stereo mix", "Stereo direct out", "Two mono mixes", "Two direct outs", "Mono mix", "Direct out",
+every reason ("a left and a right of one name", "Jardin and Cour of one name", "a centre", "C taken for Centre - it
+may be Cour, its Jardin not named", "a left whose other side is not named", "named as a mix of its own", "named after
+a processor (WFS)", "their names say nothing: paired by their place", "its name says nothing: alone by its place",
+"chosen at the import", "pairing off"), "The lists ticked send no sound to an output.", the notes' "Import:", "Not
+imported:", "Approximated:", "To know:", and the report's outputs table.
+
+### 157.4 Not in this round
+
+A name read on Live's returns (they are already what Live made them). A flag for an approximation. A word for "this
+cue's notes came from the import" other than *Import:*. Other processors' names (Spacemap, DS100, TiMax...) until the
+author names them.

@@ -163,12 +163,24 @@ namespace wfg::import::als
         /*  FILES THE SHOW NEEDS BESIDE IT, by their path in the bundle: an aux's
             plugin's state as Live saved it, under `plugins/` (§93). */
         std::vector<std::pair<std::string, std::vector<std::uint8_t>>> files;
+
+        /*  WHICH CUE A TRACK BECAME IN A SCENE, and which cue each scene's GO
+            is - its group, or its one sound - by Live's scene index: where a
+            report line about them is written into notes (namespace draft §157). */
+        std::map<std::pair<int, std::string>, std::string> cueOfTrack;
+        std::map<int, std::string> cueOfScene;
     };
 
     BuiltShow build (const LiveSet&, const Walk&, const std::string& listName,
                      const std::map<std::string, std::pair<std::string, int>>& media,
                      doc::ShowDocument& document,
                      const std::vector<plugin::KnownPlugin>& knownPlugins = {});
+
+    /*  THE REPORT ON THE CUES THEMSELVES (namespace draft §157): a line about a
+        track in a scene written into that track's cue in the GO, else into
+        the GO's own cue; a line about the set as a whole into none. A cue with
+        something not imported is flagged (ImportCommon.h, `markCues`). */
+    void markNotedCues (doc::ShowDocument&, const BuiltShow&, const std::vector<Note>& notes);
 
     /*  A PLUGIN'S STATE AS GO.DOT'S LOADER TAKES IT, from what Live saved (§93,
         AVX): a VST3's processor and controller states in JUCE's own wrapping,

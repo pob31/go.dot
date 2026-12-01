@@ -1679,6 +1679,7 @@ namespace wfg::import::als
                             sound.effects.push_back (named + (device.on ? "" : ", switched on by the clip"));
                             note (Note::Kind::dropped, named + " is a Live device Go.dot has no equivalent for: "
                                                        "the sound plays without it");
+                            out.notes.back().told = true;   // its cue's notes say it already (QM): flagged, not repeated (§157)
                         }
                     }
                 }

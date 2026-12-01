@@ -19,6 +19,7 @@
 #include <wfg/client/ui/Look.h>
 
 #include <algorithm>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,32 @@ namespace wfg::client::ui
     namespace
     {
         constexpr int rowHeight = 26;
+
+        /*  WHAT AN OUTPUT CAN BE MADE AS (namespace draft §157): a pair a stereo
+            mix or direct out, or split into two of either; one output a mono
+            mix or a direct out. The menu's items, in this order. */
+        const juce::StringArray pairKinds { "Stereo mix", "Stereo direct out", "Two mono mixes", "Two direct outs" };
+        const juce::StringArray singleKinds { "Mono mix", "Direct out" };
+
+        std::string keyOf (const ImportOutput& output)
+        {
+            std::string key = output.patch + ":";
+
+            for (const auto one : output.outputs)
+                key += std::to_string (one) + "-";
+
+            return key;
+        }
+
+        juce::String outputNumbers (const std::vector<int>& outputs)
+        {
+            juce::String words;
+
+            for (std::size_t at = 0; at < outputs.size(); ++at)
+                words << (at == 0 ? "" : (outputs.size() == 2 && outputs[1] == outputs[0] + 1 ? "-" : ", ")) << outputs[at];
+
+            return words;
+        }
     }
 
     //==========================================================================
@@ -35,11 +62,14 @@ namespace wfg::client::ui
     public:
         Content (const model::Theme& themeToUse, const juce::StringArray& sets, const ImportScenes& scenes,
                  const juce::File& parentToUse, const juce::String& name,
-                 std::function<void (const std::vector<int>&, const juce::File&, const std::vector<std::string>&, bool)> onImport,
+                 std::function<void (const std::vector<int>&, const juce::File&, const std::vector<std::string>&,
+                                     const std::vector<ImportOutput>&)> onImport,
                  std::function<void()> onCancel,
                  std::function<void (const std::vector<std::string>&, std::function<void (const ImportFiles&)>)> findFilesToUse,
-                 bool offerPairsToUse)
-            : theme (themeToUse), parent (parentToUse), findFiles (std::move (findFilesToUse)), offerPairs (offerPairsToUse)
+                 std::function<void (const std::vector<int>&, const std::vector<std::string>&,
+                                     std::function<void (const ImportOutputs&)>)> findOutputsToUse)
+            : theme (themeToUse), parent (parentToUse), findFiles (std::move (findFilesToUse)),
+              findOutputs (std::move (findOutputsToUse))
         {
             const auto what = sets.size() == 1
                                 ? "One set becomes one show: " + sets[0] + "."
@@ -49,7 +79,8 @@ namespace wfg::client::ui
             intro.setText (! scenes.intro.empty()
                              ? juce::String::fromUTF8 (scenes.intro.c_str())
                              : what + " Tick the scenes that become GOs - each becomes one, numbered in order. "
-                                      "What the import cannot carry is written in a report beside the show.",
+                                      "What the import cannot carry is written in a report beside the show, and in "
+                                      "the notes of the cue it concerns - a cue with something left out flagged.",
                            juce::dontSendNotification);
             intro.setFont (Look::font (theme, 15.0f));
             intro.setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
@@ -77,6 +108,11 @@ namespace wfg::client::ui
                 box->setColour (juce::ToggleButton::textColourId,
                                 Look::colour (theme, scene.doesSomething ? "ink" : "ink-off"));
                 box->setColour (juce::ToggleButton::tickColourId, Look::colour (theme, "picked"));
+
+                //  The outputs follow the lists ticked (§157): a list unticked may be the only one using one.
+                if (findOutputs)
+                    box->onClick = [this] { askOutputs(); };
+
                 rows.addAndMakeVisible (box.get());
                 boxes.push_back ({ scene.index, std::move (box) });
             }
@@ -101,18 +137,21 @@ namespace wfg::client::ui
             chooseButton.onClick = [this] { chooseFolder(); };
             addAndMakeVisible (chooseButton);
 
-            /*  THE OUTPUTS AS PAIRS (namespace draft §113, BCF), for a QLab
-                workspace: on by default, off for a rig of single speakers. */
-            if (offerPairs)
+            /*  THE OUTPUTS (namespace draft §157; the author, 2026-12-01: "When
+                importing it might be good to clarify this with the user"): each
+                output or pair the import would make, what it would be made as
+                and why - its name, or its place - each changeable here, the
+                ones its name leaves open marked. */
+            if (findOutputs)
             {
-                pairBox.setButtonText ("Pair the outputs into stereo mixes (1-2, 3-4...)");
-                pairBox.setToggleState (true, juce::dontSendNotification);
-                pairBox.setTooltip ("QLab's outputs are mono. Ticked, each pair becomes a stereo mix channel and a "
-                                    "sound's levels onto it a send with a pan or a balance. Untick when the rig's "
-                                    "outputs are single speakers: every output stays a mono bus with its routes.");
-                pairBox.setColour (juce::ToggleButton::textColourId, Look::colour (theme, "ink"));
-                pairBox.setColour (juce::ToggleButton::tickColourId, Look::colour (theme, "picked"));
-                addAndMakeVisible (pairBox);
+                outputsSaid.setFont (Look::font (theme, 14.0f));
+                outputsSaid.setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
+                addAndMakeVisible (outputsSaid);
+
+                outputsView.setViewedComponent (&outputRows, false);
+                outputsView.setScrollBarsShown (true, false);
+                addAndMakeVisible (outputsView);
+                askOutputs();
             }
 
             /*  THE FILES (namespace draft §100, AXX): how many were found, the
@@ -152,7 +191,7 @@ namespace wfg::client::ui
                 const auto named = juce::File::createLegalFileName (nameBox.getText().trim());
 
                 if (onImport && ! named.isEmpty())
-                    onImport (ticked, parent.getChildFile (named), searchFolders, ! offerPairs || pairBox.getToggleState());
+                    onImport (ticked, parent.getChildFile (named), searchFolders, chosenOutputs());
             };
             cancelButton.setButtonText ("Cancel");
             cancelButton.onClick = [onCancel] { if (onCancel) onCancel(); };
@@ -185,10 +224,27 @@ namespace wfg::client::ui
             folderLabel.setBounds (destination);
             area.removeFromBottom (10);
 
-            if (offerPairs)
+            if (findOutputs)
             {
-                pairBox.setBounds (area.removeFromBottom (24));
+                const auto wanted = static_cast<int> (outputs.size()) * rowHeight + 8;
+                outputsView.setBounds (area.removeFromBottom (juce::jmin (wanted, juce::jmax (rowHeight * 2, area.getHeight() / 3))));
+                outputsSaid.setBounds (area.removeFromBottom (24));
                 area.removeFromBottom (8);
+                outputRows.setSize (outputsView.getMaximumVisibleWidth(), wanted);
+
+                int y = 4;
+                const auto width = outputRows.getWidth();
+
+                for (auto& row : outputs)
+                {
+                    auto line = juce::Rectangle<int> (6, y, width - 12, rowHeight - 2);
+                    row.label->setBounds (line.removeFromLeft (juce::jmin (240, line.getWidth() / 3)));
+                    line.removeFromLeft (6);
+                    row.kind->setBounds (line.removeFromLeft (170));
+                    line.removeFromLeft (8);
+                    row.why->setBounds (line);
+                    y += rowHeight;
+                }
             }
 
             if (findFiles)
@@ -219,6 +275,137 @@ namespace wfg::client::ui
         }
 
     private:
+        /*  THE OUTPUTS ASKED FOR AGAIN (§157), for the lists ticked now and with
+            every folder added: a list or a file found may bring an output. What
+            somebody changed is kept for any output still there. */
+        void askOutputs()
+        {
+            std::vector<int> ticked;
+
+            for (const auto& entry : boxes)
+                if (entry.box->getToggleState())
+                    ticked.push_back (entry.index);
+
+            outputsSaid.setText ("Reading what each output becomes...", juce::dontSendNotification);
+
+            findOutputs (ticked, searchFolders, [safe = juce::Component::SafePointer<Content> (this)] (const ImportOutputs& found)
+            {
+                if (safe != nullptr)
+                    safe->showOutputs (found);
+            });
+        }
+
+        void showOutputs (const ImportOutputs& found)
+        {
+            //  What somebody picked, by output, before the rows go.
+            for (const auto& row : outputs)
+            {
+                if (row.kind->getSelectedItemIndex() != row.proposed)
+                    pickedKinds[keyOf (row.offer)] = row.kind->getSelectedItemIndex();
+                else
+                    pickedKinds.erase (keyOf (row.offer));
+            }
+
+            outputs.clear();
+
+            if (! found.error.empty())
+            {
+                outputsSaid.setText (juce::String::fromUTF8 (found.error.c_str()), juce::dontSendNotification);
+                resized();
+                return;
+            }
+
+            auto doubts = 0;
+
+            for (const auto& offer : found.outputs)
+            {
+                Row row;
+                row.offer = offer;
+                const auto pair = offer.outputs.size() == 2;
+                doubts += offer.doubt ? 1 : 0;
+
+                juce::String words;
+                words << outputNumbers (offer.outputs) << "   " << juce::String::fromUTF8 (offer.name.c_str());
+
+                row.label = std::make_unique<juce::Label>();
+                row.label->setText (words, juce::dontSendNotification);
+                row.label->setFont (Look::font (theme, 14.0f));
+                row.label->setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
+                row.label->setMinimumHorizontalScale (1.0f);
+                row.label->setTooltip ("QLab's cue output" + juce::String (pair ? "s " : " ") + outputNumbers (offer.outputs)
+                                       + ", on the interface output" + (pair ? "s" : "") + " of the same number");
+
+                row.kind = std::make_unique<juce::ComboBox>();
+                row.kind->addItemList (pair ? pairKinds : singleKinds, 1);
+                row.proposed = offer.mix ? 0 : 1;
+
+                const auto kept = pickedKinds.find (keyOf (offer));
+                row.kind->setSelectedItemIndex (kept != pickedKinds.end() ? kept->second : row.proposed, juce::dontSendNotification);
+
+                /*  ITS REASON, and a mark where the name leaves it open - the
+                    word, not only the colour (PRD §4.8). */
+                row.why = std::make_unique<juce::Label>();
+                row.why->setText ((offer.doubt ? "(?) " : "") + juce::String::fromUTF8 (offer.why.c_str()), juce::dontSendNotification);
+                row.why->setFont (Look::font (theme, 13.0f));
+                row.why->setColour (juce::Label::textColourId, Look::colour (theme, offer.doubt ? "standby" : "ink-dim"));
+                row.why->setTooltip (row.why->getText());
+                row.why->setMinimumHorizontalScale (1.0f);     // cut short with "...", never squeezed: the tooltip has it whole
+
+                outputRows.addAndMakeVisible (row.label.get());
+                outputRows.addAndMakeVisible (row.kind.get());
+                outputRows.addAndMakeVisible (row.why.get());
+                outputs.push_back (std::move (row));
+            }
+
+            juce::String said;
+
+            if (outputs.empty())
+                said = "The lists ticked send no sound to an output.";
+            else
+                said << "What each output becomes" << (doubts == 0 ? juce::String (" - change any that is not right:")
+                                                                     : " - check the " + juce::String (doubts) + " marked (?):");
+
+            outputsSaid.setText (said, juce::dontSendNotification);
+            outputsSaid.setColour (juce::Label::textColourId, Look::colour (theme, doubts > 0 ? "standby" : "ink"));
+            resized();
+        }
+
+        /*  THE OUTPUTS AS THEY STAND, for the import: a pair split into two
+            singles where somebody split it; the reason kept where nobody
+            changed it. */
+        std::vector<ImportOutput> chosenOutputs() const
+        {
+            std::vector<ImportOutput> out;
+
+            for (const auto& row : outputs)
+            {
+                const auto index = row.kind->getSelectedItemIndex();
+                auto one = row.offer;
+                one.doubt = false;
+
+                if (index != row.proposed)
+                    one.why = "chosen at the import";
+
+                if (one.outputs.size() == 2 && index >= 2)
+                {
+                    for (const auto output : row.offer.outputs)
+                    {
+                        auto half = one;
+                        half.outputs = { output };
+                        half.mix = index == 2;
+                        out.push_back (half);
+                    }
+
+                    continue;
+                }
+
+                one.mix = index == 0;
+                out.push_back (one);
+            }
+
+            return out;
+        }
+
         /*  THE FILES LOOKED FOR AGAIN, in every folder added so far; what is
             said meanwhile, and the answer when it comes. */
         void lookAgain()
@@ -290,6 +477,9 @@ namespace wfg::client::ui
                                           safe->searchFolders.push_back (picked);
 
                                       safe->lookAgain();
+
+                                      if (safe->findOutputs)
+                                          safe->askOutputs();
                                   });
         }
 
@@ -335,8 +525,23 @@ namespace wfg::client::ui
         juce::TextEditor missingList;
         juce::TextButton addFolderButton;
 
-        bool offerPairs = false;
-        juce::ToggleButton pairBox;
+        /*  The outputs (§157): a row each, and what somebody picked by output. */
+        struct Row
+        {
+            ImportOutput offer;
+            int proposed = 0;
+            std::unique_ptr<juce::Label> label;
+            std::unique_ptr<juce::ComboBox> kind;
+            std::unique_ptr<juce::Label> why;
+        };
+
+        std::function<void (const std::vector<int>&, const std::vector<std::string>&,
+                            std::function<void (const ImportOutputs&)>)> findOutputs;
+        juce::Label outputsSaid;
+        juce::Viewport outputsView;
+        juce::Component outputRows;
+        std::vector<Row> outputs;
+        std::map<std::string, int> pickedKinds;
     };
 
     //==========================================================================
@@ -348,15 +553,16 @@ namespace wfg::client::ui
     {
         content = std::make_unique<Content> (theme, sets, scenes, parent, name,
                                              [this] (const std::vector<int>& ticked, const juce::File& into,
-                                                     const std::vector<std::string>& folders, bool pairs)
-                                             { if (actions.import) actions.import (ticked, into, folders, pairs); },
+                                                     const std::vector<std::string>& folders,
+                                                     const std::vector<ImportOutput>& chosen)
+                                             { if (actions.import) actions.import (ticked, into, folders, chosen); },
                                              [this] { if (actions.cancel) actions.cancel(); },
-                                             actions.findFiles, actions.offerPairs);
+                                             actions.findFiles, actions.findOutputs);
         setUsingNativeTitleBar (true);
         setResizable (true, false);
         setResizeLimits (520, 360, 2400, 2000);
         setContentNonOwned (content.get(), true);
-        centreWithSize (760, 620);
+        centreWithSize (actions.findOutputs ? 860 : 760, actions.findOutputs ? 760 : 620);
     }
 
     ImportWindow::~ImportWindow()

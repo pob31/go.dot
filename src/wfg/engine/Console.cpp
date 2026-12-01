@@ -1873,7 +1873,9 @@ namespace
         out.title = "Import QLab workspace";
         out.intro = "One workspace becomes one show: " + file.getFileNameWithoutExtension().toStdString() + " (QLab "
                     + workspace.version + "). Tick the cue lists to import - each becomes a cue list of the show. What "
-                    "the import cannot carry is written in a report beside the show, and stands as a memo where it was.";
+                    "the import cannot carry is written in a report beside the show and in the notes of the cue it concerns "
+                    "- a cue with something left out flagged - and a cue that cannot come over at all is a memo where it "
+                    "was. Below, what each output becomes: check it before the import.";
 
         for (std::size_t at = 0; at < workspace.lists.size(); ++at)
         {
@@ -1923,6 +1925,33 @@ namespace
         return out;
     }
 
+    /*  A WORKSPACE'S OUTPUTS, AS THE IMPORT WOULD MAKE THEM (namespace draft
+        §157): for the window to offer, each with its reason, before the import. */
+    wfg::ImportOutputs findQlabOutputs (const std::string& path, const std::vector<int>& lists,
+                                        const std::vector<std::string>& folders)
+    {
+        wfg::ImportOutputs out;
+        const juce::File file { juce::String::fromUTF8 (path.c_str()) };
+        const auto read = wfg::import::qlab::readWorkspace (file);
+
+        if (! read.workspace.has_value())
+        {
+            out.error = read.error;
+            return out;
+        }
+
+        std::vector<wfg::import::FolderIndex> indexes;
+
+        for (const auto& folder : folders)
+            indexes.emplace_back (juce::File (juce::String::fromUTF8 (folder.c_str())));
+
+        for (const auto& each : wfg::import::qlab::proposeOutputs (*read.workspace, file,
+                                                                   std::set<int> (lists.begin(), lists.end()), indexes))
+            out.outputs.push_back ({ each.patch, each.outputs, each.mix, each.name, each.why, each.doubt });
+
+        return out;
+    }
+
     wfg::ImportResult importQlab (const wfg::ImportRequest& request,
                                   const std::function<void (const std::string&)>& progress)
     {
@@ -1947,6 +1976,9 @@ namespace
         options.lists = std::set<int> (request.scenes.begin(), request.scenes.end());
         options.pairOutputs = request.pairOutputs;
         options.progress = progress;
+
+        for (const auto& output : request.outputs)
+            options.layout.push_back ({ output.patch, output.outputs, output.mix, output.name, output.why, false });
 
         for (const auto& folder : request.searchFolders)
             options.searchFolders.push_back (juce::File (juce::String::fromUTF8 (folder.c_str())));
@@ -10507,6 +10539,11 @@ namespace
 
                 //  A QLab workspace, imported into a new show (§46).
                 clientHost.readQlabLists = [] (const std::string& workspace) { return readQlabLists (workspace); };
+                clientHost.findQlabOutputs = [] (const std::string& workspace, const std::vector<int>& lists,
+                                                 const std::vector<std::string>& folders)
+                {
+                    return findQlabOutputs (workspace, lists, folders);
+                };
                 clientHost.findQlabFiles = [] (const std::string& workspace, const std::vector<std::string>& folders)
                 {
                     return findQlabFiles (workspace, folders);

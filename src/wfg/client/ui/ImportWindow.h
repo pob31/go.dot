@@ -45,16 +45,18 @@ namespace wfg::client::ui
         struct Actions
         {
             /*  "Import": the scenes ticked, the folder to make, the folders added
-                to look in, and whether the outputs are paired (§113) - the
-                tick's answer, and true where the tick is not offered. */
+                to look in, and what the outputs are as confirmed (§157) - empty
+                where the window has no Outputs part. */
             std::function<void (const std::vector<int>& scenes, const juce::File& into,
-                                const std::vector<std::string>& searchFolders, bool pairOutputs)> import;
+                                const std::vector<std::string>& searchFolders,
+                                const std::vector<ImportOutput>& outputs)> import;
 
-            /*  WHETHER TO OFFER THE PAIRING TICK (namespace draft §113, BCF): a
-                QLab workspace's outputs are mono, and 1-2, 3-4... become stereo
-                mixes unless the hand says the rig's are single speakers. A Live
-                set's returns are already what they are. */
-            bool offerPairs = false;
+            /*  THE OUTPUTS THE IMPORT WOULD MAKE (namespace draft §157), for the
+                lists ticked and with the folders given - asked off the message
+                thread, `answer` called back on it. Unset, the window has no
+                Outputs part: a Live set's returns are already what they are. */
+            std::function<void (const std::vector<int>& lists, const std::vector<std::string>& folders,
+                                std::function<void (const ImportOutputs&)> answer)> findOutputs;
 
             /*  THE FILES LOOKED FOR (namespace draft §100, AXX), in the folders
                 given too - asked off the message thread, `answer` called back on

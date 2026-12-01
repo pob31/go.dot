@@ -27,10 +27,14 @@
     grammar refuses - saves it into a NEW folder, and writes the report beside
     it (ZZ). The open show is never touched.
 
-    WHAT IT WRITES: a cue list per QLab cue list or cart ticked; a mono direct
-    bus per QLab cue output in use, patched to the interface output of the same
-    number (ZU); an opaque device per network patch a cue sends through (ZW);
-    and every cue the plan holds, its targets filled in once every cue exists.
+    WHAT IT WRITES: a cue list per QLab cue list or cart ticked; an output per
+    QLab cue output in use, or per pair - a mix or a direct out, as its name
+    or somebody's choice says (§157), else by its place (§113) - patched to
+    the interface outputs of the same numbers (ZU); an opaque device per
+    network patch a cue sends through (ZW); and every cue the plan holds, its
+    targets filled in once every cue exists - then each cue's lines of the
+    report written into its notes, and a cue with something not imported
+    flagged (§157).
 
     IDENTIFIERS ARE DRAWN FROM QLAB'S UUIDs (ZY), salted "wfg-qlab:", so a
     workspace imported twice writes the same show byte for byte.
@@ -85,12 +89,27 @@ namespace wfg::import::qlab
     std::vector<MediaFound> scanMedia (const Workspace&, const juce::File& workspaceFile, const std::set<int>& lists,
                                        const std::vector<FolderIndex>& folders);
 
+    /*  THE OUTPUTS THE IMPORT WOULD MAKE, for somebody to confirm (namespace
+        draft §157; the author, 2026-12-01: "When importing it might be good to
+        clarify this with the user"): every output or pair the lists ticked
+        reach - each sound's file found as the import finds it, so its real
+        channels are counted - with what its name made of it and why, in the
+        order of their interface outputs. The walk the import itself does, with
+        nothing written. */
+    std::vector<OutputChoice> proposeOutputs (const Workspace&, const juce::File& workspaceFile, const std::set<int>& lists,
+                                              const std::vector<FolderIndex>& folders);
+
     struct ImportOptions
     {
         juce::File into;                ///< the show folder to write; refused when it holds a show
         std::set<int> lists;            ///< empty: every list
         bool copyMedia = true;
         bool pairOutputs = true;        ///< outputs 1-2, 3-4... as stereo mixes, their crosspoints a place (§113)
+
+        /*  WHAT THE OUTPUTS ARE, as somebody confirmed them in the import
+            window (namespace draft §157); an output in none is read from its
+            name, then its place. */
+        std::vector<OutputChoice> layout;
 
         /*  FOLDERS TO LOOK IN for a file not found where the workspace says
             (§100, AXX), in the order they were picked. */

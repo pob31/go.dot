@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 
 namespace wfg::import
@@ -281,5 +282,69 @@ namespace wfg::import
 
         saved.ok = true;
         return saved;
+    }
+    void markCues (doc::ShowDocument& document, const std::vector<std::pair<std::string, const Note*>>& lines)
+    {
+        //  Each cue once, in the order its first line came.
+        std::vector<std::string> order;
+        std::map<std::string, std::vector<const Note*>> byCue;
+
+        for (const auto& [id, note] : lines)
+        {
+            if (id.empty() || note == nullptr)
+                continue;
+
+            if (byCue.count (id) == 0)
+                order.push_back (id);
+
+            byCue[id].push_back (note);
+        }
+
+        for (const auto& id : order)
+        {
+            const auto& notes = byCue[id];
+            std::vector<std::string> written;
+            auto notImported = false;
+
+            for (const auto kind : { Note::Kind::dropped, Note::Kind::approximated, Note::Kind::info })
+                for (const auto* note : notes)
+                {
+                    if (note->kind != kind)
+                        continue;
+
+                    notImported = notImported || kind == Note::Kind::dropped;
+
+                    if (note->told)
+                        continue;
+
+                    const auto line = std::string (kind == Note::Kind::dropped        ? "Not imported: "
+                                                   : kind == Note::Kind::approximated ? "Approximated: "
+                                                                                      : "To know: ")
+                                      + note->text;
+
+                    if (std::find (written.begin(), written.end(), line) == written.end())
+                        written.push_back (line);
+                }
+
+            const auto address = "/godot/cue/" + id;
+
+            if (! written.empty())
+            {
+                auto text = document.getAttribute (address + "/notes").value_or (std::string {});
+
+                while (! text.empty() && (text.back() == '\n' || text.back() == ' '))
+                    text.pop_back();
+
+                text += (text.empty() ? "" : "\n\n") + std::string ("Import:");
+
+                for (const auto& line : written)
+                    text += "\n- " + line;
+
+                document.setAttribute (address + "/notes", text);
+            }
+
+            if (notImported)
+                document.setAttribute (address + "/flagged", "true");
+        }
     }
 }

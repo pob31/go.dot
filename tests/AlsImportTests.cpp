@@ -979,3 +979,52 @@ TEST_CASE ("als import: Live's Compressor and Glue Compressor are the cues' Dyna
     CHECK (says ("listens to \"2-808 Oracle 1\" (Post FX)"));
     CHECK (says ("the cue's own Dynamics"));
 }
+
+TEST_CASE ("als import: a report line about a track in a scene goes into that track's cue, one about the scene into its GO, and what was not imported flags it (namespace draft 157)")
+{
+    auto built = buildFixture();
+    auto& document = built->document;
+
+    //  A sound in a GO of several, and the GO it is in.
+    const Sound* sound = nullptr;
+    int scene = -1;
+
+    for (const auto& step : built->walked.steps)
+        if (step.sounds.size() > 1 && sound == nullptr)
+        {
+            sound = &step.sounds.front();
+            scene = step.scene;
+        }
+
+    REQUIRE (sound != nullptr);
+
+    const auto cueId = idFor (sound->key);
+    REQUIRE (built->show.cueOfScene.count (scene) == 1);
+    const auto goId = built->show.cueOfScene.at (scene);
+    CHECK (goId != cueId);
+
+    const auto before = document.getAttribute ("/godot/cue/" + cueId + "/notes").value_or (std::string {});
+
+    const std::vector<Note> notes {
+        { Note::Kind::dropped, scene, sound->trackName, "a device Go.dot has not got" },
+        { Note::Kind::approximated, scene, {}, "the scene's follow action" },
+        { Note::Kind::info, -1, "Return A", "about the set as a whole" },
+    };
+
+    markNotedCues (document, built->show, notes);
+
+    const auto after = at (document, "/godot/cue/" + cueId + "/notes");
+    CHECK (after.rfind (before, 0) == 0);
+    CHECK (after.find ("Import:\n- Not imported: a device Go.dot has not got") != std::string::npos);
+    CHECK (at (document, "/godot/cue/" + cueId + "/flagged") == "true");
+
+    CHECK (at (document, "/godot/cue/" + goId + "/notes").find ("Import:\n- Approximated: the scene's follow action")
+           != std::string::npos);
+    CHECK (at (document, "/godot/cue/" + goId + "/flagged") == "false");
+
+    //  The line about the set is the report's alone.
+    for (const auto* id : { &cueId, &goId })
+        CHECK (at (document, "/godot/cue/" + *id + "/notes").find ("about the set") == std::string::npos);
+
+    CHECK (document.validate().empty());
+}

@@ -18,6 +18,7 @@
 
 #include <wfg/engine/cue/KeyChord.h>
 #include <wfg/engine/cue/SendPlacement.h>
+#include <wfg/engine/import/OutputNames.h>
 #include <wfg/engine/osc/OscValue.h>
 
 #include <algorithm>
@@ -223,14 +224,35 @@ namespace wfg::import::qlab
             std::set<std::string> prefixesTaken;
             std::set<std::string> passcodesSaid;
             std::map<int, std::string> channelOwner;
+            std::map<std::string, std::vector<OutputGuess>> guesses;   ///< what each audio patch's output names say (§157)
             std::set<int> matrixOutputs;                   ///< the lowest and highest QLab output a cue sends the matrix to
             int list = -1;
 
             //  --- Saying what was done ----------------------------------------
 
+            /*  A NOTE ON A CUE, carrying the cue's key, so that the import writes
+                it into that cue's notes too and flags it when it is something
+                not imported (namespace draft §157). */
             void note (Note::Kind kind, const Cue& cue, const std::string& text)
             {
+                plan.notes.push_back ({ kind, list, where (cue), text, "cue:" + cue.id });
+            }
+
+            /*  A NOTE MET ON A CUE BUT ABOUT SOMETHING ELSE - an output it was
+                the first to use: the report's, not the cue's. */
+            void noteBeside (Note::Kind kind, const Cue& cue, const std::string& text)
+            {
                 plan.notes.push_back ({ kind, list, where (cue), text });
+            }
+
+            /*  "output 3", "outputs 1-2", "outputs 1 and 5", as the report says them. */
+            static std::string outputWords (const std::vector<int>& outputs)
+            {
+                if (outputs.size() == 1)
+                    return "output " + std::to_string (outputs.front());
+
+                return "outputs " + std::to_string (outputs.front())
+                       + (outputs.size() == 2 && outputs[1] == outputs[0] + 1 ? "-" : " and ") + std::to_string (outputs.back());
             }
 
             std::string where (const Cue& cue) const
@@ -414,6 +436,7 @@ namespace wfg::import::qlab
             {
                 ++plan.placeholders;
                 note (Note::Kind::dropped, cue, why + " - a memo stands in its place");
+                plan.notes.back().told = true;      // its notes below say so already (§157)
 
                 Item item;
                 item.kind = "memo";
@@ -1431,39 +1454,98 @@ namespace wfg::import::qlab
                 return nullptr;
             }
 
-            /*  WHICH BUS A CUE OUTPUT LANDS ON (namespace draft §113, BCF): with
-                the outputs paired, the odd output and the one after it are a
-                stereo pair - unless the patch says it has no output after it,
-                where it stays alone - so output 4 is the second column of the
-                pair 3-4. Pairing off, every output is its own mono bus. */
-            std::pair<int, int> spanOf (const std::string& patchId, int output) const
+            /*  WHAT A CUE OUTPUT LANDS ON (namespace draft §157; §113, BCF), the
+                first of these that says:
+
+                  - SOMEBODY'S CHOICE in the import window;
+                  - pairing off, nothing else: every output its own mono direct
+                    bus, as a rig of single speakers wants;
+                  - ITS NAME (OutputNames.h): after a processor a direct out, a
+                    left and a right of one name a stereo mix, a centre or a
+                    mix's own name a mono mix;
+                  - ITS PLACE: the odd output and the one after it a stereo mix
+                    - unless the patch has no output after it, or either one's
+                    name or choice said otherwise - so output 4 is the second
+                    column of the pair 3-4; alone, a mono direct out. */
+            struct Span
             {
+                std::vector<int> outputs;   ///< left then right
+                bool mix = false;
+                std::string why;
+                bool doubt = false;
+            };
+
+            const OutputChoice* chosen (const std::string& patchId, int output) const
+            {
+                for (const auto& choice : options.layout)
+                    if (choice.patch == patchId
+                          && std::find (choice.outputs.begin(), choice.outputs.end(), output) != choice.outputs.end())
+                        return &choice;
+
+                return nullptr;
+            }
+
+            const OutputGuess* guessed (const std::string& patchId, int output)
+            {
+                auto found = guesses.find (patchId);
+
+                if (found == guesses.end())
+                {
+                    const auto* patch = audioPatch (patchId);
+                    found = guesses.emplace (patchId, patch != nullptr ? guessOutputs (patch->outputNames)
+                                                                       : std::vector<OutputGuess> {}).first;
+                }
+
+                for (const auto& guess : found->second)
+                    if (std::find (guess.outputs.begin(), guess.outputs.end(), output) != guess.outputs.end())
+                        return &guess;
+
+                return nullptr;
+            }
+
+            Span spanOf (const std::string& patchId, int output)
+            {
+                if (const auto* choice = chosen (patchId, output))
+                    return { choice->outputs, choice->mix, choice->why.empty() ? "chosen at the import" : choice->why, false };
+
                 if (! options.pairOutputs)
-                    return { output, 1 };
+                    return { { output }, false, "pairing off", false };
+
+                if (const auto* guess = guessed (patchId, output))
+                    return { guess->outputs, guess->mix, guess->why, guess->doubt };
 
                 const auto first = output % 2 == 1 ? output : output - 1;
                 const auto* patch = audioPatch (patchId);
+                const auto spoken = [&] (int one) { return chosen (patchId, one) != nullptr || guessed (patchId, one) != nullptr; };
 
-                if (first < 1 || (patch != nullptr && patch->outputs > 0 && first + 1 > patch->outputs))
-                    return { output, 1 };
+                if (first < 1 || (patch != nullptr && patch->outputs > 0 && first + 1 > patch->outputs)
+                      || spoken (first) || spoken (first + 1))
+                    return { { output }, false, "its name says nothing: alone by its place", false };
 
-                return { first, 2 };
+                return { { first, first + 1 }, true, "their names say nothing: paired by their place", false };
             }
 
             /*  THE BUS FOR A CUE OUTPUT - or a pair of them - made the first
                 time it is used, on the interface's channel(s) of the same
                 number. */
-            std::string busFor (const std::string& patchId, int first, int width, const Cue& cue)
+            std::string busFor (const std::string& patchId, const Span& span, const Cue& cue)
             {
-                const auto key = "out:" + patchId + ":" + std::to_string (first)
-                                 + (width == 2 ? "-" + std::to_string (first + 1) : std::string {});
+                std::string key = "out:" + patchId + ":";
+
+                for (std::size_t at = 0; at < span.outputs.size(); ++at)
+                    key += (at == 0 ? "" : "-") + std::to_string (span.outputs[at]);
 
                 if (std::none_of (plan.buses.begin(), plan.buses.end(), [&key] (const Bus& b) { return b.key == key; }))
                 {
                     const auto* patch = audioPatch (patchId);
                     Bus bus;
                     bus.key = key;
-                    bus.width = width;
+                    bus.width = static_cast<int> (span.outputs.size());
+                    bus.patch = patchId;
+                    bus.outputs = span.outputs;
+                    bus.mix = span.mix;
+                    bus.why = span.why;
+                    bus.doubt = span.doubt;
 
                     const auto nameOf = [patch] (int output)
                     {
@@ -1474,23 +1556,26 @@ namespace wfg::import::qlab
                                + std::to_string (output);
                     };
 
-                    bus.name = width == 2 ? nameOf (first) + " / " + nameOf (first + 1) : nameOf (first);
+                    for (const auto output : span.outputs)
+                        bus.name += (bus.name.empty() ? "" : " / ") + nameOf (output);
 
-                    auto taken = false;
-
-                    for (int output = first; output < first + width; ++output)
-                        taken = taken || channelOwner.count (output) != 0;
+                    const auto taken = std::any_of (span.outputs.begin(), span.outputs.end(),
+                                                    [this] (int output) { return channelOwner.count (output) != 0; });
 
                     if (! taken)
                     {
-                        for (int output = first; output < first + width; ++output)
+                        for (const auto output : span.outputs)
+                        {
                             channelOwner[output] = key;
+                            bus.channels.push_back (output - 1);
+                        }
 
-                        bus.channel = first - 1;
+                        bus.channel = span.outputs.front() - 1;
                     }
                     else
                     {
-                        note (Note::Kind::approximated, cue, "a second audio patch's output " + std::to_string (first)
+                        bus.channels.assign (span.outputs.size(), -1);
+                        noteBeside (Note::Kind::approximated, cue, "a second audio patch's output " + std::to_string (span.outputs.front())
                               + " has no interface channel of its own: its bus is left unpatched");
                     }
 
@@ -1572,12 +1657,12 @@ namespace wfg::import::qlab
 
                     /*  THE BUSES THE OUTPUTS LAND ON, in output order: a pair
                         once for both of its outputs (§113). */
-                    std::vector<std::pair<std::string, std::pair<int, int>>> landing;
+                    std::vector<std::pair<std::string, Span>> landing;
 
                     for (const auto output : outputs)
                     {
                         const auto span = spanOf (cue.audioPatch, output);
-                        const auto key = busFor (cue.audioPatch, span.first, span.second, cue);
+                        const auto key = busFor (cue.audioPatch, span, cue);
 
                         if (std::none_of (landing.begin(), landing.end(),
                                           [&key] (const auto& one) { return one.first == key; }))
@@ -1586,7 +1671,7 @@ namespace wfg::import::qlab
 
                     for (const auto& [key, span] : landing)
                     {
-                        const auto [first, width] = span;
+                        const auto width = static_cast<int> (span.outputs.size());
                         const auto rows = channels->second;
                         std::vector<double> gains (static_cast<std::size_t> (rows * width), 0.0);
                         bool heard = false;
@@ -1594,7 +1679,7 @@ namespace wfg::import::qlab
                         for (int row = 1; row <= rows; ++row)
                             for (int column = 0; column < width; ++column)
                             {
-                                const auto output = first + column;
+                                const auto output = span.outputs[static_cast<std::size_t> (column)];
                                 const auto gain = gainAt (0, output, 1.0) * gainAt (row, 0, 1.0) * gainAt (row, output, 0.0);
                                 const auto db = decibels (gain, floor);
                                 const auto written = db <= silence ? 0.0 : std::round (std::pow (10.0, db / 20.0) * 1.0e6) / 1.0e6;
@@ -1605,14 +1690,16 @@ namespace wfg::import::qlab
                         if (! heard)
                             continue;
 
-                        /*  ONTO A PAIR, A LEVEL AND A PLACE where the law can say
+                        /*  ONTO A MIX, A LEVEL AND A PLACE where the law can say
                             the matrix (namespace draft §113, BCF) - any mono pair
-                            of gains, any stereo diagonal, symmetric cross terms -
-                            and the matrix itself as a route where it cannot. */
+                            of gains, any stereo diagonal, symmetric cross terms;
+                            onto a mono mix a level, or a level and a balance
+                            (§157) - and the matrix itself as a route where it
+                            cannot. */
                         double levelGain = 0.0;
                         cue::SendPlace place;
 
-                        if (width == 2 && cue::fitPlacement (gains, rows, width, levelGain, place))
+                        if (span.mix && cue::fitPlacement (gains, rows, width, levelGain, place))
                         {
                             Send send;
                             send.bus = key;
@@ -1625,8 +1712,8 @@ namespace wfg::import::qlab
                             continue;
                         }
 
-                        if (width == 2)
-                            note (Note::Kind::info, cue, "its levels onto the pair from output " + std::to_string (first)
+                        if (span.mix)
+                            note (Note::Kind::info, cue, "its levels onto " + outputWords (span.outputs)
                                   + " are not a pan, a balance or a width: they are kept as a route's matrix");
 
                         item.routes.push_back ({ key, std::move (gains) });
@@ -1681,26 +1768,28 @@ namespace wfg::import::qlab
                 //  --- Onto one output or one pair: a mixdown ------------------------
                 const auto span = spanOf (cue.audioPatch, *reached.begin());
 
-                if (*reached.rbegin() < span.first + span.second)
+                if (std::all_of (reached.begin(), reached.end(), [&span] (int output)
+                                 { return std::find (span.outputs.begin(), span.outputs.end(), output) != span.outputs.end(); }))
                 {
-                    const auto [first, width] = span;
-                    const auto key = busFor (cue.audioPatch, first, width, cue);
+                    const auto width = static_cast<int> (span.outputs.size());
+                    const auto key = busFor (cue.audioPatch, span, cue);
 
                     item.mixdownWidth = width;
                     item.mixdown.assign (static_cast<std::size_t> (rows * width), 0.0);
 
                     for (int row = 1; row <= rows; ++row)
                         for (int column = 0; column < width; ++column)
-                            item.mixdown[static_cast<std::size_t> ((row - 1) * width + column)] = heard (row, first + column);
+                            item.mixdown[static_cast<std::size_t> ((row - 1) * width + column)]
+                                = heard (row, span.outputs[static_cast<std::size_t> (column)]);
 
-                    if (width == 2)
+                    //  Into a mix a send at unity, mono or stereo (§157); a direct out its own.
+                    if (span.mix)
                         item.sends.push_back ({ key, 0.0, 0.0, 1.0, 0.0, false });
                     else
                         item.directOut = key;
 
                     note (Note::Kind::info, cue, "its file has " + channelWord + ", which QLab folded onto "
-                          + (width == 2 ? "outputs " + std::to_string (first) + "-" + std::to_string (first + 1)
-                                        : "output " + std::to_string (first))
+                          + outputWords (span.outputs)
                           + ": it is mixed down by QLab's own levels, a grid the Channels panel shows");
                     return true;
                 }
@@ -2338,9 +2427,18 @@ namespace wfg::import::qlab
                 }
 
                 if (! plan.buses.empty())
-                    plan.notes.push_back ({ Note::Kind::info, -1, {}, "each QLab cue output in use is a mono bus on the "
-                                            "interface output of the same number - a QLab patch that routed its cue outputs "
-                                            "elsewhere needs the buses patched again" });
+                    plan.notes.push_back ({ Note::Kind::info, -1, {}, "each QLab cue output in use is on the interface "
+                                            "output of the same number - a QLab patch that routed its cue outputs "
+                                            "elsewhere needs the outputs patched again" });
+
+                /*  WHAT THE NAMES LEFT OPEN (namespace draft §157): said, so that
+                    whoever imported without the window - `wfg import-qlab` -
+                    knows which outputs to check. */
+                for (const auto& bus : plan.buses)
+                    if (bus.doubt)
+                        plan.notes.push_back ({ Note::Kind::info, -1, bus.name, "taken for " + std::string (bus.mix ? "a mono mix" : "a direct out")
+                                                + " from its name, which leaves it open (" + bus.why + "): check it in Show "
+                                                "settings, Outputs" });
 
                 /*  EACH OUTPUT ONCE (ALF): a projector QLab drew several stages to is
                     one output here, showing the stage drawn to it alone; the others
@@ -2663,7 +2761,7 @@ namespace wfg::import::qlab
 
     Plan walk (const Workspace& workspace, const WalkOptions& options)
     {
-        Walker walker { workspace, options, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, -1, {}, {} };
+        Walker walker { workspace, options, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, -1, {}, {} };
         walker.run();
         return std::move (walker.plan);
     }

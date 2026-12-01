@@ -503,6 +503,8 @@ add_library(wfg_engine STATIC
     wfg/engine/import/FileSearch.cpp
     wfg/engine/import/FileSearch.h
     wfg/engine/import/ImportCommon.h
+    wfg/engine/import/OutputNames.cpp
+    wfg/engine/import/OutputNames.h
     wfg/engine/import/QlabImport.cpp
     wfg/engine/import/QlabImport.h
     wfg/engine/import/QlabReader.cpp

@@ -24,6 +24,7 @@
 
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
+#include <wfg/engine/import/OutputNames.h>
 #include <wfg/engine/import/QlabWalk.h>
 
 #include <algorithm>
@@ -1409,4 +1410,176 @@ TEST_CASE ("qlab walk: a devamp that fires the next cue as its loop ends is an a
     CHECK (attribute (items[1], "thenNext") == "true");
     CHECK (attribute (items[2], "thenNext").empty());
     CHECK (said (plan, "QLab stopped its target as the loop ended"));
+}
+
+TEST_CASE ("output names: a processor's a direct out, a left and a right a stereo mix, a centre or a mix's own name a mono mix (namespace draft 157)")
+{
+    const auto find = [] (const std::vector<OutputGuess>& guesses, int output) -> const OutputGuess*
+    {
+        for (const auto& guess : guesses)
+            if (std::find (guess.outputs.begin(), guess.outputs.end(), output) != guess.outputs.end())
+                return &guess;
+
+        return nullptr;
+    };
+
+    SUBCASE ("a front of house in English: L and R a pair, C the centre, a sub alone")
+    {
+        const auto guesses = guessOutputs ({ { 1, "FOH L" }, { 2, "FOH R" }, { 3, "FOH C" }, { 4, "Sub" } });
+        REQUIRE (guesses.size() == 3);
+
+        CHECK (guesses[0].outputs == std::vector<int> { 1, 2 });
+        CHECK (guesses[0].mix);
+        CHECK_FALSE (guesses[0].doubt);
+
+        CHECK (guesses[1].outputs == std::vector<int> { 3 });
+        CHECK (guesses[1].mix);
+        CHECK_FALSE (guesses[1].doubt);     // beside an L and an R, C is the centre
+
+        CHECK (guesses[2].outputs == std::vector<int> { 4 });
+        CHECK (guesses[2].mix);
+    }
+
+    SUBCASE ("in French: G and D a pair; J and C a pair, C being Cour; C alone the centre, in doubt")
+    {
+        const auto guesses = guessOutputs ({ { 1, "Face G" }, { 2, "Face D" }, { 3, "Lointain J" }, { 4, "Lointain C" },
+                                             { 5, "Face C" }, { 7, "Lointain" } });
+
+        REQUIRE (find (guesses, 1) != nullptr);
+        CHECK (find (guesses, 1)->outputs == std::vector<int> { 1, 2 });
+
+        REQUIRE (find (guesses, 3) != nullptr);
+        CHECK (find (guesses, 3)->outputs == std::vector<int> { 3, 4 });
+        CHECK (find (guesses, 3)->mix);
+        CHECK (find (guesses, 3)->why.find ("Jardin and Cour") != std::string::npos);
+
+        //  Face C: beside Face G and D, the centre - no doubt.
+        REQUIRE (find (guesses, 5) != nullptr);
+        CHECK (find (guesses, 5)->outputs == std::vector<int> { 5 });
+        CHECK_FALSE (find (guesses, 5)->doubt);
+
+        //  A mix's own name alone: a mono mix.
+        REQUIRE (find (guesses, 7) != nullptr);
+        CHECK (find (guesses, 7)->mix);
+
+        const auto alone = guessOutputs ({ { 3, "Face C" } });
+        REQUIRE (alone.size() == 1);
+        CHECK (alone[0].mix);
+        CHECK (alone[0].doubt);
+        CHECK (alone[0].why.find ("Cour") != std::string::npos);
+    }
+
+    SUBCASE ("a pair is its left then its right, wherever they are, and a side alone is in doubt")
+    {
+        const auto guesses = guessOutputs ({ { 1, "Surround D" }, { 4, "Surround G" }, { 6, "Upstage L" } });
+        REQUIRE (guesses.size() == 2);
+        CHECK (guesses[0].outputs == std::vector<int> { 4, 1 });
+        CHECK (guesses[1].outputs == std::vector<int> { 6 });
+        CHECK (guesses[1].doubt);
+    }
+
+    SUBCASE ("after a processor: each a direct out, a left and a right a stereo direct out")
+    {
+        const auto guesses = guessOutputs ({ { 1, "WFS 1" }, { 2, "WFS 2" }, { 3, "L-ISA L" }, { 4, "L-ISA R" },
+                                             { 5, "Holophonix 12" }, { 6, "Fletcher" }, { 7, "Soundscape 3" } });
+
+        for (const auto output : { 1, 2, 5, 6, 7 })
+        {
+            REQUIRE (find (guesses, output) != nullptr);
+            CHECK (find (guesses, output)->outputs == std::vector<int> { output });
+            CHECK_FALSE (find (guesses, output)->mix);
+            CHECK (find (guesses, output)->why.find ("processor") != std::string::npos);
+        }
+
+        REQUIRE (find (guesses, 3) != nullptr);
+        CHECK (find (guesses, 3)->outputs == std::vector<int> { 3, 4 });
+        CHECK_FALSE (find (guesses, 3)->mix);
+    }
+
+    SUBCASE ("an interface's own names say nothing")
+    {
+        CHECK (guessOutputs ({ { 1, "DVS OUT 1" }, { 2, "DVS OUT 2" }, { 3, "Mon 1" }, { 4, "HDSPe MADI (23462969) 4" },
+                               { 5, "Dante Virtual Soundcard 5" } }).empty());
+    }
+}
+
+TEST_CASE ("qlab walk: outputs made as their names say - direct outs for a processor, a mono mix - unless somebody chose otherwise (namespace draft 157)")
+{
+    auto workspace = workspaceOf ({});
+    workspace.audioPatches[0].outputs = 8;
+    workspace.audioPatches[0].outputNames = { { 1, "WFS 1" }, { 2, "WFS 2" }, { 3, "Lointain" }, { 5, "Face L" },
+                                              { 6, "Face R" } };
+
+    //  A mono file on both WFS inputs, at 0 and -6 dB.
+    auto both = cue ("Audio", "Both");
+    both.audioPatch = "A";
+    both.levels = { { 1, 0, 1.0 }, { 1, 1, 1.0 }, { 1, 2, gain (-6.0) } };
+
+    //  A mono file on Lointain, at -3 dB.
+    auto far = cue ("Audio", "Far");
+    far.audioPatch = "A";
+    far.levels = { { 1, 0, 1.0 }, { 1, 3, gain (-3.0) } };
+
+    //  A stereo file on Face, straight.
+    auto face = cue ("Audio", "Face");
+    face.audioPatch = "A";
+    face.levels = { { 1, 0, 1.0 }, { 2, 0, 1.0 }, { 1, 5, 1.0 }, { 2, 6, 1.0 } };
+
+    workspace.lists[0].children = { both, far, face };
+
+    WalkOptions options;
+    options.channels[both.id] = 1;
+    options.channels[far.id] = 1;
+    options.channels[face.id] = 2;
+
+    const auto plan = walk (workspace, options);
+    const auto& items = top (plan);
+    REQUIRE (items.size() == 3);
+
+    //  Two mono direct outs, the sound routed to each - not one stereo mix 1-2.
+    REQUIRE (plan.buses.size() == 4);
+    CHECK (plan.buses[0].key == "out:A:1");
+    CHECK_FALSE (plan.buses[0].mix);
+    CHECK (plan.buses[1].key == "out:A:2");
+    CHECK_FALSE (plan.buses[1].mix);
+    CHECK (items[0].sends.empty());
+    REQUIRE (items[0].routes.size() == 2);
+    CHECK (items[0].routes[1].gains[0] == doctest::Approx (gain (-6.0)).epsilon (1e-5));
+
+    //  Lointain alone, a mono mix - its send the level, not a stereo pair 3-4.
+    CHECK (plan.buses[2].key == "out:A:3");
+    CHECK (plan.buses[2].mix);
+    CHECK (plan.buses[2].width == 1);
+    CHECK (plan.buses[2].channels == std::vector<int> { 2 });
+    REQUIRE (items[1].sends.size() == 1);
+    CHECK (items[1].sends[0].bus == "out:A:3");
+    CHECK (items[1].sends[0].levelDb == doctest::Approx (-3.0).epsilon (1e-4));
+
+    //  Face, the pair 5-6, with why.
+    CHECK (plan.buses[3].key == "out:A:5-6");
+    CHECK (plan.buses[3].mix);
+    CHECK (plan.buses[3].why.find ("a left and a right") != std::string::npos);
+    REQUIRE (items[2].sends.size() == 1);
+
+    SUBCASE ("somebody's choice wins over the name: the WFS outputs a stereo mix after all")
+    {
+        WalkOptions chosen = options;
+        chosen.layout.push_back ({ "A", { 1, 2 }, true, {}, {}, false });
+
+        const auto again = walk (workspace, chosen);
+        REQUIRE (! again.buses.empty());
+        CHECK (again.buses[0].key == "out:A:1-2");
+        CHECK (again.buses[0].mix);
+        CHECK (again.buses[0].why == "chosen at the import");
+        REQUIRE (top (again)[0].sends.size() == 1);
+    }
+
+    SUBCASE ("and pairing off, every output its own direct out whatever its name")
+    {
+        WalkOptions apart = options;
+        apart.pairOutputs = false;
+
+        const auto single = walk (workspace, apart);
+        CHECK (std::none_of (single.buses.begin(), single.buses.end(), [] (const Bus& bus) { return bus.mix || bus.width != 1; }));
+    }
 }

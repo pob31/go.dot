@@ -126,6 +126,13 @@ namespace wfg::cue
             if (g < 0.0)
                 return false;
 
+        //  One into one - a mono file into a mono mix (namespace draft §157): the gain is the level.
+        if (channels == 1 && width == 1)
+        {
+            levelGain = gains[0];
+            return true;
+        }
+
         //  Mono into stereo: the louder side is the level, the ratio the pan.
         if (channels == 1 && width == 2)
         {

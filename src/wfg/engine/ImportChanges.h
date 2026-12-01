@@ -59,6 +59,20 @@ namespace wfg
         std::string intro;
     };
 
+    /*  ONE OUTPUT OR PAIR A QLAB IMPORT WOULD MAKE (namespace draft §157): QLab's
+        outputs it takes, what it is made as, as it will be named, and why -
+        what its name said, or its place - offered to be confirmed, or changed,
+        before the import. */
+    struct ImportOutput
+    {
+        std::string patch;                  ///< QLab's audio patch
+        std::vector<int> outputs;           ///< from one: one, or a pair left then right
+        bool mix = true;                    ///< a mix; false a direct out
+        std::string name;
+        std::string why;
+        bool doubt = false;                 ///< a guess its name leaves open
+    };
+
     struct ImportRequest
     {
         std::vector<std::string> sets;      ///< one set is a show; several are a tour (QF)
@@ -70,9 +84,19 @@ namespace wfg
             draft §100, AXX), in the order somebody picked them. */
         std::vector<std::string> searchFolders;
 
-        /*  QLAB: ITS OUTPUTS AS STEREO PAIRS (namespace draft §113, BCF) - the
-            window's tick, on unless the rig's outputs are single speakers. */
+        /*  QLAB: ITS OUTPUTS AS STEREO PAIRS (namespace draft §113, BCF) - on
+            unless the rig's outputs are single speakers (`--no-pairs`). */
         bool pairOutputs = true;
+
+        /*  QLAB: WHAT THE OUTPUTS ARE, as somebody confirmed them in the
+            window (namespace draft §157); empty, the names and places decide. */
+        std::vector<ImportOutput> outputs;
+    };
+
+    struct ImportOutputs
+    {
+        std::vector<ImportOutput> outputs;
+        std::string error;                  ///< why the workspace could not be read
     };
 
     /*  THE FILES A WORKSPACE PLAYS, LOOKED FOR (namespace draft §100, AXX): how
