@@ -184,6 +184,7 @@ add_executable(wfg_tests
     AgentHistoryTests.cpp
     AnswerTests.cpp
     AgentRulesTests.cpp
+    AgentServerTests.cpp
     MachineScopeTests.cpp
     PairSettingsTests.cpp
     PeerLinkTests.cpp
@@ -1937,6 +1938,22 @@ add_test(NAME blackbox.script.fr_FR
          COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/script.py"
                  --wfg-locale=${WFG_LOCALE_FR})
 set_tests_properties(blackbox.script.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+
+# AN AGENT ON THE SHOW (namespace draft 159, MCP.8): serve with its MCP server
+# on, driven by JSON-RPC POSTs written in Python from the protocol - a list and a
+# cue made and answered with their identifiers, the agent's own steps and one
+# taken back alone, GO and Esc refused until the operator opens the run switch,
+# the operator's own, a device's value, the lock and a web page refused.
+add_test(NAME blackbox.mcp.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/mcp.py"
+                 --wfg-locale=C)
+set_tests_properties(blackbox.mcp.C PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+add_test(NAME blackbox.mcp.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/mcp.py"
+                 --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.mcp.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
 
 # MQTT END TO END (namespace draft 67, MQ.8): serve with its own broker on, a

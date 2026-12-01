@@ -4437,6 +4437,8 @@ namespace wfg::tree
             else if (name == "streamDeckApp")  text = state.streamDeckApp ? "true" : "false";
             else if (name == "patchEditor")    text = state.patchEditor;
             else if (name == "patchEditorInstall") text = state.patchEditorInstall;
+            else if (name == "agent")          text = state.agent;
+            else if (name == "agentRun")       text = state.agentRun ? "true" : "false";
             else if (name == "serialPorts")    text = state.serialPorts;
             else if (name == "serialScans")    text = std::to_string (state.serialScans);
             else if (name == "mediaCacheSweep") text = state.mediaCacheSweep;

@@ -581,6 +581,17 @@ add_library(wfg_thirdparty STATIC)
 # spatcore's API or pulling a second set of JUCE module sources into the build.
 target_sources(wfg_thirdparty PRIVATE
     "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/ui/patch/PatchMatrixComponent.cpp")
+# And spatcore's MCP server (namespace draft §159, MCP.5): the transport on
+# 127.0.0.1, the JSON-RPC dispatcher, and the registries Go.dot's AgentServer
+# fills. Its osc/ helpers are header-only.
+target_sources(wfg_thirdparty PRIVATE
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPChangeRecords.cpp"
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPDispatcher.cpp"
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPPromptRegistry.cpp"
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPResourceRegistry.cpp"
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPTierEnforcement.cpp"
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPToolRegistry.cpp"
+    "${CMAKE_SOURCE_DIR}/ThirdParty/spatcore/control/mcp/MCPTransport.cpp")
 # And on the Mac, spatcore's USB touch panel reader (namespace draft §125, MT.8):
 # macOS gives a touch screen's fingers to no application, so Go.dot reads the
 # panel itself, as WFS-DIY does. The reader is Objective-C++; the injector that

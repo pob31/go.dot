@@ -1,0 +1,275 @@
+/*
+    This file is part of Go.dot — https://github.com/pob31/go.dot
+
+    Copyright (C) 2026 Pierre-Olivier Boulant
+
+    Go.dot is free software: you can redistribute it and/or modify it under the
+    terms of the GNU General Public License as published by the Free Software
+    Foundation, either version 3 of the License, or (at your option) any later
+    version. Go.dot is distributed in the hope that it will be useful, but
+    WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+    or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+    (LICENSE, at the repository root) for more details.
+
+    SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+/*
+    The MCP server (namespace draft §159, MCP.5), through its JSON-RPC entry:
+    the handshake and its welcome, the four tools, a command applied and
+    answered with what it made, the refusals an agent meets, and the guide.
+    The transport on a socket is spatcore's, tested there; a live connection
+    is the black-box driver's (MCP.8).
+*/
+
+#include <3rd_party/doctest/tracktion_doctest.hpp>
+
+#include <wfg/engine/Engine.h>
+#include <wfg/engine/document/DocumentCommands.h>
+#include <wfg/engine/document/ShowDocument.h>
+#include <wfg/engine/mcp/AgentServer.h>
+
+#include <juce_core/juce_core.h>
+
+#include <atomic>
+#include <thread>
+
+using namespace wfg;
+
+namespace
+{
+    /*  An engine with the document's commands, ticking on a thread of its own
+        as serve's does, so a tool's wait for its record is answered. */
+    struct Rig
+    {
+        Rig()
+        {
+            engine.log().openInMemory ({});
+            doc::registerDocumentCommands (engine.commands(), document);
+
+            engine.setBeforeApply ([this] (const Command& c, const Event& e,
+                                           const std::vector<osc::Value>& args, std::int64_t t)
+                                   { document.beginTransaction (c.name, t, e.origin, args); });
+            engine.setAfterApply ([this] { document.endCommand(); });
+
+            ticker = std::thread ([this]
+            {
+                std::int64_t tick = 0;
+
+                while (! stopping.load())
+                {
+                    engine.processTick (++tick);
+                    std::this_thread::sleep_for (std::chrono::milliseconds (2));
+                }
+            });
+        }
+
+        ~Rig()
+        {
+            stopping.store (true);
+            ticker.join();
+        }
+
+        static std::shared_ptr<const tree::TreeSnapshot> snapshot()
+        {
+            std::vector<tree::Node> nodes;
+
+            const auto add = [&nodes] (const char* address, tree::Kind kind, osc::Value value,
+                                       const char* typeTags)
+            {
+                tree::Node node;
+                node.address = address;
+                node.kind = kind;
+                node.access = tree::Access::readWrite;
+                node.typeTags = typeTags;
+                if (kind == tree::Kind::state)
+                    node.values = { std::move (value) };
+                nodes.push_back (std::move (node));
+            };
+
+            add ("/godot", tree::Kind::container, {}, "");
+            add ("/godot/cue", tree::Kind::container, {}, "");
+            add ("/godot/cue/B3N8R5TW", tree::Kind::container, {}, "");
+            add ("/godot/cue/B3N8R5TW/name", tree::Kind::state, osc::Value::string ("House to half"), "s");
+            add ("/godot/cue/B3N8R5TW/number", tree::Kind::state, osc::Value::string ("12"), "s");
+            add ("/godot/engine", tree::Kind::container, {}, "");
+            add ("/godot/engine/tick", tree::Kind::state, osc::Value::int64 (42), "h");
+
+            return std::make_shared<const tree::TreeSnapshot> (0, nullptr, nullptr, std::move (nodes));
+        }
+
+        /** A tool call, its result's first text parsed back. */
+        juce::var call (const char* tool, const char* arguments)
+        {
+            const auto reply = server.handle (std::string (R"({"jsonrpc":"2.0","id":7,"method":"tools/call",)")
+                                              + R"("params":{"name":")" + tool + R"(","arguments":)"
+                                              + arguments + "}}");
+            const auto envelope = juce::JSON::parse (juce::String (reply));
+            lastWasError = static_cast<bool> (envelope["result"]["isError"]);
+            lastText = envelope["result"]["content"][0]["text"].toString();
+            return juce::JSON::parse (lastText);
+        }
+
+        Engine engine;
+        doc::ShowDocument document;
+        mcp::AgentServer server { engine, [] { return snapshot(); }, "0.0.0-test" };
+        std::atomic<bool> stopping { false };
+        std::thread ticker;
+
+        bool lastWasError = false;
+        juce::String lastText;
+    };
+}
+
+TEST_CASE ("agent server: the handshake names Go.dot and tells the agent what it may do")
+{
+    Rig rig;
+
+    const auto reply = juce::JSON::parse (juce::String (rig.server.handle (
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})")));
+
+    CHECK (reply["result"]["serverInfo"]["name"].toString() == "Go.dot");
+    CHECK (reply["result"]["protocolVersion"].toString() == "2025-06-18");
+    const auto welcome = reply["result"]["instructions"].toString();
+    CHECK (welcome.contains ("godot_read"));
+    CHECK (welcome.contains ("agent.undo"));
+    CHECK (welcome.contains ("switch"));
+}
+
+TEST_CASE ("agent server: four tools, listed small")
+{
+    Rig rig;
+
+    const auto reply = rig.server.handle (R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})");
+    const auto tools = juce::JSON::parse (juce::String (reply))["result"]["tools"];
+
+    REQUIRE (tools.isArray());
+    CHECK (tools.size() == 4);
+    CHECK (reply.size() < 8000);
+
+    juce::StringArray names;
+    for (const auto& t : *tools.getArray())
+        names.add (t["name"].toString());
+
+    CHECK (names.contains ("godot_read"));
+    CHECK (names.contains ("godot_find"));
+    CHECK (names.contains ("godot_commands"));
+    CHECK (names.contains ("godot_run"));
+}
+
+TEST_CASE ("agent server: reading the tree to a depth, and finding a cue by its name")
+{
+    Rig rig;
+
+    auto result = rig.call ("godot_read", R"({"address":"/godot","depth":1})");
+    REQUIRE_FALSE (rig.lastWasError);
+    juce::StringArray addresses;
+    for (const auto& n : *result["nodes"].getArray())
+        addresses.add (n["address"].toString());
+    CHECK (addresses.contains ("/godot"));
+    CHECK (addresses.contains ("/godot/cue"));
+    CHECK_FALSE (addresses.contains ("/godot/cue/B3N8R5TW"));
+
+    result = rig.call ("godot_read", R"({"address":"/godot/cue/B3N8R5TW/"})");
+    REQUIRE_FALSE (rig.lastWasError);
+    CHECK (result["nodes"].size() == 3);
+
+    rig.call ("godot_read", R"({"address":"/godot/nothing"})");
+    CHECK (rig.lastWasError);
+    CHECK (rig.lastText.contains ("not_found"));
+
+    result = rig.call ("godot_find", R"({"text":"house"})");
+    REQUIRE (result["nodes"].size() == 1);
+    CHECK (result["nodes"][0]["address"].toString() == "/godot/cue/B3N8R5TW/name");
+    CHECK (result["nodes"][0]["value"][0].toString() == "House to half");
+}
+
+TEST_CASE ("agent server: a command is applied and answered with what it made, on the agent's history")
+{
+    Rig rig;
+
+    const auto result = rig.call ("godot_run", R"({"command":"list.create","args":["Main"]})");
+    REQUIRE_FALSE (rig.lastWasError);
+    CHECK (static_cast<bool> (result["applied"]));
+    const auto id = result["args"][1].toString();
+    CHECK (id.length() == 8);
+
+    // Its step is the agent's, numbered and listed, and not on the operator's history.
+    CHECK_FALSE (rig.document.history (doc::UndoDomain::document).canUndo());
+    const auto steps = rig.document.agentSteps();
+    REQUIRE (steps.size() == 1);
+    CHECK (steps[0].command == "list.create");
+}
+
+TEST_CASE ("agent server: what an agent may not do is refused before it reaches the engine")
+{
+    Rig rig;
+    const auto before = rig.engine.sequence();
+
+    rig.call ("godot_run", R"({"command":"undo"})");
+    CHECK (rig.lastWasError);
+    CHECK (rig.lastText.contains ("not-for-agents"));
+
+    rig.call ("godot_run", R"({"command":"node.set","args":["/godot/document/locked",false]})");
+    CHECK (rig.lastText.contains ("lock"));
+
+    rig.call ("godot_run", R"({"command":"node.set","args":["/wfs/source/1/x",1.5]})");
+    CHECK (rig.lastText.contains ("outside-show"));
+
+    rig.call ("godot_run", R"({"command":"no.such"})");
+    CHECK (rig.lastText.contains ("unknown-command"));
+
+    rig.call ("godot_run", R"({"command":"list.create","args":[["nested"]]})");
+    CHECK (rig.lastText.contains ("bad_arguments"));
+
+    // Nothing of that was submitted: the log holds no record of it.
+    CHECK (rig.engine.sequence() == before);
+
+    // A refusal the engine makes comes back with its reason.
+    rig.call ("godot_run", R"({"command":"object.delete","args":["ZZZZZZZZ"]})");
+    CHECK (rig.lastWasError);
+    CHECK (rig.lastText.contains ("unknown-id"));
+}
+
+TEST_CASE ("agent server: on a backup following its main, nothing is given")
+{
+    Rig rig;
+    rig.server.setRefusal ([] { return std::string ("This machine is a backup following its main."); });
+
+    rig.call ("godot_run", R"({"command":"list.create","args":["Main"]})");
+    CHECK (rig.lastWasError);
+    CHECK (rig.lastText.contains ("backup"));
+    CHECK (rig.document.agentSteps().empty());
+}
+
+TEST_CASE ("agent server: the command list says what the agent may give now")
+{
+    Rig rig;
+
+    auto result = rig.call ("godot_commands", R"({"match":"agent.undo"})");
+    REQUIRE (result["commands"].size() >= 1);
+    CHECK (result["commands"][0]["class"].toString() == "edit");
+    CHECK (result["commands"][0]["allowed"].toString() == "yes");
+    CHECK (result["commands"][0]["description"].toString().isNotEmpty());
+
+    result = rig.call ("godot_commands", R"({"class":"operator"})");
+    for (const auto& c : *result["commands"].getArray())
+        CHECK (c["allowed"].toString() == "never");
+
+    CHECK_FALSE (static_cast<bool> (result["runSwitchOpen"]));
+    rig.server.setRunAllowed (true);
+    result = rig.call ("godot_commands", R"({})");
+    CHECK (static_cast<bool> (result["runSwitchOpen"]));
+    CHECK_FALSE (result["commands"][0].hasProperty ("description"));
+}
+
+TEST_CASE ("agent server: the guide is a resource the agent can read")
+{
+    Rig rig;
+
+    const auto list = rig.server.handle (R"({"jsonrpc":"2.0","id":3,"method":"resources/list"})");
+    CHECK (juce::String (list).contains ("godot://guide/show"));
+
+    const auto page = rig.server.handle (R"({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"godot://guide/show"}})");
+    CHECK (juce::String (page).contains ("cue.create"));
+}

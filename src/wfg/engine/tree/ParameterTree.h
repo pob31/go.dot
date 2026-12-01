@@ -150,6 +150,12 @@ namespace wfg::tree
         std::string patchEditor;
         std::string patchEditorInstall;
 
+        /*  AN AGENT ON THE SHOW (namespace draft §159): whether the MCP server
+            listens - `off`, `listening 127.0.0.1:7410`, or `port 7410 is
+            taken` - and whether an agent may run the show. */
+        std::string agent { "off" };
+        bool agentRun = false;
+
         /*  THE ANALYSIS CACHE'S LAST SWEEP (namespace draft §52), as
             `MediaAnalyser::sweepText` writes it; empty before any. */
         std::string mediaCacheSweep;

@@ -98,6 +98,8 @@
 #include <wfg/engine/video/VideoHost.h>
 #include <wfg/engine/video/VideoRenderChild.h>
 #include <wfg/engine/surface/SurfaceTable.h>
+#include <wfg/engine/mcp/AgentCommands.h>
+#include <wfg/engine/mcp/AgentServer.h>
 #include <wfg/engine/midi/MidiInputs.h>
 #include <wfg/engine/midi/MidiPlay.h>
 #include <wfg/engine/midi/MidiSender.h>
@@ -462,6 +464,7 @@ namespace
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
         wfg::registerRescanCommands (engine.commands(), {}, {});
+        wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
         /*  The sandbox's two records, with no host to restart: a replay and a
             listing apply them to a table of their own (Phase 9a). */
@@ -808,6 +811,7 @@ namespace
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
         wfg::registerRescanCommands (engine.commands(), {}, {});
+        wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
         /*  The sandbox's two records, with no host to restart: a replay and a
             listing apply them to a table of their own (Phase 9a). */
@@ -1544,6 +1548,7 @@ namespace
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
         wfg::registerRescanCommands (engine.commands(), {}, {});
+        wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
         /*  The sandbox's two records, with no host to restart: a replay and a
             listing apply them to a table of their own (Phase 9a). */
@@ -2806,6 +2811,15 @@ namespace
     static juce::File pairingFile()
     {
         return engineCacheFolder().getSiblingFile ("pairing.xml");
+    }
+
+    /*  WHETHER AN AGENT MAY CONNECT TO THIS MACHINE (namespace draft §159, BNZ):
+        `allowed` on one line, or anything else for no - beside the pairing, a
+        fact about this computer and never about a show. The switch that lets
+        an agent RUN the show is never written anywhere (BNU). */
+    static juce::File agentFile()
+    {
+        return engineCacheFolder().getSiblingFile ("agent.txt");
     }
 
     /*  The remembered show, when it is still a show this launch can open:
@@ -6035,6 +6049,53 @@ namespace
                                          juce::MessageManager::callAsync ([&portBinder] { portBinder.rescan(); });
                                      },
                                      [&serialLookAgain] { serialLookAgain = true; });
+
+        /*  AN AGENT ON THE SHOW (namespace draft §159, MCP.5): the MCP server on
+            127.0.0.1, a client like any other - its commands go through the
+            queue under the origin `mcp`, onto the agent's own history - reading
+            the snapshot every client reads. Built here, beside the commands
+            that switch it; listening once the show is open, when this machine
+            allows it (`agent.txt`) or `--mcp` says so. Nothing on a backup
+            following its main (BNV): that machine's show is the main's. */
+        const auto agentPort = args.containsOption ("--mcp-port")
+                                 ? args.getValueForOption ("--mcp-port").getIntValue()
+                                 : wfg::mcp::defaultPort;
+        wfg::mcp::AgentServer agentServer { engine, [&nameSpace] { return nameSpace.snapshot(); }, WFG_VERSION };
+        agentServer.setRefusal ([&engine]
+        {
+            return engine.isGated()
+                     ? std::string ("This machine is a backup following its main: its show is the main's."
+                                    " Connect to the agent server on the main.")
+                     : std::string {};
+        });
+
+        //  0 not listening, 1 listening, 2 asked to and the port was taken.
+        std::atomic<int> agentListening { 0 };
+
+        const auto listenForAgents = [&agentServer, &agentListening, agentPort] (bool on)
+        {
+            if (on)
+                agentListening.store (agentServer.start (agentPort) ? 1 : 2);
+            else
+            {
+                agentServer.stop();
+                agentListening.store (0);
+            }
+        };
+
+        /*  The switches, from the tick thread: they only post. A bind and a
+            thread joined belong on the message thread, never on the show's
+            clock; the run switch is one atomic. */
+        wfg::mcp::registerAgentCommands (engine.commands(),
+                                         [listenForAgents] (bool on)
+                                         {
+                                             juce::MessageManager::callAsync ([listenForAgents, on]
+                                             {
+                                                 agentFile().replaceWithText (on ? "allowed\n" : "off\n");
+                                                 listenForAgents (on);
+                                             });
+                                         },
+                                         [&agentServer] (bool on) { agentServer.setRunAllowed (on); });
         videoHost.configure (document);
 
         /*  The show's revision the video configuration was last read at: the
@@ -6841,6 +6902,10 @@ namespace
             std::cerr << "wfg serve: cannot bind the HTTP port " << requestedHttp << std::endl;
             return 2;
         }
+
+        //  And an agent's, when this machine allows one (§159, BNZ). A port taken is said, not fatal.
+        if (args.containsOption ("--mcp") || agentFile().loadFileAsString().trim() == "allowed")
+            listenForAgents (true);
 
         /*  AN ADDRESS, NOT A PORT NUMBER, when there is a page to open.
 
@@ -9004,6 +9069,16 @@ namespace
                                 state.lateness = ticks.lateness();
                                 state.latenessMax = ticks.latenessMax();
                                 state.tickRealtime = ticks.hasElevatedPriority();
+
+                                //  The agent's server and the run switch (§159, BNZ, BNU).
+                                switch (agentListening.load())
+                                {
+                                    case 1:  state.agent = "listening 127.0.0.1:" + std::to_string (agentPort); break;
+                                    case 2:  state.agent = "port " + std::to_string (agentPort) + " is taken"; break;
+                                    default: state.agent = "off"; break;
+                                }
+
+                                state.agentRun = agentServer.isRunAllowed();
                                 state.realtimeBy = wfg::app::wordOf (ticks.priorityBy());
                                 state.lowPowerMode = powerWatch.lowPower.load (std::memory_order_relaxed);
                                 state.lowPowerBy = wfg::app::wordOf (static_cast<wfg::app::PowerCap> (

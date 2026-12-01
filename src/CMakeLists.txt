@@ -190,6 +190,12 @@ add_library(wfg_engine STATIC
     wfg/engine/cue/FadeShape.h
     wfg/engine/cue/FadeMoveRows.h
     wfg/engine/cue/FadeMoveRows.cpp
+    wfg/engine/mcp/AgentCommands.cpp
+    wfg/engine/mcp/AgentCommands.h
+    wfg/engine/mcp/AgentGuide.cpp
+    wfg/engine/mcp/AgentGuide.h
+    wfg/engine/mcp/AgentServer.cpp
+    wfg/engine/mcp/AgentServer.h
     wfg/engine/midi/MidiInputs.h
     wfg/engine/midi/MidiInputs.cpp
     wfg/engine/midi/MidiSink.h

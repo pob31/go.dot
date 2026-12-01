@@ -38264,3 +38264,26 @@ Mine, proposed:
   never reaches the queue or the log. AgentRulesTests. Refused on a following backup: the server's (MCP.5).
   Proposed, for the author: `document.save` is the operator's, so an agent's edits stay unsaved until a person
   saves.
+- **MCP.4** spatcore pull request #40 (`mcp/app-supplied-content`, 90df3b8; the author's pick of a branch and a pull
+  request): `MCPResourceRegistry` and `MCPPromptRegistry` take an application's own catalog, a page held in memory
+  (`ResourceEntry::text`); `MCPDispatcher::setHandlerThread (callerThread)` runs a tool on the HTTP worker that
+  received it, never the message thread. WFS-DIY's behaviour is the default and unchanged; spatcore's tests pass.
+  Go.dot's submodule is pinned to the branch's commit until it is merged.
+- **MCP.5** `mcp/AgentServer`: spatcore's transport (127.0.0.1, what only a web page sends refused) and dispatcher
+  (handlers on the caller's thread), four tools - `godot_read` (the tree under an address to a depth, 400 nodes at
+  most, said when cut), `godot_find` (address, value or description holding a word), `godot_commands` (parameters,
+  class, whether allowed now), `godot_run` (`agentRefusal` first; submitted under origin `mcp` with an `Answer`;
+  three seconds' wait; applied with its arguments as applied, or refused with its reason and detail) - all tier 1,
+  the classes doing the gating. `tools/list` is under 8 kB. On a backup following its main (`Engine::isGated`)
+  every call is refused (BNV; a backup that has taken over leading is not refused - proposed). In `serve`:
+  `agent.allow <on>` (remembered in `agent.txt` beside `pairing.xml`) and `agent.allowRun <on>` (never remembered),
+  class `machine`, their hooks posting to the message thread; `--mcp` and `--mcp-port`; readouts
+  `/godot/engine/agent` (`off`, `listening 127.0.0.1:7410`, `port 7410 is taken`) and `/godot/engine/agentRun`.
+  AgentServerTests.
+- **MCP.7** `mcp/AgentGuide`: the welcome text (the four tools, what the agent may and may not do, its own undo,
+  that a performance may be running) and `godot://guide/show` (identifiers and addresses, lists and cue kinds,
+  groups and what they own, the standby and GO, outputs, routes and sends, fades, PRD §4's rules an agent meets).
+- **MCP.8** `tests/blackbox/mcp.py`, ctest `blackbox.mcp.C` and `.fr_FR`: the live server driven by JSON-RPC
+  POSTs - handshake, tools, a list and a cue made with their identifiers, the agent's steps, one taken back alone,
+  GO and Esc refused until the operator opens the switch over OSC, refusals, a page's Origin refused, the server
+  stopped by `agent.allow false`. 25 checks.

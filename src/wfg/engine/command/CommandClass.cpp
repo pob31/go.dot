@@ -235,6 +235,8 @@ namespace wfg
             { "pair.keep", C::machine },
             { "pair.realign", C::machine },
             { "pair.adoptShow", C::machine },
+            { "agent.allow", C::machine },
+            { "agent.allowRun", C::machine },
 
             //  What the engine, a device or a connection sends itself.
             { "node.releaseAll", C::engine },
