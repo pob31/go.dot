@@ -79,6 +79,7 @@
 #include <wfg/engine/surface/SurfaceBridge.h>
 #include <wfg/engine/surface/SurfaceCommands.h>
 #include <wfg/engine/plugin/Catalogue.h>
+#include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/plugin/KnownList.h>
 #include <wfg/engine/plugin/PluginCommands.h>
 #include <wfg/engine/plugin/PluginEditorChild.h>
@@ -10493,11 +10494,26 @@ namespace
                 command.add ("--osc-port=" + juce::String (oscPort));
                 command.add ("--log=" + log.getFullPathName());
 
-                juce::ChildProcess child;
+                /*  STARTED INHERITING NOTHING (2026-12-01), as a plugin's child
+                    is (plugin/ChildLaunch.h). JUCE's ChildProcess hands the new
+                    window every inheritable handle this one holds, and on
+                    Windows a socket is one: the launcher's empty show opened a
+                    show, gave way to it and quit, and the show it left behind
+                    held a copy of the agent server's listener on 7410 that
+                    nobody answered - so its own agent server found the port
+                    taken, by itself. Letting the launch go leaves the window
+                    running; only a kill would end it. */
+                std::vector<std::string> words;
 
-                if (! child.start (command, 0))
+                for (const auto& word : command)
+                    words.push_back (word.toStdString());
+
+                wfg::plugin::ChildLaunch child;
+
+                if (! child.start (words))
                     return std::string ("could not start another window");
 
+                child.allowForeground();
                 return {};
             };
 
