@@ -103,6 +103,7 @@
 #include <wfg/engine/midi/MidiSender.h>
 #include <wfg/engine/midi/MtcInbox.h>
 #include <wfg/engine/midi/PortBinder.h>
+#include <wfg/engine/command/CommandClass.h>
 #include <wfg/engine/command/RescanCommands.h>
 #include <wfg/engine/timecode/ClockWatch.h>
 #include <wfg/engine/timecode/CodeWatch.h>
@@ -510,6 +511,21 @@ namespace
         }
 
         std::cout << std::flush;
+
+        /*  EVERY COMMAND HAS A CLASS FOR AGENTS (namespace draft §159, BNX):
+            read, edit, run, operator, machine or engine. A command added
+            without one would be refused to an agent and described to it as
+            nothing - so the verb that lists them all refuses to finish
+            instead, and ctest runs it in both locales. */
+        std::string unclassified;
+
+        for (const auto& command : engine.commands().all())
+            if (! wfg::commandClassOf (command.name).has_value())
+                unclassified += " " + command.name;
+
+        if (! unclassified.empty())
+            juce::ConsoleApplication::fail ("commands with no class for agents (command/CommandClass.cpp):"
+                                            + unclassified, 1);
     }
 
     //==============================================================================

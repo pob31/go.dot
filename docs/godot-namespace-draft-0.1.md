@@ -38254,3 +38254,13 @@ Mine, proposed:
   after the log and the after-record hook, taking a lock only a waiter holds; the waiter waits with a limit and a
   late post lands in the event's own share. AnswerTests: applied with the identifier drawn, refused with its
   reason, an unknown command, a waiter on another thread, one given up on.
+- **MCP.3** Commands as data. `command/CommandClass`: every command named in one table with its class (BNX, and two
+  more than the four first proposed: `operator` - undo, redo, save, revert, a live change kept or dropped, a key or
+  control learnt, a surface aimed - and `machine` - this computer's interface, plugins, files, programs, screens,
+  network and pairing); `wfg commands` refuses to finish while a registered command has none, and ctest runs it.
+  `command/AgentRules`: read and edit an agent's; run only with the switch open, stops too (BNT); operator, machine,
+  engine and anything unclassed never; a machine-local write never; a value outside `/godot` never (`outside-show`,
+  BNV); `/godot/document/locked` never (`lock`, BOC). Asked by the server before it submits, so a refused command
+  never reaches the queue or the log. AgentRulesTests. Refused on a following backup: the server's (MCP.5).
+  Proposed, for the author: `document.save` is the operator's, so an agent's edits stay unsaved until a person
+  saves.

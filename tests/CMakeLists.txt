@@ -183,6 +183,7 @@ add_executable(wfg_tests
     ObjectUndoTests.cpp
     AgentHistoryTests.cpp
     AnswerTests.cpp
+    AgentRulesTests.cpp
     MachineScopeTests.cpp
     PairSettingsTests.cpp
     PeerLinkTests.cpp

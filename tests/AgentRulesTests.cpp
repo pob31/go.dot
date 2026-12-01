@@ -1,0 +1,164 @@
+/*
+    This file is part of Go.dot — https://github.com/pob31/go.dot
+
+    Copyright (C) 2026 Pierre-Olivier Boulant
+
+    Go.dot is free software: you can redistribute it and/or modify it under the
+    terms of the GNU General Public License as published by the Free Software
+    Foundation, either version 3 of the License, or (at your option) any later
+    version. Go.dot is distributed in the hope that it will be useful, but
+    WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+    or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+    (LICENSE, at the repository root) for more details.
+
+    SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+/*
+    What an agent may ask for (namespace draft §159: BNQ, BNT, BNV, BNX, BOC),
+    against the commands as the engine registers them. That every registered
+    command has a class is `wfg commands`'s own check, which ctest runs.
+*/
+
+#include <3rd_party/doctest/tracktion_doctest.hpp>
+
+#include <wfg/engine/Engine.h>
+#include <wfg/engine/command/AgentRules.h>
+#include <wfg/engine/command/CommandClass.h>
+#include <wfg/engine/cue/CueCommands.h>
+#include <wfg/engine/cue/CueList.h>
+#include <wfg/engine/cue/Run.h>
+#include <wfg/engine/cue/Runner.h>
+#include <wfg/engine/document/DocumentCommands.h>
+#include <wfg/engine/document/ShowDocument.h>
+
+#include <string>
+#include <vector>
+
+using namespace wfg;
+
+namespace
+{
+    struct Rig
+    {
+        Rig()
+        {
+            doc::registerDocumentCommands (engine.commands(), document);
+            cue::registerCueCommands (engine.commands(), document, focus);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+        }
+
+        std::optional<AgentRefusal> ask (const std::string& name, std::vector<osc::Value> args = {},
+                                         bool runOpen = false)
+        {
+            /*  A command this rig does not register - Pause's, the audio
+                side's - is asked about by its name alone, which is all the
+                class table reads. */
+            if (const auto* command = engine.commands().find (name))
+                return agentRefusal (*command, args, runOpen);
+
+            Command bare;
+            bare.name = name;
+            return agentRefusal (bare, args, runOpen);
+        }
+
+        Engine engine;
+        doc::ShowDocument document;
+        cue::RunTable runs;
+        cue::Focus focus;
+        doc::IdRegistry runIds { doc::IdRegistry::withSeed (11) };
+        cue::Runner runner { document, runs, runIds, focus };
+    };
+
+    osc::Value text (const std::string& s) { return osc::Value::string (s); }
+}
+
+TEST_CASE ("agent rules: every class has its word, and a name nobody classed has none")
+{
+    CHECK (commandClassWord (CommandClass::read) == "read");
+    CHECK (commandClassWord (CommandClass::edit) == "edit");
+    CHECK (commandClassWord (CommandClass::run) == "run");
+    CHECK (commandClassWord (CommandClass::operator_) == "operator");
+    CHECK (commandClassWord (CommandClass::machine) == "machine");
+    CHECK (commandClassWord (CommandClass::engine) == "engine");
+
+    CHECK (commandClassOf ("cue.create") == CommandClass::edit);
+    CHECK (commandClassOf ("go") == CommandClass::run);
+    CHECK (commandClassOf ("run.stopAll") == CommandClass::run);
+    CHECK (commandClassOf ("undo") == CommandClass::operator_);
+    CHECK (commandClassOf ("run.started") == CommandClass::engine);
+    CHECK_FALSE (commandClassOf ("no.such.command").has_value());
+}
+
+TEST_CASE ("agent rules: reads and edits are an agent's, the show's values only")
+{
+    Rig rig;
+
+    CHECK_FALSE (rig.ask ("noop").has_value());
+    CHECK_FALSE (rig.ask ("cue.create", { text ("7K2QM9X4"), osc::Value::int32 (0), text ("memo") }).has_value());
+    CHECK_FALSE (rig.ask ("agent.undo", { osc::Value::int32 (1) }).has_value());
+    CHECK_FALSE (rig.ask ("node.set", { text ("/godot/cue/B3N8R5TW/name"), text ("x") }).has_value());
+
+    const auto device = rig.ask ("node.set", { text ("/wfs/source/1/x"), osc::Value::float32 (1.0f) });
+    REQUIRE (device.has_value());
+    CHECK (device->code == "outside-show");
+
+    const auto many = rig.ask ("node.setMany", { text ("/godot/cue/B3N8R5TW/name"), text ("x"),
+                                                 text ("/console/fader/1"), osc::Value::float32 (0.5f) });
+    REQUIRE (many.has_value());
+    CHECK (many->code == "outside-show");
+
+    // Never a sibling root that only starts like the show's.
+    CHECK (rig.ask ("node.set", { text ("/godotx/a"), text ("x") }).has_value());
+}
+
+TEST_CASE ("agent rules: the show's lock is the operator's")
+{
+    Rig rig;
+
+    for (const bool open : { false, true })
+    {
+        const auto refused = rig.ask ("node.set", { text ("/godot/document/locked"), osc::Value::boolean (false) },
+                                      open);
+        REQUIRE (refused.has_value());
+        CHECK (refused->code == "lock");
+    }
+
+    const auto inMany = rig.ask ("node.setMany", { text ("/godot/cue/B3N8R5TW/name"), text ("x"),
+                                                   text ("/godot/document/locked"), osc::Value::boolean (true) });
+    REQUIRE (inMany.has_value());
+    CHECK (inMany->code == "lock");
+}
+
+TEST_CASE ("agent rules: running the show, stops included, waits for the operator's switch")
+{
+    Rig rig;
+
+    for (const auto* name : { "go", "run.stopAll", "run.killAll", "standby.next", "go.doh", "run.pauseAll" })
+    {
+        CAPTURE (name);
+        const auto shut = rig.ask (name);
+        REQUIRE (shut.has_value());
+        CHECK (shut->code == "run-shut");
+        CHECK (shut->sentence.find ("operator") != std::string::npos);
+
+        CHECK_FALSE (rig.ask (name, {}, true).has_value());
+    }
+}
+
+TEST_CASE ("agent rules: the operator's own, the machine's and the engine's are never an agent's")
+{
+    Rig rig;
+
+    for (const auto* name : { "undo", "redo", "run.started", "run.ended", "audio.armed" })
+    {
+        CAPTURE (name);
+
+        for (const bool open : { false, true })
+        {
+            const auto refused = rig.ask (name, {}, open);
+            REQUIRE (refused.has_value());
+            CHECK (refused->code == "not-for-agents");
+        }
+    }
+}
