@@ -38,4 +38,9 @@ namespace wfg::client
 {
     /** The window, as the console wants it handed over. */
     ClientFactory factory();
+
+    /*  WHAT THE WINDOW LENDS AN AGENT (namespace draft §159.6): its map, the
+        tester's guide, and its warnings read off a snapshot - built in model/,
+        handed over beside the window. */
+    AgentKnowledge agentKnowledge();
 }

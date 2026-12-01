@@ -76,7 +76,9 @@ has stood in front of the thing.
   (`http://127.0.0.1:7410/mcp`, turned on in *Show settings > AI Agent*), reads the
   show and edits it through the same named commands as everything else, on a
   history of its own the operator can take back step by step. Running the show
-  needs a second switch, off every time Go.dot starts.
+  needs a second switch, off every time Go.dot starts. It knows the window -
+  menus, keys, every settings page - and Go.dot's warnings, so it can teach a
+  beginner: *Teach me Go.dot* and *Check my show* come ready-made.
 - **Editing that cannot lose a show.** Undo, a save that is never half-written,
   crash-safe autosave with recovery, and an edit lock for the performance that
   leaves GO and the stops working. A Show is the piece and each night is a

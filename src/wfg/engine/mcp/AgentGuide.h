@@ -25,6 +25,8 @@
     can quote the same words.
 */
 
+#include <wfg/engine/mcp/AgentKnowledge.h>
+
 #include <string>
 #include <vector>
 
@@ -32,13 +34,18 @@ namespace wfg::mcp
 {
     std::string welcomeText();
 
-    struct GuidePage
+    /** The engine's own pages; the window's are added beside them (AgentKnowledge). */
+    const std::vector<GuidePage>& guidePages();
+
+    /*  RECIPES AN AGENT PROGRAM OFFERS ITS USER (namespace draft §159.6, C):
+        "Teach me Go.dot", "Check my show". Each a name, a line saying what it
+        is, and the instructions the agent is given when the user picks it. */
+    struct GuidePrompt
     {
-        std::string uri;
         std::string name;
         std::string description;
         std::string body;
     };
 
-    const std::vector<GuidePage>& guidePages();
+    const std::vector<GuidePrompt>& guidePrompts();
 }

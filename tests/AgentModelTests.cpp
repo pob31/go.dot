@@ -23,6 +23,8 @@
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
 #include <wfg/client/model/Agent.h>
+#include <wfg/client/model/AgentKnowledge.h>
+#include <wfg/client/model/SettingsPages.h>
 #include <wfg/client/model/Problems.h>
 
 #include <map>
@@ -120,4 +122,57 @@ TEST_CASE ("agent model: while an agent may run the show, the window warns of it
     REQUIRE (found != open.end());
     CHECK (found->page == "AI Agent");
     CHECK (found->sentence.find ("run the show") != std::string::npos);
+}
+
+TEST_CASE ("agent model: the window's map names every page of Show settings with what it is for")
+{
+    const auto map = model::windowMap();
+
+    for (const auto& page : model::settingsPages::pageTable)
+    {
+        INFO (page.name);
+        CHECK (map.find (page.name) != std::string::npos);
+
+        if (page.what != nullptr)
+            CHECK (map.find (page.what) != std::string::npos);
+    }
+
+    for (const auto* part : { "## The menus", "## The keys", "Show settings...", "Space", "F9" })
+        CHECK (map.find (part) != std::string::npos);
+}
+
+TEST_CASE ("agent model: the tester's guides are built in, whole, in both languages")
+{
+    const auto pages = model::agentPages();
+    REQUIRE (pages.size() == 3);
+    CHECK (pages[0].uri == "godot://guide/window");
+    CHECK (pages[1].uri == "godot://guide/try-it-out");
+    CHECK (pages[1].body.rfind ("# Go.dot", 0) == 0);
+    CHECK (pages[1].body.find ("## Sending feedback") != std::string::npos);
+    CHECK (pages[2].uri == "godot://guide/try-it-out-fr");
+    CHECK (pages[2].body.find ("## Faire un retour") != std::string::npos);
+}
+
+TEST_CASE ("agent model: a missing file and a page's problem, each said with where it is put right")
+{
+    auto snapshot = snapshotOf ({
+        { "/godot/engine/agentRun", osc::Value::boolean (true) },
+        { "/godot/cue/B3N8R5TW/missing", osc::Value::boolean (true) },
+        { "/godot/cue/B3N8R5TW/file", osc::Value::string ("rain.wav") },
+        { "/godot/cue/B3N8R5TW/name", osc::Value::string ("Rain") },
+        { "/godot/cue/B3N8R5TW/number", osc::Value::string ("12") } });
+
+    const auto problems = model::agentProblems (snapshot);
+
+    const auto run = std::find_if (problems.begin(), problems.end(),
+                                   [] (const ShowProblem& p) { return p.word == "agent may run"; });
+    REQUIRE (run != problems.end());
+    CHECK (run->where == "Show settings > AI Agent");
+
+    const auto missing = std::find_if (problems.begin(), problems.end(),
+                                       [] (const ShowProblem& p) { return p.word == "missing file"; });
+    REQUIRE (missing != problems.end());
+    CHECK (missing->cues == std::vector<std::string> { "B3N8R5TW" });
+    CHECK (missing->sentence.find ("Cue 12 \"Rain\" plays rain.wav") != std::string::npos);
+    CHECK (missing->where.find ("Find missing files") != std::string::npos);
 }

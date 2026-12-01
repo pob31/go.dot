@@ -38300,7 +38300,7 @@ Mine, proposed:
 
 - **The page's name is the author's**: *AI Agent* (2026-12-01: "so it's more obvious to people ... handy to
   beginners not too tech savvy"), was *Agent*.
-- **Words, all the implementer's, none yet put to the author**: *Let an agent program on
+- **Words: the implementer's, accepted by the author as offered (2026-12-01, "Wording is okay")**: *Let an agent program on
   this computer connect*; *Let the agent run the show*; *What the agent did*; *Take back*, *taken back*; *Nothing
   yet.*; the page's paragraphs and its Getting started sentence; the state sentences (*Listening for an agent at
   ...*, *Off: no agent can connect.*, *Not listening: port ... is taken by another program*); the warning (*An agent
@@ -38314,3 +38314,31 @@ Mine, proposed:
   both applications. Today's server answers 2025-06-18, 2025-03-26 and 2024-11-05, which current clients still
   speak.
 - The web console and the tablet have no agent page; the desktop's is the only one.
+
+### 159.6 An agent that can teach
+
+The author, 2026-12-01: "Is there enough for the AI to become a teacher to a new user? Orient the user into
+finding the proper settings, the cues etc..." - offered four additions (A to D, the options and their words mine),
+the author chose A to C ("You can add A to C"); D, the agent pointing at the window itself (opening a page,
+picking a cue), was not taken.
+
+- **BOE** (the author's, offered as "A") The window's map and the tester's guides, for an agent to read:
+  `godot://guide/window` - the main window's parts, the menus, the keys, every page of Show settings with its
+  Getting started sentence - and `godot://guide/try-it-out` and `-fr`, the guides built into the program.
+- **BOF** (the author's, offered as "B") The window's warnings, readable by an agent: a fifth tool, `godot_check`,
+  each warning with where it is put right and the cues it is about.
+- **BOG** (the author's, offered as "C") Two recipes an agent program offers its user: `teach_me_godot` (a guided
+  first show, one step at a time, saying where each thing is on screen, letting the person do it with their own
+  hands unless they ask) and `check_my_show` (what is missing, the most serious first, nothing changed unasked).
+
+Mine: the window knows its menus, pages and warnings and the engine cannot link it, so they are handed over by
+main() beside the window (`AgentKnowledge`, `client::agentKnowledge()`), as the window itself is; a console with no
+window has the engine's guide alone and `godot_check` says so. The Show settings table moved to
+`model/SettingsPages.h` (`pageTable`), so the window and the map read one copy. The guides are embedded at
+configure time (`cmake/WfgEmbedText.cmake`, a byte array - MSVC refuses a literal past 64 kB), the build
+reconfiguring when a guide changes. The warnings are `machineProblems` and every missing file (`missingFilesOf`);
+a range that does not fit its file and a key naming nothing are said on the cue's row only (they need the list's
+rows). The welcome text asks the agent to say where things are on screen, not only the command. Words mine, owed:
+the map, the recipes, `godot_check`'s description, the guides' paragraph. Tests: AgentModelTests (every page and its
+sentence on the map, both guides whole, a missing file and the run switch said with where), AgentServerTests (five
+tools, the warnings, the recipes), blackbox.mcp (the pages, the recipes and `godot_check` from the real program).

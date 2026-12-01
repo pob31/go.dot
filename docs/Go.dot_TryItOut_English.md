@@ -318,6 +318,8 @@ An AI agent program on the same computer - Claude Code, Claude, ChatGPT, a code 
 
 **What it can do.** Read everything in the show, and edit it the way you would: make, name, move and delete cues, set their values. Running the show - GO, Esc, the standby, firing a cue - needs a second switch on the same page, *Let the agent run the show*, which is off every time Go.dot starts; while it is on, the warnings at the foot of the main window say so.
 
+**Learning Go.dot with it.** The agent knows the window - its menus, its keys, every page of *Show settings* - and the warnings Go.dot shows, so you can ask it where something is, or why a cue does not play. Two ready-made requests come with Go.dot: *Teach me Go.dot*, a first show built with you one step at a time, showing where everything is on your screen, and *Check my show*, what is missing before a rehearsal. In Claude Code they are the commands `/mcp__godot__teach_me_godot` and `/mcp__godot__check_my_show`; other agent programs list them in their own way.
+
 **Taking its changes back.** What the agent did is kept apart from what you did: your Undo never takes its changes back. *Show settings > AI Agent* lists them under *What the agent did*, and **Take back** undoes one on its own - unless something it changed has been changed again since, in which case the page says what.
 
 ## Coming next

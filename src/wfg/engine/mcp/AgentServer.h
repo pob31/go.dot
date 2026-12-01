@@ -20,7 +20,8 @@
     THE MCP SERVER: AN AGENT ON THE SHOW (namespace draft §159, MCP.5).
 
     An agent program on this computer - Claude, ChatGPT, an editor - connects
-    to http://127.0.0.1:7410/mcp and is given four tools (BOA):
+    to http://127.0.0.1:7410/mcp and is given five tools (BOA, and §159.6's
+    fifth):
 
       godot_read      the tree under an address, to a depth: values, types,
                       what each node is for
@@ -30,6 +31,12 @@
       godot_run       one command, answered with what happened: applied with
                       its arguments as applied (the identifier of a cue just
                       made), or refused with its reason
+      godot_check     what the show lacks, as the window's warnings say it,
+                      and where each is put right
+
+    And pages to read (`godot://guide/...`: how a show is made, the window's
+    map, the tester's guide) and two recipes an agent program offers its user
+    - "Teach me Go.dot" and "Check my show" (§159.6).
 
     One tool per command would be two hundred and forty tools, which an agent
     pays for in every conversation; these four reach all of them, because
@@ -55,6 +62,7 @@
     Vendor types stay in the .cpp, as Engine.h keeps them out of its surface.
 */
 
+#include <wfg/engine/mcp/AgentKnowledge.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <atomic>
@@ -84,7 +92,11 @@ namespace wfg::mcp
             following its main answers here (BNV). Asked on every call. */
         using Refusal = std::function<std::string()>;
 
-        AgentServer (Engine& engine, SnapshotSource snapshots, std::string version);
+        /*  `knowledge` is the window's (AgentKnowledge.h): its pages served
+            beside the engine's guide, and the warnings `godot_check` reads.
+            Empty for a console with no window. */
+        AgentServer (Engine& engine, SnapshotSource snapshots, std::string version,
+                     AgentKnowledge knowledge = {});
         ~AgentServer();
 
         AgentServer (const AgentServer&) = delete;

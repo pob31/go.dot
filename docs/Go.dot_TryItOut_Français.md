@@ -320,6 +320,8 @@ Un programme d'IA sur le même ordinateur - Claude Code, Claude, ChatGPT, l'assi
 
 **Ce qu'il peut faire.** Tout lire du spectacle, et le modifier comme vous le feriez : créer, nommer, déplacer et supprimer des cues, régler leurs valeurs. Faire tourner le spectacle - GO, Esc, la cue en attente, le déclenchement d'une cue - demande un second interrupteur sur la même page, *Let the agent run the show*, qui est coupé à chaque démarrage de Go.dot ; tant qu'il est ouvert, les avertissements au pied de la fenêtre principale le disent.
 
+**Apprendre Go.dot avec lui.** L'agent connaît la fenêtre - ses menus, ses touches, chaque page de *Show settings* - et les avertissements que Go.dot affiche : on peut lui demander où se trouve quelque chose, ou pourquoi une cue ne joue pas. Deux demandes toutes prêtes viennent avec Go.dot : *Teach me Go.dot*, un premier spectacle construit avec vous pas à pas, en montrant où tout se trouve à l'écran, et *Check my show*, ce qui manque avant une répétition. Dans Claude Code ce sont les commandes `/mcp__godot__teach_me_godot` et `/mcp__godot__check_my_show` ; les autres programmes d'agent les présentent à leur façon.
+
 **Revenir sur ses changements.** Ce que l'agent a fait est gardé à part de ce que vous avez fait : votre Annuler ne défait jamais ses changements. *Show settings > AI Agent* les liste sous *What the agent did*, et **Take back** en défait un seul - sauf si quelque chose qu'il a changé l'a été de nouveau depuis, et la page dit alors quoi.
 
 ## Ce qui vient très bientôt

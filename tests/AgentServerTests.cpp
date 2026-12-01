@@ -113,9 +113,25 @@ namespace
             return juce::JSON::parse (lastText);
         }
 
+        /*  What a window would lend (§159.6): one page, and a warning for
+            every snapshot. */
+        static AgentKnowledge knowledge()
+        {
+            AgentKnowledge k;
+            k.pages.push_back ({ "godot://guide/window", "The window", "Where things are", "# The window\nGO is yellow." });
+            k.problems = [] (const tree::TreeSnapshot&)
+            {
+                return std::vector<ShowProblem> { { "Show settings > Audio interface", "no audio",
+                                                    "No audio interface is chosen.", {} },
+                                                  { "File > Find missing files in a folder...", "missing file",
+                                                    "Cue 12 plays rain.wav, which is missing.", { "B3N8R5TW" } } };
+            };
+            return k;
+        }
+
         Engine engine;
         doc::ShowDocument document;
-        mcp::AgentServer server { engine, [] { return snapshot(); }, "0.0.0-test" };
+        mcp::AgentServer server { engine, [] { return snapshot(); }, "0.0.0-test", knowledge() };
         std::atomic<bool> stopping { false };
         std::thread ticker;
 
@@ -139,7 +155,7 @@ TEST_CASE ("agent server: the handshake names Go.dot and tells the agent what it
     CHECK (welcome.contains ("switch"));
 }
 
-TEST_CASE ("agent server: four tools, listed small")
+TEST_CASE ("agent server: five tools, listed small")
 {
     Rig rig;
 
@@ -147,7 +163,7 @@ TEST_CASE ("agent server: four tools, listed small")
     const auto tools = juce::JSON::parse (juce::String (reply))["result"]["tools"];
 
     REQUIRE (tools.isArray());
-    CHECK (tools.size() == 4);
+    CHECK (tools.size() == 5);
     CHECK (reply.size() < 8000);
 
     juce::StringArray names;
@@ -158,6 +174,7 @@ TEST_CASE ("agent server: four tools, listed small")
     CHECK (names.contains ("godot_find"));
     CHECK (names.contains ("godot_commands"));
     CHECK (names.contains ("godot_run"));
+    CHECK (names.contains ("godot_check"));
 }
 
 TEST_CASE ("agent server: reading the tree to a depth, and finding a cue by its name")
@@ -266,12 +283,44 @@ TEST_CASE ("agent server: the command list says what the agent may give now")
     CHECK_FALSE (result["commands"][0].hasProperty ("description"));
 }
 
+TEST_CASE ("agent server: the window's warnings, each with where it is put right")
+{
+    Rig rig;
+
+    const auto result = rig.call ("godot_check", "{}");
+    REQUIRE_FALSE (rig.lastWasError);
+    REQUIRE (result["problems"].size() == 2);
+    CHECK (result["problems"][0]["where"].toString() == "Show settings > Audio interface");
+    CHECK (result["problems"][1]["cues"][0].toString() == "B3N8R5TW");
+
+    //  A console with no window has no warnings to lend, and says so.
+    mcp::AgentServer bare { rig.engine, [] { return Rig::snapshot(); }, "0" };
+    const auto reply = juce::String (bare.handle (
+        R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"godot_check","arguments":{}}})"));
+    CHECK (reply.contains ("no_window"));
+}
+
+TEST_CASE ("agent server: two recipes to offer a beginner, teaching and checking")
+{
+    Rig rig;
+
+    const auto list = juce::String (rig.server.handle (R"({"jsonrpc":"2.0","id":5,"method":"prompts/list"})"));
+    CHECK (list.contains ("teach_me_godot"));
+    CHECK (list.contains ("check_my_show"));
+
+    const auto teach = juce::String (rig.server.handle (
+        R"({"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"teach_me_godot"}})"));
+    CHECK (teach.contains ("godot://guide/window"));
+    CHECK (teach.contains ("one step at a time"));
+}
+
 TEST_CASE ("agent server: the guide is a resource the agent can read")
 {
     Rig rig;
 
     const auto list = rig.server.handle (R"({"jsonrpc":"2.0","id":3,"method":"resources/list"})");
     CHECK (juce::String (list).contains ("godot://guide/show"));
+    CHECK (juce::String (list).contains ("godot://guide/window"));     // the window's, beside the engine's
 
     const auto page = rig.server.handle (R"({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"godot://guide/show"}})");
     CHECK (juce::String (page).contains ("cue.create"));

@@ -194,6 +194,7 @@ add_library(wfg_engine STATIC
     wfg/engine/mcp/AgentCommands.h
     wfg/engine/mcp/AgentGuide.cpp
     wfg/engine/mcp/AgentGuide.h
+    wfg/engine/mcp/AgentKnowledge.h
     wfg/engine/mcp/AgentServer.cpp
     wfg/engine/mcp/AgentServer.h
     wfg/engine/midi/MidiInputs.h
@@ -845,6 +846,8 @@ add_library(wfg_client_model STATIC
     wfg/client/model/Foot.cpp
     wfg/client/model/Agent.h
     wfg/client/model/Agent.cpp
+    wfg/client/model/AgentKnowledge.h
+    wfg/client/model/AgentKnowledge.cpp
     wfg/client/model/Pair.h
     wfg/client/model/Pair.cpp
     wfg/client/model/OutputList.h
@@ -974,6 +977,12 @@ add_library(wfg_client_model STATIC
     wfg/client/model/Waveform.h
     wfg/client/model/Waveform.cpp)
 add_library(wfg::client_model ALIAS wfg_client_model)
+
+# The tester's guides, built in for an agent to teach from (namespace draft
+# §159.6): godot://guide/try-it-out, in English and in French.
+include(WfgEmbedText)
+wfg_embed_text(wfg_client_model tryItOutEnglish "${PROJECT_SOURCE_DIR}/docs/Go.dot_TryItOut_English.md")
+wfg_embed_text(wfg_client_model tryItOutFrench "${PROJECT_SOURCE_DIR}/docs/Go.dot_TryItOut_Français.md")
 
 target_link_libraries(wfg_client_model
     PUBLIC  wfg::engine

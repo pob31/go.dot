@@ -23,7 +23,8 @@ window does, with named commands over OSC.
 
 THE SESSION, on tests/fixtures/bundles/minimal:
 
- 1. The handshake names Go.dot; four tools are listed.
+ 1. The handshake names Go.dot; five tools are listed; the window's map, the
+    tester's guides and two recipes are offered, and its warnings read.
  2. The agent makes a list and a cue in it; each answer carries the identifier
     the engine drew, and the cue reads back with its name.
  3. Both are the agent's steps, listed at /godot/document/agentSteps; the
@@ -137,8 +138,26 @@ def run(locale: "str | None") -> int:
             report.equal(hello["serverInfo"]["name"], "Go.dot", "the handshake names Go.dot")
             report.check("agent.undo" in hello.get("instructions", ""), "and tells the agent about its own undo")
             tools = [t["name"] for t in agent.call("tools/list")["result"]["tools"]]
-            report.equal(sorted(tools), ["godot_commands", "godot_find", "godot_read", "godot_run"],
-                         "four tools")
+            report.equal(sorted(tools), ["godot_check", "godot_commands", "godot_find", "godot_read", "godot_run"],
+                         "five tools")
+
+            # 1b. What the window lends a teacher (159.6): its map, the tester's guides, two recipes,
+            #     and its warnings.
+            pages = [r["uri"] for r in agent.call("resources/list")["result"]["resources"]]
+            for uri in ("godot://guide/show", "godot://guide/window", "godot://guide/try-it-out",
+                        "godot://guide/try-it-out-fr"):
+                report.check(uri in pages, f"{uri} is offered")
+            window = agent.call("resources/read", {"uri": "godot://guide/window"})["result"]["contents"][0]["text"]
+            report.check("Audio interface" in window and "Show settings" in window,
+                         "the window's map names its settings pages")
+            guide = agent.call("resources/read", {"uri": "godot://guide/try-it-out"})["result"]["contents"][0]["text"]
+            report.check(guide.startswith("# Go.dot") and "Sending feedback" in guide,
+                         "the tester's guide is there, whole")
+            recipes = [p["name"] for p in agent.call("prompts/list")["result"]["prompts"]]
+            report.equal(sorted(recipes), ["check_my_show", "teach_me_godot"], "two recipes for a beginner")
+            failed, checked = agent.tool("godot_check", {})
+            report.check(not failed and isinstance(checked, dict) and "problems" in checked,
+                         "godot_check answers with the window's warnings", str(checked)[:200])
 
             # 2. A list and a cue, answered with what they made.
             failed, made = agent.tool("godot_run", {"command": "list.create", "args": ["Agent's list"]})

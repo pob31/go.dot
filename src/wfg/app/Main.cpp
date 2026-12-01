@@ -41,5 +41,5 @@
 
 int main (int argc, char** argv)
 {
-    return wfg::runConsole (argc, argv, wfg::client::factory());
+    return wfg::runConsole (argc, argv, wfg::client::factory(), wfg::client::agentKnowledge());
 }

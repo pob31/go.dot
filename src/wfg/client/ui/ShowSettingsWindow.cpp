@@ -9772,24 +9772,11 @@ namespace wfg::client::ui
             }
         };
 
-        /*  THE WINDOW'S PAGES, IN SECTIONS AND IN ORDER (author, 2026-10-15:
-            "It's a bit crowded in the tabs ... we should have a few sections
-            Show, Audio, Video, Network, Controllers, Getting started" - Network
-            then put among the controllers - and the sections in a list down
-            the left rather than as a second strip of tabs).
-
-            The one place the order lives: the pages are added from it, the
-            list down the left draws it, and Getting started walks it, so the
-            three cannot come apart when a page moves. A section of one page -
-            Video, Getting started - is that page, under the section's name.
-            `what` is the page's sentence on Getting started (author,
-            2026-09-30: "And what each tab is for"). */
-        struct PageWords
-        {
-            const char* section;
-            const char* name;
-            const char* what;
-        };
+        /*  WHERE EACH PAGE SITS, AND WHAT IT IS FOR: the table moved to
+            model/SettingsPages.h (namespace draft §159.6) so an agent reads the
+            same sentences the window shows; the order, the sections and the
+            words are decided there. */
+        using PageWords = model::settingsPages::PageWords;
 
         namespace pageName = model::settingsPages;
 
@@ -9800,70 +9787,7 @@ namespace wfg::client::ui
             although its section is the second. */
         constexpr const char* openingPage = pageName::audioInterface;
 
-        constexpr PageWords pageWords[] {
-            /*  THE SHOW ITSELF: how GO and Esc behave, what a new cue can be
-                born with, and the other computer playing it - which is this
-                computer's setting rather than the show's, and says so (AGP). */
-            { "Show",        pageName::playback,    "How GO, Doh! and Esc behave: the least time between two GOs, how"
-                                                " long after a GO it can be taken back, and how long the panic fade"
-                                                " takes." },
-            { "Show",        pageName::templates,   "Cue templates: a cue's settings kept under a name, for new cues to be"
-                                                " born with from the Add lists." },
-            { "Show",        pageName::redundancy,
-                                                "Two computers playing one show, a main and a backup that takes over if the"
-                                                " main stops: which one this is, where the other is, and how the two are"
-                                                " doing. This computer's, not the show's. Nothing to do for one computer." },
-
-            /*  THE SOUND. Each side of the interface whole, the outputs first:
-                what the show's outputs are and then where they land on the
-                hardware, then the same two for the inputs (author, 2026-09-30:
-                "keep the output and output patch first and the input and input
-                patch second, but in a similar order"); then the rack's channels
-                and the plugins they and a cue's FX are made of. */
-            { "Audio",       openingPage,       "The interface the show plays through, its sample rate and buffer size."
-                                                " Choose it first: GO turns yellow once the audio is running." },
-            { "Audio",       pageName::outputs,     "The show's own outputs - mono or stereo, direct or mixes - which cues"
-                                                " are routed to by name, never by hardware channel." },
-            { "Audio",       pageName::outputPatch, "Where each output lands on the interface's physical outputs: a new venue"
-                                                " is a new patch, and no cue changes." },
-            { "Audio",       pageName::inputs,      "Named inputs for mic cues and live sampling - Voix solo, Keys - mono or"
-                                                " stereo. Nothing to do for a show that only plays files." },
-            { "Audio",       pageName::inputPatch,  "Which physical inputs feed each named input." },
-            { "Audio",       pageName::rack,        "Rack channels: chains of plugins that mic cues play through, and the"
-                                                " ones that sample." },
-            { "Audio",       pageName::plugins,     "Scanning this machine for plugins, and the set a cue's FX can switch in." },
-
-            //  THE PICTURES (Phase 8a, decision VB): one page for the canvases and the outputs.
-            { "Video",       pageName::video,       "Canvases - the pictures video cues are laid onto - and the outputs that"
-                                                " show them on this machine's displays. Nothing to do for a show with"
-                                                " no picture." },
-
-            /*  WHAT THE SHOW TALKS TO AND HEARS FROM: devices over the network,
-                MIDI ports, the surfaces reached through those ports, timecode
-                going out and coming in, and serial ports. */
-            { "Controllers", pageName::network,     "The devices the show talks to over OSC - a desk, a processor, a video"
-                                                " server - and where their addresses begin." },
-            { "Controllers", pageName::midi,        "The MIDI ports cues send to and triggers listen on." },
-            { "Controllers", pageName::surfaces,    "Control surfaces and what their faders, pads and dials do, and the DCAs"
-                                                " that trim groups of cues." },
-            { "Controllers", pageName::timecode,
-                                                "The timecode the show sends a desk or a server: its frame rate, the MIDI"
-                                                " port MTC leaves on and the output LTC plays on - and the timecode its"
-                                                " time groups follow: where LTC and MTC come in and how their members"
-                                                " keep up. Nothing to do for a show that sends and follows none." },
-            { "Controllers", pageName::serial,      "Serial ports - an Arduino on USB - whose lines a process cue's patch hears"
-                                                " and sends." },
-            { "Controllers", pageName::bindings,    "A MIDI control or an OSC address wired to a number in the show - a cue's"
-                                                " level, a send, a device's parameter - for the whole show or while a cue"
-                                                " runs, learned by moving it." },
-            { "Controllers", pageName::agent,       "An agent program on this computer - Claude, ChatGPT, an editor's"
-                                                " assistant - reading and editing the show, and running it only when you"
-                                                " let it. What it did, each step taken back on its own." },
-
-            /*  AND LAST, what to do first (author, 2026-09-30): where somebody
-                looks who does not know which page they want. */
-            { gettingStartedName, gettingStartedName, nullptr },
-        };
+        constexpr const auto& pageWords = pageName::pageTable;
 
         /*  A section's heading, in the list down the left and on Getting
             started alike: small capitals in the dim ink, as the page's pane

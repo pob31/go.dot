@@ -3649,7 +3649,8 @@ namespace
         work - and standing it up now means Phase 2 does not restructure this
         verb. The model belongs to the tick thread; this one waits.
     */
-    static int runServe (const juce::ArgumentList& args, const wfg::ClientFactory& makeClient)
+    static int runServe (const juce::ArgumentList& args, const wfg::ClientFactory& makeClient,
+                         const wfg::AgentKnowledge& agentKnowledge)
     {
         /*  JUCE FIRST, so that it is the last thing to go. Two reasons, and
             the window brought both.
@@ -6060,7 +6061,8 @@ namespace
         const auto agentPort = args.containsOption ("--mcp-port")
                                  ? args.getValueForOption ("--mcp-port").getIntValue()
                                  : wfg::mcp::defaultPort;
-        wfg::mcp::AgentServer agentServer { engine, [&nameSpace] { return nameSpace.snapshot(); }, WFG_VERSION };
+        wfg::mcp::AgentServer agentServer { engine, [&nameSpace] { return nameSpace.snapshot(); }, WFG_VERSION,
+                                            agentKnowledge };
         agentServer.setRefusal ([&engine]
         {
             return engine.isGated()
@@ -10890,7 +10892,7 @@ namespace
     }
 
 //==============================================================================
-int wfg::runConsole (int argc, char** argv, ClientFactory makeClient)
+int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowledge agentKnowledge)
 {
     /*  A PEER THAT HANGS UP DOES NOT END THE SHOW (namespace draft §129, BFU;
         found in the OSCQuery Automation Plugin, 2026-11-11).
@@ -11132,10 +11134,11 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient)
                       " [--window [--theme=<file>] [--show-settings] [--yield-to-opened] [--remember] [--update-url=<url>]]"
                       " [--engine-folder=<dir>] [--no-video-window] [--presets=<dir>] [--user-presets=<dir>] [--hold]"
                       " [--no-mdns | --mdns-port=N [--mdns-peer=<host>:<port>[,...]]]"
-                      " [--role=main|backup|none] [--peer=<host>[:<port>]]... [--link-timeout=<seconds>]",
+                      " [--role=main|backup|none] [--peer=<host>[:<port>]]... [--link-timeout=<seconds>]"
+                      " [--mcp] [--mcp-port=N]",
                       "Serves a bundle over OSCQuery and OSC until interrupted",
                       {},
-                      [&makeClient] (const juce::ArgumentList& args)
+                      [&makeClient, &agentKnowledge] (const juce::ArgumentList& args)
                       {
                           /*  A window asked for and never reached says why in
                               a box, for whoever double-clicked a show and has
@@ -11147,7 +11150,7 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient)
                           if (args.containsOption ("--window"))
                               report.emplace();
 
-                          const auto code = runServe (args, makeClient);
+                          const auto code = runServe (args, makeClient, agentKnowledge);
 
                           if (report.has_value())
                               report->showIfFailed (code);

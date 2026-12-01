@@ -192,10 +192,10 @@ namespace wfg::mcp
     //==========================================================================
     struct AgentServer::Parts
     {
-        Parts (AgentServer& o, Engine& e, SnapshotSource s, std::string version)
-            : owner (o), engine (e), snapshots (std::move (s)),
-              resources (guideResources()),
-              prompts (std::vector<sc::PromptEntry> {}),
+        Parts (AgentServer& o, Engine& e, SnapshotSource s, std::string version, AgentKnowledge k)
+            : owner (o), engine (e), snapshots (std::move (s)), knowledge (std::move (k)),
+              resources (guideResources (knowledge.pages)),
+              prompts (guidePromptEntries()),
               dispatcher ({ "Go.dot", text (version), text (welcomeText()) },
                           tools, records, undo, resources, prompts, tier, log),
               transport (log)
@@ -208,11 +208,13 @@ namespace wfg::mcp
                                          { return dispatcher.handleRequest (body, context); });
         }
 
-        static std::vector<sc::ResourceEntry> guideResources()
+        static std::vector<sc::ResourceEntry> guideResources (const std::vector<GuidePage>& windowPages)
         {
             std::vector<sc::ResourceEntry> out;
+            auto pages = guidePages();
+            pages.insert (pages.end(), windowPages.begin(), windowPages.end());
 
-            for (const auto& page : guidePages())
+            for (const auto& page : pages)
             {
                 sc::ResourceEntry e;
                 e.uri = text (page.uri);
@@ -226,11 +228,28 @@ namespace wfg::mcp
             return out;
         }
 
+        static std::vector<sc::PromptEntry> guidePromptEntries()
+        {
+            std::vector<sc::PromptEntry> out;
+
+            for (const auto& recipe : guidePrompts())
+            {
+                sc::PromptEntry e;
+                e.name = text (recipe.name);
+                e.description = text (recipe.description);
+                e.templateBody = text (recipe.body);
+                out.push_back (std::move (e));
+            }
+
+            return out;
+        }
+
         void registerTools();
         sc::ToolResult read (const juce::var& args);
         sc::ToolResult find (const juce::var& args);
         sc::ToolResult commands (const juce::var& args);
         sc::ToolResult run (const juce::var& args);
+        sc::ToolResult check (const juce::var& args);
 
         std::string notNow() const
         {
@@ -240,6 +259,7 @@ namespace wfg::mcp
         AgentServer& owner;
         Engine& engine;
         SnapshotSource snapshots;
+        AgentKnowledge knowledge;
 
         QuietLog log;
         NoUndoHooks undo;
@@ -310,6 +330,14 @@ namespace wfg::mcp
                   "command":{"type":"string","description":"The command's name, e.g. cue.create, node.set, agent.undo."},
                   "args":{"type":"array","items":{"type":["string","number","boolean"]},"description":"Its arguments, in order."}}})",
              &Parts::run);
+
+        add ("godot_check",
+             "Says what the show lacks, as Go.dot's own window warns of it: a sound file that is missing, no audio"
+             " interface, an output with nowhere to go, a device that does not answer. Each comes with where in the"
+             " window it is put right - a page of Show settings, or a menu - and the cues it is about. Call it"
+             " before a rehearsal, when something does not play, or when teaching somebody their first show.",
+             R"({"type":"object","properties":{}})",
+             &Parts::check);
     }
 
     //==========================================================================
@@ -555,9 +583,53 @@ namespace wfg::mcp
         return sc::ToolResult::ok (result);
     }
 
+    sc::ToolResult AgentServer::Parts::check (const juce::var&)
+    {
+        const auto snapshot = snapshots();
+
+        if (snapshot == nullptr)
+            return sc::ToolResult::error ("not_ready", "The show is not loaded yet.");
+
+        if (! knowledge.problems)
+            return sc::ToolResult::error ("no_window",
+                                          "This Go.dot runs without its window, which is what knows its warnings."
+                                          " Read /godot/engine and /godot/document instead.");
+
+        juce::Array<juce::var> problems;
+
+        for (const auto& problem : knowledge.problems (*snapshot))
+        {
+            auto entry = object();
+            put (entry, "where", text (problem.where.empty() ? std::string ("the cue itself") : problem.where));
+            put (entry, "word", text (problem.word));
+            put (entry, "sentence", text (problem.sentence));
+
+            if (! problem.cues.empty())
+            {
+                juce::Array<juce::var> cues;
+
+                for (const auto& cue : problem.cues)
+                    cues.add (text (cue));
+
+                put (entry, "cues", cues);
+            }
+
+            problems.add (entry);
+        }
+
+        auto result = object();
+        put (result, "problems", problems);
+
+        if (problems.isEmpty())
+            put (result, "said", "Nothing missing: the window shows no warning.");
+
+        return sc::ToolResult::ok (result);
+    }
+
     //==========================================================================
-    AgentServer::AgentServer (Engine& engine, SnapshotSource snapshots, std::string version)
-        : parts (std::make_unique<Parts> (*this, engine, std::move (snapshots), std::move (version)))
+    AgentServer::AgentServer (Engine& engine, SnapshotSource snapshots, std::string version, AgentKnowledge knowledge)
+        : parts (std::make_unique<Parts> (*this, engine, std::move (snapshots), std::move (version),
+                                          std::move (knowledge)))
     {
     }
 

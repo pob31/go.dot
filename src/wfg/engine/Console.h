@@ -38,6 +38,7 @@
     the loop; nothing it is not.
 */
 
+#include <wfg/engine/mcp/AgentKnowledge.h>
 #include <wfg/engine/ImportChanges.h>
 #include <wfg/engine/TemplateChanges.h>
 #include <wfg/engine/plugin/SharedRegion.h>
@@ -297,6 +298,8 @@ namespace wfg
     /** Builds the client, or returns nullptr having said why on stderr. */
     using ClientFactory = std::function<std::unique_ptr<Client> (const ClientHost&)>;
 
-    /** Runs the Go.dot console front end. Returns the process exit code. */
-    int runConsole (int argc, char** argv, ClientFactory makeClient = {});
+    /*  Runs the Go.dot console front end. Returns the process exit code.
+        `knowledge` is what the window lends an agent (namespace draft §159.6):
+        handed over by main() beside the window, for the same reason. */
+    int runConsole (int argc, char** argv, ClientFactory makeClient = {}, AgentKnowledge knowledge = {});
 }

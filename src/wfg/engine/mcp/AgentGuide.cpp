@@ -24,9 +24,10 @@ namespace wfg::mcp
             "You are connected to Go.dot, show-control software for theatre and live events: it plays cues"
             " - sounds, video, OSC and MIDI messages, groups of them - one GO at a time, in front of an"
             " audience.\n\n"
-            "Four tools. godot_read reads the parameter tree (start at /godot, depth 1). godot_find finds a"
+            "Five tools. godot_read reads the parameter tree (start at /godot, depth 1). godot_find finds a"
             " cue or a node by a word. godot_commands lists what you can do and whether you may now."
-            " godot_run gives one command and tells you what happened.\n\n"
+            " godot_run gives one command and tells you what happened. godot_check says what the show lacks"
+            " - a missing file, no audio interface - and where in the window it is put right.\n\n"
             "You may read everything and edit the show: make, name, move and delete cues, set their values."
             " You may run the show - GO, stops, the standby - only while the operator has opened the switch"
             " for it in Go.dot; otherwise those commands are refused, stops included. Your edits are kept on a"
@@ -34,8 +35,58 @@ namespace wfg::mcp
             " takes one back unless somebody has changed the same thing since. You never save, revert or undo"
             " the operator's work, never touch this computer's settings, and never write to a device.\n\n"
             "A person may be running a performance while you work. Change only what you were asked to, say"
-            " what you changed, and when a command is refused, read the reason before trying anything else."
-            " godot://guide/show explains how a show is put together.";
+            " what you changed, and when a command is refused, read the reason before trying anything else.\n\n"
+            "The person you are helping may be new to Go.dot. When they ask how to do something, tell them"
+            " where it is on their screen - a menu and its item, a page of Show settings, a panel of the"
+            " inspector, a key - not only the command: godot://guide/window maps the window, and"
+            " godot://guide/try-it-out is the guide written for people trying Go.dot (a French one beside"
+            " it). godot://guide/show explains how a show is put together.";
+    }
+
+    const std::vector<GuidePrompt>& guidePrompts()
+    {
+        static const std::vector<GuidePrompt> prompts {
+            {
+                "teach_me_godot",
+                "Teach me Go.dot: a guided first show, one step at a time, showing where everything is on screen.",
+
+                "Teach the person you are talking to how to use Go.dot, as a patient teacher would for somebody"
+                " who has never used show-control software.\n\n"
+                "First read godot://guide/window and godot://guide/show, and godot://guide/try-it-out for the"
+                " order a first show is made in. Call godot_check, and read /godot at depth 1 to see what this"
+                " show already has.\n\n"
+                "Then ask them what they want to make - a play with a few sound cues, a concert, an"
+                " installation - and walk them through it one step at a time: the audio interface, the outputs,"
+                " the first sounds, naming and shaping a cue, the standby and GO, saving. For each step say"
+                " where it is on their screen in the window's own words - the menu and its item, the page of"
+                " Show settings, the panel of the inspector, the key - and what they will see when it has"
+                " worked. Explain a word the first time you use it (cue, standby, output, send, fade). Wait for"
+                " them to say they have done a step before the next.\n\n"
+                "Let them do it with their own hands unless they ask you to do it. When you do change the show"
+                " for them, say exactly what you changed, and that they can take it back in Show settings, AI"
+                " Agent. Never run the show (GO, Esc) unless they ask and have opened that switch. Use"
+                " godot_check along the way, and when something is missing explain it plainly and where it is"
+                " put right."
+            },
+            {
+                "check_my_show",
+                "Check my show: what is missing or likely to go wrong, in plain words, and where each is put right.",
+
+                "Check the show for the person you are talking to, before a rehearsal or a performance.\n\n"
+                "Call godot_check first: each thing it lists is something the show lacks, with where in the"
+                " window it is put right. Then read the show - its lists and cues (/godot/list, /godot/cue), its"
+                " outputs (/godot/bus), whether it is locked (/godot/document/locked) and saved"
+                " (/godot/document/dirty) - and look for what a stage manager would want to know: a sound cue"
+                " that reaches no output, a cue with no name or number, a list with no standby, the show not"
+                " saved.\n\n"
+                "Report in plain words, the most serious first, each with the cue's number and name and where"
+                " on screen to put it right (godot://guide/window says where things are). Do not change"
+                " anything unless they ask you to; if they do, say what you changed and that it can be taken"
+                " back in Show settings, AI Agent."
+            },
+        };
+
+        return prompts;
     }
 
     const std::vector<GuidePage>& guidePages()

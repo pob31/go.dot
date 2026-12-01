@@ -48,6 +48,7 @@
 
 #include <wfg/client/Client.h>
 
+#include <wfg/client/model/AgentKnowledge.h>
 #include <wfg/client/model/TimeText.h>
 #include <wfg/client/model/Cart.h>
 #include <wfg/client/model/Sends.h>
@@ -7300,6 +7301,15 @@ namespace wfg::client
             std::unique_ptr<ui::ImportWindow> importWindow;
             bool importing = false;
         };
+    }
+
+    /*  WHAT THE WINDOW LENDS AN AGENT (namespace draft §159.6): its map, the
+        tester's guides, and its warnings read off any snapshot - no window
+        needs to be open for an agent to be told where things are. */
+    AgentKnowledge agentKnowledge()
+    {
+        return { model::agentPages(),
+                 [] (const tree::TreeSnapshot& snapshot) { return model::agentProblems (snapshot); } };
     }
 
     ClientFactory factory()
