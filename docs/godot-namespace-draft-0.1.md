@@ -38240,3 +38240,17 @@ Mine, proposed:
   the history they take back the right child, where JUCE's take back the wrong one (a case pins JUCE's failure);
   UndoTests: a cue made, deleted and moved, the list changed off the history between, each undone by being that
   cue. C and fr_FR.
+- **MCP.1** The agent's history. `origin::isAgent` (`mcp`, `mcp:<ip>:<port>`, and through a main `main:mcp:...`).
+  An agent's command opens no step on the shared history and leaves the operator's coalescing alone: its writes go
+  on a step of its own (one `juce::UndoManager` per step), closed by `Engine::setAfterApply` the moment the
+  command is done, numbered then (a command that wrote nothing is no step, so the numbers have no gaps), the last
+  100 kept. While open, the listener notes what it wrote; at close each value keeps what it holds and each child
+  added, removed or moved is kept where the step left it. A stamp per identified object (`lastShowWrite`) says
+  when the show was last written there. `agent.undo <step>` takes any step back alone, refused `changed-since`
+  (new reason code) with the first thing that differs, `nothing-to-undo` for one not listed or already back,
+  `locked` on a locked show; its writes go on no history, the registry rebuilt as `undo` rebuilds it. Published:
+  `/godot/document/agentSteps` - `number:command`, `:undone` after one taken back, newest first. AgentHistoryTests.
+- **MCP.2** Answers. `Event::answer`, a shared `Answer` (`command/Answer.h`) the tick thread posts the record to
+  after the log and the after-record hook, taking a lock only a waiter holds; the waiter waits with a limit and a
+  late post lands in the event's own share. AnswerTests: applied with the identifier drawn, refused with its
+  reason, an unknown command, a waiter on another thread, one given up on.

@@ -878,6 +878,11 @@ namespace wfg::doc
     {
         for (auto& domain : histories)
             domain = std::make_unique<juce::UndoManager>();
+
+        //  The agent's steps with them (§159): rebuilt empty, never carried.
+        agentHistory.clear();
+        agentStepOpen = false;
+        lastShowWrite.clear();
     }
 
     void ShowDocument::forgetCoalescing() noexcept
@@ -939,6 +944,9 @@ namespace wfg::doc
         for (auto& domain : histories)
             domain->clearUndoHistory();
 
+        agentHistory.clear();
+        agentStepOpen = false;
+        lastShowWrite.clear();
         forgetCoalescing();
 
         showNode.removeListener (this);
@@ -990,7 +998,246 @@ namespace wfg::doc
                 return;
 
         if (attribute == nullptr || attribute->persist() == Persist::show)
+        {
             ++showChangeCount;
+            stampShowWrite (node);
+
+            if (recordingAgent())
+                agentHistory.back().values.push_back ({ node, property, {} });
+        }
+    }
+
+    //==============================================================================
+    // The agent's own history (namespace draft §159, BNR, BNY)
+    //==============================================================================
+
+    void ShowDocument::stampShowWrite (const juce::ValueTree& node)
+    {
+        static const juce::Identifier idKey { "id" };
+
+        for (auto at = node; at.isValid(); at = at.getParent())
+            if (at.hasProperty (idKey))
+            {
+                lastShowWrite[at[idKey].toString().toStdString()] = showChangeCount;
+                return;
+            }
+    }
+
+    std::uint64_t ShowDocument::lastWriteInside (const juce::ValueTree& node) const
+    {
+        static const juce::Identifier idKey { "id" };
+
+        std::uint64_t latest = 0;
+
+        if (node.hasProperty (idKey))
+            if (const auto found = lastShowWrite.find (node[idKey].toString().toStdString());
+                found != lastShowWrite.end())
+                latest = found->second;
+
+        for (const auto& child : node)
+            latest = std::max (latest, lastWriteInside (child));
+
+        return latest;
+    }
+
+    void ShowDocument::noteChild (const juce::ValueTree& parent, const juce::ValueTree& child,
+                                  ChildChange change)
+    {
+        stampShowWrite (parent);
+
+        if (! recordingAgent() || ! child.isValid())
+            return;
+
+        auto& step = agentHistory.back();
+        auto& list = change == ChildChange::added   ? step.added
+                   : change == ChildChange::removed ? step.removed
+                                                    : step.moved;
+        list.push_back ({ parent, child });
+    }
+
+    void ShowDocument::openAgentStep (const std::string& commandName, std::int64_t tick)
+    {
+        AgentStep step;
+        step.command = commandName;
+        step.tick = tick;
+        step.history = std::make_unique<juce::UndoManager>();
+        step.history->beginNewTransaction (juce::String (commandName));
+
+        agentHistory.push_back (std::move (step));
+        agentStepOpen = true;
+    }
+
+    void ShowDocument::closeAgentStep()
+    {
+        if (! agentStepOpen)
+            return;
+
+        agentStepOpen = false;
+        auto& step = agentHistory.back();
+
+        /*  A COMMAND THAT WROTE NOTHING TO THE SHOW IS NO STEP: a read, a
+            refusal, an `agent.undo` (whose writes go on no history). Dropped
+            before it is numbered, so the numbers have no gaps. */
+        if (! step.history->canUndo())
+        {
+            agentHistory.pop_back();
+            return;
+        }
+
+        step.number = nextAgentStep++;
+        step.closedAt = showChangeCount;
+
+        /*  SETTLED: what the step left, read now. A value is kept once, with
+            what it holds; a child only where the step left it - one added and
+            taken away again inside the same command (a set tried and put back)
+            is no part of what it did. */
+        std::vector<AgentStep::Value> values;
+
+        for (const auto& written : step.values)
+            if (std::none_of (values.begin(), values.end(), [&] (const AgentStep::Value& v)
+                              { return v.node == written.node && v.property == written.property; }))
+                values.push_back ({ written.node, written.property,
+                                    written.node.getProperty (written.property) });
+
+        step.values = std::move (values);
+
+        const auto settle = [] (std::vector<AgentStep::Child>& list, auto&& stillSo)
+        {
+            std::vector<AgentStep::Child> kept;
+
+            for (const auto& c : list)
+                if (stillSo (c)
+                      && std::none_of (kept.begin(), kept.end(),
+                                       [&] (const AgentStep::Child& k) { return k.child == c.child; }))
+                    kept.push_back (c);
+
+            list = std::move (kept);
+        };
+
+        settle (step.added,   [] (const AgentStep::Child& c) { return c.child.getParent() == c.parent; });
+        settle (step.removed, [] (const AgentStep::Child& c) { return ! c.child.getParent().isValid(); });
+        settle (step.moved,   [&step] (const AgentStep::Child& c)
+                {
+                    return c.child.getParent() == c.parent
+                        && std::none_of (step.added.begin(), step.added.end(),
+                                         [&] (const AgentStep::Child& a) { return a.child == c.child; });
+                });
+
+        while (agentHistory.size() > agentStepLimit)
+            agentHistory.pop_front();
+    }
+
+    std::vector<ShowDocument::AgentStepView> ShowDocument::agentSteps() const
+    {
+        std::vector<AgentStepView> out;
+
+        for (const auto& step : agentHistory)
+            if (step.number != 0)
+                out.push_back ({ step.number, step.command, step.tick, step.undone });
+
+        return out;
+    }
+
+    namespace
+    {
+        /*  An object as a person reads it: its kind and its identifier, or its
+            kind alone for a part that has none. */
+        std::string described (const juce::ValueTree& node)
+        {
+            static const juce::Identifier idKey { "id" };
+
+            auto kind = node.getType().toString().toLowerCase().toStdString();
+
+            if (node.hasProperty (idKey))
+                kind += " " + node[idKey].toString().toStdString();
+
+            return kind;
+        }
+
+        bool inside (const juce::ValueTree& node, const juce::ValueTree& within)
+        {
+            for (auto at = node; at.isValid(); at = at.getParent())
+                if (at == within)
+                    return true;
+
+            return false;
+        }
+    }
+
+    std::string ShowDocument::whatDiffers (const AgentStep& step) const
+    {
+        for (const auto& value : step.values)
+        {
+            //  A value on something the step itself took away is part of that.
+            if (std::any_of (step.removed.begin(), step.removed.end(),
+                             [&] (const AgentStep::Child& r) { return inside (value.node, r.child); }))
+                continue;
+
+            if (! isInShow (value.node))
+                return described (value.node) + " was deleted since";
+
+            const auto now = value.node.getProperty (value.property);
+            const auto same = value.after.isVoid() ? ! value.node.hasProperty (value.property)
+                                                   : value.node.hasProperty (value.property)
+                                                       && now.equalsWithSameType (value.after);
+
+            if (! same)
+                return described (value.node) + " " + value.property.toString().toStdString()
+                       + " was changed since";
+        }
+
+        for (const auto& made : step.added)
+        {
+            if (made.child.getParent() != made.parent || ! isInShow (made.child))
+                return described (made.child) + " was moved or deleted since";
+
+            if (lastWriteInside (made.child) > step.closedAt)
+                return described (made.child) + " was changed since";
+        }
+
+        for (const auto& gone : step.removed)
+        {
+            if (gone.child.getParent().isValid())
+                return described (gone.child) + " is back in the show";
+
+            if (! isInShow (gone.parent))
+                return "the place " + described (gone.child) + " came from was deleted since";
+        }
+
+        for (const auto& moved : step.moved)
+            if (moved.child.getParent() != moved.parent)
+                return described (moved.child) + " was moved since";
+
+        return {};
+    }
+
+    ShowDocument::AgentUndo ShowDocument::undoAgentStep (std::uint64_t number)
+    {
+        const auto found = std::find_if (agentHistory.begin(), agentHistory.end(),
+                                         [number] (const AgentStep& s)
+                                         { return number != 0 && s.number == number; });
+
+        if (found == agentHistory.end())
+            return { false, reason::nothingToUndo,
+                     "agent step " + std::to_string (number) + " is not in the list", {} };
+
+        if (found->undone)
+            return { false, reason::nothingToUndo,
+                     "agent step " + std::to_string (number) + " was already taken back", {} };
+
+        if (const auto differs = whatDiffers (*found); ! differs.empty())
+            return { false, reason::changedSince, differs, {} };
+
+        if (! found->history->undo())
+            return { false, reason::nothingToUndo,
+                     "agent step " + std::to_string (number) + " could not be taken back", {} };
+
+        found->undone = true;
+
+        //  As `undo` does: a delete taken back gives its identifiers back to the show.
+        rebuildRegistry();
+
+        return { true, {}, {}, found->command };
     }
 
     //==============================================================================
@@ -1327,6 +1574,17 @@ namespace wfg::doc
         //  Every command that is the show's ends a machine edit (RD.3), and an engine step never opened (RD.6).
         machineEditing = false;
         engineStepPending = false;
+        closeAgentStep();
+
+        /*  AN AGENT'S COMMAND OPENS A STEP ON ITS OWN HISTORY (§159, BNR) and
+            nothing on the shared one: no transaction begun there and the
+            coalescing key left alone, so an operator's drag on either side of
+            it goes on joining as though the agent had not written. */
+        if (origin::isAgent (writeOrigin))
+        {
+            openAgentStep (commandName, tick);
+            return;
+        }
 
         /*  ONLY A `node.set` HAS AN ADDRESS TO COALESCE ON, and everything else
             leaves this empty - which is how a create, a delete, a move and an
@@ -1355,6 +1613,7 @@ namespace wfg::doc
     {
         machineEditing = false;
         engineStepPending = false;
+        closeAgentStep();
 
         /*  A PLAIN RUN IS BROKEN, as the hold's own transaction always broke
             it: a touch was never the middle of an inspector's drag. A HELD RUN
@@ -1435,6 +1694,7 @@ namespace wfg::doc
             told, so the only way not to end a drag is never to say it. */
         machineEditing = false;
         engineStepPending = true;
+        closeAgentStep();
         pendingStepName = commandName;
         pendingStepTick = tick;
         pendingStepAddress = (commandName == "node.set" && ! args.empty() && args[0].isString())
@@ -1455,6 +1715,7 @@ namespace wfg::doc
 
     std::optional<std::string> ShowDocument::undo (UndoDomain domain)
     {
+        closeAgentStep();
         auto& manager = *histories[static_cast<std::size_t> (domain)];
 
         if (! manager.canUndo())
@@ -1476,6 +1737,7 @@ namespace wfg::doc
 
     std::optional<std::string> ShowDocument::redo (UndoDomain domain)
     {
+        closeAgentStep();
         auto& manager = *histories[static_cast<std::size_t> (domain)];
 
         if (! manager.canRedo())
@@ -1508,6 +1770,10 @@ namespace wfg::doc
         for (auto& domain : histories)
             domain->clearUndoHistory();
 
+        //  And the agent's (§159): its steps were this machine's alone too.
+        agentHistory.clear();
+        agentStepOpen = false;
+
         engineStepPending = false;
         forgetCoalescing();
     }
@@ -1521,6 +1787,10 @@ namespace wfg::doc
     {
         if (undoSuppressions > 0)
             return nullptr;
+
+        //  An agent's command writes on its own step (§159, BNR).
+        if (agentStepOpen)
+            return agentHistory.back().history.get();
 
         /*  THE ENGINE'S STEP, OPENED NOW (RD.6): this is the first write of an
             engine record to the show's history, values and structure alike
@@ -1546,6 +1816,7 @@ namespace wfg::doc
             as it does on a machine that never saw it. */
         machineEditing = true;
         engineStepPending = false;
+        closeAgentStep();
     }
 
     void ShowDocument::rebuildRegistry()

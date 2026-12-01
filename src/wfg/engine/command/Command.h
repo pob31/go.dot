@@ -419,6 +419,14 @@ namespace wfg
             plainly rather than shown a refusal about its arguments. */
         inline constexpr const char* nothingToUndo   = "nothing-to-undo";
 
+        /*  AN AGENT'S STEP THAT NO LONGER STANDS (namespace draft §159, BNY):
+            somebody - a person, a device, the agent itself - has since changed
+            a value the step wrote, something it made, or the place something it
+            removed came from. Taking it back would overwrite that later
+            decision, so it is refused, and the detail names the first thing
+            that differs. */
+        inline constexpr const char* changedSince    = "changed-since";
+
         /*  Nothing has been undone, or an edit since has cleared the redo half.
 
             Two causes and one word, because the remedy is the same: there is no

@@ -15,6 +15,7 @@
 */
 
 #include <wfg/engine/Engine.h>
+#include <wfg/engine/command/Answer.h>
 
 namespace wfg
 {
@@ -159,6 +160,9 @@ namespace wfg
 
         auto outcome = command->handler (context, check.args);
 
+        if (afterApply)
+            afterApply();
+
         if (! outcome.applied)
         {
             r.kind = LogRecord::Kind::rejected;
@@ -191,10 +195,12 @@ namespace wfg
         {
             LogRecord r;
             const Command* command = nullptr;
+            Answer* answer = nullptr;
 
             if (auto* event = std::get_if<Event> (&entry))
             {
                 r = applyEvent (tickIndex, *event, command);
+                answer = event->answer.get();
             }
             else
             {
@@ -242,6 +248,10 @@ namespace wfg
                 history (Engine.h, `setAfterRecord`). */
             if (afterRecord)
                 afterRecord (r, command);
+
+            //  And to whoever is waiting for it, last: it never waits back (§159, BOB).
+            if (answer != nullptr)
+                answer->post (r);
         }
 
         draining.clear();

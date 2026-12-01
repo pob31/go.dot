@@ -181,6 +181,8 @@ add_executable(wfg_tests
     SpatcoreToolchainTests.cpp
     UndoTests.cpp
     ObjectUndoTests.cpp
+    AgentHistoryTests.cpp
+    AnswerTests.cpp
     MachineScopeTests.cpp
     PairSettingsTests.cpp
     PeerLinkTests.cpp

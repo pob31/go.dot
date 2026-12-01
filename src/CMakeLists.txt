@@ -485,6 +485,7 @@ add_library(wfg_engine STATIC
     wfg/engine/command/Command.h
     wfg/engine/command/CommandRegistry.cpp
     wfg/engine/command/CommandRegistry.h
+    wfg/engine/command/Answer.h
     wfg/engine/command/Event.h
     wfg/engine/command/EventQueue.cpp
     wfg/engine/command/EventQueue.h

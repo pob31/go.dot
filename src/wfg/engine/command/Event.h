@@ -46,11 +46,14 @@
         peer:<origin>      on a main: a command its backup's client gave the
                            backup, passed on (AFT) - so a backup's own client
                            reads `main:peer:<origin>` when it comes back
+        mcp:<ip>:<port>    an agent through the MCP server (namespace draft
+                           §159): its edits go on a history of their own
 */
 
 #include <wfg/engine/osc/OscValue.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -74,6 +77,12 @@ namespace wfg
             and a command a main applies that its backup passed on. */
         inline constexpr std::string_view fromMain = "main:";
         inline constexpr std::string_view fromPeer = "peer:";
+
+        /*  AN AGENT, THROUGH THE MCP SERVER (namespace draft §159): `mcp`, or
+            `mcp:` and the connection. Neither `udp:` nor `ws:` in front of it,
+            so echo suppression sends an agent every change, which it reads by
+            asking rather than by a push. */
+        inline constexpr std::string_view agent = "mcp";
 
         /*  THE CLIENT ON THIS MACHINE A RECORD CAME FROM, WHEN IT CAME THE
             LONG WAY ROUND. A command a backup's client gave is passed on to
@@ -110,6 +119,20 @@ namespace wfg
         }
     }
 
+    namespace origin
+    {
+        /*  WHETHER AN AGENT GAVE THIS COMMAND, on this machine or, for a
+            backup following its main, on the main (`main:mcp:...`): whose
+            history its edits go on (§159, BNR). */
+        inline bool isAgent (std::string_view origin) noexcept
+        {
+            const auto first = firstOrigin (origin);
+            return first == agent
+                || (first.size() > agent.size() && first.substr (0, agent.size()) == agent
+                      && first[agent.size()] == ':');
+        }
+    }
+
     struct Event
     {
         std::string origin;
@@ -123,6 +146,12 @@ namespace wfg
             can say which relay it answers. Nought for every other event - all
             but a main's `peer:` ones - and never written to a log line. */
         std::uint64_t ticket = 0;
+
+        /*  WHERE THE RECORD GOES BACK TO WHOEVER ASKED (namespace draft §159,
+            BOB; `Answer.h`): an agent's tool call waits on it for the
+            identifier of what it made or the reason it was refused. Null for
+            every other event, never written to a log line, never replayed. */
+        std::shared_ptr<class Answer> answer;
     };
 
     /*  Something that arrived and never became an event: a malformed datagram,

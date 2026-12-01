@@ -1762,5 +1762,42 @@ namespace wfg::doc
                                 { osc::Value::string (std::string (undoDomainWord (*domain))),
                                   osc::Value::string (*redone) });
                         } });
+
+        //----------------------------------------------------------------------
+        /*  ONE OF THE AGENT'S STEPS TAKEN BACK ON ITS OWN (namespace draft
+            §159, BNR, BNY): any step of its list, not only the last, and
+            refused `changed-since` - with what differs - when something it did
+            has been changed since by anyone. From the window's list of what
+            the agent did, or from the agent itself. The lock is asked first,
+            as `undo` asks it: this writes through the history's own actions,
+            underneath the doors. Written on the way out: the step's command,
+            so a replay taking back a differently made step fails on this
+            record with both on screen. */
+        registry.add ({ "agent.undo",
+                        "Takes back one of the agent's steps by its number, if nothing it did has been changed since.",
+                        { { "step", 'i', false }, { "command", 's', true } },
+                        true,
+                        [&document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            if (document.isLocked())
+                                return Outcome::rejected (reason::locked);
+
+                            const auto number = args[0].getInt32();
+
+                            if (number <= 0)
+                                return Outcome::rejected (reason::badValue);
+
+                            const auto undone = document.undoAgentStep (static_cast<std::uint64_t> (number));
+
+                            if (! undone.ok)
+                            {
+                                auto refused = Outcome::rejected (undone.reason);
+                                refused.detail = undone.detail;
+                                return refused;
+                            }
+
+                            return Outcome::ok ({ osc::Value::int32 (number),
+                                                  osc::Value::string (undone.command) });
+                        } });
     }
 }

@@ -205,6 +205,15 @@ namespace wfg
 
         void setBeforeApply (BeforeApply hook) { beforeApply = std::move (hook); }
 
+        /*  AND ITS OTHER END: run on the tick thread straight after each
+            command's handler returns, applied or refused - wherever
+            `beforeApply` ran. It closes what that hook opened for the one
+            command and no more: an agent's step (namespace draft §159, BNY),
+            which must be whole and listed the moment its command is done, not
+            when the next command happens to come. Null by default. */
+        using AfterApply = std::function<void()>;
+        void setAfterApply (AfterApply hook) { afterApply = std::move (hook); }
+
         /*  RUN ON THE TICK THREAD AFTER EVERY RECORD IS WRITTEN (namespace draft
             §58, RD.5): the record exactly as the log has it - its arguments as
             applied, its refusal's reason - and the registry's entry for its
@@ -256,6 +265,7 @@ namespace wfg
 
         std::vector<Entry> draining;          // reused; tick thread only
         BeforeApply beforeApply;
+        AfterApply afterApply;
         AfterRecord afterRecord;
         std::function<std::string (const std::string&)> admissionCheck;
         HoldCheck holdCheck;

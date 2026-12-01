@@ -962,6 +962,9 @@ namespace
                                                                 submitted, coerced, tickIndex, &touches);
                                    });
 
+            //  And its other end: an agent's step is whole when its command is (§159, BNY).
+            engine.setAfterApply ([&document] { document.endCommand(); });
+
             /*  Saving goes to --out, never to the bundle that was handed in.
                 Absent, document.save is not registered at all and replays as a
                 rejection - which is loud, and better than a replay that wrote
@@ -4982,6 +4985,9 @@ namespace
                                    wfg::cue::beginUndoStep (document, &liveEdits, appliedCommand,
                                                             submitted, coerced, tickIndex, &touches);
                                });
+
+        //  And its other end: an agent's step is whole when its command is (§159, BNY).
+        engine.setAfterApply ([&document] { document.endCommand(); });
 
         runner.setMounts (&mounts, &sender, &probe);
         runner.setHold (&machineHold);
@@ -9437,6 +9443,23 @@ namespace
                                     undoHistory.getUndoDescriptions().joinIntoString (" ").toStdString();
                                 state.documentRedoHistory =
                                     undoHistory.getRedoDescriptions().joinIntoString (" ").toStdString();
+
+                                //  The agent's own steps (§159), newest first, as the history beside them.
+                                {
+                                    std::string steps;
+                                    const auto agent = document.agentSteps();
+
+                                    for (auto at = agent.rbegin(); at != agent.rend(); ++at)
+                                    {
+                                        if (! steps.empty())
+                                            steps += ' ';
+
+                                        steps += std::to_string (at->number) + ":" + at->command
+                                                 + (at->undone ? ":undone" : "");
+                                    }
+
+                                    state.documentAgentSteps = std::move (steps);
+                                }
                                 state.documentClipboard = document.clipboardText();
                                 state.documentPartClipboard = document.partClipboardText();
 

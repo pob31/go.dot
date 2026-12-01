@@ -288,6 +288,10 @@ namespace wfg::tree
         std::string documentUndoHistory;
         std::string documentRedoHistory;
 
+        /*  THE AGENT'S STEPS (namespace draft §159): `number:command`, with
+            `:undone` after one taken back, newest first, space-separated. */
+        std::string documentAgentSteps;
+
         /*  THE LAST THING `document.copy` COPIED, as the fragment text a paste
             takes. A client puts it on the operating system's clipboard when it
             changes, which is how two windows that are two processes hand cues

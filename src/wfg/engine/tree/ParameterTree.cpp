@@ -4523,6 +4523,7 @@ namespace wfg::tree
             else if (name == "redoName") text = state.documentRedoName;
             else if (name == "undoHistory") text = state.documentUndoHistory;
             else if (name == "redoHistory") text = state.documentRedoHistory;
+            else if (name == "agentSteps") text = state.documentAgentSteps;
 
             //  What was last copied, for a client to carry to its clipboard or paste back.
             else if (name == "clipboard") text = state.documentClipboard;

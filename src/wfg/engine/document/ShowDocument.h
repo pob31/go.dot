@@ -82,6 +82,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -1097,6 +1098,69 @@ namespace wfg::doc
             posts to the message manager once per applied edit. */
         const juce::UndoManager& history (UndoDomain domain) const noexcept;
 
+        //======================================================================
+        // The agent's own history (namespace draft §159, BNR, BNY)
+        //======================================================================
+
+        /*  WHAT AN AGENT DID IS KEPT APART FROM WHAT PEOPLE DID. A command whose
+            origin is an agent's (`origin::isAgent`) opens no step on the shared
+            history: its writes go on a STEP OF ITS OWN, one per command, kept
+            in a list of its own - so the operator's Ctrl+Z never takes back the
+            agent's work, and any one of the agent's steps can be taken back on
+            its own, not only the last.
+
+            That is safe only because undo knows which child it is taking back
+            (`ObjectUndo.h`, BNW): two histories on one show, each undoing by
+            index, would each take back the other's cues.
+
+            A STEP IS TAKEN BACK ONLY WHILE WHAT IT DID STILL STANDS. Every
+            value it wrote must still be what it wrote; every object it made
+            must still be where it put it, with nothing in it written since by
+            anyone, the agent included; every object it removed must still be
+            out, and the place it came from still in the show; every object it
+            moved still in the parent it moved it to. Otherwise the step is
+            refused, `changed-since`, with the first thing that differs - the
+            agent's history never overwrites somebody's later decision.
+
+            No redo (proposed, BNY): an agent can do the thing again, and a
+            person who undid it meant it. The list keeps the last
+            `agentStepLimit` steps; older ones are let go and can no longer be
+            taken back - the edit stays, as any edit does.
+
+            The same on a backup that follows its main: the main's agent records
+            arrive as `main:<origin>`, and `origin::isAgent` reads through that,
+            so both machines keep the same steps under the same numbers. */
+        static constexpr std::size_t agentStepLimit = 100;
+
+        struct AgentStepView
+        {
+            std::uint64_t number = 0;
+            std::string command;
+            std::int64_t tick = 0;
+            bool undone = false;
+        };
+
+        /** The agent's steps, oldest first. Empty steps - a command that wrote
+            nothing to the show - are never listed. */
+        std::vector<AgentStepView> agentSteps() const;
+
+        struct AgentUndo
+        {
+            bool ok = false;
+            std::string reason;     // nothing-to-undo, changed-since
+            std::string detail;     // what differs, for a person
+            std::string command;    // the step's command, on success
+        };
+
+        /*  Takes back agent step `number` alone, or says why not. Its writes go
+            on no history: undone is undone, and the operator's own steps are
+            left exactly as they were. */
+        AgentUndo undoAgentStep (std::uint64_t number);
+
+        /*  A COMMAND IS DONE: an agent's step it opened is closed, settled and
+            numbered now (`Engine::setAfterApply`). Nothing for anyone else's. */
+        void endCommand() { closeAgentStep(); }
+
         /*  WRITES INSIDE THIS SCOPE GO ON NO HISTORY, counted so that scopes
             may nest.
 
@@ -1551,19 +1615,30 @@ namespace wfg::doc
             forgotten with everything under it, and a redirect - the whole tree
             replaced - is indexed again from the root. An undo, a redo, a paste
             and a revert all arrive here as one of these. */
-        void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& child) override
+        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child) override
         {
             indexSubtree (child);
             bumpStructure();
+            noteChild (parent, child, ChildChange::added);
         }
 
-        void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& child, int) override
+        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int) override
         {
             unindexSubtree (child);
             bumpStructure();
+            noteChild (parent, child, ChildChange::removed);
         }
 
-        void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override     { bumpStructure(); }
+        void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int to) override
+        {
+            bumpStructure();
+            noteChild (parent, parent.getChild (to), ChildChange::moved);
+        }
+
+        /*  A child added, removed or moved: the parent stamped as written, and
+            the child noted on the agent's step while one is open (§159). */
+        enum class ChildChange { added, removed, moved };
+        void noteChild (const juce::ValueTree& parent, const juce::ValueTree& child, ChildChange change);
         void valueTreeParentChanged (juce::ValueTree&) override                   { bumpStructure(); }
 
         void valueTreeRedirected (juce::ValueTree&) override
@@ -1639,6 +1714,46 @@ namespace wfg::doc
 
         /** Nought means writes are recorded. See `ScopedUndoSuppression`. */
         int undoSuppressions = 0;
+
+        /*  THE AGENT'S STEPS (§159, BNY): each its own one-transaction history,
+            and what it did, for the check before it is taken back. The values
+            and the children are read from the listener while the step is open
+            and settled when it closes. */
+        struct AgentStep
+        {
+            std::uint64_t number = 0;
+            std::string command;
+            std::int64_t tick = 0;
+            bool undone = false;
+            std::unique_ptr<juce::UndoManager> history;
+
+            struct Value { juce::ValueTree node; juce::Identifier property; juce::var after; };
+            struct Child { juce::ValueTree parent, child; };
+            std::vector<Value> values;
+            std::vector<Child> added, removed, moved;
+
+            /*  `showChangeCount` when the step closed: a write to the show
+                stamped later than this is a write made since. */
+            std::uint64_t closedAt = 0;
+        };
+
+        std::deque<AgentStep> agentHistory;
+        std::uint64_t nextAgentStep = 1;
+        bool agentStepOpen = false;
+
+        /*  THE LAST SHOW WRITE ON EACH IDENTIFIED OBJECT, as `showChangeCount`
+            then: a value written on an object, or on an unidentified part of
+            it, stamps the object; a child added, removed or moved stamps the
+            parent. What lets a step ask whether anything inside what it made
+            was written since. Never saved, never published. */
+        std::unordered_map<std::string, std::uint64_t> lastShowWrite;
+
+        void openAgentStep (const std::string& commandName, std::int64_t tick);
+        void closeAgentStep();
+        bool recordingAgent() const noexcept { return agentStepOpen && undoSuppressions == 0; }
+        void stampShowWrite (const juce::ValueTree& node);
+        std::uint64_t lastWriteInside (const juce::ValueTree& node) const;
+        std::string whatDiffers (const AgentStep& step) const;
 
         /*  Set by `beginMachineEdit`, cleared by `beginTransaction`: while it
             is, every write goes on no history, as inside a suppression. */
