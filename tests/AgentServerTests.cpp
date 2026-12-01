@@ -32,6 +32,7 @@
 #include <juce_core/juce_core.h>
 
 #include <atomic>
+#include <limits>
 #include <thread>
 
 using namespace wfg;
@@ -95,7 +96,9 @@ namespace
             add ("/godot/engine", tree::Kind::container, {}, "");
             add ("/godot/engine/tick", tree::Kind::state, osc::Value::int64 (42), "h");
 
-            return std::make_shared<const tree::TreeSnapshot> (0, nullptr, nullptr, std::move (nodes));
+            //  Published "after" every tick, so no answer waits for it (AgentServer::run).
+            return std::make_shared<const tree::TreeSnapshot> (std::numeric_limits<std::int64_t>::max(),
+                                                               nullptr, nullptr, std::move (nodes));
         }
 
         /** A tool call, its result's first text parsed back. */

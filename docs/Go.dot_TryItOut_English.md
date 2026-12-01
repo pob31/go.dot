@@ -310,6 +310,16 @@ Go.dot has an Android app for a tablet or a phone. It stays connected in the bac
 
 **Stopping it.** *Connections > Quit the remote* unlinks everything and stops it running in the background. The next launch links the same computers again.
 
+### An agent on the show: Claude and others (new)
+
+An AI agent program on the same computer - Claude Code, Claude, ChatGPT, a code editor's assistant - can read your show and edit it for you: "make a cue list for act two with a memo for each scene", "set every sound in the preshow group to -6 dB", "which cues send to the foldback?".
+
+**Turning it on.** *Show settings > Agent*: tick *Let an agent program on this computer connect*. The page shows the address to give the agent, `http://127.0.0.1:7410/mcp`, with a **Copy** button. In Claude Code, for example: `claude mcp add --transport http godot http://127.0.0.1:7410/mcp`. Only a program on this computer can connect. Go.dot remembers the switch on this computer, not in the show.
+
+**What it can do.** Read everything in the show, and edit it the way you would: make, name, move and delete cues, set their values. Running the show - GO, Esc, the standby, firing a cue - needs a second switch on the same page, *Let the agent run the show*, which is off every time Go.dot starts; while it is on, the warnings at the foot of the main window say so.
+
+**Taking its changes back.** What the agent did is kept apart from what you did: your Undo never takes its changes back. *Show settings > Agent* lists them under *What the agent did*, and **Take back** undoes one on its own - unless something it changed has been changed again since, in which case the page says what.
+
 ## Coming next
 
 These are designed in the specification and not built yet. The order may change with what testers ask for, which is one more reason to send feedback.

@@ -878,7 +878,7 @@ TEST_CASE ("show settings UI: the window is called Show settings, and its pages 
     const juce::StringArray pages { "Playback", "Templates", "Redundancy",
                                     "Audio interface", "Outputs", "Output patch", "Inputs", "Input patch", "Rack", "Plugins",
                                     "Video",
-                                    "Network", "MIDI", "Surfaces", "Timecode", "Serial", "Bindings",
+                                    "Network", "MIDI", "Surfaces", "Timecode", "Serial", "Bindings", "Agent",
                                     "Getting started" };
     CHECK (tabs->getTabNames() == pages);
     CHECK_FALSE (tabs->getTabbedButtonBar().isVisible());
@@ -912,7 +912,7 @@ TEST_CASE ("show settings UI: the window is called Show settings, and its pages 
                                                 "Input patch", "Rack", "Plugins",
                                                 "Video",
                                                 "Controllers", "Network", "MIDI", "Surfaces", "Timecode", "Serial",
-                                                "Bindings", "Getting started" });
+                                                "Bindings", "Agent", "Getting started" });
 
     //  The page showing is marked, and nothing else is.
     const auto marked = [&rows]
@@ -1300,7 +1300,7 @@ TEST_CASE ("show settings UI: Getting started names every other page under its s
                                                  "AUDIO", "Audio interface", "Outputs", "Output patch", "Inputs",
                                                  "Input patch", "Rack", "Plugins",
                                                  "VIDEO", "Video",
-                                                 "CONTROLLERS", "Network", "MIDI", "Surfaces", "Timecode", "Serial", "Bindings" });
+                                                 "CONTROLLERS", "Network", "MIDI", "Surfaces", "Timecode", "Serial", "Bindings", "Agent" });
 
     //  The buttons alone are every other page, in the window's own order.
     std::vector<juce::String> others;
@@ -3690,4 +3690,102 @@ TEST_CASE ("show settings: the Bindings tab learns a binding, and edits it in pl
     rig.sent.clear();
     clickAt (*rows, bindingOnAt (*rows));
     CHECK (rig.sent.empty());
+}
+
+//==============================================================================
+/*  AN AGENT ON THE SHOW (namespace draft §159, MCP.6): the page after Bindings,
+    its two switches the machine-local commands they name, the address to give
+    an agent program once it listens, and what the agent did with a Take back
+    on each step not already taken back. */
+TEST_CASE ("show settings UI: the Agent page switches the server and the run switch, and takes back a step")
+{
+    Rig rig;
+    client::ui::Look look (rig.theme);
+    const DefaultLook guard (look);
+
+    client::ui::ShowSettingsWindow panel (rig.theme, *rig.publish(),
+        [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+    panel.setVisible (false);
+    panel.setSize (1200, 740);
+
+    auto* tabs = component<juce::TabbedComponent> (panel);
+    REQUIRE (tabs != nullptr);
+    const auto names = tabs->getTabNames();
+    REQUIRE (names.contains ("Agent"));
+    CHECK (names.indexOf ("Agent") == names.indexOf ("Bindings") + 1);
+
+    tabs->setCurrentTabIndex (names.indexOf ("Agent"));
+    auto* page = tabs->getCurrentContentComponent();
+    REQUIRE (page != nullptr);
+
+    //  Off: nothing to copy, the run switch greyed, nothing done yet.
+    CHECK (labelSaying (*page, "Off: no agent can connect.") != nullptr);
+    CHECK (labelSaying (*page, "Nothing yet.") != nullptr);
+    auto* allow = button (*page, "Let an agent program on this computer connect");
+    auto* allowRun = button (*page, "Let the agent run the show");
+    REQUIRE (allow != nullptr);
+    REQUIRE (allowRun != nullptr);
+    CHECK_FALSE (allow->getToggleState());
+    CHECK_FALSE (allowRun->isEnabled());
+
+    allow->setToggleState (true, juce::dontSendNotification);
+    allow->onClick();
+    REQUIRE_FALSE (rig.sent.empty());
+    CHECK (rig.sent.back().command == "agent.allow");
+    CHECK (rig.sent.back().args[0].getBool());
+
+    //  Listening, two steps done, the older taken back.
+    rig.state.agent = "listening 127.0.0.1:7410";
+    rig.state.documentAgentSteps = "2:cue.create 1:list.create:undone";
+    panel.refresh (*rig.publish());
+
+    CHECK (allow->getToggleState());
+    CHECK (allowRun->isEnabled());
+    CHECK (labelSaying (*page, "Listening for an agent at http://127.0.0.1:7410/mcp.") != nullptr);
+    auto* address = component<juce::TextEditor> (*page);
+    REQUIRE (address != nullptr);
+    CHECK (address->getText() == "http://127.0.0.1:7410/mcp");
+
+    CHECK (labelSaying (*page, "2   cue.create") != nullptr);
+    CHECK (labelSaying (*page, "1   list.create   (taken back)") != nullptr);
+
+    allowRun->setToggleState (true, juce::dontSendNotification);
+    allowRun->onClick();
+    CHECK (rig.sent.back().command == "agent.allowRun");
+    CHECK (rig.sent.back().args[0].getBool());
+
+    //  One Take back, for the step still standing.
+    std::vector<juce::Button*> takeBacks;
+    std::function<void (juce::Component&)> collect = [&] (juce::Component& at)
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (&at); b != nullptr && b->getButtonText() == "Take back" && b->isVisible())
+            takeBacks.push_back (b);
+        for (auto* child : at.getChildren()) collect (*child);
+    };
+    collect (*page);
+    REQUIRE (takeBacks.size() == 1u);
+    takeBacks[0]->onClick();
+    CHECK (rig.sent.back().command == "agent.undo");
+    CHECK (rig.sent.back().args[0].getInt32() == 2);
+    CHECK (rig.sent.back().origin == "window");
+
+    //  A picture of the page for the author, with WFG_SNAPSHOT_DIR set.
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        rig.state.agentRun = true;
+        rig.state.documentAgentSteps = "3:node.set 2:cue.create 1:list.create:undone";
+        panel.refresh (*rig.publish());
+
+        const auto picture = panel.createComponentSnapshot (panel.getLocalBounds());
+        const juce::File file { juce::File (dir).getChildFile ("agent-page.png") };
+        file.getParentDirectory().createDirectory();
+        file.deleteFile();
+
+        juce::FileOutputStream out { file };
+        REQUIRE (out.openedOk());
+
+        juce::PNGImageFormat png;
+        CHECK (png.writeImageToStream (picture, out));
+        MESSAGE ("wrote " << file.getFullPathName().toStdString());
+    }
 }

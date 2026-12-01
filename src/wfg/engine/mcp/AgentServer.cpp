@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <thread>
 
 namespace wfg::mcp
 {
@@ -523,6 +524,19 @@ namespace wfg::mcp
             return sc::ToolResult::error ("no_answer",
                                           "Go.dot did not apply the command in time; it may still apply. Read"
                                           " /godot/engine/lastError and the tree before trying again.");
+
+        /*  AND SEEN: the record is posted on the tick that applied it, and the
+            snapshot every read comes from is published after that tick. An
+            agent that reads straight after its answer must find what its
+            command did, so the answer waits - briefly, on this worker - for a
+            snapshot of that tick or later. */
+        for (int waited = 0; waited < answerWaitMs; waited += 2)
+        {
+            if (const auto seen = snapshots(); seen != nullptr && seen->tick() >= record->tick)
+                break;
+
+            std::this_thread::sleep_for (std::chrono::milliseconds (2));
+        }
 
         if (record->kind != LogRecord::Kind::applied)
         {

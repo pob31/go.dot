@@ -71,6 +71,12 @@ has stood in front of the thing.
   away and all of it is given back. Two cues that want the same input wait
   rather than fight, and the show warns about the overlap while you edit. Jump
   into the middle of an act and the right cues start at the right offsets.
+- **An agent on the show** (new). An AI agent program on the same computer -
+  Claude Code, Claude, ChatGPT - connects to Go.dot's MCP server
+  (`http://127.0.0.1:7410/mcp`, turned on in *Show settings > Agent*), reads the
+  show and edits it through the same named commands as everything else, on a
+  history of its own the operator can take back step by step. Running the show
+  needs a second switch, off every time Go.dot starts.
 - **Editing that cannot lose a show.** Undo, a save that is never half-written,
   crash-safe autosave with recovery, and an edit lock for the performance that
   leaves GO and the stops working. A Show is the piece and each night is a

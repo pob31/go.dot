@@ -25,6 +25,7 @@
     page renamed in one place is renamed in both.
 */
 
+#include <wfg/client/model/Agent.h>
 #include <wfg/client/model/Pair.h>
 #include <wfg/client/model/Timecode.h>
 
@@ -60,6 +61,7 @@ namespace wfg::client::model::settingsPages
     inline constexpr const char* bindings = "Bindings";                     // §74
     inline constexpr const char* timecode = timecodeWords::tab;
     inline constexpr const char* serial = "Serial";
+    inline constexpr const char* agent = agentWords::tab;                   // §159
 
     inline constexpr const char* gettingStarted = "Getting started";
 }

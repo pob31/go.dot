@@ -8,6 +8,7 @@
 #include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/ui/Icons.h>
 #include <wfg/client/ui/WarpEditorPanel.h>
+#include <wfg/client/model/Agent.h>
 #include <wfg/client/model/Bindings.h>
 #include <wfg/client/model/Gestures.h>
 #include <wfg/client/model/Devices.h>
@@ -9855,6 +9856,9 @@ namespace wfg::client::ui
             { "Controllers", pageName::bindings,    "A MIDI control or an OSC address wired to a number in the show - a cue's"
                                                 " level, a send, a device's parameter - for the whole show or while a cue"
                                                 " runs, learned by moving it." },
+            { "Controllers", pageName::agent,       "An agent program on this computer - Claude, ChatGPT, an editor's"
+                                                " assistant - reading and editing the show, and running it only when you"
+                                                " let it. What it did, each step taken back on its own." },
 
             /*  AND LAST, what to do first (author, 2026-09-30): where somebody
                 looks who does not know which page they want. */
@@ -10135,6 +10139,204 @@ namespace wfg::client::ui
             and one sentence on what it holds. Words only: nothing here is a
             setting, and a page that changed the show would be a page this
             list had to explain too. */
+        /*  AN AGENT ON THE SHOW (namespace draft §159, MCP.6): the operator's
+            two switches - an agent may connect; it may run the show - the
+            address to give an agent program, and what the agent has done, each
+            step taken back on its own. All of it this computer's, as the
+            Redundancy page's is: the switches are named commands (`agent.allow`,
+            `agent.allowRun`), machine-local, and the run switch is shut every
+            time Go.dot starts (BNU). The words are mine and owed (§159.5). */
+        class AgentPage final : public juce::Component
+        {
+        public:
+            AgentPage (const model::Theme& themeToUse, std::function<void (Event)> dispatch)
+                : send (std::move (dispatch)), theme (themeToUse)
+            {
+                namespace words = model::agentWords;
+
+                intro.setText ("An agent program on this computer - Claude, ChatGPT, a code editor's assistant - can"
+                               " read this show and edit it through Go.dot's MCP server: make cues, name them, set"
+                               " their levels. Its changes are kept apart from yours: your Undo never takes them"
+                               " back, and each one can be taken back below. Nothing from another computer can"
+                               " connect. These settings belong to this computer, not to the show.",
+                               juce::dontSendNotification);
+
+                allowExplanation.setText ("Give the agent program the address below as an MCP server (HTTP). Go.dot"
+                                          " remembers this switch on this computer.",
+                                          juce::dontSendNotification);
+
+                runExplanation.setText ("GO, Esc and double Esc, the standby, firing a cue: while this is off, the"
+                                        " agent can ask for none of them, stops included. It is off every time"
+                                        " Go.dot starts, and the main window says so while it is on.",
+                                        juce::dontSendNotification);
+
+                stepsHeading.setText ("What the agent did", juce::dontSendNotification);
+                stepsHeading.setFont (Look::font (theme, 15.0f));
+                stepsHeading.setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
+
+                for (auto* label : { &intro, &allowExplanation, &runExplanation, &state, &refusal, &empty })
+                {
+                    label->setJustificationType (juce::Justification::topLeft);
+                    label->setMinimumHorizontalScale (1.0f);
+                    label->setColour (juce::Label::textColourId,
+                                      Look::colour (theme, label == &intro || label == &state ? "ink" : "ink-dim"));
+                    addAndMakeVisible (*label);
+                }
+
+                empty.setText ("Nothing yet.", juce::dontSendNotification);
+
+                allow.setButtonText (words::allow);
+                allow.setClickingTogglesState (true);
+                allow.onClick = [this] { if (send) send (gesture::allowAgent (allow.getToggleState())); };
+                addAndMakeVisible (allow);
+
+                allowRun.setButtonText (words::allowRun);
+                allowRun.setClickingTogglesState (true);
+                allowRun.onClick = [this] { if (send) send (gesture::allowAgentRun (allowRun.getToggleState())); };
+                addAndMakeVisible (allowRun);
+
+                address.setReadOnly (true);
+                address.setTitle ("Address for an agent program");
+                address.setJustification (juce::Justification::centredLeft);
+                addAndMakeVisible (address);
+
+                copy.setButtonText ("Copy");
+                copy.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (address.getText()); };
+                addAndMakeVisible (copy);
+
+                list.setViewedComponent (&listInner, false);
+                list.setScrollBarsShown (true, false);
+                list.setWantsKeyboardFocus (false);
+                addAndMakeVisible (list);
+                addAndMakeVisible (stepsHeading);
+
+                show ({});
+            }
+
+            void show (const model::AgentReading& reading)
+            {
+                allow.setToggleState (reading.server != "off", juce::dontSendNotification);
+                allowRun.setToggleState (reading.runAllowed, juce::dontSendNotification);
+                allowRun.setEnabled (reading.listening() || reading.runAllowed);
+
+                state.setText (reading.state(), juce::dontSendNotification);
+                address.setText (reading.address(), juce::dontSendNotification);
+                copy.setEnabled (reading.listening());
+
+                refusal.setText (reading.lastRefusal.empty() ? juce::String()
+                                                             : juce::String ("Not taken back - ")
+                                                                 + juce::String::fromUTF8 (reading.lastRefusal.c_str()),
+                                 juce::dontSendNotification);
+
+                std::string key;
+
+                for (const auto& step : reading.steps)
+                    key += std::to_string (step.number) + (step.undone ? "u " : " ");
+
+                if (key != shownKey)
+                {
+                    shownKey = key;
+                    rebuild (reading.steps);
+                }
+
+                empty.setVisible (reading.steps.empty());
+            }
+
+            void resized() override
+            {
+                auto area = getLocalBounds().reduced (22);
+
+                intro.setBounds (area.removeFromTop (70));
+                area.removeFromTop (8);
+
+                allow.setBounds (area.removeFromTop (28));
+                allowExplanation.setBounds (area.removeFromTop (22).withTrimmedLeft (4));
+                state.setBounds (area.removeFromTop (22).withTrimmedLeft (4));
+
+                {
+                    auto line = area.removeFromTop (28).withTrimmedLeft (4);
+                    copy.setBounds (line.removeFromRight (80).reduced (0, 2));
+                    line.removeFromRight (8);
+                    address.setBounds (line.reduced (0, 2));
+                }
+
+                area.removeFromTop (16);
+                allowRun.setBounds (area.removeFromTop (28));
+                runExplanation.setBounds (area.removeFromTop (40).withTrimmedLeft (4));
+
+                area.removeFromTop (16);
+                stepsHeading.setBounds (area.removeFromTop (24));
+                /*  One line for the two: there is nothing to refuse while
+                    nothing has been done. */
+                const auto said = area.removeFromTop (22);
+                refusal.setBounds (said);
+                empty.setBounds (said);
+                list.setBounds (area);
+                layoutRows();
+            }
+
+        private:
+            struct Row
+            {
+                juce::Label words;
+                juce::TextButton takeBack;
+            };
+
+            void rebuild (const std::vector<model::AgentReading::Step>& steps)
+            {
+                rows.clear();
+
+                for (const auto& step : steps)
+                {
+                    auto row = std::make_unique<Row>();
+                    row->words.setText (juce::String::fromUTF8 (model::describeAgentStep (step).c_str()),
+                                        juce::dontSendNotification);
+                    row->words.setColour (juce::Label::textColourId,
+                                          Look::colour (theme, step.undone ? "ink-dim" : "ink"));
+                    row->takeBack.setButtonText (model::agentWords::takeBack);
+                    row->takeBack.setVisible (! step.undone);
+                    row->takeBack.onClick = [this, number = step.number]
+                    {
+                        if (send)
+                            send (gesture::undoAgentStep (number));
+                    };
+
+                    listInner.addAndMakeVisible (row->words);
+                    listInner.addChildComponent (row->takeBack);
+                    rows.push_back (std::move (row));
+                }
+
+                layoutRows();
+            }
+
+            void layoutRows()
+            {
+                const auto width = juce::jmax (200, list.getWidth() - list.getScrollBarThickness());
+                constexpr int rowHeight = 26;
+
+                listInner.setSize (width, rowHeight * static_cast<int> (rows.size()));
+
+                for (std::size_t at = 0; at < rows.size(); ++at)
+                {
+                    auto line = juce::Rectangle<int> (0, rowHeight * static_cast<int> (at), width, rowHeight);
+                    rows[at]->takeBack.setBounds (line.removeFromRight (100).reduced (0, 2));
+                    rows[at]->words.setBounds (line);
+                }
+            }
+
+            std::function<void (Event)> send;
+            const model::Theme& theme;
+
+            juce::Label intro, allowExplanation, runExplanation, state, stepsHeading, refusal, empty;
+            juce::ToggleButton allow, allowRun;
+            juce::TextEditor address;
+            juce::TextButton copy;
+            juce::Viewport list;
+            juce::Component listInner;
+            std::vector<std::unique_ptr<Row>> rows;
+            std::string shownKey { "-" };
+        };
+
         class GettingStartedPage final : public juce::Component
         {
         public:
@@ -10340,6 +10542,7 @@ namespace wfg::client::ui
             inputList = std::make_unique<InputPage> (theme, send);
             network = std::make_unique<NetworkPage> (theme, send);
             redundancy = std::make_unique<RedundancyPage> (theme, send);
+            agentPage = std::make_unique<AgentPage> (theme, send);
             midi = std::make_unique<MidiPage> (theme, send);
             serialPage = std::make_unique<SerialPage> (theme, send);
             bindingsPage = std::make_unique<BindingsPage> (theme, send);
@@ -10418,7 +10621,7 @@ namespace wfg::client::ui
                 { pageName::video, video.get() },
                 { pageName::network, network.get() }, { pageName::midi, midi.get() }, { pageName::surfaces, surfaces.get() },
                 { pageName::timecode, timecode.get() }, { pageName::serial, serialPage.get() },
-                { pageName::bindings, bindingsPage.get() },
+                { pageName::bindings, bindingsPage.get() }, { pageName::agent, agentPage.get() },
                 { pageName::gettingStarted, gettingStarted.get() },
             };
 
@@ -10550,6 +10753,9 @@ namespace wfg::client::ui
                 now, re-read every pass - every line is live, and each setting
                 lands at once as its own machine-local command. */
             redundancy->show (model::readPair (snapshot));
+
+            //  An agent on the show (§159): the switches, its address, what it did.
+            agentPage->show (model::readAgent (snapshot));
 
             /*  The ports are the document's and the device lists are the
                 engine's, both re-read every pass for the reason the outputs
@@ -10969,6 +11175,7 @@ namespace wfg::client::ui
         std::unique_ptr<TemplatesPage> templates;
         std::unique_ptr<NetworkPage> network;
         std::unique_ptr<RedundancyPage> redundancy;
+        std::unique_ptr<AgentPage> agentPage;
         std::unique_ptr<MidiPage> midi;
         std::unique_ptr<SerialPage> serialPage;
         std::unique_ptr<BindingsPage> bindingsPage;

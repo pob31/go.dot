@@ -462,6 +462,15 @@ namespace wfg::client::model
                                : "This computer is in Low Power Mode: its processor is capped" + falls + "System Settings, Battery." });
         }
 
+        /*  AN AGENT MAY RUN THE SHOW (namespace draft §159, BNZ): said in words
+            for as long as the operator's switch is open - a GO or an Esc can
+            come from a program as well as a hand - and put right where it was
+            opened. Not a fault; a fact nobody should forget into a performance. */
+        if (yes (snapshot, "/godot/engine/agentRun"))
+            out.push_back ({ pageName::agent, "agentRun", "agent may run",
+                             "An agent program may run the show - GO, Esc, the standby - until the switch is turned"
+                             " off in Show settings, Agent." });
+
         if (yes (snapshot, "/godot/engine/onBattery"))
             out.push_back ({ pageName::thisComputer, "onBattery", "on battery",
                              "This computer is running on its battery: it slows itself as the charge falls, and turns"

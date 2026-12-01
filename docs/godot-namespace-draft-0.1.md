@@ -38273,7 +38273,8 @@ Mine, proposed:
   (handlers on the caller's thread), four tools - `godot_read` (the tree under an address to a depth, 400 nodes at
   most, said when cut), `godot_find` (address, value or description holding a word), `godot_commands` (parameters,
   class, whether allowed now), `godot_run` (`agentRefusal` first; submitted under origin `mcp` with an `Answer`;
-  three seconds' wait; applied with its arguments as applied, or refused with its reason and detail) - all tier 1,
+  three seconds' wait, and then for a snapshot of the tick that applied it, so a read straight after finds what
+  it did; applied with its arguments as applied, or refused with its reason and detail) - all tier 1,
   the classes doing the gating. `tools/list` is under 8 kB. On a backup following its main (`Engine::isGated`)
   every call is refused (BNV; a backup that has taken over leading is not refused - proposed). In `serve`:
   `agent.allow <on>` (remembered in `agent.txt` beside `pairing.xml`) and `agent.allowRun <on>` (never remembered),
@@ -38287,3 +38288,28 @@ Mine, proposed:
   POSTs - handshake, tools, a list and a cue made with their identifiers, the agent's steps, one taken back alone,
   GO and Esc refused until the operator opens the switch over OSC, refusals, a page's Origin refused, the server
   stopped by `agent.allow false`. 25 checks.
+- **MCP.6** The window. *Show settings > Agent*, after Bindings under Controllers: the two switches (sending
+  `agent.allow` and `agent.allowRun`), the server's state in a sentence, the address to give an agent program with
+  Copy, and *What the agent did* - each step by number and command, `taken back` after one undone, **Take back**
+  on the rest (`agent.undo`), and a refusal said with what differs. While the run switch is open the main window's
+  warnings say so in words, pointing at the page (`machineProblems`, key `agentRun`; PRD §4.8). `model/Agent`
+  (reading, steps, gestures), AgentModelTests; ShowSettingsUiTests (the page's place, its commands, a picture with
+  `WFG_SNAPSHOT_DIR`, `agent-page.png`). Both tester guides and the README.
+
+### 159.5 Owed
+
+- **Words, all the implementer's, none yet put to the author**: the page's name *Agent*; *Let an agent program on
+  this computer connect*; *Let the agent run the show*; *What the agent did*; *Take back*, *taken back*; *Nothing
+  yet.*; the page's paragraphs and its Getting started sentence; the state sentences (*Listening for an agent at
+  ...*, *Off: no agent can connect.*, *Not listening: port ... is taken by another program*); the warning (*An agent
+  program may run the show - GO, Esc, the standby - until the switch is turned off in Show settings, Agent.*); the
+  refusals an agent reads (`AgentRules.cpp`) and the welcome text and guide page (`AgentGuide.cpp`); and the tester
+  guides' section.
+- **For the author**: `document.save` is the operator's (an agent's edits stay unsaved until a person saves) -
+  proposed; a backup that has taken over leading answers an agent - proposed; the steps are listed by command name,
+  not described in words.
+- **spatcore #40** merged, then Go.dot's submodule moved to spatcore's main.
+- **MCP.9**: the protocol revisions 2025-11-25 and 2026-07-28 (stateless; final since that date) in spatcore, for
+  both applications. Today's server answers 2025-06-18, 2025-03-26 and 2024-11-05, which current clients still
+  speak.
+- The web console and the tablet have no agent page; the desktop's is the only one.

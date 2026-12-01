@@ -197,6 +197,7 @@ add_executable(wfg_tests
     TimbreTests.cpp
     OscQueryTests.cpp
     ProblemsTests.cpp
+    AgentModelTests.cpp
     PointerTests.cpp
     ClientTests.cpp)
 
