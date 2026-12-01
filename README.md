@@ -75,8 +75,10 @@ has stood in front of the thing.
   Claude Code, Claude, ChatGPT - connects to Go.dot's MCP server
   (`http://127.0.0.1:7410/mcp`, turned on in *Show settings > AI Agent*), reads the
   show and edits it through the same named commands as everything else, on a
-  history of its own the operator can take back step by step. Running the show
-  needs a second switch, off every time Go.dot starts. It knows the window -
+  history of its own the operator can take back step by step. The address is
+  Go.dot's, not one show's: with several shows open, the agent works on the one
+  in front, or on another it names. Running a show needs a second switch, that
+  show's own, off every time Go.dot starts. It knows the window -
   menus, keys, every settings page - and Go.dot's warnings, so it can teach a
   beginner: *Teach me Go.dot* and *Check my show* come ready-made.
 - **Editing that cannot lose a show.** Undo, a save that is never half-written,

@@ -38342,3 +38342,31 @@ rows). The welcome text asks the agent to say where things are on screen, not on
 the map, the recipes, `godot_check`'s description, the guides' paragraph. Tests: AgentModelTests (every page and its
 sentence on the map, both guides whole, a missing file and the run switch said with where), AgentServerTests (five
 tools, the warnings, the recipes), blackbox.mcp (the pages, the recipes and `godot_check` from the real program).
+
+### 159.7 The author's first try: plain words, and an address that is Go.dot's
+
+The author tried the agent on his own show the same evening (2026-12-01), from Claude Code.
+
+- **BOH** (mine; the author's "Go ahead") What a value is for, said for somebody running a show: every row of the
+  parameter table has a plain line in `docs/parameters/godot-parameters-plain.csv`, which an agent is given in
+  place of the table's design note (`detail` asks for the note as well). The 937 lines are mine and owed.
+- **BOI** (mine) `/godot/canvas` and `/godot/serial` were made by both halves of the tree, so a read of `/godot`
+  listed them twice: the runtime half now leaves alone every container the show's half made.
+- **BOJ** (mine) A show opened in another window inherited every handle of the window that opened it - on
+  Windows, the agent server's listener among them: the launcher's empty show gave way to the show it opened, and
+  that show found 127.0.0.1:7410 taken, by itself. Another window is started inheriting nothing
+  (`plugin::ChildLaunch`).
+- **BOK** (the author's: "The app session has the open port, not each show") The agent's address is Go.dot's.
+  A small process, `wfg agent-hub`, holds 127.0.0.1:7410 while any show offers an agent, started by the first show
+  whose switch is on and gone ten seconds after the last; each show listens on a private port it writes beside its
+  claim (`<key>.agent`, app/OpenShows.h) with the moment its window was last in front. The author's picks (options
+  and words mine): an agent works on **the show whose window was last in front** unless it names another - the
+  hub adds `godot_shows` and a `show` argument to every tool, and says so at `initialize` - and **the run switch
+  stays each show's own**; the connect switch stays this computer's (`agent.txt`), every open show following it
+  within a second. A serve with no window, or given `--mcp-port`, binds its port itself as before - what the tests
+  and scripts use, each on a port of its own. The page says *Opening Go.dot's agent address...* while the hub
+  starts, and *taken by another program* no longer guesses another Go.dot. This supersedes 159.2's "this show
+  only" for the address; reach is still this computer only. Words mine, owed: the hub's tool and argument
+  descriptions, the paragraph at `initialize`, the page's two sentences, the guides' paragraph. Tests: AgentHubTests
+  (routing, naming, the tool list, no show, a show that does not answer, the offer beside the claim),
+  AgentServerTests (through a real hub over HTTP to a real server), blackbox.mcp (the direct way, unchanged).

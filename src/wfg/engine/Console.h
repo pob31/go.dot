@@ -149,6 +149,13 @@ namespace wfg
             asking: true once per request. Asked by the window's timer. */
         std::function<bool()> closeAsked {};
 
+        /*  This show's window came in front of every other program's: the show
+            an AI agent works on unless it names another (mcp/AgentHub.h, the
+            author's pick, 2026-12-01). Told by the window's timer on the
+            moment it comes in front, not while it stays there. Null when this
+            window holds no claim. */
+        std::function<void()> inFront {};
+
         /*  THE THIRD READ DOOR (Phase 9c, stage 9c.4): each sampling channel's
             take as a picture - its peaks and every layer's, for the take panel
             at the foot. The media table's shape and its argument: an immutable

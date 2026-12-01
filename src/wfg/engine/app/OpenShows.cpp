@@ -127,6 +127,9 @@ namespace wfg::app
         //  A request to close a holder that crashed before taking it is not this window's (§106).
         open->entry.withFileExtension ("close").deleteFile();
 
+        //  Nor is the agent port a crashed holder offered.
+        open->entry.withFileExtension ("agent").deleteFile();
+
         return open;
     }
 
@@ -139,6 +142,7 @@ namespace wfg::app
 
         entry.deleteFile();
         entry.withFileExtension ("close").deleteFile();
+        entry.withFileExtension ("agent").deleteFile();
         lock.exit();
 
         const std::lock_guard<std::mutex> guard (heldHereMutex);
@@ -200,6 +204,15 @@ namespace wfg::app
             if (lines.size() > 1 && juce::File::isAbsolutePath (lines[1].trim()))
                 other.show = juce::File (lines[1].trim());
 
+            //  Its agent, when it offers one: the port, then when it was in front.
+            const auto agent = juce::StringArray::fromLines (file.withFileExtension ("agent").loadFileAsString());
+
+            if (agent.size() > 0 && agent[0].trim().containsOnly ("0123456789") && agent[0].trim().isNotEmpty())
+            {
+                other.agentPort = agent[0].trim().getIntValue();
+                other.inFrontAt = agent.size() > 1 ? agent[1].trim().getLargeIntValue() : 0;
+            }
+
             others.push_back (other);
         }
 
@@ -213,6 +226,35 @@ namespace wfg::app
             return false;
 
         return entries.getChildFile (other.key + ".close").replaceWithText ("close");
+    }
+
+    void OpenShow::offerAgent (int port)
+    {
+        agentPort = port > 0 ? port : 0;
+        writeAgent();
+    }
+
+    void OpenShow::agentInFront()
+    {
+        inFrontAt = juce::Time::currentTimeMillis();
+
+        if (agentPort > 0)
+            writeAgent();
+    }
+
+    /*  Written whole each time - two short lines - and deleted when there is
+        nothing to offer, so the hub never routes to a server that stopped. */
+    void OpenShow::writeAgent() const
+    {
+        if (! claimed)
+            return;
+
+        const auto file = entry.withFileExtension ("agent");
+
+        if (agentPort <= 0)
+            file.deleteFile();
+        else
+            file.replaceWithText (juce::String (agentPort) + "\n" + juce::String (inFrontAt));
     }
 
     bool OpenShow::closeAsked()

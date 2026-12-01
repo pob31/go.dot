@@ -47,6 +47,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -60,6 +61,15 @@ namespace wfg::app
         juce::String key;
         long processId = 0;
         juce::File show;
+
+        /*  WHERE ITS AI AGENT SERVER LISTENS, privately, and when its window
+            was last in front (2026-12-01): from `<key>.agent`, which a show
+            writes while its AI Agent switch is on. Nought for a show with the
+            switch off, and for a Go.dot from before. Read by the agent hub
+            (mcp/AgentHub.h), which holds the one address an agent program is
+            given and passes each request to a show. */
+        int agentPort = 0;
+        std::int64_t inFrontAt = 0;
     };
 
     class OpenShow final
@@ -97,6 +107,13 @@ namespace wfg::app
             asking: true once per request, which it takes away. */
         bool closeAsked();
 
+        /*  THIS SHOW'S AI AGENT, offered to the hub: the private port its
+            server listens on, and the moment its window came in front
+            (milliseconds since 1970). `offerAgent` with nought withdraws it;
+            so does letting the show go. */
+        void offerAgent (int port);
+        void agentInFront();
+
         /*  Lets the show go: the file first, then the lock. */
         ~OpenShow();
 
@@ -110,5 +127,9 @@ namespace wfg::app
         juce::InterProcessLock lock;
         juce::File entry;
         bool claimed = false;
+        int agentPort = 0;
+        std::int64_t inFrontAt = 0;
+
+        void writeAgent() const;
     };
 }

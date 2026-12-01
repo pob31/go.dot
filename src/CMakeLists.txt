@@ -194,6 +194,8 @@ add_library(wfg_engine STATIC
     wfg/engine/mcp/AgentCommands.h
     wfg/engine/mcp/AgentGuide.cpp
     wfg/engine/mcp/AgentGuide.h
+    wfg/engine/mcp/AgentHub.cpp
+    wfg/engine/mcp/AgentHub.h
     wfg/engine/mcp/AgentKnowledge.h
     wfg/engine/mcp/AgentServer.cpp
     wfg/engine/mcp/AgentServer.h

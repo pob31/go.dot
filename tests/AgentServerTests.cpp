@@ -27,6 +27,7 @@
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/ShowDocument.h>
+#include <wfg/engine/mcp/AgentHub.h>
 #include <wfg/engine/mcp/AgentServer.h>
 
 #include <juce_core/juce_core.h>
@@ -384,4 +385,45 @@ TEST_CASE ("agent server: the guide is a resource the agent can read")
 
     const auto page = rig.server.handle (R"({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"godot://guide/show"}})");
     CHECK (juce::String (page).contains ("cue.create"));
+}
+
+TEST_CASE ("agent server: reached through the hub, over HTTP, as an agent program reaches it")
+{
+    /*  The whole road the author's agent takes (mcp/AgentHub.h, 2026-12-01):
+        a program POSTs to the hub, the hub POSTs to the show's own server on
+        its private port, and the answer comes back - through both servers'
+        guards, which refuse a request whose Content-Type is not one, plain
+        application/json. */
+    Rig rig;
+
+    const auto freePort = []
+    {
+        juce::StreamingSocket probe;
+        return probe.createListener (0, "127.0.0.1") ? probe.getBoundPort() : 0;
+    };
+
+    const auto showPort = freePort();
+    REQUIRE (showPort > 0);
+    REQUIRE (rig.server.start (showPort));
+
+    mcp::AgentHub hub ([showPort] { return std::vector<mcp::HubShow> { { "Evening", "D:/Shows/Evening", showPort, 1 } }; },
+                       &mcp::AgentHub::post);
+    const auto hubPort = freePort();
+    REQUIRE (hubPort > 0);
+    REQUIRE (hub.start (hubPort));
+
+    const auto tools = mcp::AgentHub::post (hubPort, R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})", "");
+    REQUIRE (tools.has_value());
+    CHECK (juce::String (*tools).contains ("godot_shows"));
+    CHECK (juce::String (*tools).contains ("godot_read"));
+
+    const auto read = mcp::AgentHub::post (hubPort,
+                                           R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"godot_find",)"
+                                           R"("arguments":{"text":"house","show":"Evening"}}})",
+                                           "2025-06-18");
+    REQUIRE (read.has_value());
+    CHECK (juce::String (*read).contains ("House to half"));
+
+    hub.stop();
+    rig.server.stop();
 }

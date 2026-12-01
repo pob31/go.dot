@@ -4041,6 +4041,7 @@ namespace wfg::client
                 followTheCopy();
                 followTheClose();
                 followTheOtherWindowsAsk();
+                followTheFront();
             }
 
             /*  THE WINDOW GOES ONCE THE SHOW IS CLEAN (WW): saved, or put back
@@ -5279,6 +5280,24 @@ namespace wfg::client
                                                   shell->transport.setNotice (asked == 1 ? juce::String ("the other show was asked to close")
                                                                                          : juce::String (asked) + " other shows were asked to close");
                                               });
+            }
+
+            /*  IN FRONT OF EVERY OTHER PROGRAM (2026-12-01): told to the engine
+                on the moment it becomes so, which makes this show the one an AI
+                agent works on unless it names another (mcp/AgentHub.h). Any
+                window of this Go.dot counts - Show settings in front is this
+                show in front. */
+            void followTheFront()
+            {
+                if (! host.inFront)
+                    return;
+
+                const auto front = juce::Process::isForegroundProcess();
+
+                if (front && ! wasInFront)
+                    host.inFront();
+
+                wasInFront = front;
             }
 
             /*  ASKED FROM ANOTHER WINDOW (§106): looked for twice a second, a
@@ -7294,6 +7313,7 @@ namespace wfg::client
             //  Open recent's shows as the menu last showed them, and when another window's ask was last looked for (§106).
             std::vector<std::string> offeredRecent;
             juce::uint32 closeAskLooked = 0;
+            bool wasInFront = false;
             std::unique_ptr<ui::TemplateReviewWindow> templateReview;
 
             /*  AN IMPORT UNDER WAY (§29): the scene list while it is open, and

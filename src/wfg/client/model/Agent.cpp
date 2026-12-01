@@ -23,12 +23,17 @@ namespace wfg::client::model
 {
     std::string AgentReading::address() const
     {
-        static const std::string prefix = "listening ";
+        static const std::string listeningPrefix = "listening ";
+        static const std::string startingPrefix = "starting ";
+
+        //  On its way, the address is already the one to give (mcp/AgentHub.h).
+        if (server.rfind (startingPrefix, 0) == 0)
+            return "http://" + server.substr (startingPrefix.size()) + "/mcp";
 
         if (! listening())
             return {};
 
-        return "http://" + server.substr (prefix.size()) + "/mcp";
+        return "http://" + server.substr (listeningPrefix.size()) + "/mcp";
     }
 
     std::string AgentReading::state() const
@@ -36,8 +41,12 @@ namespace wfg::client::model
         if (listening())
             return "Listening for an agent at " + address() + ".";
 
+        //  The address belongs to Go.dot, not to a show, and is held for every open show (2026-12-01).
+        if (server.rfind ("starting ", 0) == 0)
+            return "Opening Go.dot's agent address, " + address() + ", for every open show...";
+
         if (server.rfind ("port ", 0) == 0)
-            return "Not listening: " + server + " by another program - another Go.dot, most likely.";
+            return "Not listening: " + server + " by another program.";
 
         return "Off: no agent can connect.";
     }

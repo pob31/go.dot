@@ -184,6 +184,7 @@ add_executable(wfg_tests
     AgentHistoryTests.cpp
     AnswerTests.cpp
     AgentRulesTests.cpp
+    AgentHubTests.cpp
     AgentServerTests.cpp
     MachineScopeTests.cpp
     PairSettingsTests.cpp

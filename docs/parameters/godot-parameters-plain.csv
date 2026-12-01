@@ -34,7 +34,7 @@ engine,streamDecks,"The Stream Decks plugged into this computer, one per line, w
 engine,streamDeckApp,"Whether Elgato's own Stream Deck app is running and holding a deck the show needs. Quit it, or ask Go.dot to with streamdeck.closeApp."
 engine,patchEditor,"What a process cue's Pure Data patch opens in on this computer: plugdata, the Pd Go.dot downloaded, or an installed Pd. Empty means none was found, and Go.dot offers to download Pd."
 engine,patchEditorInstall,"Progress of Go.dot downloading Pure Data for itself: downloading, unpacking, checking, done or failed, with a percentage and, if it failed, why. Empty when nobody asked for it."
-engine,agent,"Whether an AI agent program on this computer can connect to Go.dot: off, listening with its port, or a note that another Go.dot holds the port. Switched by agent.allow; kept on this computer, not in the show."
+engine,agent,"Whether an AI agent program on this computer can connect to Go.dot: off, listening with its port, starting while Go.dot opens the address for every open show, or a note that another program holds the port. Switched by agent.allow; kept on this computer, not in the show."
 engine,agentRun,"Whether a connected AI agent may run the show: GO, stops, the standby, firing cues. Only the operator turns it on, from the window; off each time Go.dot starts and never saved."
 engine,serialPorts,"The serial ports this computer has now, one per line, with its path and a short description: what the Devices tab offers for a port. Checked every five seconds."
 engine,serialScans,"How many times Go.dot has looked for serial ports: every five seconds, and at once on serial.rescan."

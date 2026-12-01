@@ -100,6 +100,7 @@
 #include <wfg/engine/video/VideoRenderChild.h>
 #include <wfg/engine/surface/SurfaceTable.h>
 #include <wfg/engine/mcp/AgentCommands.h>
+#include <wfg/engine/mcp/AgentHub.h>
 #include <wfg/engine/mcp/AgentServer.h>
 #include <wfg/engine/midi/MidiInputs.h>
 #include <wfg/engine/midi/MidiPlay.h>
@@ -6072,19 +6073,127 @@ namespace
                      : std::string {};
         });
 
-        //  0 not listening, 1 listening, 2 asked to and the port was taken.
+        /*  0 not listening, 1 listening, 2 asked to and the port was taken,
+            3 the hub is on its way. */
         std::atomic<int> agentListening { 0 };
 
-        const auto listenForAgents = [&agentServer, &agentListening, agentPort] (bool on)
+        /*  THE ADDRESS IS GO.DOT'S, NOT THIS SHOW'S (the author, 2026-12-01;
+            mcp/AgentHub.h). A windowed show listens on a private port, offers
+            it beside its claim, and leaves 127.0.0.1:7410 to the hub - which
+            it starts when there is none. `--mcp-port`, and a serve with no
+            window (no claim to offer it beside), keep the old way: this show
+            binds the port itself. That is what the tests and scripts use, each
+            on a port of its own, so one run never reaches another's show. */
+        const auto agentThroughHub = openShow != nullptr && ! args.containsOption ("--mcp-port");
+        bool agentWanted = false;
+        std::unique_ptr<wfg::plugin::ChildLaunch> hubLaunch;
+
+        /*  Where the hub stands, once a second while the switch is on: up
+            (its lock is held), on its way, or kept out by another program
+            holding the port. Starts it when the port is free and no hub
+            holds it; a second show doing the same at the same moment starts
+            one that finds the lock taken and goes. */
+        const auto followTheHub = [&agentWanted, &agentListening, &hubLaunch, agentPort]
         {
-            if (on)
-                agentListening.store (agentServer.start (agentPort) ? 1 : 2);
-            else
+            if (! agentWanted)
+                return;
+
+            if (wfg::mcp::hubIsRunning())
+            {
+                agentListening.store (1);
+                hubLaunch.reset();
+                return;
+            }
+
+            if (hubLaunch != nullptr && hubLaunch->isRunning())
+            {
+                agentListening.store (3);
+                return;
+            }
+
+            juce::StreamingSocket addressProbe;
+
+            if (! addressProbe.createListener (agentPort, "127.0.0.1"))
+            {
+                agentListening.store (2);
+                return;
+            }
+
+            addressProbe.close();
+
+            hubLaunch = std::make_unique<wfg::plugin::ChildLaunch>();
+            const auto started = hubLaunch->start ({ juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                                                       .getFullPathName().toStdString(),
+                                                     "agent-hub",
+                                                     "--port=" + std::to_string (agentPort) });
+            agentListening.store (started ? 3 : 2);
+        };
+
+        const auto listenForAgents = [&agentServer, &agentListening, &agentWanted, &openShow, &followTheHub,
+                                      agentThroughHub, agentPort] (bool on)
+        {
+            if (! agentThroughHub)
+            {
+                if (on)
+                    agentListening.store (agentServer.start (agentPort) ? 1 : 2);
+                else
+                {
+                    agentServer.stop();
+                    agentListening.store (0);
+                }
+
+                return;
+            }
+
+            agentWanted = on;
+
+            if (! on)
             {
                 agentServer.stop();
+                openShow->offerAgent (0);
                 agentListening.store (0);
+                return;
             }
+
+            //  A free port of this show's own, found as another window's are (launchAnother).
+            if (! agentServer.isRunning())
+                for (int attempt = 0; attempt < 3 && ! agentServer.isRunning(); ++attempt)
+                {
+                    juce::StreamingSocket privateProbe;
+                    const auto privatePort = privateProbe.createListener (0, "127.0.0.1") ? privateProbe.getBoundPort() : 0;
+                    privateProbe.close();
+
+                    if (privatePort > 0 && agentServer.start (privatePort))
+                        openShow->offerAgent (privatePort);
+                }
+
+            followTheHub();
         };
+
+        /*  THE SWITCH IS THIS COMPUTER'S (agent.txt): turned on or off in one
+            show's window, every other open show follows within a second. */
+        struct AgentFollow final : juce::Timer
+        {
+            std::function<void()> step;
+            ~AgentFollow() override { stopTimer(); }
+            void timerCallback() override { step(); }
+        } agentFollow;
+
+        if (agentThroughHub)
+        {
+            agentFollow.step = [&agentWanted, &listenForAgents, &followTheHub, &args]
+            {
+                const auto allowed = args.containsOption ("--mcp")
+                                       || agentFile().loadFileAsString().trim() == "allowed";
+
+                if (allowed != agentWanted)
+                    listenForAgents (allowed);
+                else
+                    followTheHub();
+            };
+
+            agentFollow.startTimer (1000);
+        }
 
         /*  The switches, from the tick thread: they only post. A bind and a
             thread joined belong on the message thread, never on the show's
@@ -9078,6 +9187,7 @@ namespace
                                 {
                                     case 1:  state.agent = "listening 127.0.0.1:" + std::to_string (agentPort); break;
                                     case 2:  state.agent = "port " + std::to_string (agentPort) + " is taken"; break;
+                                    case 3:  state.agent = "starting 127.0.0.1:" + std::to_string (agentPort); break;
                                     default: state.agent = "off"; break;
                                 }
 
@@ -10604,6 +10714,9 @@ namespace
                     };
 
                     clientHost.closeAsked = [&openShow] { return openShow->closeAsked(); };
+
+                    //  Which show an agent works on: the one last in front (mcp/AgentHub.h).
+                    clientHost.inFront = [&openShow] { openShow->agentInFront(); };
                 }
 
                 //  Where a newer Go.dot is asked about (§78): GitHub's, unless a test names another.
@@ -11172,6 +11285,24 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
                               report->showIfFailed (code);
 
                           if (code != 0)
+                              juce::ConsoleApplication::fail ({}, code);
+                      } });
+
+    /*  THE AI AGENT'S ADDRESS, held for every open show (mcp/AgentHub.h):
+        started by the first show whose AI Agent switch is on, and gone a few
+        seconds after the last. Not for typing; a show starts it. */
+    app.addCommand ({ "agent-hub",
+                      "agent-hub [--port=N]",
+                      "Holds the AI agent's address for every open show and passes each request to one",
+                      {},
+                      [] (const juce::ArgumentList& args)
+                      {
+                          const auto port = args.containsOption ("--port")
+                                              ? args.getValueForOption ("--port").getIntValue()
+                                              : wfg::mcp::defaultPort;
+
+                          if (const auto code = wfg::mcp::runAgentHub (port, wfg::app::OpenShow::defaultEntries());
+                              code != 0)
                               juce::ConsoleApplication::fail ({}, code);
                       } });
 
