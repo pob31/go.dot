@@ -38138,3 +38138,99 @@ named.
 - The domain is `shapes.domain.mode` with the cue's `audioDomain` beside it, both written by QLab's menu; one
   changed alone did nothing. The author's workspaces: 1,342 fades, their up and down shapes always of one type;
   Audio Domain the slider almost everywhere, Decibel and Linear on a few (LoveDoll, PUNK).
+
+## 159. An agent on the show: the MCP server, and undo that knows which cue it took
+
+The author, 2026-11-24: an MCP server in 0.2.x, in which an agent reads the show and edits it, and runs it only
+behind a switch the operator opens. 2026-12-01: "Go ahead with the MCP server", and four answers to the questions
+of `docs/godot-mcp-notes-0.1.md` §5. The notes are the findings of 2026-11-24; this section is what is built.
+
+### 159.1 What it is, before its names
+
+- **An agent program on this computer - Claude, ChatGPT, an editor - talks to Go.dot while it runs.** It can read
+  everything in the show, and change it the way a person at the desk would: make cues, name them, set levels,
+  move things. Each change is one of Go.dot's named commands, like a click or a tablet's.
+- **Running the show is a second permission.** GO, standby, starting and stopping cues - Esc included - are
+  refused until the operator opens a switch, which stays open until they shut it and is always shut when Go.dot
+  starts.
+- **What the agent did has its own history.** The operator's Ctrl+Z never takes back the agent's work, and the
+  agent's work is listed apart, each change undone on its own - refused when somebody has changed the same thing
+  since.
+- **For that, undo first learns which cue it is taking back.** Today an undo of a cue made, deleted or moved
+  works by its place in the list - "remove the fifth cue" - which is right only while nothing else moved the list
+  between. With two histories on one show something always may. So the show's own undo is reworked first: a cue
+  made is taken back by being that cue, wherever it now is; one deleted goes back after the cue that was before
+  it. This is better for the one history too.
+
+### 159.2 Decisions
+
+The author's (options and their wording mine):
+
+- **BNQ** (2026-11-24) The agent reads and edits; running the show only behind a switch the operator opens.
+- **BNR** (2026-12-01) **A separate history** for the agent's changes (offered as "Separate history", against my
+  recommended shared one): the operator's undo never takes them back; a list of them, each undone on its own,
+  refused when somebody has changed the same thing since.
+- **BNS** (2026-12-01) **Undo reworked first, then separate** (offered as "Rework undo, then separate
+  (Recommended)"), after I showed that JUCE's undo of a child added, removed or moved works by index
+  (`juce_ValueTree.cpp`, `AddOrRemoveChildAction`, `MoveChildAction`) and that two histories on one tree would
+  take back the wrong cues.
+- **BNT** (2026-12-01) **Stops behind the switch too** (offered as "Stops behind the switch", against my
+  recommended "stops allowed"): while the switch is shut, the agent may not stop anything either.
+- **BNU** (2026-12-01) **The switch stays open until shut, is never saved in the show, and is shut when Go.dot
+  starts** (offered as "Stays open, saved off (Recommended)").
+- **BNV** (2026-12-01) **This show only** (offered as "This show only (Recommended)"): listening on this computer
+  only, 127.0.0.1:7410, no password; refused on a backup machine; mounted devices read, never written.
+
+Mine, proposed:
+
+- **BNW** Undo by object. A child added is taken back by removing that object from its parent wherever it is;
+  removed, it goes back after the sibling that was before it (first, when there was none), or at its old index,
+  held within the list, when that sibling has gone; moved, the same anchor rule. An undo whose parent has gone
+  does nothing and says so in the log. Property undo is JUCE's own and unchanged.
+- **BNX** A command's class, one of four: `read` (changes nothing), `edit` (the show), `run` (what starts, stops,
+  holds or moves a cue that runs - the list Pause's hold check uses, so the two cannot drift) and `engine` (sent
+  by the engine itself, never by a client). The agent may call `read` and `edit`; `run` behind the switch;
+  `engine` never.
+- **BNY** The agent's history: one row per applied command from origin `mcp` (one tool call is one row; a
+  `node.setMany` one row). A row undoes only when every value it wrote is still what it wrote, every object it
+  made still exists, and every parent it put back into still exists; otherwise `changed-since`, naming the first
+  difference. Undone from the window, or by the agent itself (`agent.undo`). 100 rows, the oldest let go. A row
+  undone is a command in the log like any other, so replay and a backup see the same. No redo (proposed: the
+  agent can do it again).
+- **BNZ** Two switches. **Agent allowed** - the server listens at all - off by default, remembered per machine
+  (not in the show), shown in Settings and beside the status of the show. **Agent may run the show** - BNU.
+  While the second is open the main window says so in words, not only a colour (PRD §4.8).
+- **BOA** Five tools, not one per command: read the tree under an address (with a depth); find cues and nodes;
+  list the commands with their parameters and class; run a command; and the agent's history (list, undo a row).
+  `tools/list` stays a few kilobytes.
+- **BOB** A tool call answers with what happened: applied, with the arguments as applied (the id of a cue just
+  made), or refused with its reason code (`Command.h`). The caller waits on the answer; the engine never waits
+  on the caller (PRD §4.1).
+- **BOC** The lock holds against the agent: a write to `/godot/document/locked` from origin `mcp` is refused, as
+  is any write outside `/godot` (BNV).
+- **BOD** Protocol revisions: what spatcore answers today (2025-06-18, 2025-03-26, 2024-11-05) at first, then
+  2025-11-25 and the stateless 2026-07-28 (final since that date), added in spatcore for both applications.
+
+### 159.3 Stages
+
+- **MCP.0** Undo by object (BNW) in `ShowDocument`: Go.dot's own actions for a child added, removed and moved,
+  every structural write through them; UndoTests for a list changed off the history between a step and its undo.
+- **MCP.1** The agent's history (BNR, BNY): origin `mcp` writes go on no shared step; the rows, their check,
+  `agent.undo`; published for clients (`/godot/agent/...`).
+- **MCP.2** Answers (BOB): a reply number on an event and its record, a board the tick thread posts to and a
+  waiter reads, bounded.
+- **MCP.3** Commands as data (BNX, BOC): each command's class, the registry as JSON, the refusals for origin
+  `mcp`; refused on a following backup.
+- **MCP.4** spatcore (a pull request there, then pinned): resources and prompts from the application, a handler
+  that need not hop to the message thread, a gate that stays open until closed.
+- **MCP.5** The server in `wfg serve` and the desktop: transport, the five tools (BOA), tiers from the class.
+- **MCP.6** The window: the two switches, the address to copy, the agent's history with undo per row.
+- **MCP.7** What the agent is told: a welcome text, `godot://` resources on how a show is made and PRD §4 in a
+  paragraph.
+- **MCP.8** A black-box driver (handshake, list, a cue made and undone, a run refused then allowed, a web page
+  refused); both tester guides.
+- **MCP.9** The newer revisions (BOD).
+
+### 159.4 What is built
+
+Nothing yet.
