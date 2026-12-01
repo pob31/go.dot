@@ -312,6 +312,10 @@ test("the inspector puts a cue's fields in the order somebody works through them
   /*  A fade says what it moves, where to, and how. */
   assert.deepEqual(ordered(["points", "curve", "level", "target"], "fade"),
                    ["target", "level", "curve", "points"]);
+  // The shape, what a parametric or custom one needs, the falling side, the law (namespace draft 158).
+  assert.deepEqual(ordered(["law", "fallShape", "points", "curveShape", "fallCurve", "curve", "curveIntensity",
+                            "fallIntensity"], "fade"),
+                   ["curve", "curveIntensity", "curveShape", "fallCurve", "fallIntensity", "fallShape", "law", "points"]);
 
   /*  PHASE 6'S ROWS WHERE THE WINDOW PUTS THEM (model/Inspector.cpp's table,
       the same list): a sampler member's after everything a media cue has, in

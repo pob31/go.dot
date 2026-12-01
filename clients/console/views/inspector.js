@@ -142,7 +142,9 @@ const KIND_ORDER = {
             "blur", "shape", "feather", "invert",
             "strip", "initialLevel", "release", "secondPress", "velocity", "velocityFloor", "pressure", "releaseFade"],
   // Each thing a fade moves is a switch, then where it goes: level, then speed (§22.7).
-  fade:    ["target", "dca", "levelOn", "level", "rateOn", "rate", "sends", "eq", "fx", "curve", "points", "stopWhenDone"],
+  // Its shape, then what a parametric or custom one needs, the falling side, and the law (namespace draft 158).
+  fade:    ["target", "dca", "levelOn", "level", "rateOn", "rate", "sends", "eq", "fx", "curve", "curveIntensity",
+            "curveShape", "fallCurve", "fallIntensity", "fallShape", "law", "points", "stopWhenDone"],
   stop:    ["target", "verb", "thenNext", "curve"],
   start:   ["target"],
   // A process cue (namespace draft 51): its patch, then its MIDI.
