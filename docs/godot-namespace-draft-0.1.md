@@ -38097,9 +38097,15 @@ The importer: `QlabReader` reads the down shape and the domain (`readShapes`), `
 
 ### 158.4 Owed
 
-The inspector: the shape menu with Parametric and Custom, the intensity, a small editor for a custom shape, a
-"falls differently" switch, the law (FS.3). Words owed to the author: every one of those, and "Slider", "Gain",
-"Decibels" on the law; the report's sentences ("QLab's fade shape N is none QLab 5 draws: taken as linear", "QLab's
+Built (FS.3): the fade's inspector rows - shape (Linear, S-curve, Parametric, Custom), intensity, drawn (a small
+graph: a click adds a point, a drag moves it, a double-click takes it off, written when the hand lets go), falling
+("as it rises" or a shape of its own, with its own intensity and drawing), law (Decibels, Slider (QLab's), Gain
+(QLab's Linear)) - each greyed where it means nothing, never hidden (`model::Control::shape`,
+`ui/FadeShapeDrawing`). A picture, `fade-shape-inspector.png`, with `WFG_SNAPSHOT_DIR`.
+
+Owed: the author's hand on the drawing, and every word above - "shape", "intensity", "drawn", "falling", "as it
+rises", "falling intensity", "falling drawn", "law", "Decibels", "Slider (QLab's)", "Gain (QLab's Linear)", the
+drawing's tooltip; the report's sentences ("QLab's fade shape N is none QLab 5 draws: taken as linear", "QLab's
 fade shape taken as Go.dot's S-curve: a MIDI fade is straight or an S-curve", "QLab's fade shape, sampled at
 seventeen points").
 

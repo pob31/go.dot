@@ -123,7 +123,8 @@ namespace wfg::client::model
                     how. Each thing a fade can move is a switch and then where it
                     goes, level then speed (namespace draft §22.7); the curve is
                     both's shape, so it comes after both. */
-                { "fade",    { "target", "dca", "aux", "levelOn", "level", "rateOn", "rate", "curve", "points", "video",
+                { "fade",    { "target", "dca", "aux", "levelOn", "level", "rateOn", "rate", "curve", "curveIntensity",
+                               "curveShape", "fallCurve", "fallIntensity", "fallShape", "law", "points", "video",
                                "stopWhenDone" } },
                 { "transport", { "target", "verb", "andGo", "range", "thenNext", "duration", "curve", "bpm", "beatsPerBar", "shape" } },
                 { "start",   { "target" } },
@@ -342,6 +343,7 @@ namespace wfg::client::model
             else if (name == "file")       field.control = Control::file;
             else if (name == "target")     field.control = Control::cueRef;
             else if (name == "notes" || name == "words") field.control = Control::longText;
+            else if (name == "curveShape" || name == "fallShape") field.control = Control::shape;   // §158
             else                           field.control = Control::text;
 
             return field;
@@ -544,6 +546,43 @@ namespace wfg::client::model
                     rateOn = field.value == "true";
             }
 
+            /*  ITS SHAPES AND ITS LAW (namespace draft §158): the intensity
+                only for a parametric curve, the drawing only for a custom one;
+                the falling rows only once somebody says the falling side is
+                its own; the law only for a level. Words mine, owed. */
+            std::string curve = "linear", fall = "same";
+
+            for (const auto& field : decided)
+            {
+                if (field.name == "curve" && ! field.value.empty())
+                    curve = field.value;
+                else if (field.name == "fallCurve" && ! field.value.empty())
+                    fall = field.value;
+            }
+
+            const auto shaped = levelOn || rateOn || picture;
+
+            static const std::map<std::string, std::string> shapeWords
+            {
+                { "same", "as it rises" }, { "linear", "Linear" }, { "sCurve", "S-curve" },
+                { "parametric", "Parametric" }, { "custom", "Custom" },
+                { "dB", "Decibels" }, { "slider", "Slider (QLab's)" }, { "gain", "Gain (QLab's Linear)" },
+            };
+
+            const auto worded = [] (Field& field)
+            {
+                if (! field.writable || field.options.empty())
+                    return;
+
+                field.choices.clear();
+
+                for (const auto& option : field.options)
+                {
+                    const auto found = shapeWords.find (option);
+                    field.choices.emplace_back (option, found != shapeWords.end() ? found->second : option);
+                }
+            };
+
             for (auto& field : decided)
             {
                 if (field.name == "level" || field.name == "points")
@@ -553,7 +592,45 @@ namespace wfg::client::model
                 else if (field.name == "rate")
                     field.applies = rateOn && ! picture;
                 else if (field.name == "curve")
-                    field.applies = levelOn || rateOn || picture;
+                {
+                    field.applies = shaped;
+                    field.label = "shape";
+                    worded (field);
+                }
+                else if (field.name == "curveIntensity")
+                {
+                    field.applies = shaped && curve == "parametric";
+                    field.label = "intensity";
+                }
+                else if (field.name == "curveShape")
+                {
+                    field.applies = shaped && curve == "custom";
+                    field.label = "drawn";
+                    field.control = Control::shape;
+                }
+                else if (field.name == "fallCurve")
+                {
+                    field.applies = shaped;
+                    field.label = "falling";
+                    worded (field);
+                }
+                else if (field.name == "fallIntensity")
+                {
+                    field.applies = shaped && fall == "parametric";
+                    field.label = "falling intensity";
+                }
+                else if (field.name == "fallShape")
+                {
+                    field.applies = shaped && fall == "custom";
+                    field.label = "falling drawn";
+                    field.control = Control::shape;
+                }
+                else if (field.name == "law")
+                {
+                    field.applies = levelOn && ! picture;
+                    field.label = "law";
+                    worded (field);
+                }
                 else if (field.name == "video")
                     field.applies = picture || aim.empty();
             }

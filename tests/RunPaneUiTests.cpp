@@ -35,6 +35,8 @@
 #include <wfg/client/ui/NetworkMonitorWindow.h>
 #include <wfg/client/ui/OscGridWindow.h>
 #include <wfg/client/ui/ImportWindow.h>
+#include <wfg/client/ui/FadeShapeDrawing.h>
+#include <wfg/engine/cue/FadeShape.h>
 #include <wfg/client/model/NewCue.h>
 #include <wfg/client/model/NewCueMenus.h>
 
@@ -2587,6 +2589,119 @@ TEST_CASE ("inspector: a path's cue number is typed into its box - the rest of t
     cueMenu->setSelectedItemIndex (0, juce::sendNotificationSync);
     REQUIRE (written.size() == 3u);
     CHECK (written[2].second == "/eos/cue/1/fire");
+}
+
+TEST_CASE ("inspector: a fade's custom shape is a drawing - a click adds a point, a double-click takes it off, each written as the row's text (namespace draft 158)")
+{
+    std::vector<std::pair<std::string, std::string>> written;
+
+    ui::InspectorComponent::Actions actions;
+    actions.set = [&] (const std::string& address, const std::string& text) { written.emplace_back (address, text); };
+
+    const model::Theme theme {};        // kept by reference, and painted with
+    ui::InspectorComponent inspector (theme, actions);
+    inspector.setSize (340, 520);
+
+    const auto row = [] (const char* name, const char* label, const char* value, model::Control control,
+                         std::vector<std::pair<std::string, std::string>> choices = {})
+    {
+        model::Field field;
+        field.address = std::string ("/godot/cue/CUE00001/") + name;
+        field.name = name;
+        field.label = label;
+        field.value = value;
+        field.writable = true;
+        field.control = control;
+        field.choices = choices;
+
+        for (const auto& choice : choices)
+            field.options.push_back (choice.first);
+
+        return field;
+    };
+
+    const std::vector<std::pair<std::string, std::string>> shapes { { "linear", "Linear" }, { "sCurve", "S-curve" },
+                                                                    { "parametric", "Parametric" }, { "custom", "Custom" } };
+    auto falls = shapes;
+    falls.insert (falls.begin(), { "same", "as it rises" });
+
+    auto intensity = row ("curveIntensity", "intensity", "1", model::Control::text);
+    intensity.applies = false;
+    auto fallIntensity = row ("fallIntensity", "falling intensity", "1", model::Control::text);
+    fallIntensity.applies = false;
+
+    model::Inspection inspection;
+    inspection.cueId = "CUE00001";
+    inspection.cueName = "fade Bed";
+    inspection.kind = "fade";
+    inspection.count = 1;
+    inspection.blocks.push_back ({ "what it does", {
+        row ("level", "level", "-40", model::Control::text),
+        row ("curve", "shape", "custom", model::Control::choice, shapes),
+        intensity,
+        row ("curveShape", "drawn", "0.5 0.8", model::Control::shape),
+        row ("fallCurve", "falling", "custom", model::Control::choice, falls),
+        fallIntensity,
+        row ("fallShape", "falling drawn", "0.5 0.4", model::Control::shape),
+        row ("law", "law", "slider", model::Control::choice,
+             { { "dB", "Decibels" }, { "slider", "Slider (QLab's)" }, { "gain", "Gain (QLab's Linear)" } }) } });
+    inspector.show (inspection);
+
+    std::vector<ui::FadeShapeDrawing*> drawings;
+
+    std::function<void (juce::Component&)> walk = [&] (juce::Component& at)
+    {
+        for (auto* child : at.getChildren())
+        {
+            if (auto* drawing = dynamic_cast<ui::FadeShapeDrawing*> (child))
+                drawings.push_back (drawing);
+
+            walk (*child);
+        }
+    };
+
+    walk (inspector);
+    REQUIRE (drawings.size() == 2u);
+    REQUIRE (drawings[0]->getWidth() > 40);
+    REQUIRE (drawings[0]->getHeight() > 40);
+
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        juce::Image picture (juce::Image::ARGB, inspector.getWidth(), inspector.getHeight(), true);
+        {
+            juce::Graphics g (picture);
+            inspector.paintEntireComponent (g, false);
+        }
+
+        const juce::File file { juce::File (dir).getChildFile ("fade-shape-inspector.png") };
+        file.getParentDirectory().createDirectory();
+        file.deleteFile();
+        juce::FileOutputStream out { file };
+        REQUIRE (out.openedOk());
+        CHECK (juce::PNGImageFormat().writeImageToStream (picture, out));
+    }
+
+    //  A click a quarter of the way along, low down, adds a point between the two ends; the row is written.
+    auto& drawing = *drawings[0];
+    const auto at = juce::Point<float> (drawing.getWidth() * 0.25f, drawing.getHeight() * 0.9f);
+    const juce::MouseEvent down (juce::Desktop::getInstance().getMainMouseSource(), at, {}, juce::MouseInputSource::defaultPressure,
+                                 0.0f, 0.0f, 0.0f, 0.0f, &drawing, &drawing, juce::Time::getCurrentTime(), at,
+                                 juce::Time::getCurrentTime(), 1, false);
+    drawing.mouseDown (down);
+    drawing.mouseUp (down);
+
+    REQUIRE (written.size() == 1u);
+    CHECK (written[0].first == "/godot/cue/CUE00001/curveShape");
+    const auto points = wfg::cue::readShapePoints (written[0].second);
+    REQUIRE (points.has_value());
+    REQUIRE (points->size() == 2u);
+    CHECK (points->front().first < 0.3);
+    CHECK (points->back() == std::pair<double, double> { 0.5, 0.8 });
+
+    //  A double-click on it takes it off again.
+    drawing.mouseDoubleClick (down);
+    REQUIRE (written.size() == 2u);
+    CHECK (written[1].second == "0.5 0.8");
 }
 
 TEST_CASE ("inspector: Doh!'s row on a cue is a menu of words that writes their keys")

@@ -19,6 +19,7 @@
 #include <wfg/client/model/Text.h>
 #include <wfg/client/model/TimeText.h>
 
+#include <wfg/client/ui/FadeShapeDrawing.h>
 #include <wfg/client/ui/KeyNames.h>
 #include <wfg/client/ui/Look.h>
 #include <wfg/client/ui/MenuHold.h>
@@ -228,6 +229,10 @@ namespace wfg::client::ui
             key, and the cross that takes the key away. */
         KeyButton capture;
         juce::TextButton clearKey { "x" };
+
+        /*  A FADE'S CUSTOM SHAPE, drawn (namespace draft §158): made for a
+            `shape` row alone, four rows tall. */
+        std::unique_ptr<FadeShapeDrawing> drawing;
     };
 
     namespace
@@ -1024,6 +1029,15 @@ namespace wfg::client::ui
                     //  Nothing to poll: it holds no value and writes none.
                     break;
 
+                case model::Control::shape:
+                    if (line.drawing != nullptr)
+                    {
+                        line.drawing->show (field.value);
+                        line.drawing->setLive (field.applies);
+                    }
+
+                    break;
+
                 case model::Control::keyCapture:
                     /*  A DECK'S KEY TAKEN WHILE IT LISTENED (§104): the key it
                         shows moved, so the listening is over. */
@@ -1480,6 +1494,15 @@ namespace wfg::client::ui
                     content.addAndMakeVisible (line->sends);
                 }
             }
+            else if (field.control == model::Control::shape)
+            {
+                auto* raw = line.get();
+                line->drawing = std::make_unique<FadeShapeDrawing> (theme, field.name == "fallShape");
+                line->drawing->show (field.value);
+                line->drawing->setLive (field.applies);
+                line->drawing->onChange = [this, raw] (const std::string& text) { commitField (raw->field, text); };
+                content.addAndMakeVisible (*line->drawing);
+            }
             else if (field.control == model::Control::loopCount)
             {
                 const auto count = loopsFrom (field.value);
@@ -1823,6 +1846,14 @@ namespace wfg::client::ui
             if (keys)
                 line->box.setVisible (false);
 
+            /*  THE DRAWING stands in for the box on a shape row (§158). */
+            if (line->drawing != nullptr)
+            {
+                line->drawing->setVisible (! hidden);
+                line->drawing->setLive (line->field.applies);
+                line->box.setVisible (false);
+            }
+
             /*  The tall box stands in for the one-line box when it exists. */
             const auto tall = line->field.control == model::Control::longText
                                 && line->editor.getParentComponent() != nullptr;
@@ -1894,6 +1925,13 @@ namespace wfg::client::ui
                 {
                     line->editor.setBounds (boxArea.withHeight (row * 3 - 2));
                     y += row * 2;
+                }
+
+                //  Four for a drawn shape (§158).
+                if (line->drawing != nullptr && line->drawing->isVisible())
+                {
+                    line->drawing->setBounds (boxArea.withHeight (row * 4 - 2));
+                    y += row * 3;
                 }
             }
 

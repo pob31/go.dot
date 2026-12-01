@@ -1002,6 +1002,8 @@ add_library(wfg_client_ui STATIC
     wfg/client/ui/VideoMonitorWindow.cpp
     wfg/client/ui/WarpEditorPanel.h
     wfg/client/ui/WarpEditorPanel.cpp
+    wfg/client/ui/FadeShapeDrawing.cpp
+    wfg/client/ui/FadeShapeDrawing.h
     wfg/client/ui/ImportWindow.cpp
     wfg/client/ui/ImportWindow.h
     wfg/client/ui/MediaCopier.cpp

@@ -9155,6 +9155,74 @@ TEST_CASE ("client: a fade's two switches, each before what it moves, and what a
     CHECK_FALSE (rowIn (panel, "curve")->applies);
 }
 
+TEST_CASE ("client: a fade's shape rows - the shape in words, its intensity or drawing only where they mean something, the falling side its own once said, and the law for a level (namespace draft 158)")
+{
+    Rig rig;
+
+    const auto fade = rig.document.createCue ("7K2QM9X4", 0, "fade", "Under");
+    REQUIRE (fade.ok);
+
+    const auto panelNow = [&rig, &fade]
+    {
+        rig.parameters.markStale();
+        return model::inspect (*rig.publish (1), fade.id);
+    };
+
+    const auto set = [&rig, &fade] (const char* row, const char* value)
+    {
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + fade.id + "/" + row, value).ok);
+    };
+
+    auto panel = panelNow();
+    const auto does = namesUnder (panel, "what it does");
+    const auto curveAt = positionOf (does, "curve");
+    REQUIRE (curveAt + 6 < does.size());
+    CHECK (does[curveAt + 1] == "curveIntensity");
+    CHECK (does[curveAt + 2] == "curveShape");
+    CHECK (does[curveAt + 3] == "fallCurve");
+    CHECK (does[curveAt + 6] == "law");
+
+    //  The shape in words, its keys underneath.
+    const auto* curve = rowIn (panel, "curve");
+    REQUIRE (curve != nullptr);
+    CHECK (curve->label == "shape");
+    REQUIRE (curve->choices.size() == 4u);
+    CHECK (curve->choices[1] == std::pair<std::string, std::string> { "sCurve", "S-curve" });
+    CHECK (rowIn (panel, "law")->choices.front() == std::pair<std::string, std::string> { "dB", "Decibels" });
+    CHECK (rowIn (panel, "fallCurve")->choices.front() == std::pair<std::string, std::string> { "same", "as it rises" });
+
+    //  Linear, and the same both ways: no intensity, no drawing, nothing of the falling side.
+    for (const auto* row : { "curveIntensity", "curveShape", "fallIntensity", "fallShape" })
+    {
+        INFO ("row " << row);
+        CHECK_FALSE (rowIn (panel, row)->applies);
+    }
+
+    CHECK (rowIn (panel, "fallCurve")->applies);
+    CHECK (rowIn (panel, "law")->applies);
+    CHECK (rowIn (panel, "curveShape")->control == model::Control::shape);
+
+    //  Parametric lights its intensity; custom its drawing; a falling custom shape its own.
+    set ("curve", "parametric");
+    panel = panelNow();
+    CHECK (rowIn (panel, "curveIntensity")->applies);
+    CHECK_FALSE (rowIn (panel, "curveShape")->applies);
+
+    set ("curve", "custom");
+    set ("fallCurve", "custom");
+    panel = panelNow();
+    CHECK (rowIn (panel, "curveShape")->applies);
+    CHECK (rowIn (panel, "fallShape")->applies);
+    CHECK_FALSE (rowIn (panel, "curveIntensity")->applies);
+
+    //  The level switched off, the speed on: the shape still applies, the law - a level's - does not.
+    set ("levelOn", "false");
+    set ("rateOn", "true");
+    panel = panelNow();
+    CHECK (rowIn (panel, "curve")->applies);
+    CHECK_FALSE (rowIn (panel, "law")->applies);
+}
+
 TEST_CASE ("client: a transport cue's verb is a worded menu, and what the verb leaves alone is greyed")
 {
     /*  Namespace draft §27: "and Go" after the verb, live for a jump only; the

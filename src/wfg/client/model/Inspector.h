@@ -93,6 +93,11 @@ namespace wfg::client::model
     {
         text, toggle, choice, loopCount, file, cueRef, longText,
 
+        /*  A FADE'S CUSTOM SHAPE, drawn (namespace draft §158): how far along
+            the way at each moment, as (time, how far) pairs - a small graph a
+            hand adds points to, drags and takes them off. */
+        shape,
+
         /*  A MENU OF THE SHOW'S OUTPUTS, which is a choice whose options the
             parameter table cannot declare: a bus is an object somebody made,
             so the legal values are a fact about THIS show and change as the
