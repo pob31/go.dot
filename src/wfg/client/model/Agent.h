@@ -38,7 +38,7 @@ namespace wfg::client::model
 {
     namespace agentWords
     {
-        inline constexpr const char* tab = "Agent";
+        inline constexpr const char* tab = "AI Agent";                       // the author's, 2026-12-01
         inline constexpr const char* allow = "Let an agent program on this computer connect";
         inline constexpr const char* allowRun = "Let the agent run the show";
         inline constexpr const char* runNotice = "AN AGENT MAY RUN THE SHOW";

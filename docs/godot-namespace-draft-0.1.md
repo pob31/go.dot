@@ -38288,7 +38288,7 @@ Mine, proposed:
   POSTs - handshake, tools, a list and a cue made with their identifiers, the agent's steps, one taken back alone,
   GO and Esc refused until the operator opens the switch over OSC, refusals, a page's Origin refused, the server
   stopped by `agent.allow false`. 25 checks.
-- **MCP.6** The window. *Show settings > Agent*, after Bindings under Controllers: the two switches (sending
+- **MCP.6** The window. *Show settings > AI Agent*, after Bindings under Controllers: the two switches (sending
   `agent.allow` and `agent.allowRun`), the server's state in a sentence, the address to give an agent program with
   Copy, and *What the agent did* - each step by number and command, `taken back` after one undone, **Take back**
   on the rest (`agent.undo`), and a refusal said with what differs. While the run switch is open the main window's
@@ -38298,7 +38298,9 @@ Mine, proposed:
 
 ### 159.5 Owed
 
-- **Words, all the implementer's, none yet put to the author**: the page's name *Agent*; *Let an agent program on
+- **The page's name is the author's**: *AI Agent* (2026-12-01: "so it's more obvious to people ... handy to
+  beginners not too tech savvy"), was *Agent*.
+- **Words, all the implementer's, none yet put to the author**: *Let an agent program on
   this computer connect*; *Let the agent run the show*; *What the agent did*; *Take back*, *taken back*; *Nothing
   yet.*; the page's paragraphs and its Getting started sentence; the state sentences (*Listening for an agent at
   ...*, *Off: no agent can connect.*, *Not listening: port ... is taken by another program*); the warning (*An agent

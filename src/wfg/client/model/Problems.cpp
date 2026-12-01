@@ -469,7 +469,7 @@ namespace wfg::client::model
         if (yes (snapshot, "/godot/engine/agentRun"))
             out.push_back ({ pageName::agent, "agentRun", "agent may run",
                              "An agent program may run the show - GO, Esc, the standby - until the switch is turned"
-                             " off in Show settings, Agent." });
+                             " off in Show settings, AI Agent." });
 
         if (yes (snapshot, "/godot/engine/onBattery"))
             out.push_back ({ pageName::thisComputer, "onBattery", "on battery",

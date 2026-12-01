@@ -118,6 +118,6 @@ TEST_CASE ("agent model: while an agent may run the show, the window warns of it
                                               index);
     const auto found = std::find_if (open.begin(), open.end(), [] (const model::Problem& p) { return p.key == "agentRun"; });
     REQUIRE (found != open.end());
-    CHECK (found->page == "Agent");
+    CHECK (found->page == "AI Agent");
     CHECK (found->sentence.find ("run the show") != std::string::npos);
 }

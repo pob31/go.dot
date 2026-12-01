@@ -312,15 +312,15 @@ Go.dot a une application Android pour tablette ou téléphone. Elle reste relié
 
 **L'arrêter.** *Connexions > Quitter la télécommande* coupe toutes les liaisons et l'arrête en arrière-plan. Au lancement suivant, elle se relie aux mêmes ordinateurs.
 
-### Un agent sur le spectacle : Claude et les autres (nouveau)
+### Un agent d'IA sur le spectacle : Claude et les autres (nouveau)
 
 Un programme d'IA sur le même ordinateur - Claude Code, Claude, ChatGPT, l'assistant d'un éditeur de code - peut lire votre spectacle et le modifier pour vous : « fais une liste de cues pour l'acte deux avec un mémo par scène », « mets tous les sons du groupe d'avant-spectacle à -6 dB », « quelles cues envoient dans les retours ? ».
 
-**L'activer.** *Show settings > Agent* : cochez *Let an agent program on this computer connect*. La page montre l'adresse à donner à l'agent, `http://127.0.0.1:7410/mcp`, avec un bouton **Copy**. Dans Claude Code, par exemple : `claude mcp add --transport http godot http://127.0.0.1:7410/mcp`. Seul un programme de cet ordinateur peut s'y relier. Go.dot retient ce réglage sur l'ordinateur, pas dans le spectacle.
+**L'activer.** *Show settings > AI Agent* : cochez *Let an agent program on this computer connect*. La page montre l'adresse à donner à l'agent, `http://127.0.0.1:7410/mcp`, avec un bouton **Copy**. Dans Claude Code, par exemple : `claude mcp add --transport http godot http://127.0.0.1:7410/mcp`. Seul un programme de cet ordinateur peut s'y relier. Go.dot retient ce réglage sur l'ordinateur, pas dans le spectacle.
 
 **Ce qu'il peut faire.** Tout lire du spectacle, et le modifier comme vous le feriez : créer, nommer, déplacer et supprimer des cues, régler leurs valeurs. Faire tourner le spectacle - GO, Esc, la cue en attente, le déclenchement d'une cue - demande un second interrupteur sur la même page, *Let the agent run the show*, qui est coupé à chaque démarrage de Go.dot ; tant qu'il est ouvert, les avertissements au pied de la fenêtre principale le disent.
 
-**Revenir sur ses changements.** Ce que l'agent a fait est gardé à part de ce que vous avez fait : votre Annuler ne défait jamais ses changements. *Show settings > Agent* les liste sous *What the agent did*, et **Take back** en défait un seul - sauf si quelque chose qu'il a changé l'a été de nouveau depuis, et la page dit alors quoi.
+**Revenir sur ses changements.** Ce que l'agent a fait est gardé à part de ce que vous avez fait : votre Annuler ne défait jamais ses changements. *Show settings > AI Agent* les liste sous *What the agent did*, et **Take back** en défait un seul - sauf si quelque chose qu'il a changé l'a été de nouveau depuis, et la page dit alors quoi.
 
 ## Ce qui vient très bientôt
 
