@@ -34,6 +34,8 @@
 
 #include <atomic>
 #include <limits>
+#include <chrono>
+#include <optional>
 #include <thread>
 
 using namespace wfg;
@@ -412,7 +414,30 @@ TEST_CASE ("agent server: reached through the hub, over HTTP, as an agent progra
     REQUIRE (hubPort > 0);
     REQUIRE (hub.start (hubPort));
 
-    const auto tools = mcp::AgentHub::post (hubPort, R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})", "");
+    /*  LISTENING IS NOT THE SAME MOMENT AS STARTED: a transport's `start`
+        answers before its own thread has bound the port (MCPTransport.h, a
+        probe and not a confirmation), and on CI's Linux the first request
+        reached the hub before it listened - refused (2026-12-01, run
+        46752834660). So each server is asked until it answers, the show's
+        first, since the hub only passes on what the show says. */
+    const auto whenUp = [] (int port, const std::string& body)
+    {
+        std::optional<std::string> answer;
+
+        for (int attempt = 0; attempt < 100 && ! answer.has_value(); ++attempt)
+        {
+            answer = mcp::AgentHub::post (port, body, "");
+
+            if (! answer.has_value())
+                std::this_thread::sleep_for (std::chrono::milliseconds (20));
+        }
+
+        return answer;
+    };
+
+    REQUIRE (whenUp (showPort, R"({"jsonrpc":"2.0","id":1,"method":"ping"})").has_value());
+
+    const auto tools = whenUp (hubPort, R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})");
     REQUIRE (tools.has_value());
     CHECK (juce::String (*tools).contains ("godot_shows"));
     CHECK (juce::String (*tools).contains ("godot_read"));

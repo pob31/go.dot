@@ -455,6 +455,11 @@ def cpp_string(text):
     return '"' + "".join(out) + '"'
 
 
+def sv(text):
+    """A C++ string_view literal: the string with its length (see render)."""
+    return cpp_string(text) + "sv"
+
+
 def parse_range(text, row_label):
     """`min..max` with either end optional, or an enum as `a|b|c`, or blank.
 
@@ -787,6 +792,15 @@ def render(entries):
     add("namespace wfg::doc::generated")
     add("{")
 
+    # EVERY STRING WITH ITS LENGTH WRITTEN (`sv`), because Clang counts a
+    # plain literal's characters one constexpr step at a time to make a
+    # string_view of it, and the plain lines (2026-12-01) took the table past
+    # its million-step limit: "constexpr evaluation hit maximum step limit" in
+    # CI's Clang 21 job, with GCC and MSVC silent. The suffix hands the length
+    # over and counts nothing, however long the table grows.
+    add("    using namespace std::string_view_literals;")
+    add("")
+
     # Enum values need somewhere to live: AttributeRow holds a pointer and a
     # count, so a braced list inline in the table would have nothing to point
     # at. One named array per row that has an enum, emitted first.
@@ -798,7 +812,7 @@ def render(entries):
         symbol = "enum_%s_%s" % (e["owner"], e["name"])
         enum_arrays[(e["owner"], e["name"])] = symbol
         add("    inline constexpr std::string_view %s[] = { %s };"
-            % (symbol, ", ".join(cpp_string(v) for v in e["enum"])))
+            % (symbol, ", ".join(sv(v) for v in e["enum"])))
 
     if enum_arrays:
         add("")
@@ -808,20 +822,20 @@ def render(entries):
 
     for e in entries:
         enum_literal = enum_arrays.get((e["owner"], e["name"]), "nullptr")
-        add("        { %s, %s," % (cpp_string(e["owner"]), cpp_string(e["name"])))
+        add("        { %s, %s," % (sv(e["owner"]), sv(e["name"])))
         add("          ValueType::%s, '%s', %s, Access::%s, Kind::%s, Persist::%s, Scope::%s,"
             % (e["type"], e["typeTag"], "true" if e["isList"] else "false",
                e["access"], e["kind"], e["persist"], e["scope"]))
-        add("          %s, %s," % ("true" if e["hasDefault"] else "false", cpp_string(e["default"])))
+        add("          %s, %s," % ("true" if e["hasDefault"] else "false", sv(e["default"])))
         add("          %s, %s, %s, %s," % ("true" if e["hasMin"] else "false", number_literal(e["min"]),
                                            "true" if e["hasMax"] else "false", number_literal(e["max"])))
         add("          %s, %d," % (enum_literal, len(e["enum"])))
-        add("          %s, %s, %s, %s," % (cpp_string(e["unit"]), number_literal(e["rateCap"]),
+        add("          %s, %s, %s, %s," % (sv(e["unit"]), number_literal(e["rateCap"]),
                                            "true" if e["anticipatable"] else "false",
-                                           cpp_string(e["panic"])))
-        add("          %s," % cpp_string(e["refers"]))
-        add("          %s," % cpp_string(e["description"]))
-        add("          %s }," % cpp_string(e["plain"]))
+                                           sv(e["panic"])))
+        add("          %s," % sv(e["refers"]))
+        add("          %s," % sv(e["description"]))
+        add("          %s }," % sv(e["plain"]))
 
     add("    };")
     add("}")

@@ -3808,7 +3808,12 @@ TEST_CASE ("show settings UI: the MIDI tab offers to restart Windows' MIDI servi
     const auto textOf = [] (const tree::TreeSnapshot& snapshot, const std::string& address)
     {
         const auto* node = snapshot.find (address);
-        return node != nullptr && node->soleValue() != nullptr ? node->soleValue()->getString() : std::string {};
+
+        if (node == nullptr)
+            return std::string {};
+
+        const auto value = node->soleValue();
+        return value.has_value() ? std::string (value->getString()) : std::string {};
     };
 
     std::function<juce::Label* (juce::Component&, const juce::String&)> labelHolding;
