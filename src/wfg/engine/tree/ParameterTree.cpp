@@ -5969,6 +5969,20 @@ namespace wfg::tree
                 ownedByTheDocument.push_back (std::string (godot) + "/curve");
         }
 
+        /*  AND EVERY CONTAINER THE SHOW'S HALF MADE, whatever the list above
+            says (2026-12-01). The list was kept by hand and fell behind it:
+            `/godot/canvas` and `/godot/serial` were not on it, so a canvas's
+            tint or a serial port's state - this half's rows under a container
+            the show's half had already made - made it a second time, and an AI
+            agent reading /godot was handed both. The show's half was rebuilt
+            above, in this same publish, so what it made is what it holds now.
+            The list stays for the containers this half must not make even
+            when the show's half has made none (`/godot/input` in a show with
+            no inputs). */
+        if (documentSort.valid)
+            ownedByTheDocument.insert (ownedByTheDocument.end(),
+                                       documentSort.containers.begin(), documentSort.containers.end());
+
         sortWithContainers (runtime, ownedByTheDocument, false, &runtimeSort);
 
         runtimeNodesSeen = runtime.size();

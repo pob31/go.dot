@@ -483,6 +483,42 @@ TEST_CASE ("tree: the root holds one of each subtree, and every address exactly 
     CHECK (seen.size() == snapshot->size());
 }
 
+TEST_CASE ("tree: a container both halves publish under is in the tree once")
+{
+    /*  An AI agent reading /godot to depth 1 was handed /godot/canvas twice
+        (2026-12-01): the runtime half publishes a canvas's tint under it as
+        the show's half publishes its name, and /godot/canvas was missing from
+        the hand-kept list of containers the show's half owns, so both halves
+        made it. /godot/serial was missing the same way, and a serial port's
+        state is published on every tick - so any show with one carried it
+        twice. The runtime half now leaves alone every container the show's
+        half made, whatever the list says. */
+    Rig rig;
+    REQUIRE (rig.apply (1, "cli", "serial.create",
+                        { osc::Value::string ("Arduino"), osc::Value::string ("SR000001") }).applied == 1);
+
+    const auto snapshot = rig.publish (2);
+    const auto nodes = snapshot->all();
+
+    const auto occurrences = [&nodes] (const std::string& address)
+    {
+        return std::count_if (nodes.begin(), nodes.end(),
+                              [&address] (const Node* each) { return each->address == address; });
+    };
+
+    REQUIRE (snapshot->find ("/godot/serial/SR000001/state") != nullptr);
+    CHECK (occurrences ("/godot/serial") == 1);
+    CHECK (occurrences ("/godot/serial/SR000001") == 1);
+
+    std::set<std::string> seen;
+
+    for (const auto* node : nodes)
+    {
+        INFO ("address: " << node->address);
+        CHECK (seen.insert (node->address).second);
+    }
+}
+
 TEST_CASE ("tree: all() comes back in address order")
 {
     Rig rig;
