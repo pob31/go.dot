@@ -406,7 +406,7 @@ namespace wfg::client::model
         sound or a mic, the EQ for those and a fade, a take for a mic, a curve
         and a fade's mixer for a fade, the messages for an OSC cue, a picture
         for a video cue, a patch for a process cue, code for a script, and a
-        timeline for a group or a cue in one. Over a movie and its sound, the
+        timeline for a group (and not for a cue in one, 2026-12-01). Over a movie and its sound, the
         line the panel follows to (`footCueForPick`). */
     bool panelFits (const tree::TreeSnapshot&, Subject::Kind, const std::string& picked);
 
@@ -414,7 +414,7 @@ namespace wfg::client::model
         "if the newly selected cue has no parameter matching the one of the
         previous cue ... it could fall back to the last mode of foot panel for
         this type of cue unless it was closed"): `open` re-pointed at the cue
-        picked when it fits it - a timeline at the picked cue's group - else
+        picked when it fits it, else
         the panel this type of cue was last left on (`lastOfType`), on the cue,
         when that fits; else shut, until a cue whose type has a panel is picked.
         A panel shut by a hand stays shut; `shutForFit` is one this shut. */

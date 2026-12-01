@@ -668,7 +668,7 @@ namespace wfg::client::ui
                 break;
 
             case model::Subject::Kind::fx:
-                wanted = reading.cueKind == "fade" ? "Plug-ins" : "FX";
+                wanted = "FX";      // a fade's too, as an audio cue's (2026-12-01)
                 break;
 
             case model::Subject::Kind::take:

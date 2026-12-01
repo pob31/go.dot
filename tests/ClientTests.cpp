@@ -17866,18 +17866,24 @@ TEST_CASE ("client: a foot panel the new cue has nothing for falls back to the p
     CHECK_FALSE (model::panelFits (snapshot, Kind::messages, "MED1"));
     CHECK (model::panelFits (snapshot, Kind::eq, "FAD1"));
     CHECK_FALSE (model::panelFits (snapshot, Kind::sends, "FAD1"));
-    CHECK (model::panelFits (snapshot, Kind::timeline, "MEDG"));
+    CHECK (model::panelFits (snapshot, Kind::timeline, "GRP1"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::timeline, "MEDG"));     // a group's only (2026-12-01)
     CHECK_FALSE (model::panelFits (snapshot, Kind::timeline, "MED1"));
     CHECK (model::footTypeOf (snapshot, "MOV1") == "video:movie");
     CHECK (model::footTypeOf (snapshot, "PIC1") == "video:picture");
 
     std::map<std::string, Kind> last;
 
-    //  A panel that fits follows; a timeline goes to the cue's group.
+    //  A panel that fits follows; a timeline does not follow a cue into its group (the author, 2026-12-01).
     CHECK (model::footAfterPick (snapshot, { Kind::waveform, "MED1" }, "MED2", last, false)
              == model::Subject { Kind::waveform, "MED2" });
+    CHECK_FALSE (model::footAfterPick (snapshot, { Kind::timeline, "GRP1" }, "MEDG", last, false).isOpen());
+    last["media"] = Kind::waveform;
     CHECK (model::footAfterPick (snapshot, { Kind::timeline, "GRP1" }, "MEDG", last, false)
-             == model::Subject { Kind::timeline, "GRP1" });
+             == model::Subject { Kind::waveform, "MEDG" });
+    last["group"] = Kind::timeline;
+    CHECK (model::footAfterPick (snapshot, {}, "GRP1", last, true) == model::Subject { Kind::timeline, "GRP1" });
+    last.clear();
 
     //  The author's case: an OSC cue's messages, then a sound - its waveform, the panel sounds were last left on.
     last["media"] = Kind::waveform;
@@ -18010,7 +18016,7 @@ TEST_CASE ("client: a fade has its target's panels - a sound's EQ and chain, a p
     //  Named as the author named them (§155), the button's word before the comma.
     const auto sound = model::openersFor ("fade", "FAD1", {}, "media");
     CHECK (sound[0].label.rfind ("Sends,", 0) == 0);
-    CHECK (sound[3].label.rfind ("Plug-ins,", 0) == 0);
+    CHECK (sound[3].label.rfind ("FX,", 0) == 0);       // as an audio cue's (2026-12-01)
     const auto still = model::openersFor ("fade", "FAD2", "picture", "video");
     CHECK (still[0].label.rfind ("Geometry,", 0) == 0);
     CHECK (still[1].label.rfind ("Grading,", 0) == 0);

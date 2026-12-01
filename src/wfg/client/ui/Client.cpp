@@ -3862,15 +3862,16 @@ namespace wfg::client
                     A PANEL THAT FITS THE CUE PICKED FOLLOWS IT: the waveform of
                     the cue just clicked is what somebody wants next, a movie and
                     its sound are one cue (§47, AAD), and a timeline goes to the
-                    group the cue is in (author, 2026-09-22: "the group panel
-                    stays visible when selecting other cues").
+                    group picked - to a group only, never to the group a cue
+                    picked is in (author, 2026-12-01: "The timeline toggle for
+                    the groups stays visible for other groups and cues").
 
                     ONE THAT DOES NOT gives way to the panel this type of cue was
                     last left on, and to none when that was shut or there was
                     none: a fade's mixer leaves when something not a fade is
                     picked (author, 2026-09-22: "collapse the fade foot panel when
-                    selecting another type of cue"), a timeline when a cue at the
-                    top of a list is, and an OSC cue's messages for a sound's
+                    selecting another type of cue"), a timeline when anything
+                    not a group is, and an OSC cue's messages for a sound's
                     waveform. Shut for want of a fit, the panel comes back on the
                     next cue whose type has one; shut by a hand, it stays shut.
 

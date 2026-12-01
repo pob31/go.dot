@@ -1856,7 +1856,7 @@ namespace wfg::client::model
                 offer ("Sends, the level and each send's level and pan the fade moves", "fade");
                 offer ("EQ, the target's bands the fade moves", "eq");
                 offer ("Dyn, the target's dynamics the fade moves", "dyn");
-                offer ("Plug-ins, the target's plugin values the fade moves", "fx");
+                offer ("FX, the target's plugin values the fade moves", "fx");
             }
             else if (aim == "video")
             {

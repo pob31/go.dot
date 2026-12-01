@@ -454,10 +454,13 @@ namespace wfg::client::model
             //  Any sound cue's file may be mixed down or sent to the matrix (namespace draft 156, BMI).
             case Subject::Kind::channels:  return cueKind == "media";
 
-            //  A group, or a cue in one: the panel arranges that group.
-            case Subject::Kind::timeline:
-                return cueKind == "group"
-                    || text (snapshot, "/godot/cue/" + text (snapshot, "/godot/cue/" + cue + "/parent") + "/kind") == "group";
+            /*  A GROUP ONLY (the author, 2026-12-01: "The timeline toggle for
+                the groups stays visible for other groups and cues"). It
+                followed a cue into the group that holds it, so a sound picked
+                inside a group kept the group's timeline where its own waveform
+                was wanted; now that cue gets its type's last panel, and the
+                timeline comes back on the next group picked. */
+            case Subject::Kind::timeline:  return cueKind == "group";
 
             case Subject::Kind::none:      break;
         }
@@ -468,16 +471,10 @@ namespace wfg::client::model
     Subject footAfterPick (const tree::TreeSnapshot& snapshot, const Subject& open, const std::string& picked,
                            const std::map<std::string, Subject::Kind>& lastOfType, bool shutForFit)
     {
-        /*  ON THE CUE, or for a timeline on the group it arranges: the group
-            picked, or the one the cue picked is in. */
+        //  ON THE CUE - a timeline's is the group picked, the only cue it fits.
         const auto onPick = [&snapshot, &picked] (Subject::Kind kind) -> Subject
         {
-            auto cue = footCueForPick (snapshot, kind, picked);
-
-            if (kind == Subject::Kind::timeline && text (snapshot, "/godot/cue/" + cue + "/kind") != "group")
-                cue = text (snapshot, "/godot/cue/" + cue + "/parent");
-
-            return { kind, cue };
+            return { kind, footCueForPick (snapshot, kind, picked) };
         };
 
         if (picked.empty())
