@@ -5632,12 +5632,13 @@ namespace wfg::client
                     their channels - for somebody to confirm before the import. */
                 if (host.findQlabOutputs)
                     actions.findOutputs = [find = host.findQlabOutputs, workspace = sets.front()]
-                                          (const std::vector<int>& lists, const std::vector<std::string>& folders,
+                                          (const std::vector<int>& ticked, const std::vector<std::string>& folders,
                                            std::function<void (const wfg::ImportOutputs&)> answer)
                     {
-                        std::thread ([find, workspace, lists, folders, reply = std::move (answer)]
+                        //  `ticked`, not `lists`: the window's lists are a local here (GCC -Wshadow).
+                        std::thread ([find, workspace, ticked, folders, reply = std::move (answer)]
                         {
-                            auto outputs = find (workspace, lists, folders);
+                            auto outputs = find (workspace, ticked, folders);
                             juce::MessageManager::callAsync ([reply, found = std::move (outputs)] { reply (found); });
                         }).detach();
                     };
