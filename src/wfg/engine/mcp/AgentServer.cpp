@@ -94,7 +94,13 @@ namespace wfg::mcp
             return "";
         }
 
-        juce::var describeNode (const tree::Node& node, bool withDescription)
+        /*  WHAT A NODE IS FOR, said to an agent (2026-12-01). The parameter
+            table's `plain` line where it has one - the value said for somebody
+            running a show, which is who an agent is helping - and otherwise
+            the table's `description`, which is written for the people who
+            build Go.dot and holds the reasons for the design. With `detail`,
+            that design note comes as well, beside the plain line. */
+        juce::var describeNode (const tree::Node& node, bool withDescription, bool withDetail = false)
         {
             auto entry = object();
             put (entry, "address", text (node.address));
@@ -109,8 +115,19 @@ namespace wfg::mcp
             if (node.kind == tree::Kind::state)
                 put (entry, "value", valuesToVar (node.values));
 
-            if (withDescription && ! node.description().empty())
-                put (entry, "description", text (node.description()));
+            if (withDescription)
+            {
+                const auto& plain = node.plain();
+                const auto& designNote = node.description();
+
+                if (! plain.empty())
+                    put (entry, "description", text (plain));
+                else if (! designNote.empty())
+                    put (entry, "description", text (designNote));
+
+                if (withDetail && ! plain.empty() && ! designNote.empty())
+                    put (entry, "detail", text (designNote));
+            }
 
             return entry;
         }
@@ -295,7 +312,8 @@ namespace wfg::mcp
              R"({"type":"object","properties":{
                   "address":{"type":"string","description":"Where to start, e.g. /godot or /godot/cue/B3N8R5TW. Default /godot."},
                   "depth":{"type":"integer","minimum":0,"maximum":8,"description":"Levels below the address. Default 1."},
-                  "descriptions":{"type":"boolean","description":"Include what each node is for. Default true."}}})",
+                  "descriptions":{"type":"boolean","description":"Include what each node is for. Default true."},
+                  "detail":{"type":"boolean","description":"Also the design note behind each value, written for the people who build Go.dot: why it works the way it does. Default false."}}})",
              &Parts::read);
 
         add ("godot_find",
@@ -350,6 +368,7 @@ namespace wfg::mcp
 
         const auto depth = juce::jlimit (0, 8, static_cast<int> (args.getProperty ("depth", 1)));
         const auto withDescriptions = static_cast<bool> (args.getProperty ("descriptions", true));
+        const auto withDetail = static_cast<bool> (args.getProperty ("detail", false));
 
         const auto snapshot = snapshots();
 
@@ -381,7 +400,7 @@ namespace wfg::mcp
         juce::Array<juce::var> nodes;
 
         for (const auto* node : found)
-            nodes.add (describeNode (*node, withDescriptions));
+            nodes.add (describeNode (*node, withDescriptions, withDetail));
 
         auto result = object();
         put (result, "nodes", nodes);
@@ -422,6 +441,7 @@ namespace wfg::mcp
                 continue;
 
             bool hit = lower (node->address).find (wanted) != std::string::npos
+                    || lower (node->plain()).find (wanted) != std::string::npos
                     || lower (node->description()).find (wanted) != std::string::npos;
 
             for (const auto& v : node->values)

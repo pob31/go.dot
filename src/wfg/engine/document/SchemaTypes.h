@@ -165,5 +165,14 @@ namespace wfg::doc
         std::string_view refers;
 
         std::string_view description;
+
+        /*  THE SAME VALUE SAID FOR SOMEBODY RUNNING A SHOW (2026-12-01): what
+            it means and what to do with it, in a sentence or two, with none of
+            the reasons for its design. `description` is written for the next
+            person to work on Go.dot, and an AI agent teaching a beginner was
+            reading it aloud. From docs/parameters/godot-parameters-plain.csv;
+            empty where that file has no line yet, and a reader then falls
+            back to `description`. */
+        std::string_view plain;
     };
 }

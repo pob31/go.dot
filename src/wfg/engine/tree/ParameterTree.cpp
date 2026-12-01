@@ -290,6 +290,7 @@ namespace wfg::tree
         {
             auto shape = std::make_shared<NodeShape>();
             shape->description = std::string (row.description);
+            shape->plain = std::string (row.plain);
 
             shape->hasMinimum = row.hasMin;
             shape->minimum = row.minimum;
@@ -5277,6 +5278,8 @@ namespace wfg::tree
                 row.name = "value";
                 row.description = "A text cue's field (namespace draft 61): what every blank of this name in the"
                                   " words shows, tonight - written by anybody, under the lock too, never saved.";
+                row.plain = "What a text cue shows wherever its words have a blank of this name. Anybody may"
+                            " write it while the show runs, even when it is locked; it is not saved.";
                 return row;
             }();
 

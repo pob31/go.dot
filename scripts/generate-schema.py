@@ -56,6 +56,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CSV_PATH = REPO_ROOT / "docs" / "parameters" / "godot-parameters.csv"
+
+# THE SAME ROWS SAID FOR SOMEBODY RUNNING A SHOW (2026-12-01): owner, address
+# and a sentence or two with none of the design's reasons, which is what an AI
+# agent reads. A file of its own so that the table's six hundred lines, and the
+# history git keeps of each, stay as they are, and so the words can be read as
+# words. A row with no line here is published with an empty `plain`.
+PLAIN_PATH = REPO_ROOT / "docs" / "parameters" / "godot-parameters-plain.csv"
 OUT_PATH = REPO_ROOT / "src" / "wfg" / "engine" / "document" / "SchemaTable.generated.h"
 
 # The owners a row may name. What each one MEANS - which document element
@@ -545,11 +552,50 @@ def read_rows():
     return rows
 
 
+def read_plain():
+    """The plain lines by (owner, address). Every one must name a row of the
+    table, once: a line for a row that was renamed or removed would otherwise
+    say nothing to anybody, without a word."""
+    if not PLAIN_PATH.is_file():
+        return {}
+
+    with PLAIN_PATH.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, restkey=OVERFLOW, restval=None)
+        expected = ["owner", "address", "plain"]
+        if reader.fieldnames != expected:
+            fail("%s: the columns changed.\n    expected: %s\n    found:    %s"
+                 % (PLAIN_PATH.name, ",".join(expected), ",".join(reader.fieldnames or [])))
+        rows = list(reader)
+
+    plain = {}
+
+    for number, row in enumerate(rows, start=2):
+        label = "%s:%d" % (PLAIN_PATH.name, number)
+
+        if OVERFLOW in row or any(value is None for value in row.values()):
+            fail("%s: expected 3 fields. A field containing a comma must be double-quoted (RFC 4180)."
+                 % label)
+
+        key = (row["owner"].strip(), row["address"].strip())
+        text = row["plain"].strip()
+
+        if key in plain:
+            fail("%s: %s/%s has a plain line twice" % (label, key[0], key[1]))
+
+        if not text:
+            fail("%s: %s/%s has an empty plain line; leave the row out instead" % (label, key[0], key[1]))
+
+        plain[key] = text
+
+    return plain
+
+
 def build(rows):
     """One entry per row, in the table's own order, so the generated array
     reads the way a person grouped it rather than the way a sort would."""
     entries = []
     seen = set()
+    plain = read_plain()
 
     for number, row in enumerate(rows, start=2):     # line 1 is the header
         label = "%s:%d" % (CSV_PATH.name, number)
@@ -682,7 +728,14 @@ def build(rows):
                 "scope": scope,
                 "refers": refers,
                 "description": (row["description"] or "").strip(),
+                "plain": plain.get(key, ""),
         })
+
+    unknown = sorted(set(plain) - seen)
+
+    if unknown:
+        fail("%s: plain lines for rows the table does not have: %s"
+             % (PLAIN_PATH.name, ", ".join("%s/%s" % k for k in unknown)))
 
     return entries
 
@@ -767,7 +820,8 @@ def render(entries):
                                            "true" if e["anticipatable"] else "false",
                                            cpp_string(e["panic"])))
         add("          %s," % cpp_string(e["refers"]))
-        add("          %s }," % cpp_string(e["description"]))
+        add("          %s," % cpp_string(e["description"]))
+        add("          %s }," % cpp_string(e["plain"]))
 
     add("    };")
     add("}")

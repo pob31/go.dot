@@ -133,6 +133,12 @@ namespace wfg::tree
         /** One sentence, from the parameter table. What a client shows at 2 a.m. */
         std::string description;
 
+        /*  The same, for somebody running a show rather than working on
+            Go.dot - what an AI agent reads (the parameter table's `plain`).
+            Empty for most nodes no row describes, and wherever the table has
+            no plain line yet. */
+        std::string plain;
+
         /*  WHAT THE NODE IS FOR, in the vocabulary every preset shares
             (namespace draft §57, AFM): `scene.recall`, `strip.level`,
             `object.position`... from the description's `GODOT.ROLE`; empty for
@@ -315,7 +321,8 @@ namespace wfg::tree
         const NodeShape& about() const noexcept { return shape != nullptr ? *shape : NodeShape::none(); }
 
         const std::string& description() const noexcept                { return about().description; }
-        const std::string& role() const noexcept                       { return about().role; }
+        const std::string& plain() const noexcept                      { return about().plain; }
+        const std::string& role() const noexcept                      { return about().role; }
         bool open() const noexcept                                     { return about().open; }
         bool skips() const noexcept                                    { return about().skips; }
         const std::string& skipWord() const noexcept                   { return about().skipWord; }

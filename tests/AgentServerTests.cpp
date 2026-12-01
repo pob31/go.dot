@@ -93,6 +93,28 @@ namespace
             add ("/godot/cue/B3N8R5TW", tree::Kind::container, {}, "");
             add ("/godot/cue/B3N8R5TW/name", tree::Kind::state, osc::Value::string ("House to half"), "s");
             add ("/godot/cue/B3N8R5TW/number", tree::Kind::state, osc::Value::string ("12"), "s");
+
+            /*  What two of them are for: the name says it twice, for somebody
+                running a show and for somebody building Go.dot; the number
+                has only the builder's sentence, as a row the plain file has
+                not reached yet. */
+            static const auto nameShape = []
+            {
+                auto shape = std::make_shared<tree::NodeShape>();
+                shape->description = "A design note: the name is stored, the auto-name derived.";
+                shape->plain = "The cue's name, as the operator reads it in the cue list.";
+                return std::shared_ptr<const tree::NodeShape> (std::move (shape));
+            }();
+
+            static const auto numberShape = []
+            {
+                auto shape = std::make_shared<tree::NodeShape>();
+                shape->description = "The cue's number, kept as text so 12.5 sorts after 12.";
+                return std::shared_ptr<const tree::NodeShape> (std::move (shape));
+            }();
+
+            nodes[3].shape = nameShape;
+            nodes[4].shape = numberShape;
             add ("/godot/engine", tree::Kind::container, {}, "");
             add ("/godot/engine/tick", tree::Kind::state, osc::Value::int64 (42), "h");
 
@@ -202,6 +224,44 @@ TEST_CASE ("agent server: reading the tree to a depth, and finding a cue by its 
     REQUIRE (result["nodes"].size() == 1);
     CHECK (result["nodes"][0]["address"].toString() == "/godot/cue/B3N8R5TW/name");
     CHECK (result["nodes"][0]["value"][0].toString() == "House to half");
+}
+
+TEST_CASE ("agent server: what a value is for is said for somebody running a show")
+{
+    /*  An agent teaching a beginner was reading the parameter table's design
+        notes aloud (2026-12-01). It is told the plain line where there is one,
+        the design note where there is not, and both when it asks for detail. */
+    Rig rig;
+
+    auto result = rig.call ("godot_read", R"({"address":"/godot/cue/B3N8R5TW","depth":1})");
+    REQUIRE_FALSE (rig.lastWasError);
+
+    const auto entry = [&result] (const char* address)
+    {
+        for (const auto& n : *result["nodes"].getArray())
+            if (n["address"].toString() == address)
+                return n;
+        return juce::var();
+    };
+
+    CHECK (entry ("/godot/cue/B3N8R5TW/name")["description"].toString()
+           == "The cue's name, as the operator reads it in the cue list.");
+    CHECK_FALSE (entry ("/godot/cue/B3N8R5TW/name").hasProperty ("detail"));
+    CHECK (entry ("/godot/cue/B3N8R5TW/number")["description"].toString()
+           == "The cue's number, kept as text so 12.5 sorts after 12.");
+
+    result = rig.call ("godot_read", R"({"address":"/godot/cue/B3N8R5TW","depth":1,"detail":true})");
+    CHECK (entry ("/godot/cue/B3N8R5TW/name")["detail"].toString()
+           == "A design note: the name is stored, the auto-name derived.");
+    CHECK_FALSE (entry ("/godot/cue/B3N8R5TW/number").hasProperty ("detail"));
+
+    //  Found by a word of either.
+    result = rig.call ("godot_find", R"({"text":"operator reads"})");
+    REQUIRE (result["nodes"].size() == 1);
+    CHECK (result["nodes"][0]["address"].toString() == "/godot/cue/B3N8R5TW/name");
+
+    result = rig.call ("godot_find", R"({"text":"auto-name"})");
+    REQUIRE (result["nodes"].size() == 1);
 }
 
 TEST_CASE ("agent server: a command is applied and answered with what it made, on the agent's history")
