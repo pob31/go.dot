@@ -123,6 +123,7 @@ if(WFG_FUZZ_HAVE_JUCE)
         SOURCES "${WFG_IMPORT}/Bplist.cpp" "${WFG_IMPORT}/QlabReader.cpp" "${WFG_IMPORT}/QlabWalk.cpp"
                 "${WFG_IMPORT}/OutputNames.cpp"
                 "${WFG_SRC}/wfg/engine/cue/KeyChord.cpp" "${WFG_SRC}/wfg/engine/cue/SendPlacement.cpp"
+                "${WFG_SRC}/wfg/engine/cue/FadeShape.cpp"
                 "${WFG_SRC}/wfg/engine/osc/OscValue.cpp" FuzzImportShim.cpp)
     wfg_fuzz_target(fuzz_als MAIN FuzzAls.cpp JUCE
         SOURCES "${WFG_IMPORT}/AlsReader.cpp" "${WFG_IMPORT}/AlsWalk.cpp"

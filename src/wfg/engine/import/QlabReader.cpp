@@ -498,7 +498,7 @@ namespace wfg::import::qlab
                 midi.fade = f.flag (handle, "doFade");
                 midi.endValue = f.whole (handle, "endValue");
                 midi.raw = f.text (handle, "rawString");
-                cue.shape = shapeOf (f, upShape (f.at (handle, "fade")));
+                readShapes (f.at (handle, "fade"), cue);
 
                 midi.deviceId = f.whole (handle, "deviceID");
                 midi.commandFormat = f.whole (handle, "commandFormat", 127);
@@ -672,7 +672,7 @@ namespace wfg::import::qlab
                     return a.row != b.row ? a.row < b.row : a.column < b.column;
                 });
 
-                cue.shape = shapeOf (f, upShape (fade));
+                readShapes (fade, cue);
 
                 //  AND A PICTURE'S (§62): what it moves, and where to.
                 cue.fadesOpacity = f.flag (handle, "doOpacity");
@@ -690,6 +690,20 @@ namespace wfg::import::qlab
             {
                 const auto shapes = f.at (fade, "shapes");
                 return f.at (shapes != Archive::none ? shapes : fade, "upShape");
+            }
+
+            /*  BOTH SHAPES AND THE AUDIO DOMAIN (§158): the falling shape beside
+                the rising one, and `shapes.domain.mode` where it is said. */
+            void readShapes (Handle fade, Cue& cue) const
+            {
+                const auto shapes = f.at (fade, "shapes");
+                const auto holder = shapes != Archive::none ? shapes : fade;
+
+                cue.shape = shapeOf (f, f.at (holder, "upShape"));
+                cue.downShape = shapeOf (f, f.at (holder, "downShape"));
+
+                if (const auto domain = f.at (holder, "domain"); domain != Archive::none)
+                    cue.domain = f.whole (domain, "mode", -1);
             }
 
             void readNetwork (Handle handle, Cue& cue)
@@ -710,7 +724,7 @@ namespace wfg::import::qlab
                 cue.fadeFrom = f.number (handle, "startValue");
                 cue.fadeTo = f.number (handle, "endValue");
                 cue.fadeFloats = f.flag (handle, "fadingFloats", true);
-                cue.shape = shapeOf (f, upShape (f.at (handle, "fade")));
+                readShapes (f.at (handle, "fade"), cue);
             }
         };
 

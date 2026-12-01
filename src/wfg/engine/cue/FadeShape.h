@@ -26,22 +26,39 @@
     Four shapes:
 
     - LINEAR: straight.
-    - S-CURVE: eased out of the start and into the end (a smoothstep).
-    - PARAMETRIC: bent one way by its intensity, -100..100 - nought straight,
-      above nought quick at first (at 100 the fourth root of the time), below
-      nought slow at first (at -100 its fourth power): the convention the DCA
-      knob's curve already uses (§50). PROVISIONAL: QLab's parametric curve is
-      to be measured (§158.5) and this one refitted to it.
+    - S-CURVE: eased out of the start and into the end - a raised cosine,
+      (1 - cos pi t) / 2, QLab's own S-curve as measured (§158.5; the author's
+      pick, 2026-12-01: "Raised cosine everywhere"; it was a smoothstep, at
+      most a hundredth of the way from this).
+    - PARAMETRIC: QLab's parametric curve, as measured (§158.5): a value
+      going UP is 1 - (1 - sin(pi t / 2))^a, where a is the intensity to the
+      power 1.06 - one a quarter sine, higher quicker at first and flatter at
+      the end, lower the other way - and a value going DOWN follows the same
+      curve turned round, (1 - cos(pi t / 2))^a, flatter at first, as QLab's
+      own help says ("Higher numbers cause the upfade to have a steeper
+      beginning and a flatter ending, and the downfade to have a flatter
+      beginning and a steeper ending").
     - CUSTOM: drawn, as (time, how far) pairs, both fractions of the fade -
       straight between them, and always from nought at the start to the whole
       way at the end, whatever is drawn there, so a fade never jumps at either
-      end. Unlike the dB drawing (`fade/points`), it says nothing of levels:
-      the same shape moves a level, a send, an EQ number or a picture's
-      opacity, whatever they start and end at.
+      end. QLab's linear shape with points added is this (§158.5). Unlike the
+      dB drawing (`fade/points`), it says nothing of levels: the same shape
+      moves a level, a send, an EQ number or a picture's opacity, whatever
+      they start and end at.
 
     And two of them per fade: what RISES follows one, what FALLS the other -
     the same unless somebody said otherwise, as QLab's up and down shapes are.
     Each value a fade moves takes the one of its own direction.
+
+    AND THE LAW THEY ARE STRAIGHT IN, for a level (§158; the author's pick,
+    2026-12-01: "QLab's law as a per-fade option"), QLab's three Audio
+    Domains, measured (§158.5): DECIBELS, Go.dot's - what a hand on a fader
+    does - and QLab's Decibel; SLIDER, QLab's default, straight in the gain to
+    the power 0.3638, a console's taper: halfway through a straight fade from
+    -10 to -40 dB it is at -20.6 dB where decibels are at -25; GAIN, QLab's
+    Linear, straight in the gain itself (-15.7 dB there). It applies to what
+    a fade moves as a level - the level itself, a DCA's or an aux's, a send -
+    and nothing else.
 
     No JUCE: arithmetic on numbers, shared by the Runner, the importers and
     the window that draws the shape.
@@ -74,7 +91,7 @@ namespace wfg::cue
         enum class Kind { linear, sCurve, parametric, custom };
 
         Kind kind = Kind::linear;
-        double intensity = 0.0;                             ///< parametric: -100..100
+        double intensity = 1.0;                             ///< parametric: QLab's number, 0..10, 1 a quarter sine
         std::vector<std::pair<double, double>> points;      ///< custom: (time, how far), both 0..1, in time order
 
         FadeShape() = default;
@@ -84,8 +101,9 @@ namespace wfg::cue
         FadeShape (FadeCurve curve) noexcept : kind (curve == FadeCurve::sCurve ? Kind::sCurve : Kind::linear) {}
 
         /*  HOW FAR ALONG at `progress` (0..1, clamped): nought at the start and
-            one at the end, exactly, whatever the shape. */
-        double along (double progress) const noexcept;
+            one at the end, exactly, whatever the shape. `falling` is a value
+            going down, which a parametric curve takes turned round. */
+        double along (double progress, bool falling = false) const noexcept;
 
         bool operator== (const FadeShape& other) const noexcept
         {
@@ -95,11 +113,25 @@ namespace wfg::cue
         }
     };
 
+    /*  The law a level moves straight in (above). */
+    enum class FadeLaw { decibels, slider, gain };
+
+    /** QLab's slider domain, measured (§158.5): straight in the gain to this power. */
+    inline constexpr double sliderLawExponent = 0.3638;
+
+    /** The document's word for a law: dB, slider, gain. */
+    const char* fadeLawWord (FadeLaw) noexcept;
+
+    /*  A LEVEL ALONG A FADE: `along` of the way from `fromDb` to `toDb`, in the
+        law's terms, back in decibels. */
+    double levelAlong (double fromDb, double toDb, double along, FadeLaw) noexcept;
+
     /*  WHAT RISES AND WHAT FALLS: `falling` empty is "the same as rising". */
     struct FadeShapes
     {
         FadeShape rising;
         std::optional<FadeShape> falling;
+        FadeLaw law = FadeLaw::decibels;
 
         FadeShapes() = default;
         FadeShapes (FadeCurve curve) noexcept : rising (curve) {}
@@ -112,9 +144,22 @@ namespace wfg::cue
             return to < from && falling.has_value() ? *falling : rising;
         }
 
+        /*  HOW FAR ALONG a value moving from `from` to `to` is: the shape of its
+            direction, a parametric one turned round when it falls. */
+        double alongFor (double from, double to, double progress) const noexcept
+        {
+            return toward (from, to).along (progress, to < from);
+        }
+
+        /*  A LEVEL NOW: its shape's way along, in the fade's law. */
+        double levelAt (double fromDb, double toDb, double progress) const noexcept
+        {
+            return levelAlong (fromDb, toDb, alongFor (fromDb, toDb, progress), law);
+        }
+
         bool operator== (const FadeShapes& other) const noexcept
         {
-            return rising == other.rising && falling == other.falling;
+            return rising == other.rising && falling == other.falling && law == other.law;
         }
     };
 
@@ -139,5 +184,6 @@ namespace wfg::cue
     /*  BOTH, FROM THE SIX ROWS: `fallWord` "same" or empty is no falling shape
         of its own. */
     FadeShapes fadeShapesFrom (const std::string& word, double intensity, const std::string& points,
-                               const std::string& fallWord, double fallIntensity, const std::string& fallPoints);
+                               const std::string& fallWord, double fallIntensity, const std::string& fallPoints,
+                               const std::string& law = {});
 }

@@ -27,7 +27,7 @@ namespace wfg::cue
         /*  HOW FAR ALONG, by the shape (FadeShape.h): none of them overshoots
             its ends - a curve that went past its destination would put a level
             somewhere nobody asked for, and briefly is long enough to hear. */
-        const auto shaped = shape.along (progress);
+        const auto shaped = shape.along (progress, toDb < fromDb);
 
         /*  INTERPOLATED IN dB. A linear ramp in GAIN spends most of its time in
             the top few decibels and then falls off a cliff; a linear ramp in dB

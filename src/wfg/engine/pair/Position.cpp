@@ -90,6 +90,10 @@ namespace wfg::pair
             if (shapes.falling.has_value())
                 Line (out, word).b (true).i (static_cast<int> (shapes.falling->kind)).d (shapes.falling->intensity)
                                 .s (cue::shapePointsText (shapes.falling->points));
+
+            //  A law that is not decibels: a line of its own, its word the shape's with "law" after.
+            if (shapes.law != cue::FadeLaw::decibels)
+                Line (out, (std::string (word) + "law").c_str()).i (static_cast<int> (shapes.law));
         }
 
         //======================================================================
@@ -727,6 +731,17 @@ namespace wfg::pair
 
                 auto& shapes = word == "fadeshape" ? fade->curve : fade->then->curve;
                 (falling ? shapes.falling.emplace() : shapes.rising) = std::move (shape);
+            }
+            else if (word == "fadeshapelaw" || word == "fadethenshapelaw")
+            {
+                auto* fade = lastFade();
+                const auto law = a.i();
+
+                if (fade == nullptr || ! a.ok() || law < 0 || law > 2
+                      || (word == "fadethenshapelaw" && ! fade->then.has_value()))
+                    return bad();
+
+                (word == "fadeshapelaw" ? fade->curve : fade->then->curve).law = static_cast<cue::FadeLaw> (law);
             }
             else if (word == "fadepoint" || word == "fadethenpoint")
             {

@@ -256,7 +256,7 @@ namespace wfg::cue
 
             const auto progress = static_cast<double> (ticksDone) / ticksTotal;
 
-            return points.empty() ? fadeLevelDb (fromDb, toDb, progress, curve.toward (fromDb, toDb))
+            return points.empty() ? curve.levelAt (fromDb, toDb, progress)
                                   : fadeLevelDb (fromDb, points, progress);
         }
 
@@ -270,7 +270,8 @@ namespace wfg::cue
                 return toRate;
 
             const auto progress = static_cast<double> (ticksDone) / ticksTotal;
-            return fadeLevelDb (fromRate, toRate, progress, curve.toward (fromRate, toRate));
+            //  A speed is no level: its own straight line, never the level's law.
+            return fromRate + (toRate - fromRate) * curve.alongFor (fromRate, toRate, progress);
         }
 
         /*  The moved value now, for a job that moves one of the target's own
@@ -282,6 +283,11 @@ namespace wfg::cue
                 return toValue;
 
             const auto progress = static_cast<double> (ticksDone) / ticksTotal;
+            /*  A SEND IS A LEVEL (§158): in the fade's law; every other number
+                in its own domain. */
+            if (curve.law != FadeLaw::decibels && move.rfind ("send/", 0) == 0)
+                return progress >= 1.0 ? toValue : curve.levelAt (fromValue, toValue, progress);
+
             return moveValueAt (fromValue, toValue, progress, curve.toward (fromValue, toValue), moveDomain);
         }
     };

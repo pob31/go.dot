@@ -324,7 +324,7 @@ namespace wfg::cue
     double moveValueAt (double from, double to, double progress, const FadeShape& shape, MoveDomain domain)
     {
         const auto t = std::clamp (progress, 0.0, 1.0);
-        const auto shaped = shape.along (t);
+        const auto shaped = shape.along (t, to < from);
 
         if (t >= 1.0)
             return to;
@@ -346,7 +346,8 @@ namespace wfg::cue
         if (t >= 1.0)
             return to;
 
-        const auto shaped = sCurve ? t * t * (3.0 - 2.0 * t) : t;
+        //  The one S-curve, a raised cosine (§158.5), as a level's and a moved value's.
+        const auto shaped = FadeShape (sCurve ? FadeCurve::sCurve : FadeCurve::linear).along (t, to < from);
         return static_cast<int> (std::lround (from + (to - from) * shaped));
     }
 }

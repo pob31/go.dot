@@ -2242,7 +2242,8 @@ namespace wfg::cue
 
         /*  A FADE CUE'S SHAPES (namespace draft §158): `curve`, `curveIntensity`
             and `curveShape` for what rises, and `fallCurve`, `fallIntensity`
-            and `fallShape` for what falls - "same" for none of its own. */
+            and `fallShape` for what falls - "same" for none of its own - and
+            the `law` a level moves straight in. */
         FadeShapes shapesOf (const juce::ValueTree& fade) const;
         double numberOf (const juce::ValueTree& cue, const char* name) const;
 

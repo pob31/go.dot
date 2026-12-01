@@ -35,7 +35,32 @@ namespace wfg::cue
         return text == "sCurve" ? FadeCurve::sCurve : FadeCurve::linear;
     }
 
-    double FadeShape::along (double progress) const noexcept
+    double levelAlong (double fromDb, double toDb, double along, FadeLaw law) noexcept
+    {
+        if (law == FadeLaw::decibels)
+            return fromDb + (toDb - fromDb) * along;
+
+        /*  THE SLIDER'S, straight in the gain to the power 0.3638, or THE GAIN'S,
+            straight in the gain itself - and back. Arrives exactly: a
+            breakpoint at silence is silence, not a hair above. */
+        if (along <= 0.0)
+            return fromDb;
+
+        if (along >= 1.0)
+            return toDb;
+
+        const auto power = law == FadeLaw::slider ? sliderLawExponent : 1.0;
+        const auto f = [power] (double db) { return std::pow (10.0, power * db / 20.0); };
+        const auto value = f (fromDb) + (f (toDb) - f (fromDb)) * along;
+        return value > 0.0 ? 20.0 / power * std::log10 (value) : std::min (fromDb, toDb);
+    }
+
+    namespace
+    {
+        constexpr double pi = 3.14159265358979323846;
+    }
+
+    double FadeShape::along (double progress, bool falling) const noexcept
     {
         const auto t = std::clamp (progress, 0.0, 1.0);
 
@@ -51,20 +76,22 @@ namespace wfg::cue
             case Kind::linear:
                 return t;
 
-            /*  SMOOTHSTEP, which is monotonic on [0,1] and has zero slope at both
-                ends - so it leaves the start without a corner and arrives
-                without one either. It cannot overshoot. */
+            /*  A RAISED COSINE, QLab's S-curve (§158.5): monotonic on [0,1] with
+                no slope at either end - it leaves the start without a corner and
+                arrives without one. It cannot overshoot. */
             case Kind::sCurve:
-                return t * t * (3.0 - 2.0 * t);
+                return 0.5 - 0.5 * std::cos (pi * t);
 
-            /*  A POWER OF THE TIME, as the DCA knob's curve (§50): four to the
-                minus intensity over a hundred, so 100 is the fourth root - quick
-                at first - and -100 the fourth power - slow at first. Provisional
-                until QLab's parametric curve is measured (§158.5). */
+            /*  QLAB'S PARAMETRIC CURVE (§158.5), a = intensity^1.06: up, 1 - (1 -
+                sin)^a; down, the same turned round. An intensity of nought would
+                be a jump at the end, which no fade here makes: it is held a
+                hair above. */
             case Kind::parametric:
             {
-                const auto exponent = std::pow (4.0, -std::clamp (intensity, -100.0, 100.0) / 100.0);
-                return std::pow (t, exponent);
+                const auto a = std::pow (std::clamp (intensity, 0.01, 10.0), 1.06);
+
+                return falling ? std::pow (1.0 - std::cos (pi * t / 2.0), a)
+                               : 1.0 - std::pow (1.0 - std::sin (pi * t / 2.0), a);
             }
 
             /*  STRAIGHT BETWEEN THE POINTS DRAWN, from (0, 0) and to (1, 1)
@@ -97,6 +124,18 @@ namespace wfg::cue
         }
 
         return t;
+    }
+
+    const char* fadeLawWord (FadeLaw law) noexcept
+    {
+        switch (law)
+        {
+            case FadeLaw::decibels: return "dB";
+            case FadeLaw::slider:   return "slider";
+            case FadeLaw::gain:     return "gain";
+        }
+
+        return "dB";
     }
 
     std::string fadeShapeWord (FadeShape::Kind kind) noexcept
@@ -169,7 +208,7 @@ namespace wfg::cue
         else if (word == "parametric")
         {
             shape.kind = FadeShape::Kind::parametric;
-            shape.intensity = std::isfinite (intensity) ? std::clamp (intensity, -100.0, 100.0) : 0.0;
+            shape.intensity = std::isfinite (intensity) ? std::clamp (intensity, 0.0, 10.0) : 1.0;
         }
         else if (word == "custom")
         {
@@ -184,9 +223,11 @@ namespace wfg::cue
     }
 
     FadeShapes fadeShapesFrom (const std::string& word, double intensity, const std::string& points,
-                               const std::string& fallWord, double fallIntensity, const std::string& fallPoints)
+                               const std::string& fallWord, double fallIntensity, const std::string& fallPoints,
+                               const std::string& law)
     {
         FadeShapes shapes { fadeShapeFrom (word, intensity, points) };
+        shapes.law = law == "slider" ? FadeLaw::slider : law == "gain" ? FadeLaw::gain : FadeLaw::decibels;
 
         if (! fallWord.empty() && fallWord != "same")
             shapes.falling = fadeShapeFrom (fallWord, fallIntensity, fallPoints);

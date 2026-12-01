@@ -67,10 +67,13 @@ namespace wfg::import::qlab
         double end = 0.0;
     };
 
-    /*  A FADE'S SHAPE (QLab's curve tab): 1 the S-curve, QLab's default; 2
-        parametric, `parameter` its intensity; 3 linear; and custom shapes,
-        whose breakpoints are `points` - time and completion, both nought to
-        one. */
+    /*  A FADE'S SHAPE (QLab's curve tab), its numbers as measured on QLab 5.6.5
+        (namespace draft §158.5): 1 the S-curve, QLab's default; 2 parametric,
+        `parameter` its intensity; 3 linear, straight between its `points`; 0
+        a custom curve, bent smoothly by its points (a Bezier curve, the points
+        its control points). `points` are time and the level's place between
+        the fade's two ends - nought the lower, one the higher - so a rising
+        shape climbs from (0, 0) and a falling one comes down from (0, 1). */
     struct Shape
     {
         int type = 1;
@@ -271,7 +274,12 @@ namespace wfg::import::qlab
         bool stopTargetWhenDone = false;
         std::vector<FadeLevel> fadeLevels;
         bool fadesRate = false;
-        Shape shape;                ///< the rising shape; QLab draws the falling one from the same type
+        Shape shape;                ///< the rising shape
+        Shape downShape;            ///< the falling one, the same type, its own points (§158)
+
+        /*  QLAB'S AUDIO DOMAIN (§158.5): `shapes.domain.mode` - 1 Slider, its
+            default; 2 Decibel; 0 Linear - or -1 where the fade does not say. */
+        int domain = -1;
 
         //  A network cue.
         std::string message;        ///< QLab's text: the address, and each argument after a space

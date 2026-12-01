@@ -449,13 +449,14 @@ namespace wfg::cue
 
     FadeShapes Runner::shapesOf (const juce::ValueTree& fade) const
     {
-        const auto number = [this, &fade] (const char* name)
+        const auto intensity = [this, &fade] (const char* name)
         {
-            return osc::parseDouble (textOf (fade, name)).value_or (0.0);
+            return osc::parseDouble (textOf (fade, name)).value_or (1.0);
         };
 
-        return fadeShapesFrom (textOf (fade, "curve"), number ("curveIntensity"), textOf (fade, "curveShape"),
-                               textOf (fade, "fallCurve"), number ("fallIntensity"), textOf (fade, "fallShape"));
+        return fadeShapesFrom (textOf (fade, "curve"), intensity ("curveIntensity"), textOf (fade, "curveShape"),
+                               textOf (fade, "fallCurve"), intensity ("fallIntensity"), textOf (fade, "fallShape"),
+                               textOf (fade, "law"));
     }
 
     std::string Runner::textOf (const juce::ValueTree& cue, const char* name) const
@@ -14795,8 +14796,7 @@ namespace wfg::cue
             const auto done = before->ticksDone + (tick - stop.goTick);
             const auto progress = std::clamp (static_cast<double> (done) / before->ticksTotal, 0.0, 1.0);
 
-            level = before->points.empty() ? fadeLevelDb (before->fromDb, before->toDb, progress,
-                                                         before->curve.toward (before->fromDb, before->toDb))
+            level = before->points.empty() ? before->curve.levelAt (before->fromDb, before->toDb, progress)
                                            : fadeLevelDb (before->fromDb, before->points, progress);
 
             const auto left = before->ticksTotal - done;

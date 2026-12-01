@@ -68,6 +68,7 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_binding_control[] = { "absolute", "relative", "rate" };
     inline constexpr std::string_view enum_fade_curve[] = { "linear", "sCurve", "parametric", "custom" };
     inline constexpr std::string_view enum_fade_fallCurve[] = { "same", "linear", "sCurve", "parametric", "custom" };
+    inline constexpr std::string_view enum_fade_law[] = { "dB", "slider", "gain" };
     inline constexpr std::string_view enum_transport_verb[] = { "hard", "fade", "afterMember", "afterIteration", "advance", "record", "loop", "overdub", "clear", "enable", "disable", "jump", "tempo" };
     inline constexpr std::string_view enum_transport_curve[] = { "linear", "sCurve" };
     inline constexpr std::string_view enum_osc_wait[] = { "none", "sent", "verified" };
@@ -2769,15 +2770,15 @@ namespace wfg::doc::generated
           enum_fade_curve, 4,
           "", 50.0, false, "park",
           "",
-          "The shape it takes between where each value it moves was and where it goes - what rises, and what falls too unless fallCurve says otherwise (namespace draft 158). Linear in the value-s own domain, the dB domain for a level, which is what a fader feels like; sCurve eases out of the start and into the end, for a fade that should not announce itself; parametric bends one way by curveIntensity; custom follows curveShape. Not read for the level while points holds a curve, because two shapes multiplied together would be a third that nobody drew." },
+          "The shape it takes between where each value it moves was and where it goes - what rises, and what falls too unless fallCurve says otherwise (namespace draft 158). Linear in the value-s own domain, the dB domain for a level, which is what a fader feels like; sCurve eases out of the start and into the end, for a fade that should not announce itself - a raised cosine, QLab-s own S-curve as measured (namespace draft 158.5); parametric is QLab-s parametric curve, bent by curveIntensity; custom follows curveShape, as QLab-s linear shape with points added does. Not read for the level while points holds a curve, because two shapes multiplied together would be a third that nobody drew." },
         { "fade", "curveIntensity",
           ValueType::number, 'd', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
-          true, "0",
-          true, -100.0, true, 100.0,
+          true, "1",
+          true, 0.0, true, 10.0,
           nullptr, 0,
           "", 50.0, false, "park",
           "",
-          "How far a parametric curve bends (namespace draft 158): nought straight, above nought quick at first - at 100 the fourth root of the time - below nought slow at first - at -100 its fourth power - as the DCA knob-s curve bends a picture (namespace draft 50). Read only when curve is parametric. Provisional: to be refitted to QLab-s parametric curve once that is measured (158.5)." },
+          "How far a parametric curve bends, in QLab-s own numbers (namespace draft 158.5, measured on QLab 5.6.5): a value going up follows 1 - (1 - sin(pi t / 2))^a, a being this to the power 1.06 - at 1 a quarter sine - and a value going down the same curve turned round. Higher, quicker at first and flatter at the end going up, flatter at first going down; lower, the other way. Read only when curve is parametric." },
         { "fade", "curveShape",
           ValueType::number, 'd', true, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, "",
@@ -2796,8 +2797,8 @@ namespace wfg::doc::generated
           "The shape of what this fade takes down, when it is not the shape of what it takes up (namespace draft 158, the author-s pick: two shapes, the same by default) - as QLab keeps a shape for a fade up and another for a fade down. same, the default, is curve-s; otherwise as curve, with fallIntensity and fallShape. Each value the fade moves takes the shape of its own direction: a level going down, a send coming up, in one fade, each its own." },
         { "fade", "fallIntensity",
           ValueType::number, 'd', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
-          true, "0",
-          true, -100.0, true, 100.0,
+          true, "1",
+          true, 0.0, true, 10.0,
           nullptr, 0,
           "", 50.0, false, "park",
           "",
@@ -2810,6 +2811,14 @@ namespace wfg::doc::generated
           "", 50.0, false, "park",
           "",
           "The shape a custom fallCurve follows, as curveShape (namespace draft 158): how far along the way down, at each fraction of the duration. Read only when fallCurve is custom." },
+        { "fade", "law",
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "dB",
+          false, 0.0, false, 0.0,
+          enum_fade_law, 3,
+          "", 50.0, false, "park",
+          "",
+          "The law a level moves straight in along its shape - QLab-s Audio Domain (namespace draft 158; the author-s pick, 2026-12-01: QLab-s law as a per-fade option). dB, the default, is Go.dot-s and QLab-s Decibel: straight in decibels, what a hand on a fader does. slider is QLab-s Slider, its default, measured (158.5): straight in the gain to the power 0.3638, a console-s taper - halfway through a straight fade from -10 to -40 dB it is at -20.6 dB where decibels are at -25. gain is QLab-s Linear: straight in the gain itself, -15.7 dB there - with a parametric curve at 1, an equal-power fade. It applies to what the fade moves as a level - the level itself, a DCA-s or an aux-s, and the sends - and nothing else." },
         { "fade", "points",
           ValueType::number, 'd', true, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, "",

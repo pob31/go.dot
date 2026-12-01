@@ -2873,19 +2873,25 @@ TEST_CASE ("fade curve: dB, monotonic, and it arrives exactly")
     CHECK (cue::fadeCurveFrom ("wobble") == FadeCurve::linear);
 }
 
-TEST_CASE ("fade shape: parametric bends one way by its intensity, custom follows its drawing, and both ends are exact (namespace draft 158)")
+TEST_CASE ("fade shape: QLab's S-curve and parametric curve as measured, custom follows its drawing, and both ends are exact (namespace draft 158)")
 {
     using cue::FadeShape;
 
+    /*  Measured on QLab 5.6.5 (namespace draft 158.5): the S-curve a raised
+        cosine; the parametric curve at intensity 1 a quarter sine going up,
+        turned round going down; higher bends further, the exponent being the
+        intensity to the power 1.06. */
+    CHECK (FadeShape (cue::FadeCurve::sCurve).along (0.25) == doctest::Approx (0.5 - 0.5 * std::cos (0.25 * 3.141592653589793)));
+    CHECK (FadeShape (cue::FadeCurve::sCurve).along (0.5) == doctest::Approx (0.5));
+
     FadeShape parametric;
     parametric.kind = FadeShape::Kind::parametric;
-
-    //  Nought is straight; 100 the fourth root of the time; -100 its fourth power.
-    CHECK (parametric.along (0.5) == doctest::Approx (0.5));
-    parametric.intensity = 100.0;
-    CHECK (parametric.along (0.5) == doctest::Approx (std::pow (0.5, 0.25)));
-    parametric.intensity = -100.0;
-    CHECK (parametric.along (0.5) == doctest::Approx (0.0625));
+    CHECK (parametric.along (0.5) == doctest::Approx (std::sqrt (0.5)));
+    CHECK (parametric.along (0.5, true) == doctest::Approx (1.0 - std::sqrt (0.5)));
+    parametric.intensity = 2.0;
+    CHECK (parametric.along (0.5) == doctest::Approx (1.0 - std::pow (1.0 - std::sqrt (0.5), std::pow (2.0, 1.06))));
+    CHECK (parametric.along (0.1) > 0.25);              // quick at first going up
+    CHECK (parametric.along (0.1, true) < 0.01);        // and flat at first going down
 
     //  Custom: straight between the points, from (0, 0) to (1, 1) whatever is drawn at the ends.
     FadeShape custom;
@@ -2896,12 +2902,25 @@ TEST_CASE ("fade shape: parametric bends one way by its intensity, custom follow
     CHECK (custom.along (0.75) == doctest::Approx (0.95));
 
     for (const auto* shape : { &parametric, &custom })
-    {
-        CHECK (shape->along (0.0) == doctest::Approx (0.0));
-        CHECK (shape->along (1.0) == doctest::Approx (1.0));
-        CHECK (shape->along (-1.0) == doctest::Approx (0.0));
-        CHECK (shape->along (2.0) == doctest::Approx (1.0));
-    }
+        for (const auto falling : { false, true })
+        {
+            CHECK (shape->along (0.0, falling) == doctest::Approx (0.0));
+            CHECK (shape->along (1.0, falling) == doctest::Approx (1.0));
+            CHECK (shape->along (-1.0, falling) == doctest::Approx (0.0));
+            CHECK (shape->along (2.0, falling) == doctest::Approx (1.0));
+        }
+
+    /*  QLAB'S THREE AUDIO DOMAINS (158.5), as recorded from QLab halfway through
+        straight fades: Slider -20.57 dB from -10 to -40 and -12.44 dB from -40 to
+        0; Decibel -25.01; Linear -15.74. */
+    CHECK (cue::levelAlong (-10.0, -40.0, 0.5, cue::FadeLaw::slider) == doctest::Approx (-20.57).epsilon (0.003));
+    CHECK (cue::levelAlong (-40.0, 0.0, 0.5, cue::FadeLaw::slider) == doctest::Approx (-12.44).epsilon (0.003));
+    CHECK (cue::levelAlong (-10.0, -40.0, 0.5, cue::FadeLaw::decibels) == doctest::Approx (-25.0));
+    CHECK (cue::levelAlong (-10.0, -40.0, 0.5, cue::FadeLaw::gain) == doctest::Approx (-15.74).epsilon (0.003));
+    CHECK (cue::levelAlong (0.0, -120.0, 1.0, cue::FadeLaw::slider) == doctest::Approx (-120.0));
+    CHECK (cue::fadeShapesFrom ("linear", 1.0, "", "same", 1.0, "", "slider").law == cue::FadeLaw::slider);
+    CHECK (cue::fadeShapesFrom ("linear", 1.0, "", "same", 1.0, "", "gain").law == cue::FadeLaw::gain);
+    CHECK (cue::fadeShapesFrom ("linear", 1.0, "", "same", 1.0, "", "").law == cue::FadeLaw::decibels);
 
     //  A level along a shape: from where it was to where it goes, in dB.
     CHECK (cue::fadeLevelDb (0.0, -40.0, 0.5, custom) == doctest::Approx (-36.0));
@@ -2916,11 +2935,11 @@ TEST_CASE ("fade shape: parametric bends one way by its intensity, custom follow
     CHECK (cue::shapePointsText ({ { 0.25, 0.5 }, { 1.0, 1.0 } }) == "0.25 0.5 1 1");
 
     //  A custom shape whose drawing will not read plays straight; "same" is no falling shape.
-    CHECK (cue::fadeShapeFrom ("custom", 0.0, "0 2").kind == FadeShape::Kind::linear);
-    CHECK_FALSE (cue::fadeShapesFrom ("sCurve", 0.0, "", "same", 0.0, "").falling.has_value());
+    CHECK (cue::fadeShapeFrom ("custom", 1.0, "0 2").kind == FadeShape::Kind::linear);
+    CHECK_FALSE (cue::fadeShapesFrom ("sCurve", 1.0, "", "same", 1.0, "").falling.has_value());
 
     //  Rising and falling: each value takes the shape of its own direction.
-    const auto both = cue::fadeShapesFrom ("sCurve", 0.0, "", "parametric", -100.0, "");
+    const auto both = cue::fadeShapesFrom ("sCurve", 1.0, "", "parametric", 2.0, "");
     CHECK (both.toward (-20.0, 0.0).kind == FadeShape::Kind::sCurve);
     CHECK (both.toward (0.0, -20.0).kind == FadeShape::Kind::parametric);
 }
@@ -2958,6 +2977,28 @@ TEST_CASE ("fade: what falls follows the falling shape and what rises the rising
     //  And the door refuses a drawing that is not a shape.
     CHECK_FALSE (rig.document.setAttribute ("/godot/cue/" + rig.fadeId + "/fallShape", "0.5 1.5").ok);
     CHECK (rig.document.validate().empty());
+}
+
+TEST_CASE ("fade: in QLab's slider law a linear fade is where QLab's was halfway, not where decibels are (namespace draft 158.5)")
+{
+    FadeRig rig;
+    rig.setCue (rig.fadeId, "law", "slider");
+    rig.setCue (rig.fadeId, "level", "-30");
+
+    const auto mediaRun = rig.startMedia();
+    rig.fire (rig.fadeId);
+
+    for (int i = 0; i < 25; ++i)
+        rig.tickOnce();
+
+    //  0 to -30 dB, halfway: the slider at about -10.6 dB, decibels at -15.
+    CHECK (rig.runs.find (mediaRun)->level == doctest::Approx (cue::levelAlong (0.0, -30.0, 0.5, cue::FadeLaw::slider)).epsilon (0.03));
+    CHECK (rig.runs.find (mediaRun)->level > -11.0);
+
+    for (int i = 0; i < 30; ++i)
+        rig.tickOnce();
+
+    CHECK (rig.runs.find (mediaRun)->level == doctest::Approx (-30.0));
 }
 
 TEST_CASE ("fade curve: a drawn curve meets every breakpoint after the first, and leaves from where the run is")

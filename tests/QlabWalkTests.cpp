@@ -24,6 +24,7 @@
 
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
+#include <wfg/engine/cue/FadeShape.h>
 #include <wfg/engine/import/OutputNames.h>
 #include <wfg/engine/import/QlabWalk.h>
 
@@ -533,7 +534,11 @@ TEST_CASE ("qlab walk: fades - absolute, relative on a group as its trim, relati
     CHECK (attribute (items[3], "level") == "-120");
     CHECK (attribute (items[3], "stopWhenDone") == "true");
     CHECK (said (plan, "summed in show order"));
-    CHECK (said (plan, "parametric shape"));
+
+    //  QLab's parametric curve comes over as it is, at its intensity (namespace draft 158.5).
+    CHECK (attribute (items[1], "curve") == "parametric");
+    CHECK (attribute (items[1], "curveIntensity") == "0.45");
+    CHECK (attribute (items[1], "law") == "slider");
 
     CHECK (items[4].kind == "memo");
     CHECK (items[4].name.rfind ("[QLab] ", 0) == 0);
@@ -585,8 +590,10 @@ TEST_CASE ("qlab walk: messages - atoms, devices, a #v# fade as a curve (ZW)")
     CHECK (items[4].curves[0].points[1].first == doctest::Approx (5.0));
     CHECK (items[4].curves[0].points[1].second == doctest::Approx (0.0));
 
-    CHECK (items[5].curves[0].points.size() == 9);
-    CHECK (said (plan, "QLab's S-curve, sampled at nine points"));
+    //  The S-curve as measured, a raised cosine, sampled at seventeen points (158.5).
+    REQUIRE (items[5].curves[0].points.size() == 17);
+    CHECK (items[5].curves[0].points[4].second == doctest::Approx (-18.0 + 18.0 * (0.5 - 0.5 * std::cos (0.25 * 3.141592653589793))).epsilon (1e-4));
+    CHECK (said (plan, "QLab's fade shape, sampled at seventeen points"));
 
     CHECK (items[6].kind == "memo");
     CHECK (said (plan, "it is sent to QLab itself"));
@@ -1137,12 +1144,12 @@ TEST_CASE ("qlab walk: MIDI cues - each voice type, a fade, MIDI Show Control, r
     fader.midi.fade = true;
     fader.midi.endValue = 102;
     fader.duration = 0.9;
-    fader.shape.type = 0;           // as Hécube's fades are stored
+    fader.shape.type = 2;           // parametric: nearer the S-curve, said
 
     auto linear = fader;
     linear.id = "Q-linear";
     linear.name = "linear";
-    linear.shape.type = 3;
+    linear.shape.type = 0;          // as Hécube's are stored: two points, straight (158.5)
 
     auto bend = midiCue ("Bend", 6, 0, 0);
     bend.midi.byteCombo = 12000;
@@ -1582,4 +1589,76 @@ TEST_CASE ("qlab walk: outputs made as their names say - direct outs for a proce
         const auto single = walk (workspace, apart);
         CHECK (std::none_of (single.buses.begin(), single.buses.end(), [] (const Bus& bus) { return bus.mix || bus.width != 1; }));
     }
+}
+
+TEST_CASE ("qlab walk: QLab's fade shapes and Audio Domain as measured - S, parametric, linear through its points, a custom curve as a Bezier, a falling shape of its own (namespace draft 158.5)")
+{
+    auto sound = cue ("Audio", "Bed");
+    sound.levels = { { 0, 0, 0.0 } };
+
+    const auto fadeOf = [&sound] (const std::string& id, int type, double parameter, int domain)
+    {
+        auto f = cue ("Fade");
+        f.id = id;
+        f.target = sound.id;
+        f.duration = 10.0;
+        f.fadeLevels = { { 0, 0, 1.0, gain (-40.0) } };
+        f.shape.type = type;
+        f.shape.parameter = parameter;
+        f.downShape.type = type;
+        f.downShape.parameter = parameter;
+        f.domain = domain;
+        return f;
+    };
+
+    auto s = fadeOf ("Q-s", 1, 1.0, 1);
+    auto para = fadeOf ("Q-p", 2, 2.0, 0);
+    auto straight = fadeOf ("Q-l", 3, 1.0, 2);
+    straight.shape.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+    straight.downShape.points = { { 0.0, 1.0 }, { 1.0, 0.0 } };
+
+    //  Linear with a point between its ends: custom through it; its own falling points.
+    auto drawn = fadeOf ("Q-d", 3, 1.0, 1);
+    drawn.shape.points = { { 0.0, 0.0 }, { 0.5, 0.8 }, { 1.0, 1.0 } };
+    drawn.downShape.points = { { 0.0, 1.0 }, { 0.5, 0.6 }, { 1.0, 0.0 } };
+
+    //  QLab's custom curve, type 0: a Bezier curve its points steer - (0.5, 0.8) reaches 0.65 at half time.
+    auto bezier = fadeOf ("Q-b", 0, 1.0, -1);
+    bezier.shape.points = drawn.shape.points;
+    bezier.downShape.points = { { 0.0, 1.0 }, { 0.5, 0.2 }, { 1.0, 0.0 } };    // 0.8 of the way down: the same shape
+
+    auto odd = fadeOf ("Q-o", 4, 1.0, 1);
+
+    const auto plan = walk (workspaceOf ({ sound, s, para, straight, drawn, bezier, odd }));
+    const auto& items = top (plan);
+    REQUIRE (items.size() == 7);
+
+    CHECK (attribute (items[1], "curve") == "sCurve");
+    CHECK (attribute (items[1], "law") == "slider");
+
+    CHECK (attribute (items[2], "curve") == "parametric");
+    CHECK (attribute (items[2], "curveIntensity") == "2");
+    CHECK (attribute (items[2], "law") == "gain");
+
+    CHECK (attribute (items[3], "curve").empty());           // linear, the default
+    CHECK (attribute (items[3], "law").empty());         // QLab's Decibel is Go.dot's own
+    CHECK (attribute (items[3], "fallCurve").empty());
+
+    CHECK (attribute (items[4], "curve") == "custom");
+    CHECK (attribute (items[4], "curveShape") == "0.5 0.8");
+    CHECK (attribute (items[4], "fallCurve") == "custom");
+    CHECK (attribute (items[4], "fallShape") == "0.5 0.4");
+
+    CHECK (attribute (items[5], "curve") == "custom");
+    CHECK (attribute (items[5], "law") == "slider");     // not said: QLab's default
+    const auto drawnShape = wfg::cue::readShapePoints (attribute (items[5], "curveShape"));
+    REQUIRE (drawnShape.has_value());
+    wfg::cue::FadeShape shape;
+    shape.kind = wfg::cue::FadeShape::Kind::custom;
+    shape.points = *drawnShape;
+    CHECK (shape.along (0.5) == doctest::Approx (0.65).epsilon (0.01));
+    CHECK (attribute (items[5], "fallCurve").empty());      // no falling shape of its own
+
+    CHECK (attribute (items[6], "curve").empty());
+    CHECK (said (plan, "is none QLab 5 draws: taken as linear"));
 }

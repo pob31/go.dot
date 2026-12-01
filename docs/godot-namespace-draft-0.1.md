@@ -38026,3 +38026,108 @@ imported:", "Approximated:", "To know:", and the report's outputs table.
 A name read on Live's returns (they are already what Live made them). A flag for an approximation. A word for "this
 cue's notes came from the import" other than *Import:*. Other processors' names (Spacemap, DS100, TiMax...) until the
 author names them.
+
+## 158. Fade shapes - parametric, custom, rising and falling - and QLab's fade law, measured
+
+The author, 2026-12-01, asked whether the fade curves should be worked on to match QLab's better: "You can start
+on step 1, I would keep the option to have parametric and custom fades too. Read the up and down fade shapes
+indeed." Then, for the measuring: "QLab5 is running on the Mac mini. [...] Dante 1 and 2 of the local Digiface
+Dante goes to the DVS on the Mac mini and back [...]." And, on what the probe showed: "There's also a combobox
+'Audio domain' with Slider/Decibel/Linear choices."
+
+### 158.1 What it is, before its names
+
+- **A fade has a shape for what rises and one for what falls.** The same unless somebody says otherwise. Each
+  value a fade moves - its level, a send, an EQ number, a picture's opacity, its speed - follows the shape of its
+  own direction, so one fade can take a level down along one shape and a send up along another, as QLab's up and
+  down shapes do.
+- **Four shapes:** linear; the S-curve, which eases out of the start and into the end; parametric, bent by an
+  intensity; and custom, a drawn shape that says how far along the way the value is at each moment of the fade.
+  A custom shape says nothing about levels - the same drawing moves a level from -10 to -40 dB or an opacity from
+  100 to 0 - and it always starts at nought and ends the whole way, so a fade never jumps. It sits beside the dB
+  drawing a fade already had (`points`, §14.6), which stays for a fade drawn level by level.
+- **And the law a level is straight in.** Go.dot's fades have always been straight in decibels, what a hand on a
+  fader does. QLab's are not, by default: its Audio Domain is the slider, which is straight in a console's taper.
+  A fade now says which: decibels, the slider, or the gain itself - QLab's three. Fades made in Go.dot stay in
+  decibels; fades imported from QLab take the domain QLab gave them, so an imported show sounds as it did.
+
+### 158.2 Decisions
+
+The author's, asked 2026-12-01 (the options and their wording mine):
+
+- **BNG** **Two shapes per fade, the falling one the same by default** (offered as "Two shapes, same by default").
+- **BNH** **Custom is a new relative shape; the dB drawing stays** (offered as "New relative shape, drawing stays").
+- **BNI** **Parametric now, refitted once QLab's curve is measured** (offered as "Now, refit after measuring") -
+  refitted the same day (158.5).
+- **BNJ** **QLab's law as a per-fade option** (offered as "QLab's law as a per-fade option"): decibels the default
+  for a fade made in Go.dot; an imported fade QLab's. It became three laws when the author pointed at QLab's
+  Audio Domain menu (158.5).
+- **BNK** **The S-curve is a raised cosine everywhere** (offered as "Raised cosine everywhere"): QLab's, measured;
+  Go.dot's smoothstep was at most a hundredth of the way from it.
+
+Mine, proposed:
+
+- **BNL** The law applies to what a fade moves as a level - the level itself, a DCA's, an aux's, and the sends -
+  and nothing else: an EQ gain, a threshold, a plugin value, a speed, a picture's numbers stay in their own
+  domains (§26, §155).
+- **BNM** Parametric intensity is QLab's own number, 0..10, 1 by default - a quarter sine. A value going down
+  takes the curve turned round, as QLab's does; nought would be a jump at the end, which no fade here makes, so it
+  is held a hair above.
+- **BNN** Rows: `fade/curve` gains `parametric` and `custom`; `curveIntensity`, `curveShape`, `fallCurve` (`same`
+  by default), `fallIntensity`, `fallShape`, `law` (`dB`, `slider`, `gain`; `dB` by default). A custom drawing is
+  (time, how far) pairs within 0..1, its times not going back, refused otherwise when written and when a show
+  loads.
+- **BNO** The import, by QLab's shape number (158.5): 1 the S-curve; 2 parametric at its intensity; 3 linear -
+  custom through its points when it has points between its ends; 0 QLab's custom curve, a Bezier curve through
+  its points, sampled at 32 steps into a custom shape; any other number linear, said. The falling shape its own
+  only where QLab's points say one. The law from `shapes.domain.mode`: 1 slider (and where it is not said), 2
+  decibels, 0 gain. A MIDI fade, which has two words, takes linear or the S-curve, the nearer said; an OSC fade's
+  curve is its shape sampled at seventeen points in the value itself.
+- **BNP** The main and backup handover carries a shape that is more than its kind, and a law that is not
+  decibels, on lines of their own after the fade's.
+
+### 158.3 What is built
+
+`cue/FadeShape.{h,cpp}`: `FadeShape` (`along`, the falling flag for a parametric curve), `FadeShapes` (`toward`,
+`alongFor`, `levelAt`, the law), `levelAlong`, `readShapePoints`, `fadeShapesFrom`; `FadeJob` and `FadeSegment`
+carry `FadeShapes`; every fade path takes them (`Runner::shapesOf`); `moveValueAt` and `midiFadeValueAt` the one
+S-curve; `pair/Position` the `fadeshape`/`fadeshapelaw` lines; `ShowDocument`'s door and loader check a drawing.
+The importer: `QlabReader` reads the down shape and the domain (`readShapes`), `QlabWalk::goShape` and
+`shapeRows`. FS.1 aa0600eb (shapes and rows), FS.2 (the measured curves and the law, the import).
+
+### 158.4 Owed
+
+The inspector: the shape menu with Parametric and Custom, the intensity, a small editor for a custom shape, a
+"falls differently" switch, the law (FS.3). Words owed to the author: every one of those, and "Slider", "Gain",
+"Decibels" on the law; the report's sentences ("QLab's fade shape N is none QLab 5 draws: taken as linear", "QLab's
+fade shape taken as Go.dot's S-curve: a MIDI fade is straight or an S-curve", "QLab's fade shape, sampled at
+seventeen points").
+
+### 158.5 QLab's fades, measured (2026-12-01)
+
+QLab 5.6.5 on the Mac mini, a 1 kHz tone at -12 dBFS in a sound cue at -10 dB, patched to the Dante Virtual
+Soundcard and recorded back on the Digiface Dante here through its ASIO driver at 48 kHz; each fade 10 s, down
+from -10 to -40 dB and up from -40 to 0, driven over QLab's OSC (TCP). Its shapes were written into copies of a
+saved workspace - QLab's OSC has no key for them - and its Audio Domain set by the author in the curve tab.
+Levels read every 5 ms; "how far along" is the share of the way from the start's value to the end's, in the domain
+named.
+
+- **The Slider domain, QLab's default, is straight in the gain to the power 0.3638**: a straight fade off by
+  0.0005 of the way (rms) in that domain, against 0.11-0.15 in decibels and 0.17-0.20 in gain. Halfway through
+  -10 to -40 dB it is at -20.6 dB (decibels -25.0); through -40 to 0, at -12.4 dB (decibels -20.0). The same
+  with the workspace's lowest level at -60 or -80 (0.3635 and 0.3640).
+- **Decibel** is straight in decibels (0.0004), Go.dot's own; **Linear** straight in the gain (0.0004).
+- **The S-curve (1) is a raised cosine**, (1 - cos pi t) / 2, within 0.0007 rms, going up and down alike.
+- **Parametric (2)**: going up, 1 - (1 - sin(pi t / 2))^a, a = intensity^1.06, within 0.001-0.003 rms at
+  intensities 0.25, 0.5, 0.75, 1, 1.5, 2, 3 and 5 - at 1 exactly a quarter sine, as QLab's own help has an
+  equal-power fade be "a parametric curve with audio in the linear domain"; going down, the same turned round.
+- **Linear (3)** runs straight between its points (to the measured place 0.80 at half time drawn there); a falling
+  shape follows its own points, not a mirror of the rising one.
+- **0**, shown as Linear in QLab 5's menu and QLab's Custom Curve in its manual ("will smoothly bend the curve in
+  the direction of the control point"), is straight with no point between its ends and otherwise a Bezier curve
+  whose points steer it: with (0.5, 0.8) drawn it reaches 0.65 at half time, as a Bezier says, falling likewise
+  (0.45 measured, 0.45 sampled).
+- **4** is no shape: its fade down jumped and drifted.
+- The domain is `shapes.domain.mode` with the cue's `audioDomain` beside it, both written by QLab's menu; one
+  changed alone did nothing. The author's workspaces: 1,342 fades, their up and down shapes always of one type;
+  Audio Domain the slider almost everywhere, Decibel and Linear on a few (LoveDoll, PUNK).

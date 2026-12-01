@@ -17,6 +17,7 @@
 #include <wfg/engine/import/QlabWalk.h>
 
 #include <wfg/engine/cue/KeyChord.h>
+#include <wfg/engine/cue/FadeShape.h>
 #include <wfg/engine/cue/SendPlacement.h>
 #include <wfg/engine/import/OutputNames.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -177,23 +178,6 @@ namespace wfg::import::qlab
 
             const auto digits = std::count_if (text.begin() + start, text.end(), [] (char c) { return c >= '0' && c <= '9'; });
             return digits > 0 && static_cast<std::size_t> (digits) == text.size() - start - 1;
-        }
-
-        /*  QLAB'S S-CURVE, "ease-in, ease-out", sampled as a raised cosine at
-            nine points: the nearest a curve of straight segments comes. */
-        std::vector<std::pair<double, double>> eased (double from, double to, double duration)
-        {
-            std::vector<std::pair<double, double>> points;
-
-            for (int step = 0; step <= 8; ++step)
-            {
-                const auto t = step / 8.0;
-                const auto done = 0.5 - 0.5 * std::cos (t * 3.14159265358979323846);
-                points.push_back ({ std::round (t * duration * 1.0e4) / 1.0e4,
-                                    std::round ((from + (to - from) * done) * 1.0e6) / 1.0e6 });
-            }
-
-            return points;
         }
 
         void setRow (Attributes& rows, const std::string& name, const std::string& value)
@@ -1059,11 +1043,17 @@ namespace wfg::import::qlab
                         item.attributes.push_back ({ "fadeTo", std::to_string (to) });
                         item.attributes.push_back ({ "fadeTime", number (cue.duration, 4) });
 
-                        if (cue.shape.type != 3)
+                        /*  A MIDI FADE HAS TWO WORDS (§100): straight, or the S-curve
+                            - a parametric or custom curve taken as the nearer. */
+                        cue::FadeShape shape;
+                        const auto known = goShape (cue.shape, false, shape);
+
+                        if (shape.kind != cue::FadeShape::Kind::linear)
                             item.attributes.push_back ({ "fadeCurve", "sCurve" });
 
-                        if (cue.shape.type != 1 && cue.shape.type != 3)
-                            note (Note::Kind::approximated, cue, "QLab's fade shape taken as Go.dot's S-curve");
+                        if (! known || shape.kind == cue::FadeShape::Kind::parametric || shape.kind == cue::FadeShape::Kind::custom)
+                            note (Note::Kind::approximated, cue, "QLab's fade shape taken as Go.dot's S-curve: a MIDI fade "
+                                  "is straight or an S-curve");
                     }
                 }
 
@@ -1256,10 +1246,7 @@ namespace wfg::import::qlab
                 if (cue.stopTargetWhenDone)
                     item.attributes.push_back ({ "stopWhenDone", "true" });
 
-                if (cue.shape.type != 3)
-                    item.attributes.push_back ({ "curve", "sCurve" });
-                if (cue.shape.type != 1 && cue.shape.type != 3)
-                    note (Note::Kind::approximated, cue, "a shape drawn in QLab, taken as Go.dot's S-curve");
+                shapeRows (cue, item.attributes, false);
 
                 return item;
             }
@@ -1441,6 +1428,138 @@ namespace wfg::import::qlab
 
                 item.children = members (cue);
                 return item;
+            }
+
+            //  --- Fade shapes (namespace draft §158) ------------------------------------
+
+            /*  ONE QLAB SHAPE IN GO.DOT'S TERMS (§158.5, measured): the S-curve
+                and parametric as they are; linear straight - or a custom shape
+                through its points where it has more than its two ends; QLab's
+                custom curve, a Bezier curve whose points steer it, sampled into
+                a custom shape. `falling` reads the points as QLab keeps a
+                falling shape - its level coming down from one - into how far
+                along the way down. False when the type is none QLab draws. */
+            static bool goShape (const Shape& shape, bool falling, cue::FadeShape& out)
+            {
+                out = {};
+
+                if (shape.type == 1)
+                {
+                    out.kind = cue::FadeShape::Kind::sCurve;
+                    return true;
+                }
+
+                if (shape.type == 2)
+                {
+                    out.kind = cue::FadeShape::Kind::parametric;
+                    out.intensity = std::clamp (shape.parameter, 0.0, 10.0);
+                    return true;
+                }
+
+                if (shape.type != 0 && shape.type != 3)
+                    return false;
+
+                auto points = shape.points;
+                std::sort (points.begin(), points.end());
+
+                for (auto& [t, v] : points)
+                    v = std::clamp (falling ? 1.0 - v : v, 0.0, 1.0);
+
+                const auto inside = std::any_of (points.begin(), points.end(), [] (const auto& p)
+                                                 { return p.first > 1.0e-6 && p.first < 1.0 - 1.0e-6; });
+
+                if (! inside)
+                    return true;    // its two ends: straight
+
+                out.kind = cue::FadeShape::Kind::custom;
+
+                if (shape.type == 3)
+                {
+                    for (const auto& [t, v] : points)
+                        if (t > 1.0e-6 && t < 1.0 - 1.0e-6)
+                            out.points.push_back ({ std::round (t * 1.0e4) / 1.0e4, std::round (v * 1.0e4) / 1.0e4 });
+
+                    return true;
+                }
+
+                /*  A BEZIER CURVE, its points the control points (de Casteljau),
+                    sampled at 32 steps: the time and how far are both on it. */
+                for (int step = 1; step < 32; ++step)
+                {
+                    auto work = points;
+                    const auto u = step / 32.0;
+
+                    for (std::size_t level = work.size() - 1; level > 0; --level)
+                        for (std::size_t k = 0; k < level; ++k)
+                            work[k] = { work[k].first + (work[k + 1].first - work[k].first) * u,
+                                        work[k].second + (work[k + 1].second - work[k].second) * u };
+
+                    const auto t = std::round (std::clamp (work[0].first, 0.0, 1.0) * 1.0e4) / 1.0e4;
+                    const auto v = std::round (std::clamp (work[0].second, 0.0, 1.0) * 1.0e4) / 1.0e4;
+
+                    if (t > 0.0 && t < 1.0 && (out.points.empty() || t > out.points.back().first))
+                        out.points.push_back ({ t, v });
+                }
+
+                return true;
+            }
+
+            /*  A FADE CUE'S SHAPE ROWS, AND ITS LAW (§158): what rises, what falls
+                where QLab drew it otherwise, and - for a level - QLab's Audio
+                Domain as Go.dot's law. Returns the shapes, for a curve sampled
+                from them. */
+            cue::FadeShapes shapeRows (const Cue& cue, Attributes& rows, bool levels)
+            {
+                cue::FadeShapes shapes;
+
+                if (! goShape (cue.shape, false, shapes.rising))
+                    note (Note::Kind::approximated, cue, "QLab's fade shape " + std::to_string (cue.shape.type)
+                          + " is none QLab 5 draws: taken as linear");
+
+                const auto write = [&rows] (const cue::FadeShape& shape, const char* curve, const char* intensity,
+                                             const char* drawing)
+                {
+                    //  Linear is the row's default, and a default is not written.
+                    if (shape.kind != cue::FadeShape::Kind::linear || std::string (curve) == "fallCurve")
+                        rows.push_back ({ curve, cue::fadeShapeWord (shape.kind) });
+
+                    if (shape.kind == cue::FadeShape::Kind::parametric)
+                        rows.push_back ({ intensity, number (shape.intensity, 4) });
+
+                    if (shape.kind == cue::FadeShape::Kind::custom)
+                        rows.push_back ({ drawing, cue::shapePointsText (shape.points) });
+                };
+
+                write (shapes.rising, "curve", "curveIntensity", "curveShape");
+
+                /*  ITS OWN FALLING SHAPE only where QLab's points say one: the
+                    S-curve and parametric curve come down as they go up. */
+                if ((cue.shape.type == 0 || cue.shape.type == 3) && cue.downShape.type == cue.shape.type)
+                {
+                    cue::FadeShape down;
+
+                    if (goShape (cue.downShape, true, down) && ! (down == shapes.rising))
+                    {
+                        shapes.falling = down;
+                        write (down, "fallCurve", "fallIntensity", "fallShape");
+                    }
+                }
+
+                if (levels)
+                {
+                    //  QLab 5's Audio Domain: 1 Slider, its default; 2 Decibel, Go.dot's own; 0 Linear.
+                    const auto domain = cue.domain < 0 ? 1 : cue.domain;
+
+                    if (domain == 1)
+                        shapes.law = cue::FadeLaw::slider;
+                    else if (domain == 0)
+                        shapes.law = cue::FadeLaw::gain;
+
+                    if (shapes.law != cue::FadeLaw::decibels)
+                        rows.push_back ({ "law", cue::fadeLawWord (shapes.law) });
+                }
+
+                return shapes;
             }
 
             //  --- Sounds (ZT, ZU) ----------------------------------------------------
@@ -2032,26 +2151,7 @@ namespace wfg::import::qlab
                 if (cue.stopTargetWhenDone)
                     item.attributes.push_back ({ "stopWhenDone", "true" });
 
-                switch (cue.shape.type)
-                {
-                    case 1:
-                        item.attributes.push_back ({ "curve", "sCurve" });
-                        break;
-
-                    case 3:
-                        break;
-
-                    case 2:
-                        item.attributes.push_back ({ "curve", "sCurve" });
-                        note (Note::Kind::approximated, cue, "QLab's parametric shape (intensity " + number (cue.shape.parameter, 2)
-                              + ") taken as Go.dot's S-curve");
-                        break;
-
-                    default:
-                        item.attributes.push_back ({ "curve", "sCurve" });
-                        note (Note::Kind::approximated, cue, "a shape drawn in QLab, taken as Go.dot's S-curve");
-                        break;
-                }
+                shapeRows (cue, item.attributes, true);
 
                 return item;
             }
@@ -2254,15 +2354,28 @@ namespace wfg::import::qlab
                         Curve curve;
                         curve.arg = faded;
 
-                        if (cue.shape.type == 3)
+                        /*  ITS SHAPE, AS MEASURED (§158.5): straight is two points;
+                            any other shape sampled at seventeen, in the value
+                            itself - QLab's Audio Domain is for audio levels. */
+                        cue::FadeShapes shapes;
+                        Attributes unused;
+                        shapes = shapeRows (cue, unused, false);
+
+                        if (shapes.rising.kind == cue::FadeShape::Kind::linear && ! shapes.falling.has_value())
                         {
                             curve.points = { { 0.0, cue.fadeFrom }, { std::round (cue.duration * 1.0e4) / 1.0e4, cue.fadeTo } };
                         }
                         else
                         {
-                            curve.points = eased (cue.fadeFrom, cue.fadeTo, cue.duration);
-                            note (Note::Kind::approximated, cue, cue.shape.type == 1 ? "QLab's S-curve, sampled at nine points"
-                                                                                    : "QLab's fade shape, sampled at nine points as an S-curve");
+                            for (int step = 0; step <= 16; ++step)
+                            {
+                                const auto t = step / 16.0;
+                                const auto along = shapes.alongFor (cue.fadeFrom, cue.fadeTo, t);
+                                curve.points.push_back ({ std::round (cue.duration * t * 1.0e4) / 1.0e4,
+                                                          std::round ((cue.fadeFrom + (cue.fadeTo - cue.fadeFrom) * along) * 1.0e6) / 1.0e6 });
+                            }
+
+                            note (Note::Kind::info, cue, "QLab's fade shape, sampled at seventeen points");
                         }
 
                         item.curves.push_back (std::move (curve));
