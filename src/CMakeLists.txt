@@ -468,6 +468,8 @@ add_library(wfg_engine STATIC
     wfg/engine/document/SectionCommands.h
     wfg/engine/document/Ids.cpp
     wfg/engine/document/Ids.h
+    wfg/engine/document/ObjectUndo.cpp
+    wfg/engine/document/ObjectUndo.h
     wfg/engine/document/OutputLayout.cpp
     wfg/engine/document/OutputLayout.h
     wfg/engine/document/RelaxNg.cpp

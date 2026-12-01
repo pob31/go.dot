@@ -38183,10 +38183,11 @@ The author's (options and their wording mine):
 
 Mine, proposed:
 
-- **BNW** Undo by object. A child added is taken back by removing that object from its parent wherever it is;
-  removed, it goes back after the sibling that was before it (first, when there was none), or at its old index,
-  held within the list, when that sibling has gone; moved, the same anchor rule. An undo whose parent has gone
-  does nothing and says so in the log. Property undo is JUCE's own and unchanged.
+- **BNW** Undo by object. A child added is taken back by removing that object from wherever it is; removed, it
+  goes back after the sibling that was before it - when that one has gone, in front of the sibling that was after
+  it; when both have, first if it was first, else at its old index, held within the list; moved, the same rule. A
+  redo finds its place the same way. An undo whose parent has left the show puts the child back into that parent,
+  out of sight; one already back somewhere is left there. Property undo is JUCE's own and unchanged.
 - **BNX** A command's class, one of four: `read` (changes nothing), `edit` (the show), `run` (what starts, stops,
   holds or moves a cue that runs - the list Pause's hold check uses, so the two cannot drift) and `engine` (sent
   by the engine itself, never by a client). The agent may call `read` and `edit`; `run` behind the switch;
@@ -38233,4 +38234,9 @@ Mine, proposed:
 
 ### 159.4 What is built
 
-Nothing yet.
+- **MCP.0** `document/ObjectUndo.{h,cpp}`: `undoable::addChild`, `removeChild`, `moveChild`, and the three actions
+  behind them, keyed on the child and its neighbours; every structural write of `ShowDocument` goes through them.
+  On a list nothing else touched they land where JUCE's would (ObjectUndoTests, every index); on one changed off
+  the history they take back the right child, where JUCE's take back the wrong one (a case pins JUCE's failure);
+  UndoTests: a cue made, deleted and moved, the list changed off the history between, each undone by being that
+  cue. C and fr_FR.

@@ -180,6 +180,7 @@ add_executable(wfg_tests
     SimpleWebToolchainTests.cpp
     SpatcoreToolchainTests.cpp
     UndoTests.cpp
+    ObjectUndoTests.cpp
     MachineScopeTests.cpp
     PairSettingsTests.cpp
     PeerLinkTests.cpp

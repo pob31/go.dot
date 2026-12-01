@@ -1722,3 +1722,73 @@ TEST_CASE ("undo: dyn.reset is one step - every row of a cue's own dynamics back
     CHECK (rig.document.getAttribute (row ("dynThreshold")) == std::string ("-10"));
     CHECK (rig.document.getAttribute (row ("dynKey")) == std::string ("self"));
 }
+
+//==============================================================================
+/*  UNDO KNOWS WHICH CUE IT IS TAKING BACK (namespace draft §159, BNS, BNW): a
+    cue made, deleted or moved on the history, and the list changed OFF it
+    between - as an agent's history of its own will (BNR). JUCE's actions undid
+    by index, and here would have taken back the cue that slid into the place. */
+TEST_CASE ("undo: a cue made, deleted or moved is taken back by being that cue, whatever moved around it")
+{
+    Rig rig;
+
+    REQUIRE (rig.apply (0, "list.create", { text ("Main"), text (mainList) }).applied == 1);
+
+    const auto makeCue = [&rig] (std::int64_t tick, int at, const char* name)
+    {
+        REQUIRE (rig.apply (tick, "cue.create", { text (mainList), osc::Value::int32 (at),
+                                                  text ("memo"), text (name) }).applied == 1);
+        return rig.lastAppliedArg (4);
+    };
+
+    const auto offTheHistory = [&rig] (auto&& body)
+    {
+        const doc::ShowDocument::ScopedUndoSuppression aside { rig.document };
+        body();
+    };
+
+    const auto names = [&rig]
+    {
+        std::string out;
+        const auto list = rig.document.findById (mainList);
+
+        for (const auto& child : list)
+            if (child.hasType ("Cue"))
+                out += child["name"].toString().toStdString();
+
+        return out;
+    };
+
+    const auto a = makeCue (100, 0, "A");
+    const auto b = makeCue (200, 1, "B");
+    const auto c = makeCue (300, 2, "C");
+    REQUIRE (names() == "ABC");
+
+    // Made: X at 2, then Y slips in first off the history. Undo takes back X, not B.
+    const auto x = makeCue (400, 2, "X");
+    REQUIRE (names() == "ABXC");
+    std::string y;
+    offTheHistory ([&] { y = makeCue (500, 0, "Y"); });
+    REQUIRE (names() == "YABXC");
+
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("cue.create"));
+    CHECK (names() == "YABC");
+    CHECK_FALSE (rig.document.findById (x).isValid());
+    CHECK (rig.document.findById (b).isValid());
+
+    // Deleted: B goes, Z slips in first off the history; B comes back after A.
+    REQUIRE (rig.apply (600, "object.delete", { text (b) }).applied == 1);
+    offTheHistory ([&] { makeCue (700, 0, "Z"); });
+    REQUIRE (names() == "ZYAC");
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("object.delete"));
+    CHECK (names() == "ZYABC");
+
+    // Moved: A to the end, Y taken away off the history; A comes back after Z.
+    REQUIRE (rig.apply (800, "object.move", { text (a), text (mainList), osc::Value::int32 (99) }).applied == 1);
+    REQUIRE (names() == "ZYBCA");
+    offTheHistory ([&] { REQUIRE (rig.apply (900, "object.delete", { text (y) }).applied == 1); });
+    REQUIRE (names() == "ZBCA");
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("object.move"));
+    CHECK (names() == "ZABC");
+    CHECK (rig.document.findById (c).isValid());
+}

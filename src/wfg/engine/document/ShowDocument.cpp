@@ -31,6 +31,7 @@
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/FadePoints.h>
 #include <wfg/engine/document/LevelLane.h>
+#include <wfg/engine/document/ObjectUndo.h>
 #include <wfg/engine/document/OutputLayout.h>
 #include <wfg/engine/document/Sequence.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -2316,7 +2317,7 @@ namespace wfg::doc
 
                 const auto after = mine.empty() ? sound.getNumChildren()
                                                 : sound.indexOf (mine.back()) + 1;
-                sound.addChild (made, after, onto);
+                undoable::addChild (sound, made, after, onto);
                 mine.push_back (made);
             }
 
@@ -2324,7 +2325,7 @@ namespace wfg::doc
             {
                 const auto gone = mine[n - 1];
                 const auto goneId = gone[idProperty].toString().toStdString();
-                sound.removeChild (gone, onto);
+                undoable::removeChild (sound, gone, onto);
                 registry.release (goneId);
             }
         };
@@ -2524,7 +2525,7 @@ namespace wfg::doc
             translation never answers past the last child, because "past the
             last member" already answers `getNumChildren()`, which is where an
             append belongs. */
-        parent.addChild (node, rawIndexForPosition (parent, index), structuralHistory());
+        undoable::addChild (parent, node, rawIndexForPosition (parent, index), structuralHistory());
 
         return EditResult::succeeded (objectId);
     }
@@ -3263,7 +3264,7 @@ namespace wfg::doc
                 {
                     std::vector<std::string> released;
                     collectIds (node, released);
-                    parent.removeChild (node, structuralHistory());
+                    undoable::removeChild (parent, node, structuralHistory());
 
                     for (const auto& gone : released)
                         registry.release (gone);
@@ -3308,7 +3309,7 @@ namespace wfg::doc
                 {
                     std::vector<std::string> released;
                     collectIds (orphan, released);
-                    orphan.getParent().removeChild (orphan, structuralHistory());
+                    undoable::removeChild (orphan.getParent(), orphan, structuralHistory());
 
                     for (const auto& gone : released)
                         registry.release (gone);
@@ -3332,7 +3333,7 @@ namespace wfg::doc
 
                 std::vector<std::string> released;
                 collectIds (node, released);
-                audio.removeChild (node, structuralHistory());
+                undoable::removeChild (audio, node, structuralHistory());
 
                 for (const auto& gone : released)
                     registry.release (gone);
@@ -3367,9 +3368,10 @@ namespace wfg::doc
 
             if (const auto raw = parent.indexOf (node);
                 raw >= 0 && raw != rawIndexForPosition (parent, static_cast<int> (at)))
-                parent.moveChild (raw, std::min (rawIndexForPosition (parent, static_cast<int> (at)),
-                                                 parent.getNumChildren() - 1),
-                                  structuralHistory());
+                undoable::moveChild (parent, raw,
+                                     std::min (rawIndexForPosition (parent, static_cast<int> (at)),
+                                               parent.getNumChildren() - 1),
+                                     structuralHistory());
         }
 
         for (const auto& wanted : layout.buses)
@@ -3697,7 +3699,7 @@ namespace wfg::doc
         const auto to = places[static_cast<std::size_t> (position)];
 
         if (from != to)
-            cue.moveChild (from, to, structuralHistory());
+            undoable::moveChild (cue, from, to, structuralHistory());
 
         return EditResult::succeeded (fxId);
     }
@@ -4627,7 +4629,7 @@ namespace wfg::doc
             const auto to = raws[static_cast<std::size_t> (std::min<int> (index, static_cast<int> (raws.size()) - 1))];
 
             if (from != to)
-                parent.moveChild (from, to, structuralHistory());
+                undoable::moveChild (parent, from, to, structuralHistory());
 
             return EditResult::succeeded (sectionId);
         });
@@ -6437,7 +6439,7 @@ namespace wfg::doc
             for (auto& orphan : orphans)
             {
                 collectIds (orphan, released);
-                orphan.getParent().removeChild (orphan, structuralHistory());
+                undoable::removeChild (orphan.getParent(), orphan, structuralHistory());
             }
         }
 
@@ -6526,7 +6528,7 @@ namespace wfg::doc
             holds a ref-counted handle on the whole subtree, which is what lets
             an undo put the cues back with the identifiers they had - and is why
             the registry has to be told afterwards rather than the document. */
-        parent.removeChild (node, structuralHistory());
+        undoable::removeChild (parent, node, structuralHistory());
 
         for (const auto& released_id : released)
             registry.release (released_id);
@@ -6684,12 +6686,12 @@ namespace wfg::doc
             const auto from = newParent.indexOf (node);
             const auto to = std::min (rawIndexForPosition (newParent, newIndex),
                                       newParent.getNumChildren() - 1);
-            newParent.moveChild (from, to, structuralHistory());
+            undoable::moveChild (newParent, from, to, structuralHistory());
         }
         else
         {
-            oldParent.removeChild (node, structuralHistory());
-            newParent.addChild (node, rawIndexForPosition (newParent, newIndex),
+            undoable::removeChild (oldParent, node, structuralHistory());
+            undoable::addChild (newParent, node, rawIndexForPosition (newParent, newIndex),
                                 structuralHistory());
         }
 
@@ -6707,12 +6709,12 @@ namespace wfg::doc
                     --to;
 
                 if (at != to)
-                    newParent.moveChild (at, to, structuralHistory());
+                    undoable::moveChild (newParent, at, to, structuralHistory());
             }
             else
             {
-                from.removeChild (sound, structuralHistory());
-                newParent.addChild (sound, newParent.indexOf (node) + 1 + static_cast<int> (n), structuralHistory());
+                undoable::removeChild (from, sound, structuralHistory());
+                undoable::addChild (newParent, sound, newParent.indexOf (node) + 1 + static_cast<int> (n), structuralHistory());
             }
         }
 
@@ -6932,7 +6934,7 @@ namespace wfg::doc
         auto at = index;
 
         for (auto& node : read.nodes)
-            parent.addChild (node, rawIndexForPosition (parent, at++), structuralHistory());
+            undoable::addChild (parent, node, rawIndexForPosition (parent, at++), structuralHistory());
 
         std::string drawn;
 

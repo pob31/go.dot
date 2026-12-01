@@ -1046,9 +1046,11 @@ namespace wfg::doc
             engine write to the same address within the window, never an
             operator's), and it still ends an operator's drag where it lands:
             the alternative, putting the engine's show edits on no history,
-            would make a kept take impossible to undo and would put structural
-            changes made off the history beside undoable ones, which undo
-            takes back BY INDEX (`structuralHistory`). The cost on a pair is
+            would make a kept take impossible to undo. (It once also put
+            structural changes made off the history beside undoable ones that
+            undo took back by index; since §159 (BNW, `ObjectUndo.h`) undo
+            takes back a child by being that child, so that is no longer the
+            hazard it was.) The cost on a pair is
             the one AFX already accepts - each machine makes these at its own
             moment - so where such a step lands among the operator's can differ
             between the two, and a mirrored `undo` near one is the record the
