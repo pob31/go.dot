@@ -121,6 +121,14 @@ namespace wfg::import
         composed. */
     juce::String folded (const juce::String& name);
 
+    /*  WHAT A SEARCH UNDER `root` PASSES OVER: Live's analysis files (.asd),
+        and anything inside a folder named Backup BELOW `root` - Live keeps a
+        project's old sets there. Below the root, and a whole folder name: the
+        test was "Backup" anywhere in the absolute path, so media kept on a
+        drive called "Backup Drive", or a file named BackupVocals.wav, was
+        never found (audit 2026-12-02, A12). */
+    bool passedOverInSearch (const juce::File& file, const juce::File& root);
+
     /** The names a `:` in a Mac file name becomes on a copy that left the Mac. */
     std::vector<std::string> spellings (const std::string& name);
 

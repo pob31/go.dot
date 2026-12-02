@@ -524,6 +524,40 @@ TEST_CASE ("qlab import: a whole workspace from a folder - a still's own size re
 }
 
 //==============================================================================
+TEST_CASE ("file search: a drive or folder named Backup above the search is searched; only a Backup folder inside it is passed over (audit 2026-12-02, A12)")
+{
+    /*  The test was "Backup" anywhere in the absolute path: media kept on a
+        drive called "Backup Drive" indexed nothing, and BackupVocals.wav was
+        dropped wherever it was. */
+    const auto room = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                        .getChildFile ("wfg-search-" + juce::Uuid().toDashedString())
+                        .getChildFile ("Backup Drive").getChildFile ("Shows");
+
+    const auto write = [] (const juce::File& file)
+    {
+        REQUIRE (file.getParentDirectory().createDirectory());
+        REQUIRE (file.replaceWithText (file.getFullPathName()));
+        return file;
+    };
+
+    const auto rain = write (room.getChildFile ("Sounds/rain.wav"));
+    const auto vocals = write (room.getChildFile ("Sounds/BackupVocals.wav"));
+    write (room.getChildFile ("Set Project/Backup/rain.wav"));
+    write (room.getChildFile ("Sounds/rain.wav.asd"));
+
+    const wfg::import::FolderIndex index (room);
+    CHECK (index.files() == 2u);
+    CHECK (index.find ("rain.wav") == rain);
+    CHECK (index.find ("BackupVocals.wav") == vocals);
+
+    CHECK (wfg::import::passedOverInSearch (room.getChildFile ("Set Project/Backup/rain.wav"), room));
+    CHECK_FALSE (wfg::import::passedOverInSearch (rain, room));
+    CHECK_FALSE (wfg::import::passedOverInSearch (vocals, room));
+
+    room.getParentDirectory().getParentDirectory().deleteRecursively();
+}
+
+//==============================================================================
 TEST_CASE ("qlab import: a file not where the workspace says is found in a folder pointed at, by name, the nearest path winning (§100, AXX)")
 {
     const auto room = juce::File::getSpecialLocation (juce::File::tempDirectory)

@@ -24,9 +24,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <system_error>
 
 namespace wfg::import::qlab
 {
@@ -166,6 +168,19 @@ namespace wfg::import::qlab
             const auto start = text.size() > 1 && text[0] == '-' ? 1u : 0u;
             return start < text.size()
                 && std::all_of (text.begin() + start, text.end(), [] (char c) { return c >= '0' && c <= '9'; });
+        }
+
+        //  A whole number atomFor cannot carry as an int64, and sends as a double.
+        bool wholeTooWide (const std::string& text)
+        {
+            if (! isWhole (text))
+                return false;
+
+            std::int64_t whole = 0;
+            const auto* end = text.data() + text.size();
+            const auto read = std::from_chars (text.data(), end, whole);
+
+            return read.ec != std::errc {} || read.ptr != end;
         }
 
         bool isDecimal (const std::string& text)
@@ -1918,21 +1933,34 @@ namespace wfg::import::qlab
                 auto diagonal = true;
                 const auto from = *reached.begin();
 
+                /*  EVERY ROW ON ITS OWN OUTPUT, including a row heard nowhere
+                    (audit 2026-12-02). This walked only the outputs some row
+                    reached, so a channel QLab had silenced - a 5.1's LFE at
+                    -inf - never looked for its own output and the file passed
+                    as a diagonal: the matrix takes every channel at unity, and
+                    the LFE QLab sent nowhere played. A silent row is not a
+                    diagonal, and the cue keeps its route's matrix. */
                 for (int row = 1; row <= rows && diagonal; ++row)
-                    for (const auto output : reached)
+                {
+                    const auto own = from + row - 1;
+                    const auto gain = heard (row, own);
+
+                    if (level <= 0.0)
+                        level = gain;
+
+                    if (gain <= 0.0 || std::abs (gain - level) > 1.0e-4)
                     {
-                        const auto gain = heard (row, output);
-                        const auto wanted = output == from + row - 1;
+                        diagonal = false;
+                        break;
+                    }
 
-                        if (wanted && level <= 0.0)
-                            level = gain;
-
-                        if (wanted ? std::abs (gain - level) > 1.0e-4 || gain <= 0.0 : gain > 0.0)
+                    for (const auto output : outputs)
+                        if (output != own && heard (row, output) > 0.0)
                         {
                             diagonal = false;
                             break;
                         }
-                    }
+                }
 
                 if (! diagonal || level <= 0.0)
                 {
@@ -2327,6 +2355,10 @@ namespace wfg::import::qlab
                     else
                     {
                         atom = atomFor (parts[at]);
+
+                        if (wholeTooWide (parts[at]))
+                            note (Note::Kind::approximated, cue, "its argument " + parts[at] + " is a whole number too large"
+                                  " for OSC's 64-bit integer: it is sent as a 64-bit float, the nearest it can carry");
                     }
 
                     atoms.push_back (atom);
@@ -2656,7 +2688,18 @@ namespace wfg::import::qlab
                   && *value >= std::numeric_limits<std::int32_t>::min() && *value <= std::numeric_limits<std::int32_t>::max())
                 return osc::Value::int32 (static_cast<std::int32_t> (*value)).toAtom();
 
-            return osc::Value::int64 (std::stoll (argument)).toAtom();
+            /*  PAST AN INT64 IT IS A DOUBLE, never a throw (audit 2026-12-02,
+                A6). std::stoll threw out_of_range on a typo or a pasted hash -
+                `/foo 99999999999999999999` - and nothing caught it, so opening
+                the workspace ended the whole app and any show open in it. The
+                walk notes the cue as approximated (wholeTooWide). */
+            std::int64_t whole = 0;
+            const auto* end = argument.data() + argument.size();
+
+            if (const auto read = std::from_chars (argument.data(), end, whole); read.ec == std::errc {} && read.ptr == end)
+                return osc::Value::int64 (whole).toAtom();
+
+            return osc::Value::float64 (osc::parseDouble (argument).value_or (0.0)).toAtom();
         }
 
         if (isDecimal (argument))

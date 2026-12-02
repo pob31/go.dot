@@ -56,7 +56,7 @@ namespace wfg::import
 
             const auto file = entry.getFile();
 
-            if (file.getFullPathName().contains ("Backup") || file.getFileExtension() == ".asd")
+            if (passedOverInSearch (file, folder))
                 continue;
 
             byName.insert ({ keyOf (file.getFileName()), file });

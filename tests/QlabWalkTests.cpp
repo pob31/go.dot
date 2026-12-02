@@ -27,6 +27,7 @@
 #include <wfg/engine/cue/FadeShape.h>
 #include <wfg/engine/import/OutputNames.h>
 #include <wfg/engine/import/QlabWalk.h>
+#include <wfg/engine/osc/OscValue.h>
 
 #include <algorithm>
 #include <array>
@@ -307,6 +308,48 @@ TEST_CASE ("qlab walk: a sound - its level, speed, ranges and routes (ZT, ZU)")
         CHECK (items[2].routes[0].bus == "out:A:1-2");
         CHECK (items[2].routes[0].gains == std::vector<double> { 1.0, 1.0, 0.0, 1.0 });
     }
+}
+
+TEST_CASE ("qlab walk: a wide file with a channel QLab silenced is not the matrix - the LFE at -inf stays silent (audit 2026-12-02, A5)")
+{
+    /*  The diagonal test looked only at the outputs some channel reached, so a
+        row heard nowhere never looked for its own output and the file passed:
+        the matrix plays every channel at unity, the LFE among them. */
+    auto workspace = workspaceOf ({});
+    workspace.audioPatches[0].outputs = 8;
+
+    //  A 5.1 one channel an output from output 1, its LFE (row 4) at -inf.
+    auto lfeOff = cue ("Audio", "No LFE");
+    lfeOff.audioPatch = "A";
+    lfeOff.levels = { { 1, 1, 1.0 }, { 2, 2, 1.0 }, { 3, 3, 1.0 }, { 5, 5, 1.0 }, { 6, 6, 1.0 } };
+
+    //  The same with only its last channel silenced.
+    auto lastOff = cue ("Audio", "No last");
+    lastOff.audioPatch = "A";
+    lastOff.levels = { { 1, 1, 1.0 }, { 2, 2, 1.0 }, { 3, 3, 1.0 }, { 4, 4, 1.0 }, { 5, 5, 1.0 } };
+
+    //  And whole, which is still the matrix.
+    auto whole = cue ("Audio", "Whole");
+    whole.audioPatch = "A";
+
+    for (int channel = 1; channel <= 6; ++channel)
+        whole.levels.push_back ({ channel, channel, 1.0 });
+
+    WalkOptions options;
+
+    for (const auto* one : { &lfeOff, &lastOff, &whole })
+        options.channels[one->id] = 6;
+
+    workspace.lists[0].children = { lfeOff, lastOff, whole };
+    const auto plan = walk (workspace, options);
+    const auto& items = top (plan);
+    REQUIRE (items.size() == 3);
+
+    CHECK (items[0].matrixFrom == 0);
+    CHECK_FALSE (items[0].routes.empty());
+    CHECK (items[1].matrixFrom == 0);
+    CHECK_FALSE (items[1].routes.empty());
+    CHECK (items[2].matrixFrom == 1);
 }
 
 TEST_CASE ("qlab walk: a file wider than two by its crosspoints - folded is a mixdown, one channel an output the matrix, anything else a route (namespace draft 156)")
@@ -716,6 +759,12 @@ TEST_CASE ("qlab walk: a message split and typed as QLab spells it")
     CHECK (atomFor ("left") == "s:\"left\"");
     CHECK (atomFor ("\"left wing\"") == "s:\"left wing\"");
     CHECK (atomFor ("1.2.3") == "s:\"1.2.3\"");
+
+    /*  Past an int64 it is a double, never a throw (audit 2026-12-02, A6):
+        std::stoll's out_of_range ended the whole app as the workspace was read. */
+    CHECK (atomFor ("9223372036854775807") == "h:9223372036854775807");
+    CHECK (atomFor ("99999999999999999999") == wfg::osc::Value::float64 (1.0e20).toAtom());
+    CHECK (atomFor ("-99999999999999999999") == wfg::osc::Value::float64 (-1.0e20).toAtom());
 
     CHECK (decibels (0.0, -80.0) == doctest::Approx (-120.0));
     CHECK (decibels (gain (-81.0), -80.0) == doctest::Approx (-120.0));

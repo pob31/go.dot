@@ -184,6 +184,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <atomic>
 #include <future>
 #include <memory>
@@ -10858,10 +10859,23 @@ namespace
 
                 //  A QLab workspace, imported into a new show (§46).
                 clientHost.readQlabLists = [] (const std::string& workspace) { return readQlabLists (workspace); };
+                /*  A WORKSPACE NEVER TAKES THE APP WITH IT (audit 2026-12-02,
+                    A6): whatever reading somebody else's file throws is a
+                    workspace not read, said in the window, and not
+                    std::terminate with a show open beside it. */
                 clientHost.findQlabOutputs = [] (const std::string& workspace, const std::vector<int>& lists,
                                                  const std::vector<std::string>& folders)
                 {
-                    return findQlabOutputs (workspace, lists, folders);
+                    try
+                    {
+                        return findQlabOutputs (workspace, lists, folders);
+                    }
+                    catch (const std::exception& problem)
+                    {
+                        wfg::ImportOutputs out;
+                        out.error = std::string ("the workspace could not be read: ") + problem.what();
+                        return out;
+                    }
                 };
                 clientHost.findQlabFiles = [] (const std::string& workspace, const std::vector<std::string>& folders)
                 {
@@ -10870,7 +10884,16 @@ namespace
                 clientHost.importQlab = [] (const wfg::ImportRequest& request,
                                             const std::function<void (const std::string&)>& progress)
                 {
-                    return importQlab (request, progress);
+                    try
+                    {
+                        return importQlab (request, progress);
+                    }
+                    catch (const std::exception& problem)
+                    {
+                        wfg::ImportResult result;
+                        result.said = std::string ("the workspace was not imported: ") + problem.what();
+                        return result;
+                    }
                 };
 
                #if JUCE_LINUX

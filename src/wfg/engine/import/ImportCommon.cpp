@@ -75,6 +75,18 @@ namespace wfg::import
         U+017F) becomes the letter it is built on, by the table below -
         Unicode's own decompositions, generated, not typed. The Lazzi sets name
         five of their files decomposed, and the disk holds them composed. */
+    bool passedOverInSearch (const juce::File& file, const juce::File& root)
+    {
+        if (file.getFileExtension().equalsIgnoreCase (".asd"))
+            return true;
+
+        for (auto folder = file.getParentDirectory(); folder.isAChildOf (root); folder = folder.getParentDirectory())
+            if (folder.getFileName() == "Backup")
+                return true;
+
+        return false;
+    }
+
     juce::String folded (const juce::String& name)
     {
         static constexpr juce::juce_wchar latin[] = {
@@ -181,7 +193,7 @@ namespace wfg::import
         {
             const auto file = entry.getFile();
 
-            if (file.getFullPathName().contains ("Backup") || file.getFileExtension() == ".asd")
+            if (passedOverInSearch (file, folders.front()))
                 continue;
 
             if (wanted.count (folded (file.getFileName())) == 0)
