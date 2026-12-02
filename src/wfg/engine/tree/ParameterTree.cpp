@@ -287,11 +287,12 @@ namespace wfg::tree
             the range, the unit, the enumeration and all four GODOT
             declarations, from the row and nowhere else - so there is no
             second place for any of it to be wrong. */
-        std::shared_ptr<const NodeShape> makeShape (const doc::AttributeRow& row)
+        std::shared_ptr<NodeShape> makeShape (const doc::AttributeRow& row)
         {
             auto shape = std::make_shared<NodeShape>();
             shape->description = std::string (row.description);
             shape->plain = std::string (row.plain);
+            shape->refers = std::string (row.refers);
 
             shape->hasMinimum = row.hasMin;
             shape->minimum = row.minimum;
@@ -361,11 +362,18 @@ namespace wfg::tree
         RowLeaf makeRowLeaf (const doc::AttributeRow& row)
         {
             RowLeaf made;
-            made.shape = makeShape (row);
+            auto shape = makeShape (row);
 
             if (kindFor (row.kind) != Kind::event)
+            {
                 made.defaultValues = valuesOf (row, std::string (row.defaultText));
 
+                //  And on the shape, so a reader can tell a value left as it came (Node::atDefault).
+                shape->defaultValues = made.defaultValues;
+                shape->hasDefault = true;
+            }
+
+            made.shape = std::move (shape);
             return made;
         }
 

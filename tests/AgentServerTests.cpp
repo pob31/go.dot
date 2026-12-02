@@ -96,6 +96,9 @@ namespace
             add ("/godot/cue/B3N8R5TW", tree::Kind::container, {}, "");
             add ("/godot/cue/B3N8R5TW/name", tree::Kind::state, osc::Value::string ("House to half"), "s");
             add ("/godot/cue/B3N8R5TW/number", tree::Kind::state, osc::Value::string ("12"), "s");
+            add ("/godot/cue/B3N8R5TW/preWait", tree::Kind::state, osc::Value::float64 (0.0), "d");
+            add ("/godot/cue/C4M7Q2ZR", tree::Kind::container, {}, "");
+            add ("/godot/cue/C4M7Q2ZR/name", tree::Kind::state, osc::Value::string ("Interval"), "s");
 
             /*  What two of them are for: the name says it twice, for somebody
                 running a show and for somebody building Go.dot; the number
@@ -116,8 +119,21 @@ namespace
                 return std::shared_ptr<const tree::NodeShape> (std::move (shape));
             }();
 
+            /*  And a wait nobody set: still at its row's default, which a read
+                leaves out unless asked for `all` (2026-12-01). */
+            static const auto waitShape = []
+            {
+                auto shape = std::make_shared<tree::NodeShape>();
+                shape->plain = "How long the cue waits before it starts, in seconds.";
+                shape->defaultValues = { osc::Value::float64 (0.0) };
+                shape->hasDefault = true;
+                return std::shared_ptr<const tree::NodeShape> (std::move (shape));
+            }();
+
             nodes[3].shape = nameShape;
             nodes[4].shape = numberShape;
+            nodes[5].shape = waitShape;
+            nodes[7].shape = nameShape;
             add ("/godot/engine", tree::Kind::container, {}, "");
             add ("/godot/engine/tick", tree::Kind::state, osc::Value::int64 (42), "h");
 
@@ -259,12 +275,13 @@ TEST_CASE ("agent server: what a value is for is said for somebody running a sho
     CHECK_FALSE (entry ("/godot/cue/B3N8R5TW/number").hasProperty ("detail"));
 
     //  Found by a word of either.
+    //  Both cues' names say it (the rig has two).
     result = rig.call ("godot_find", R"({"text":"operator reads"})");
-    REQUIRE (result["nodes"].size() == 1);
+    REQUIRE (result["nodes"].size() == 2);
     CHECK (result["nodes"][0]["address"].toString() == "/godot/cue/B3N8R5TW/name");
 
     result = rig.call ("godot_find", R"({"text":"auto-name"})");
-    REQUIRE (result["nodes"].size() == 1);
+    REQUIRE (result["nodes"].size() == 2);
 }
 
 TEST_CASE ("agent server: a command is applied and answered with what it made, on the agent's history")
@@ -343,7 +360,70 @@ TEST_CASE ("agent server: the command list says what the agent may give now")
     rig.server.setRunAllowed (true);
     result = rig.call ("godot_commands", R"({})");
     CHECK (static_cast<bool> (result["runSwitchOpen"]));
-    CHECK_FALSE (result["commands"][0].hasProperty ("description"));
+
+    /*  UNFILTERED, A SUMMARY (2026-12-01): each class, whether it is the
+        agent's, and the names only where it is; the rest counted. */
+    CHECK_FALSE (result.hasProperty ("commands"));
+    REQUIRE (result["classes"].isArray());
+
+    auto sawEdit = false, sawOperator = false;
+
+    for (const auto& c : *result["classes"].getArray())
+    {
+        CHECK (static_cast<int> (c["count"]) > 0);
+
+        if (c["class"].toString() == "edit")
+        {
+            sawEdit = true;
+            CHECK (c["allowed"].toString() == "yes");
+            REQUIRE (c["commands"].isArray());
+            CHECK (c["commands"].getArray()->contains ("agent.undo"));
+        }
+
+        if (c["class"].toString() == "operator")
+        {
+            sawOperator = true;
+            CHECK (c["allowed"].toString() == "never");
+            CHECK_FALSE (c.hasProperty ("commands"));
+        }
+    }
+
+    CHECK (sawEdit);
+    CHECK (sawOperator);
+    CHECK (result["next"].toString().contains ("class"));
+}
+
+TEST_CASE ("agent server: a read leaves out what nobody set, and says each description once")
+{
+    /*  An agent reading one sound cue was handed ninety untouched EQ and lane
+        rows, and twelve cues' `kind` with the same paragraph twelve times
+        (2026-12-01). */
+    Rig rig;
+
+    auto result = rig.call ("godot_read", R"({"address":"/godot/cue/B3N8R5TW","depth":1})");
+    REQUIRE_FALSE (rig.lastWasError);
+
+    juce::StringArray addresses;
+    for (const auto& n : *result["nodes"].getArray())
+        addresses.add (n["address"].toString());
+
+    CHECK_FALSE (addresses.contains ("/godot/cue/B3N8R5TW/preWait"));
+    CHECK (addresses.contains ("/godot/cue/B3N8R5TW/name"));
+    CHECK (static_cast<int> (result["leftAtDefault"]) == 1);
+
+    //  Asked for everything, or for the value itself, it is there.
+    result = rig.call ("godot_read", R"({"address":"/godot/cue/B3N8R5TW","depth":1,"all":true})");
+    CHECK_FALSE (result.hasProperty ("leftAtDefault"));
+    CHECK (juce::JSON::toString (result).contains ("preWait"));
+
+    result = rig.call ("godot_read", R"({"address":"/godot/cue/B3N8R5TW/preWait","depth":0})");
+    REQUIRE (result["nodes"].size() == 1);
+
+    //  Two cues' names: the description on the first only.
+    result = rig.call ("godot_find", R"({"text":"/name"})");
+    REQUIRE (result["nodes"].size() == 2);
+    CHECK (result["nodes"][0].hasProperty ("description"));
+    CHECK_FALSE (result["nodes"][1].hasProperty ("description"));
 }
 
 TEST_CASE ("agent server: the window's warnings, each with where it is put right")

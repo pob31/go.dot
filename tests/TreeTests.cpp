@@ -2522,3 +2522,31 @@ TEST_CASE ("tree: the difference between two snapshots, half by half, is the who
     REQUIRE (rig.document.remove (cueId).ok);
     check();
 }
+
+TEST_CASE ("tree: a value says whether it is still at its default (2026-12-01)")
+{
+    /*  What lets an AI agent be handed a cue without its ninety untouched EQ
+        and lane rows (mcp/AgentServer.cpp, godot_read): a value somebody can
+        set, still at its row's default. Never a reading Go.dot writes for
+        itself, which has no default to be at. */
+    Rig rig;
+    auto snapshot = rig.publish (0);
+
+    const auto* flagged = snapshot->find (announce + "/flagged");
+    REQUIRE (flagged != nullptr);
+    CHECK (flagged->about().hasDefault);
+    CHECK (flagged->atDefault());
+
+    const auto* kind = snapshot->find (announce + "/kind");
+    REQUIRE (kind != nullptr);
+    CHECK_FALSE (kind->atDefault());
+
+    //  A container and the cue itself have none.
+    REQUIRE (snapshot->find (announce) != nullptr);
+    CHECK_FALSE (snapshot->find (announce)->atDefault());
+
+    rig.apply (1, "cli", "node.set", { osc::Value::string (announce + "/flagged"), osc::Value::boolean (true) });
+    snapshot = rig.publish (1);
+    REQUIRE (snapshot->find (announce + "/flagged") != nullptr);
+    CHECK_FALSE (snapshot->find (announce + "/flagged")->atDefault());
+}

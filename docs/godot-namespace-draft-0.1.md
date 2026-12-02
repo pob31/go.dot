@@ -38371,6 +38371,26 @@ The author tried the agent on his own show the same evening (2026-12-01), from C
   (routing, naming, the tool list, no show, a show that does not answer, the offer beside the claim),
   AgentServerTests (through a real hub over HTTP to a real server), blackbox.mcp (the direct way, unchanged).
 
+### 159.8 Progressive reading: what nobody set left out, a description once, commands summarised
+
+The author, 2026-12-02, asked whether the tools and data come "in one big massive lot" or progressively, then: "You
+can do all three of them".
+
+- **BOO** (mine) `godot_read` leaves out a value somebody can set that is still at its row's default, and counts it
+  (`leftAtDefault`); `all` brings them back, and a value asked for by its own address is always there. Kept even at
+  their default: a name and a number (an unnamed cue is what a check is for), and a value that points at something
+  (`refers`: a fade with no target, a cue with no output). Never left out: what Go.dot works out for itself
+  (read-only), containers, events. The default is on the node's shape (`NodeShape::defaultValues`, `Node::atDefault`),
+  read once per row. A sound cue of the ambience fixture: 139 values and 38,300 characters, now 32 and 8,900.
+- **BOP** (mine) Each description is given once per answer of `godot_read` and `godot_find`, on the first value it is
+  about: twelve cues' `kind` carried the same paragraph twelve times.
+- **BOQ** (mine) `godot_commands` with no filter is a summary: each class, whether it is the agent's, the names of the
+  commands it may give and a count of the rest; `class` or `match` gives the parameters and what each does. About
+  2,700 characters where the whole list was tens of thousands.
+
+Tests: TreeTests (a value at its default, and not once set; a reading never), AgentServerTests (left out and counted,
+`all`, by address, a description once, the summary).
+
 ## 160. Windows' MIDI service stuck: told apart from a pulled cable, restarted when asked
 
 ### 160.1 What it is, before its names

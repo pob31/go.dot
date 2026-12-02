@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <map>
+#include <set>
 #include <thread>
 
 namespace wfg::mcp
@@ -100,7 +102,8 @@ namespace wfg::mcp
             the table's `description`, which is written for the people who
             build Go.dot and holds the reasons for the design. With `detail`,
             that design note comes as well, beside the plain line. */
-        juce::var describeNode (const tree::Node& node, bool withDescription, bool withDetail = false)
+        juce::var describeNode (const tree::Node& node, bool withDescription, bool withDetail = false,
+                                std::set<std::string>* said = nullptr)
         {
             auto entry = object();
             put (entry, "address", text (node.address));
@@ -119,14 +122,20 @@ namespace wfg::mcp
             {
                 const auto& plain = node.plain();
                 const auto& designNote = node.description();
+                const auto& words = ! plain.empty() ? plain : designNote;
 
-                if (! plain.empty())
-                    put (entry, "description", text (plain));
-                else if (! designNote.empty())
-                    put (entry, "description", text (designNote));
+                /*  ONCE PER ANSWER (2026-12-01): twelve cues' `kind` carried the
+                    same paragraph twelve times. The first value of its kind
+                    says it; the rest are the same value on another cue. */
+                const auto firstTime = said == nullptr || said->insert (words).second;
 
-                if (withDetail && ! plain.empty() && ! designNote.empty())
-                    put (entry, "detail", text (designNote));
+                if (! words.empty() && firstTime)
+                {
+                    put (entry, "description", text (words));
+
+                    if (withDetail && ! plain.empty() && ! designNote.empty())
+                        put (entry, "detail", text (designNote));
+                }
             }
 
             return entry;
@@ -308,10 +317,14 @@ namespace wfg::mcp
              " value, event), access, OSC type, value and what it is for. /godot is the show: /godot/list/<id>"
              " the cue lists, /godot/cue/<id> the cues, /godot/bus/<id> the outputs, /godot/document the file and"
              " its undo, /godot/engine the engine. Depth 1 lists the children; ask deeper under one of them. At"
-             " most 400 nodes come back; narrow the address when it says truncated.",
+             " most 400 nodes come back; narrow the address when it says truncated. A value somebody can set that is"
+             " still at its default is left out and counted (leftAtDefault) - a sound cue's untouched EQ, curves and"
+             " waits - unless `all` is given; names, numbers, what a value points at, and everything Go.dot works out"
+             " for itself are always there. Each description is given once, on the first value it is about.",
              R"({"type":"object","properties":{
                   "address":{"type":"string","description":"Where to start, e.g. /godot or /godot/cue/B3N8R5TW. Default /godot."},
                   "depth":{"type":"integer","minimum":0,"maximum":8,"description":"Levels below the address. Default 1."},
+                  "all":{"type":"boolean","description":"Also the values still at their default. Default false."},
                   "descriptions":{"type":"boolean","description":"Include what each node is for. Default true."},
                   "detail":{"type":"boolean","description":"Also the design note behind each value, written for the people who build Go.dot: why it works the way it does. Default false."}}})",
              &Parts::read);
@@ -319,7 +332,8 @@ namespace wfg::mcp
         add ("godot_find",
              "Finds nodes of Go.dot's tree whose address, value or description holds a word, case ignored - a"
              " cue by its name or number (/godot/cue/<id>/name, /number), an output by its name, the node that"
-             " sets something by a word of what it is for.",
+             " sets something by a word of what it is for. Each description is given once, on the first value it"
+             " is about.",
              R"({"type":"object","required":["text"],"properties":{
                   "text":{"type":"string","description":"The word or words to look for."},
                   "under":{"type":"string","description":"Only under this address. Default /godot."},
@@ -330,8 +344,9 @@ namespace wfg::mcp
              "Lists Go.dot's named commands: each one's parameters (name, OSC type, optional, variadic), its"
              " class and whether you may give it now. read and edit are yours; run (GO, stops, the standby, a"
              " fire) only while the operator has opened the switch that lets an agent run the show; operator,"
-             " machine and engine never. With no filter, names and parameters only; give a word or a class for"
-             " the descriptions.",
+             " machine and engine never. With no filter, a summary: each class, whether you may use it, and the"
+             " names of the commands you may give; give a class or a word for those commands' parameters and what"
+             " each does.",
              R"({"type":"object","properties":{
                   "match":{"type":"string","description":"Only commands whose name or description holds this, case ignored."},
                   "class":{"type":"string","enum":["read","edit","run","operator","machine","engine"]},
@@ -369,6 +384,7 @@ namespace wfg::mcp
         const auto depth = juce::jlimit (0, 8, static_cast<int> (args.getProperty ("depth", 1)));
         const auto withDescriptions = static_cast<bool> (args.getProperty ("descriptions", true));
         const auto withDetail = static_cast<bool> (args.getProperty ("detail", false));
+        const auto everything = static_cast<bool> (args.getProperty ("all", false));
 
         const auto snapshot = snapshots();
 
@@ -376,7 +392,8 @@ namespace wfg::mcp
             return sc::ToolResult::error ("not_ready", "The show is not loaded yet.");
 
         std::vector<const tree::Node*> found;
-        std::size_t more = 0;
+        std::size_t more = 0, leftAtDefault = 0;
+        auto anything = false;
 
         for (const auto* node : snapshot->all())
         {
@@ -385,22 +402,43 @@ namespace wfg::mcp
             if (below < 0 || below > depth)
                 continue;
 
+            anything = true;
+
+            /*  LEFT AS IT CAME (2026-12-01): a value somebody can set, still at
+                its default, is not what an agent came to read - a sound cue
+                has ninety of them - unless it asked for one by its address.
+                A name and a number are kept even empty (an unnamed cue is
+                what a check is for), and so is what a value points at (a fade
+                with no target, a cue with no output). */
+            if (! everything && below > 0 && node->atDefault())
+            {
+                const auto slash = node->address.rfind ('/');
+                const auto name = node->address.substr (slash + 1);
+
+                if (name != "name" && name != "number" && node->about().refers.empty())
+                {
+                    ++leftAtDefault;
+                    continue;
+                }
+            }
+
             if (found.size() < readLimit)
                 found.push_back (node);
             else
                 ++more;
         }
 
-        if (found.empty())
+        if (! anything)
             return sc::ToolResult::error ("not_found", text ("Nothing in the tree at " + root + "."));
 
         std::sort (found.begin(), found.end(),
                    [] (const tree::Node* a, const tree::Node* b) { return a->address < b->address; });
 
         juce::Array<juce::var> nodes;
+        std::set<std::string> said;
 
         for (const auto* node : found)
-            nodes.add (describeNode (*node, withDescriptions, withDetail));
+            nodes.add (describeNode (*node, withDescriptions, withDetail, &said));
 
         auto result = object();
         put (result, "nodes", nodes);
@@ -410,6 +448,9 @@ namespace wfg::mcp
             put (result, "truncated", true);
             put (result, "notShown", static_cast<int> (more));
         }
+
+        if (leftAtDefault > 0)
+            put (result, "leftAtDefault", static_cast<int> (leftAtDefault));
 
         return sc::ToolResult::ok (result);
     }
@@ -434,6 +475,7 @@ namespace wfg::mcp
 
         juce::Array<juce::var> nodes;
         std::size_t more = 0;
+        std::set<std::string> said;
 
         for (const auto* node : snapshot->all())
         {
@@ -452,7 +494,7 @@ namespace wfg::mcp
                 continue;
 
             if (static_cast<std::size_t> (nodes.size()) < limit)
-                nodes.add (describeNode (*node, true));
+                nodes.add (describeNode (*node, true, false, &said));
             else
                 ++more;
         }
@@ -473,6 +515,61 @@ namespace wfg::mcp
         const auto filtered = ! match.empty() || ! onlyClass.empty();
         const auto details = static_cast<bool> (args.getProperty ("details", filtered));
         const auto runOpen = owner.isRunAllowed();
+
+        /*  UNFILTERED, A SUMMARY (2026-12-01): every command with its
+            parameters came to two hundred and thirty entries, most of them the
+            engine's own or the operator's and never an agent's to give. Each
+            class says whether it is yours and, when it is, the names in it;
+            the rest are counted. `class` or `match` is where the parameters
+            are. */
+        if (! filtered)
+        {
+            std::map<std::string, juce::Array<juce::var>> names;
+            std::map<std::string, int> counts;
+
+            for (const auto& command : engine.commands().all())
+            {
+                const auto kind = commandClassOf (command.name);
+                const auto word = kind.has_value() ? std::string (commandClassWord (*kind)) : std::string ("none");
+
+                ++counts[word];
+
+                if (kind.has_value() && agentMayEver (*kind))
+                    names[word].add (text (command.name));
+            }
+
+            juce::Array<juce::var> classes;
+
+            for (const auto* word : { "read", "edit", "run", "operator", "machine", "engine", "none" })
+            {
+                if (counts.count (word) == 0)
+                    continue;
+
+                const auto kind = std::string (word);
+                auto entry = object();
+                put (entry, "class", word);
+                put (entry, "count", counts[kind]);
+
+                if (names.count (kind) > 0)
+                {
+                    put (entry, "allowed", kind == "run" && ! runOpen ? "when the operator opens the run switch" : "yes");
+                    put (entry, "commands", names[kind]);
+                }
+                else
+                {
+                    put (entry, "allowed", "never");
+                }
+
+                classes.add (entry);
+            }
+
+            auto result = object();
+            put (result, "classes", classes);
+            put (result, "runSwitchOpen", runOpen);
+            put (result, "next", "Give class (read, edit or run) or a word as match for those commands' parameters and"
+                                 " what each does.");
+            return sc::ToolResult::ok (result);
+        }
 
         juce::Array<juce::var> list;
 

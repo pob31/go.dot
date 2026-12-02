@@ -259,6 +259,19 @@ namespace wfg::tree
             (namespace draft §3). */
         std::vector<osc::Value> panicValues;
 
+        /*  WHAT THE VALUE IS WHEN NOBODY HAS SET IT: the row's default, read
+            once for the row (`RowLeaf`). Kept here so a reader can tell a value
+            somebody decided from one left as it came - an AI agent reading a
+            cue is not handed its ninety untouched EQ and lane rows (2026-12-01).
+            `hasDefault` is false for a node no row describes. */
+        std::vector<osc::Value> defaultValues;
+        bool hasDefault = false;
+
+        /*  What the value points at, as an owner word - `cue`, `bus`, `port` -
+            or empty: the row's `refers`. A pointer left empty is news (a fade
+            with no target), so a reader that leaves defaults out keeps these. */
+        std::string refers;
+
         /*  THE SHAPE OF A NODE THAT SAYS NOTHING ABOUT ITSELF - a container's,
             and any node never given one: no sentence, no range, the GODOT
             key's defaults. One for the process. */
@@ -346,6 +359,15 @@ namespace wfg::tree
         bool anticipatable() const noexcept                            { return about().anticipatable; }
         const std::string& panic() const noexcept                      { return about().panic; }
         const std::vector<osc::Value>& panicValues() const noexcept    { return about().panicValues; }
+
+        /*  A value somebody can set, still at its row's default. Never true of
+            a reading Go.dot writes for itself (read-only), a container or an
+            event, which have no default to be at. */
+        bool atDefault() const
+        {
+            return kind == Kind::state && (access == Access::readWrite || access == Access::write)
+                && about().hasDefault && values == about().defaultValues;
+        }
 
         /*  The bounds of one argument, from nought: unbounded where none were
             given. */
