@@ -134,6 +134,15 @@ namespace wfg::client::ui
             saying what it is (§4.8). Empty words take it away. */
         void showUpdate (const juce::String& words, std::function<void()> onPress);
 
+        /*  THE RADIO MICS WATCHED (namespace draft §161, BOU): one button on the
+            title line, nearest the clock, while any mic is watched - green when
+            all are well too (the author, 2026-12-02: "toggled by the global
+            warning icon even if it's green") - its shape the worst level's, how
+            many beside it, each mic's word in the tooltip. A press opens or
+            shuts the radio panel. No mic watched takes it away. */
+        void showRadios (model::Icon icon, juce::Colour tone, int count, const juce::String& tooltip,
+                         std::function<void()> onPress);
+
         /** Revert's question, asked before the revert; the button and the menu both come here. */
         void askThenRevert();
 
@@ -195,6 +204,11 @@ namespace wfg::client::ui
 
         //  A newer Go.dot (§78), on the title line left of the warnings; null when there is none.
         std::unique_ptr<IconButton> updateButton;
+
+        //  The radio mics watched (§161), nearest the clock; null while none is.
+        std::unique_ptr<IconButton> radiosButton;
+        model::Icon radiosIcon = model::Icon::none;
+        juce::Colour radiosTone;
         std::optional<model::PairAct> pairAct;
         juce::Rectangle<int> pairArea;
         juce::Label pairLabel, pairHeading, pairSentence;

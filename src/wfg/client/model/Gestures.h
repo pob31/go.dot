@@ -107,6 +107,10 @@ namespace wfg::client::gesture
         (`persistent.assert`, namespace draft §143). */
     Event assertPersistent (const std::string& listId);
 
+    /*  A RADIO MIC OFF THE WATCH LIST (namespace draft §161, BOR): `watch.stop`
+        on its radio cue - its tile's ×. Nothing is sent to the receiver. */
+    Event stopWatching (const std::string& cueId);
+
     /** Undo and redo: the buttons, and ctrl/⌘-Z and ctrl/⌘-shift-Z. */
     Event undo();
     Event redo();

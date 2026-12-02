@@ -62,6 +62,11 @@ namespace wfg::client::gesture
         return { origin::window, "persistent.assert", { osc::Value::string (listId) } };
     }
 
+    Event stopWatching (const std::string& cueId)
+    {
+        return { origin::window, "watch.stop", { osc::Value::string (cueId) } };
+    }
+
     /*  NO ARGUMENTS, though both take an optional domain: one domain exists
         (`document`), and naming it would be this client deciding what the
         default is rather than the engine. When Phase 6 adds the parameter

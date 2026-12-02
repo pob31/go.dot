@@ -143,6 +143,7 @@ namespace wfg::client::model
         std::string device;            // the receiver's name and the channel: "Shure rack 2"
         RadioStatus status;
         std::optional<RadioChannel> channel;
+        RadioThresholds thresholds;    // its receiver's, for a bar drawn against them
     };
 
     /*  EVERY WATCHED MIC AS A TILE: the persistent section's first, then the

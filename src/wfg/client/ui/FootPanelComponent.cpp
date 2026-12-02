@@ -66,6 +66,9 @@ namespace wfg::client::ui
         if (channels != nullptr)
             channels->applyTheme (theme);
 
+        if (radios != nullptr)
+            radios->applyTheme (theme);
+
         if (fadeMixer != nullptr)
             fadeMixer->applyTheme (theme);
 
@@ -207,6 +210,7 @@ namespace wfg::client::ui
         eq.reset();
         dyn.reset();
         channels.reset();
+        radios.reset();
         fadeMixer.reset();
         messages.reset();
         curves.reset();
@@ -467,6 +471,18 @@ namespace wfg::client::ui
                 break;
             }
 
+            case model::Subject::Kind::radios:
+            {
+                /*  EVERY WATCHED RADIO MIC (namespace draft §161, BOU), pinned
+                    until shut: no cue's, so no cue's name in the head. */
+                RadiosPanelComponent::Actions watching;
+                watching.pick = actions.pickCue;
+                watching.stopWatching = actions.stopWatching;
+                radios = std::make_unique<RadiosPanelComponent> (theme, std::move (watching), false);
+                addAndMakeVisible (*radios);
+                break;
+            }
+
             case model::Subject::Kind::dyn:
             {
                 /*  A SOUND'S OWN DYNAMICS (namespace draft §141): a compressor,
@@ -705,6 +721,10 @@ namespace wfg::client::ui
                 wanted = "Channels";
                 break;
 
+            case model::Subject::Kind::radios:
+                wanted = "Radio mics";
+                break;
+
             case model::Subject::Kind::none:
                 break;
         }
@@ -753,6 +773,9 @@ namespace wfg::client::ui
 
         if (channels != nullptr)
             channels->show (reading);
+
+        if (radios != nullptr)
+            radios->show (reading.radios);
 
         if (fadeMixer != nullptr)
             fadeMixer->show (reading);
@@ -997,6 +1020,9 @@ namespace wfg::client::ui
 
         if (channels != nullptr)
             channels->setBounds (area.withTrimmedTop (2).withTrimmedBottom (2));
+
+        if (radios != nullptr)
+            radios->setBounds (area.withTrimmedTop (2).withTrimmedBottom (2));
 
         if (fadeMixer != nullptr)
             fadeMixer->setBounds (area.withTrimmedTop (2).withTrimmedBottom (2));

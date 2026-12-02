@@ -98,7 +98,7 @@ namespace wfg::client::model
             is one of the cues that act on a cue, and shares the transport's. */
         if (kind == "memo" || kind == "media" || kind == "mic" || kind == "video" || kind == "fade"
               || kind == "transport" || kind == "osc" || kind == "midi" || kind == "group"
-              || kind == "process" || kind == "timecode" || kind == "script")
+              || kind == "process" || kind == "timecode" || kind == "script" || kind == "radio")
             return "kind-" + kind;
 
         if (kind == "start")
@@ -127,6 +127,9 @@ namespace wfg::client::model
 
         //  And a script cue's code its own (namespace draft §66).
         if (subject == "code")     return Icon::script;
+
+        //  And every watched radio mic the radio cue's (namespace draft §161).
+        if (subject == "radios")   return Icon::radio;
 
         //  And how a multichannel cue plays, the multichannel cue's (namespace draft 156).
         if (subject == "channels") return Icon::multichannel;

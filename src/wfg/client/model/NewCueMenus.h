@@ -134,6 +134,12 @@ namespace wfg::client::model
         canvas. A mask and a picture join the list when they draw. */
     std::vector<Choice> videoChoices (const tree::TreeSnapshot&);
 
+    /*  THE "+ radio" LIST (namespace draft §161, BOR): one line per channel or
+        pack of each receiver with a watch map, under the receiver's name, as
+        its channel's name says it - the cue born naming that receiver and that
+        channel - and a last line that makes a radio cue naming neither. */
+    std::vector<Choice> radioChoices (const tree::TreeSnapshot&);
+
     /*  WHETHER THE PICKED CUES CAN BE PUT IN A NEW GROUP, and how many the
         group would hold: a picked group carries its picked members along, so
         they count once. `why` is the sentence the list shows in place of the
@@ -190,6 +196,10 @@ namespace wfg::client::model
         has none. */
     std::vector<MenuLine> videoMenu (const tree::TreeSnapshot&, const std::vector<Choice>& choices,
                                      const std::string& destination);
+
+    /*  And for `radioChoices`, saying where a receiver is made when the show
+        has none. */
+    std::vector<MenuLine> radioMenu (const std::vector<Choice>& choices, const std::string& destination);
 
     /*  The word a transport row shows in the list's kind column, as a group
         row shows its mode (the author, 2026-09-27): stop, fade out, member,

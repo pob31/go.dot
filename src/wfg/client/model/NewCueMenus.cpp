@@ -16,6 +16,8 @@
 
 #include <wfg/client/model/NewCueMenus.h>
 
+#include <wfg/client/model/Radios.h>
+
 #include <wfg/client/model/InputList.h>
 #include <wfg/client/model/Rack.h>
 #include <wfg/client/model/Text.h>
@@ -125,7 +127,7 @@ namespace wfg::client::model
         /*  AND MEDIA, since namespace draft §38: files as ever, or files born
             from a cue template. */
         return kind == "group" || kind == "transport" || kind == "midi" || kind == "mic"
-            || kind == "video" || kind == "media";
+            || kind == "video" || kind == "media" || kind == "radio";
     }
 
     //==============================================================================
@@ -660,6 +662,67 @@ namespace wfg::client::model
         else if (readRack (snapshot).channels.empty())
             lines.push_back ({ MenuLine::Kind::note,
                                "A mic cue plays its input through a rack channel: pick a new one below.", -1, false });
+
+        std::vector<Choice> placed;
+        std::vector<int> indices;
+
+        for (std::size_t at = 0; at < choices.size(); ++at)
+            if (! choices[at].section.empty())
+            {
+                placed.push_back (choices[at]);
+                indices.push_back (static_cast<int> (at));
+            }
+
+        const auto before = lines.size();
+        appendChoices (lines, placed, true);
+
+        for (auto at = before; at < lines.size(); ++at)
+            if (lines[at].kind == MenuLine::Kind::item)
+                lines[at].choice = indices[static_cast<std::size_t> (lines[at].choice)];
+
+        lines.push_back ({ MenuLine::Kind::separator, {}, -1, false });
+
+        for (std::size_t at = 0; at < choices.size(); ++at)
+            if (choices[at].section.empty())
+                lines.push_back ({ MenuLine::Kind::item, lineText (choices[at]), static_cast<int> (at), false });
+
+        return lines;
+    }
+
+    std::vector<Choice> radioChoices (const tree::TreeSnapshot& snapshot)
+    {
+        std::vector<Choice> choices;
+
+        for (const auto& device : readRadioDevices (snapshot))
+        {
+            //  A Spectera's channels are its packs, by the id the base station gave each.
+            const auto packs = text (snapshot, "/godot/mount/" + device.id + "/preset") == "sennheiser-spectera";
+
+            for (const auto& channel : readRadioChannels (snapshot, device.id))
+            {
+                const auto label = (packs ? "pack " : "channel ") + channel.key
+                                     + (channel.name && ! channel.name->empty() ? " - " + *channel.name : std::string {});
+
+                choices.push_back ({ label, {}, "radio", { { "device", device.id }, { "channel", channel.key } },
+                                     device.name, false, false, {} });
+            }
+        }
+
+        choices.push_back ({ "Radio cue", "pick its receiver and channel in the inspector", "radio", {}, {},
+                             false, false, {} });
+        return choices;
+    }
+
+    std::vector<MenuLine> radioMenu (const std::vector<Choice>& choices, const std::string& destination)
+    {
+        std::vector<MenuLine> lines;
+        lines.push_back ({ MenuLine::Kind::note, "A new radio cue, watching a mic from its GO, " + destination, -1, false });
+
+        //  NEVER ONLY THE LAST LINE WITH NO WORD WHY, as for a mic cue.
+        if (choices.size() <= 1)
+            lines.push_back ({ MenuLine::Kind::note,
+                               "No receiver heard yet: add a Shure or Sennheiser receiver in Show settings, on the "
+                               "Network tab, from its preset, with Rx on.", -1, false });
 
         std::vector<Choice> placed;
         std::vector<int> indices;

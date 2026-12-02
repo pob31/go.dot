@@ -54,6 +54,7 @@
 #include <wfg/client/model/FadeMix.h>
 #include <wfg/client/model/Fx.h>
 #include <wfg/client/model/Lane.h>
+#include <wfg/client/model/Radios.h>
 #include <wfg/client/model/OscCurves.h>
 #include <wfg/client/model/OscMessages.h>
 #include <wfg/client/model/Patch.h>
@@ -81,8 +82,11 @@ namespace wfg::client::model
             its own panel holds both. */
         /*  `channels` IS A MULTICHANNEL CUE'S (namespace draft 156): how its
             file is mixed down, or where it lands on the matrix. */
+        /*  `radios` IS NO CUE'S (namespace draft §161, BOU): every watched radio
+            mic, pinned until shut - its objectId empty, and a pick never moves
+            or shuts it. */
         enum class Kind { none, waveform, sends, timeline, curve, eq, fx, take, fade, messages, picture, patch, code, dyn,
-                          grade, channels };
+                          grade, channels, radios };
 
         Kind kind = Kind::none;
         std::string objectId;
@@ -357,6 +361,9 @@ namespace wfg::client::model
 
         /** A multichannel cue's two ways of playing (namespace draft 156), while its panel is open. */
         ChannelsReading channels;
+
+        /** Every watched radio mic (namespace draft §161, BOU), while their panel is open. */
+        std::vector<RadioTile> radios;
 
         /*  THE CUE'S SIGNAL CHAIN, filled only when the FX panel is what is
             open (author, 2026-09-25): the show's plugins in the order the

@@ -509,6 +509,54 @@ namespace wfg::client::ui
         resized();
     }
 
+    void TransportComponent::showRadios (model::Icon icon, juce::Colour tone, int count, const juce::String& tooltip,
+                                         std::function<void()> onPress)
+    {
+        if (count <= 0)
+        {
+            if (radiosButton != nullptr)
+            {
+                removeChildComponent (radiosButton.get());
+                radiosButton.reset();
+                resized();
+            }
+
+            return;
+        }
+
+        const auto made = radiosButton == nullptr;
+
+        if (made)
+        {
+            radiosButton = std::make_unique<IconButton> (icon, juce::String (count));
+            radiosButton->setTextHeight (12.0f * static_cast<float> (theme.type));
+            radiosButton->setWantsKeyboardFocus (false);
+            radiosButton->setComponentID ("radios");
+            addAndMakeVisible (*radiosButton);
+        }
+
+        radiosButton->onClick = std::move (onPress);
+
+        //  Read every pass, drawn again only when what it says moved.
+        if (! made && icon == radiosIcon && tone == radiosTone && tooltip == radiosButton->getTooltip()
+              && radiosButton->getButtonText() == juce::String (count))
+            return;
+
+        radiosIcon = icon;
+        radiosTone = tone;
+        radiosButton->setIcon (icon);
+        radiosButton->setColours (Look::colour (theme, "ink"), Look::colour (theme, "panel-high"), tone);
+        radiosButton->setTooltip (tooltip);
+
+        if (made || radiosButton->getButtonText() != juce::String (count))
+        {
+            radiosButton->setButtonText (juce::String (count));
+            resized();
+        }
+        else
+            radiosButton->repaint();
+    }
+
     void TransportComponent::setNotice (const juce::String& notice)
     {
         /*  CLIPPED, WHATEVER THE CALLER THINKS IT IS SENDING. This label is one
@@ -776,6 +824,13 @@ namespace wfg::client::ui
             clock, in the settings window's order from the left - taken from
             the room the refusal and the notice share, which is cut and not
             wrapped. */
+        //  THE RADIO MICS (§161), nearest the clock: a performer's pack is the most urgent thing it can say.
+        if (radiosButton != nullptr)
+        {
+            radiosButton->setBounds (top.removeFromRight (radiosButton->idealWidth (row - 6)).reduced (0, 3));
+            top.removeFromRight (pad / 2);
+        }
+
         for (auto at = problemButtons.size(); at-- > 0;)
         {
             auto& button = *problemButtons[at];

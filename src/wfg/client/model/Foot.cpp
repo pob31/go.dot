@@ -52,6 +52,7 @@ namespace wfg::client::model
             case Subject::Kind::dyn:       return "dyn";
             case Subject::Kind::grade:     return "grade";
             case Subject::Kind::channels:  return "channels";
+            case Subject::Kind::radios:    return "radios";
             case Subject::Kind::none:      break;
         }
 
@@ -64,7 +65,8 @@ namespace wfg::client::model
                                  Subject::Kind::curve, Subject::Kind::eq, Subject::Kind::fx,
                                  Subject::Kind::take, Subject::Kind::fade, Subject::Kind::messages,
                                  Subject::Kind::picture, Subject::Kind::patch, Subject::Kind::code,
-                                 Subject::Kind::dyn, Subject::Kind::grade, Subject::Kind::channels })
+                                 Subject::Kind::dyn, Subject::Kind::grade, Subject::Kind::channels,
+                                 Subject::Kind::radios })
             if (wordFor (kind) == word)
                 return kind;
 
@@ -144,6 +146,9 @@ namespace wfg::client::model
 
             //  AND HOW A MULTICHANNEL CUE PLAYS (namespace draft 156), for the EQ's reason.
             case Subject::Kind::channels:  return true;
+
+            //  NOT THE RADIO PANEL (namespace draft §161, BOU): no cue's, pinned until shut.
+            case Subject::Kind::radios:
             case Subject::Kind::none:      break;
         }
 
@@ -206,6 +211,7 @@ namespace wfg::client::model
             case Subject::Kind::code:
             case Subject::Kind::grade:
             case Subject::Kind::channels:
+            case Subject::Kind::radios:
             case Subject::Kind::none:      break;
         }
 
@@ -366,6 +372,7 @@ namespace wfg::client::model
             case Subject::Kind::messages:
             case Subject::Kind::patch:
             case Subject::Kind::code:
+            case Subject::Kind::radios:
                 break;
         }
 
@@ -462,6 +469,8 @@ namespace wfg::client::model
                 timeline comes back on the next group picked. */
             case Subject::Kind::timeline:  return cueKind == "group";
 
+            //  No cue's: it is opened by a hand, never by a pick (§161, BOU).
+            case Subject::Kind::radios:
             case Subject::Kind::none:      break;
         }
 
@@ -478,6 +487,12 @@ namespace wfg::client::model
         };
 
         if (picked.empty())
+            return open;
+
+        /*  THE RADIO PANEL IS PINNED UNTIL SHUT (namespace draft §161, BOU; the
+            author, 2026-12-02): about every watched mic and no cue, so a pick
+            neither moves it nor shuts it. Opening another panel by hand does. */
+        if (open.kind == Subject::Kind::radios)
             return open;
 
         if (open.isOpen() && panelFits (snapshot, open.kind, picked))
@@ -734,6 +749,10 @@ namespace wfg::client::model
         /*  A SOUND'S OWN DYNAMICS (namespace draft §141); its reduction is read
             with the playhead, below. Or a fade's: its target's, with the numbers
             the fade moves over it (BIF). */
+        //  Every watched radio mic (§161, BOU): no cue's, so nothing else here is read for it.
+        if (subject.kind == Subject::Kind::radios)
+            out.radios = radioTiles (snapshot);
+
         if (subject.kind == Subject::Kind::dyn)
         {
             out.dyn = out.cueKind == "fade" ? readFadeDyn (snapshot, out.subject.objectId)

@@ -190,6 +190,11 @@ namespace wfg::client
                 click on a time, in the menu too (§4.11). */
             menuBigElapsed, menuBigRemaining,
 
+            /*  THE RADIO MICS WATCHED (namespace draft §161, BOU): the panel at
+                the foot, opened and shut - the title line's button, in the
+                menu too (§4.11). */
+            menuRadios,
+
             /*  THE SHOWS OPEN RECENT OFFERS, newest first, numbered from here
                 (§106): ten at most (app/RecentShows.h), so well short of 1000. */
             menuRecentFirst = 900,
@@ -562,6 +567,13 @@ namespace wfg::client
                     if (wanted == model::Subject::Kind::none)
                         return;
 
+                    //  The radio mics are no cue's (§161, BOU): the same toggle as the title line's button.
+                    if (wanted == model::Subject::Kind::radios)
+                    {
+                        toggleRadios();
+                        return;
+                    }
+
                     /*  ON THE LINE THE PANEL BELONGS TO (namespace draft §92):
                         over a movie and the sound locked to it, sends, EQ and
                         FX open on the sound and the waveform and picture on
@@ -666,6 +678,14 @@ namespace wfg::client
                     tells the Shell when its edge is dragged, because how much
                     of the window it may take is the window's question. */
                 ui::FootPanelComponent::Actions footActions;
+
+                //  A radio tile picks its cue; its × stops watching the mic (§161, BOU).
+                footActions.pickCue = [this] (const std::string& cueId)
+                {
+                    selection.set (cueId);
+                    inspectNow();
+                };
+                footActions.stopWatching = [this] (const std::string& cueId) { send (gesture::stopWatching (cueId)); };
                 /*  A RANGE'S OUT POINT THAT REACHES THE END IS THE END (namespace
                     draft §99, AXQ): a drag to the end of the bar, the end typed in
                     the table - sent with `toEnd`, one record. */
@@ -1394,6 +1414,9 @@ namespace wfg::client
                                                  && (shell->footSubject().isOpen()
                                                      || ! selection.empty());
 
+                    //  Always: an empty panel says how a mic comes onto it.
+                    case menuRadios:    return shell != nullptr;
+
                     /*  A PICKED MOVIE, on a machine whose engine found FFmpeg
                         (namespace draft 37.5, WF-WJ); its conversion stopped
                         while it runs. */
@@ -1639,6 +1662,10 @@ namespace wfg::client
                                  shell != nullptr && shell->footSubject().isOpen()
                                    ? "Close the waveform" : "Waveform...");
 
+                    addMenuItem (menu, menuRadios,
+                                 shell != nullptr && shell->footSubject().kind == model::Subject::Kind::radios
+                                   ? "Close the radio mics" : "Radio mics");
+
                     /*  THE PICKED MOVIE TO HAP (namespace draft 37.5, WF-WJ):
                         the part its cues use or the whole file, Hap or Hap Q;
                         its sound brought in on its own; a conversion stopped. */
@@ -1772,6 +1799,7 @@ namespace wfg::client
                     case menuLoadToTime: toggleLoadToTime(); break;
                     case menuUndoHistory: toggleUndoHistory(); break;
                     case menuWaveform:  toggleWaveform(); break;
+                    case menuRadios:    toggleRadios(); break;
                     case menuConvertUsed:         convertPicked ("used", "hap"); break;
                     case menuConvertWhole:        convertPicked ("whole", "hap"); break;
                     case menuConvertUsedQuality:  convertPicked ("used", "hapq"); break;
@@ -3544,6 +3572,7 @@ namespace wfg::client
                 }
 
                 radioTiles = model::radioTiles (*snapshot);
+                showRadioButton();
 
                 //  What the show no longer has cannot stay picked.
                 selection.retain (show.rows());
@@ -6556,6 +6585,11 @@ namespace wfg::client
                     offered = model::mediaChoices (*latest);
                     lines = model::mediaMenu (offered, where);
                 }
+                else if (kind == "radio")
+                {
+                    offered = model::radioChoices (*latest);
+                    lines = model::radioMenu (offered, where);
+                }
                 else
                 {
                     createCue (kind);
@@ -7212,6 +7246,43 @@ namespace wfg::client
                     return;
 
                 shell->setFoot ({ model::Subject::Kind::waveform, picked });
+                menuItemsChanged();
+            }
+
+            /*  THE TITLE LINE'S RADIO BUTTON (namespace draft §161, BOU): there
+                while any mic is watched, green when all are well too, its shape
+                and colour the worst mic's, its tooltip every mic in a line. */
+            void showRadioButton()
+            {
+                if (shell == nullptr)
+                    return;
+
+                const auto worst = model::worstOf (radioTiles);
+                const auto tone = worst == model::RadioLevel::ok  ? ui::Look::colour (theme, "live")
+                                : worst == model::RadioLevel::low ? ui::Look::colour (theme, "stopping")
+                                                                  : ui::Look::colour (theme, "failed");
+
+                juce::StringArray said;
+                said.add (juce::String (static_cast<int> (radioTiles.size()))
+                          + (radioTiles.size() == 1 ? " radio mic watched" : " radio mics watched")
+                          + " - press to open or shut them at the foot:");
+                for (const auto& tile : radioTiles)
+                    said.add (juce::String::fromUTF8 ((tile.name + ": " + tile.status.word).c_str()));
+
+                shell->transport.showRadios (model::iconForLevel (worst), tone, static_cast<int> (radioTiles.size()),
+                                             said.joinIntoString ("\n"), [this] { toggleRadios(); });
+            }
+
+            /*  THE RADIO MICS AT THE FOOT (namespace draft §161, BOU): opened on
+                every watched mic and pinned until shut - by this again, by the
+                title line's button, or by another panel opened by hand. */
+            void toggleRadios()
+            {
+                if (shell == nullptr)
+                    return;
+
+                const auto open = shell->footSubject().kind == model::Subject::Kind::radios;
+                shell->setFoot (open ? model::Subject {} : model::Subject { model::Subject::Kind::radios, {} });
                 menuItemsChanged();
             }
 

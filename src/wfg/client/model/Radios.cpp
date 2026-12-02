@@ -371,6 +371,8 @@ namespace wfg::client::model
                     device = &d;
 
             tile.status = radioStatus (device, tile.channel ? &*tile.channel : nullptr, snapshot.tick());
+            if (device != nullptr)
+                tile.thresholds = device->thresholds;
 
             const auto base = "/godot/cue/" + watched.cueId + "/";
             tile.number = text (snapshot, base + "number");

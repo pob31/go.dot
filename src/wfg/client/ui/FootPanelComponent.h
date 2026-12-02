@@ -31,6 +31,7 @@
 #include <wfg/client/model/Theme.h>
 #include <wfg/client/ui/CurveEditorComponent.h>
 #include <wfg/client/ui/ChannelsPanelComponent.h>
+#include <wfg/client/ui/RadiosPanelComponent.h>
 #include <wfg/client/ui/DynPanelComponent.h>
 #include <wfg/client/ui/EqPanelComponent.h>
 #include <wfg/client/ui/FadeMixerComponent.h>
@@ -198,6 +199,11 @@ namespace wfg::client::ui
             std::function<void (const std::string& runId)> stop;
             std::function<void (const std::string& runId, double seconds)> seek;
 
+            /*  THE RADIO PANEL'S TWO (namespace draft §161, BOU): a tile picks its
+                cue; its × is `watch.stop`. */
+            std::function<void (const std::string& cueId)> pickCue;
+            std::function<void (const std::string& cueId)> stopWatching;
+
             /*  RECORDING THE LANE FROM A FADER (namespace draft §20.9): arm this
                 cue's lane (empty cancels), let the fader go, start a pass from
                 a second of the file, end it. */
@@ -336,6 +342,7 @@ namespace wfg::client::ui
         std::unique_ptr<EqPanelComponent> eq;
         std::unique_ptr<DynPanelComponent> dyn;
         std::unique_ptr<ChannelsPanelComponent> channels;
+        std::unique_ptr<RadiosPanelComponent> radios;
         std::unique_ptr<FadeMixerComponent> fadeMixer;
         std::unique_ptr<OscMessagesComponent> messages;
         std::unique_ptr<CurveLaneComponent> curves;

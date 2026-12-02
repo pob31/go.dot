@@ -1900,6 +1900,12 @@ namespace wfg::client::model
                 it, as a patch opens - offered so it can be shut. */
             offer ("Code, the script this cue runs", "code");
         }
+        else if (kind == "radio")
+        {
+            /*  EVERY WATCHED RADIO MIC (namespace draft §161, BOU): not this
+                cue's alone - the panel holds them all, pinned until shut. */
+            offer ("Radio mics, every one watched now", "radios");
+        }
 
         return out;
     }

@@ -26,10 +26,13 @@
 
 #include "TestSupport.h"
 
+#include <wfg/client/model/Foot.h>
+#include <wfg/client/model/NewCueMenus.h>
 #include <wfg/client/model/Radios.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -300,4 +303,51 @@ TEST_CASE ("radio watch: a watched radio cue's row mark is its level's shape, wo
     //  Every other mark is drawn as it always was.
     CHECK (Mark {}.tone == Mark::Tone::byIcon);
     CHECK (iconFor ("radio") == Icon::radio);
+}
+
+TEST_CASE ("radio watch: the radio panel at the foot is pinned until shut - a pick neither moves nor shuts it")
+{
+    auto rows = wellReceiver();
+    rows.text ("/godot/cue/MED1/kind", "media").text ("/godot/cue/MED1/parent", "L1")
+        .text ("/godot/cue/RAD1/kind", "radio").text ("/godot/cue/RAD1/parent", "L1");
+    const auto snapshot = rows.snapshot (1000);
+
+    const Subject radios { Subject::Kind::radios, {} };
+    CHECK (wordFor (Subject::Kind::radios) == "radios");
+    CHECK (subjectKindFor ("radios") == Subject::Kind::radios);
+    CHECK_FALSE (followsPick (Subject::Kind::radios));
+    CHECK (partForPanel (Subject::Kind::radios).empty());
+    CHECK (iconForPanel ("radios") == Icon::radio);
+
+    //  A sound picked, then a radio cue: the panel stays as it is, on no cue.
+    const std::map<std::string, Subject::Kind> lastOfType { { "media", Subject::Kind::waveform } };
+    CHECK (footAfterPick (snapshot, radios, "MED1", lastOfType, false) == radios);
+    CHECK (footAfterPick (snapshot, radios, "RAD1", lastOfType, false) == radios);
+
+    //  It fits no cue, so a pick never opens it, and no type of cue is left on it.
+    CHECK_FALSE (panelFits (snapshot, Subject::Kind::radios, "RAD1"));
+    CHECK (footAfterPick (snapshot, {}, "RAD1", { { "radio", Subject::Kind::radios } }, true) == Subject {});
+}
+
+TEST_CASE ("radio watch: the + radio list offers each receiver's channels by name, and says where a receiver is made")
+{
+    auto rows = wellReceiver();
+    const auto choices = radioChoices (rows.snapshot (1000));
+    REQUIRE (choices.size() == 2);
+    CHECK (choices[0].label == "channel 2 - Lead");
+    CHECK (choices[0].kind == "radio");
+    CHECK (choices[0].section == "Shure rack");
+    CHECK (choices[0].settings == Settings { { "device", "SH1" }, { "channel", "2" } });
+    CHECK (choices[1].settings.empty());
+    CHECK (opensList ("radio"));
+
+    const auto lines = radioMenu (choices, "at the end of the list");
+    CHECK (std::none_of (lines.begin(), lines.end(), [] (const MenuLine& l) { return l.text.find ("No receiver") == 0; }));
+
+    //  No receiver: the last line alone, and the words saying where one is made.
+    Rows none;
+    const auto bare = radioChoices (none.snapshot (0));
+    REQUIRE (bare.size() == 1);
+    const auto said = radioMenu (bare, "at the end of the list");
+    CHECK (std::any_of (said.begin(), said.end(), [] (const MenuLine& l) { return l.text.find ("No receiver heard yet") == 0; }));
 }
