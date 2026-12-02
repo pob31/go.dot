@@ -936,12 +936,15 @@ namespace wfg::client::ui
 
         if (pickedPoint >= lane().size())
             pickedPoint = noPoint;
-        else if (! juce::approximatelyEqual (view.length, reading.fileLength))
-        {
-            /*  The length arrives late for a file imported in this session, so
-                a view built against nought is rebuilt when it turns up. */
+
+        /*  The length arrives late for a file imported in this session, so
+            a view built against nought is rebuilt when it turns up. ITS OWN
+            TEST (audit 2026-12-02, A13): it had become the `else` of the
+            picked-point line above when that was added, and with no point
+            picked - the usual case - it never ran, so the bar stayed blank
+            and the zoom dead until a double-click. */
+        if (! juce::approximatelyEqual (view.length, reading.fileLength))
             view.reset (reading.fileLength);
-        }
 
         /*  THE TABLE IS HANDED THE SAME READING, never its own: two halves of
             one editor drawn from two moments would show an out-point in the

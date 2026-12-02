@@ -29,10 +29,13 @@
 #include <wfg/engine/app/OpenShows.h>
 #include <wfg/engine/app/Raise.h>
 #include <wfg/engine/app/RecentShows.h>
+#include <wfg/engine/app/Utf8Arguments.h>
 
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <string>
+#include <vector>
 
 using wfg::app::OpenShow;
 
@@ -226,4 +229,25 @@ TEST_CASE ("recent shows: newest first, one line a show, ten kept, and cleared (
     CHECK (recent::forget (list));
     CHECK (recent::read (list).empty());
     CHECK (recent::forget (list));
+}
+
+TEST_CASE ("arguments: a wide argument is read as UTF-8, as every child of this process reads its paths (audit 2026-12-02, A10)")
+{
+    /*  Windows handed `main` the ANSI code page, and a renderer started with a
+        region under a user's folder with an accent in its name could never map it. */
+    CHECK (wfg::app::Utf8Arguments::utf8Of (L"C:/Users/H\u00e9l\u00e8ne/video-1.shm")
+           == std::string ("C:/Users/H\xc3\xa9l\xc3\xa8ne/video-1.shm"));
+    CHECK (wfg::app::Utf8Arguments::utf8Of (L"plain") == "plain");
+    CHECK (wfg::app::Utf8Arguments::utf8Of (L"").empty());
+    CHECK (wfg::app::Utf8Arguments::utf8Of (L"\u20ac") == "\xe2\x82\xac");
+
+    //  A caller's own arguments, not the process's, are left as they were.
+    std::string word = "serve";
+    std::vector<char*> own (97, word.data());
+    own.push_back (nullptr);
+    int argc = 97;
+    char** argv = own.data();
+    const wfg::app::Utf8Arguments utf8 { argc, argv };
+    CHECK (argc == 97);
+    CHECK (argv == own.data());
 }

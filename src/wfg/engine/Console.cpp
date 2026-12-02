@@ -23,6 +23,7 @@
 #include <wfg/engine/app/OpenShows.h>
 #include <wfg/engine/app/Raise.h>
 #include <wfg/engine/app/RecentShows.h>
+#include <wfg/engine/app/Utf8Arguments.h>
 #include <wfg/engine/app/StartupReport.h>
 #include <wfg/engine/app/WindowApplication.h>
 #include <wfg/engine/document/Bundle.h>
@@ -11120,6 +11121,12 @@ namespace
 //==============================================================================
 int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowledge agentKnowledge)
 {
+    /*  THE ARGUMENTS AS UTF-8 BEFORE ANYTHING READS THEM (audit 2026-12-02,
+        A10): Windows hands a plain `main` the ANSI code page, and every child
+        dispatched below reads its paths as UTF-8 - a user named Hélène had a
+        renderer that could never find its own region, and no picture. */
+    const wfg::app::Utf8Arguments utf8 { argc, argv };
+
     /*  A PEER THAT HANGS UP DOES NOT END THE SHOW (namespace draft §129, BFU;
         found in the OSCQuery Automation Plugin, 2026-11-11).
         On macOS and Linux, a write to a TCP connection the other end has
@@ -11417,15 +11424,12 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
         JUCE's own reading takes each one as seven-bit text, so a path through
         "Histoire(s) du Théâtre" arrived as "ThÃ©Ã¢tre" and no file of that name
         was found (found importing a QLab workspace, namespace draft §46).
-        Windows hands the ANSI code page instead, and keeps JUCE's reading. */
-   #if JUCE_WINDOWS
-    return app.findAndRunCommand (argc, argv);
-   #else
+        Windows's too, now that Utf8Arguments has rebuilt them from the wide
+        command line at the top of this function. */
     juce::StringArray arguments;
 
     for (int at = 1; at < argc; ++at)
         arguments.add (juce::String::fromUTF8 (argv[at]));
 
     return app.findAndRunCommand (juce::ArgumentList (juce::String::fromUTF8 (argv[0]), arguments));
-   #endif
 }

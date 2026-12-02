@@ -60,7 +60,12 @@ namespace wfg::process::scriptedit
     std::string openInTextEditor (const std::string& path)
     {
        #if defined (_WIN32)
-        const auto wide = juce::String::fromUTF8 (path.data(), static_cast<int> (path.size())).toWideCharPointer();
+        /*  THE STRING KEPT, NAMED, for as long as its wide copy is read
+            (audit 2026-12-02, A9): toWideCharPointer() points into the
+            String's own buffer, and taken from a temporary it pointed at
+            freed memory by the time ShellExecuteW read it. */
+        const auto text = juce::String::fromUTF8 (path.data(), static_cast<int> (path.size()));
+        const auto wide = text.toWideCharPointer();
 
         //  "edit" first: a .js file's "open" would RUN it (Windows Script Host).
         auto done = reinterpret_cast<std::intptr_t> (::ShellExecuteW (nullptr, L"edit", wide, nullptr, nullptr, SW_SHOWNORMAL));

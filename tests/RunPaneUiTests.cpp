@@ -1276,6 +1276,31 @@ TEST_CASE ("cue list: a cue that needs something missing wears the warning in th
     }
 }
 
+TEST_CASE ("waveform: a file's length that arrives after the panel opened is taken up, and the bar can zoom (audit 2026-12-02, A13)")
+{
+    /*  The rebuild had become the `else` of the picked-point test, so with no
+        point picked it never ran: a sound imported this session showed a
+        blank bar and a dead zoom until somebody double-clicked it. */
+    ui::WaveformEditorComponent editor (model::Theme {}, {});
+    editor.setSize (900, 220);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "Just imported";
+    reading.cueKind = "media";
+    reading.file = "new.wav";
+    reading.fileLength = 0.0;
+
+    editor.show (reading, nullptr);
+    CHECK (editor.shownView().length == doctest::Approx (0.0));
+
+    reading.fileLength = 12.0;
+    editor.show (reading, nullptr);
+
+    CHECK (editor.shownView().length == doctest::Approx (12.0));
+    CHECK (editor.shownView().to == doctest::Approx (12.0));
+}
+
 TEST_CASE ("waveform: the head row carries the cue's speed and mode beside the clock")
 {
     /*  Namespace draft §22.7. The clock counts the file's seconds, so the row

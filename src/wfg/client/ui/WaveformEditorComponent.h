@@ -203,6 +203,9 @@ namespace wfg::client::ui
             while there is none. Public for a test. */
         std::optional<std::pair<double, double>> selectionShown() const noexcept { return selection; }
 
+        /** The window of the file the bar shows. Public for a test. */
+        const model::View& shownView() const noexcept { return view; }
+
         /*  THE BAR, in this component's pixels, and where a handle of the
             section `index` is drawn - for a test to aim at, as `pointPosition`. */
         juce::Rectangle<int> barBounds() const { return barArea(); }

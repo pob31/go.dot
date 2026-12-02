@@ -87,6 +87,8 @@ add_library(wfg_engine STATIC
     wfg/engine/app/Spaces.h
     wfg/engine/app/StartupReport.cpp
     wfg/engine/app/StartupReport.h
+    wfg/engine/app/Utf8Arguments.cpp
+    wfg/engine/app/Utf8Arguments.h
     wfg/engine/app/WindowApplication.cpp
     wfg/engine/app/WindowApplication.h
     wfg/engine/audio/AudioSettings.cpp
