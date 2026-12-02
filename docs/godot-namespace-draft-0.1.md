@@ -38465,10 +38465,11 @@ that would display the Rx/Tx for each mics?"* And, asked how:
   nothing.
 - **BOS** (the author) **Watched a little in advance; permanently when persistent.** A Radio cue is watched while it
   runs, and also while it is the standby or the anticipation window is preparing it, said as such on its tile. In the
-  list's persistent section (§3.29) it is asserted like any persistent cue: Esc ends its run with every other, and the
-  next step puts it back, as a bed; watch.stop is the running pane's kill, so the section leaves it off until it is
-  asked again by hand (`persistent.assert`, §143) - decision S's suspension (mine). A window counts a persistent radio
-  cue watched between an Esc and the next step all the same: Esc is not the operator letting the mic go (RW.4).
+  list's persistent section (§3.29) it is asserted like any persistent cue, and Esc leaves its run watching: a watch
+  originates nothing, so a graceful stop has nothing of it to bring down, and the moment after an Esc is when a dead
+  pack matters. A double Esc drops it with everything (§4.4) and the next step puts it back; watch.stop is the running
+  pane's kill, so the section leaves it off until it is asked again by hand (`persistent.assert`, §143) - decision S's
+  suspension (mine).
 - **BOT** (the author) **Three levels, in words and shapes as well as colour (§4.8).** Green, *OK*: battery at least
   50 % (or two hours left) and the best antenna at least −75 dBm. Orange, *LOW*: the battery or the RF under that, or
   the receiver reporting interference. Red, *NO PACK*: no transmitter heard - pack off, battery dead, out of range - and
@@ -38510,7 +38511,7 @@ persistent); the empty panel's line; the guides' rows.
 | RW.0 | This section; PRD §3.35 | d85e6716 |
 | RW.1 | The watch map in the presets; reading a channel | b67b4ee5 |
 | RW.2 | `/godot/watch` published | 314cab73 |
-| RW.3 | The Radio cue | |
+| RW.3 | The Radio cue | af70d14d |
 | RW.4 | What is watched, and its level (the client's model) | |
 | RW.5 | Marks and problems in three levels | |
 | RW.6 | The radio panel at the foot; the title line's button | |

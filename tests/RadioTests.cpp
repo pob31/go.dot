@@ -248,7 +248,7 @@ TEST_CASE ("radio cue: watch.stop ends one watch and leaves the others; on anoth
     CHECK (rig.sender.sentFor (rig.mountId) == 0);
 }
 
-TEST_CASE ("radio cue: in the persistent section it is watched from the first step, back after Esc, off after watch.stop")
+TEST_CASE ("radio cue: in the persistent section - watched from the first step, through Esc, back after a double Esc, off after watch.stop")
 {
     RadioRig rig;
     const auto memo = rig.makeMemo ("Scene");
@@ -268,8 +268,16 @@ TEST_CASE ("radio cue: in the persistent section it is watched from the first st
     REQUIRE (rig.tickUntil ([&] { return rig.watching (radio); }, 40));
     const auto first = rig.runOf (radio)->id;
 
-    //  Esc ends it with everything else; the next step puts it back - a new run.
+    //  Esc leaves it watching: a watch originates nothing, and after an Esc is when a dead pack matters.
+    CHECK (rig.runOf (radio)->asserted);
     rig.submit ("run.stopAll");
+    for (int n = 0; n < 10; ++n)
+        rig.tickOnce();
+    CHECK (rig.watching (radio));
+    CHECK (rig.runOf (radio)->id == first);
+
+    //  A double Esc drops it with everything; the next step puts it back - a new run.
+    rig.submit ("run.killAll");
     REQUIRE (rig.tickUntil ([&] { return rig.runOf (radio)->isFinished(); }, 10));
     step (later);
     REQUIRE (rig.tickUntil ([&] { return rig.watching (radio) && rig.runOf (radio)->id != first; }, 40));

@@ -813,6 +813,15 @@ namespace wfg::cue
 
             const auto* parent = run.parent.empty() ? nullptr : runs.find (run.parent);
 
+            /*  A MIC THE PERSISTENT SECTION WATCHES STAYS WATCHED THROUGH ESC
+                (namespace draft §161, BOS): a watch originates nothing - no
+                sound, no message - so a graceful stop has nothing of it to bring
+                down, and the moment after an Esc is when a dead pack matters.
+                A double Esc drops it with everything (§4.4), and the next step
+                puts it back; watch.stop is the operator letting it go. */
+            if (! immediate && run.kind == "radio" && run.asserted)
+                continue;
+
             if ((parent == nullptr || parent->isFinished())
                   && ! (spareHorizon && run.onlyPrepared() && ! runs.askedForUnder (run.id)))
                 roots.push_back (run.id);

@@ -873,6 +873,8 @@ add_library(wfg_client_model STATIC
     wfg/client/model/Surfaces.cpp
     wfg/client/model/Surfaces.h
     wfg/client/model/Devices.cpp
+    wfg/client/model/Radios.h
+    wfg/client/model/Radios.cpp
     wfg/client/model/Devices.h
     wfg/client/model/DeviceTree.cpp
     wfg/client/model/DeviceTree.h

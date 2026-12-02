@@ -104,6 +104,7 @@ add_executable(wfg_tests
     ProcessTests.cpp
     ScriptTests.cpp
     RadioTests.cpp
+    RadioWatchTests.cpp
     TimecodeTests.cpp
     LtcReader.h
     TimecodeRunTests.cpp
