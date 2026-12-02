@@ -101,7 +101,7 @@ namespace wfg::doc
                 a memo, which starts nothing, nor a timecode cue, which a press
                 would locate. A sound locked to a movie keeps its rule below. */
             if (cue::isCart (parent.getParent()) && element != "Media")
-                return element == "Cue" || element == "Timecode";
+                return element == "Cue" || element == "Timecode" || element == "Radio";
 
             if (element == "Media")
                 return lockedTo.isNotEmpty()
@@ -115,7 +115,7 @@ namespace wfg::doc
             return element == "Cue" || element == "Group" || element == "Mic"
                 || element == "Fade" || element == "Transport" || element == "Osc" || element == "Midi"
                 || element == "Start" || element == "Process" || element == "Timecode"
-                || element == "Script";
+                || element == "Script" || element == "Radio";
         }
 
         bool samplerRefuses (const juce::ValueTree& parent, const juce::ValueTree& node,
@@ -550,6 +550,7 @@ namespace wfg::doc
         if (kind == "process") return "Process";
         if (kind == "timecode") return "Timecode";
         if (kind == "script") return "Script";
+        if (kind == "radio") return "Radio";
         return {};
     }
 
@@ -628,7 +629,7 @@ namespace wfg::doc
               || element == "Mic" || element == "Video" || element == "Fade"
               || element == "Transport" || element == "Osc" || element == "Midi"
               || element == "Start" || element == "Process" || element == "Timecode"
-              || element == "Script") return "cue";
+              || element == "Script" || element == "Radio") return "cue";
         if (element == "Lists")                     return "lists";
         /*  A header and a footer are addressed by nothing: they carry no
             attribute but their identifier, and the cues inside them are

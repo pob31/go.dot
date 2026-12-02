@@ -4506,6 +4506,12 @@ namespace wfg::cue
             when `listId` names no list. */
         bool askPersistent (const std::string& listId, std::int64_t tick);
 
+        /*  A MIC TAKEN OFF THE WATCH LIST (`watch.stop`, namespace draft §161,
+            BOR): the radio cue's live runs killed, as the pane's kill - in the
+            persistent section, the cue suspended until it is asked again by
+            hand (decision S). Handler half. Nothing is sent. */
+        void stopWatching (const std::string& cueId);
+
     private:
 
         std::uint64_t assertedFor = 0;

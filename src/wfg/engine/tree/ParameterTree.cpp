@@ -1578,6 +1578,7 @@ namespace wfg::tree
             const auto isProcess = element == "Process";
             const auto isTimecode = element == "Timecode";
             const auto isScript = element == "Script";
+            const auto isRadio = element == "Radio";
             const auto id = node[idProperty].toString().toStdString();
 
             if (id.empty())
@@ -1694,6 +1695,11 @@ namespace wfg::tree
                 for (auto* row : doc::Schema::rowsForOwner ("script"))
                     rows.push_back (row);
 
+            //  A radio cue's receiver and channel (namespace draft §161, BOR).
+            if (isRadio)
+                for (auto* row : doc::Schema::rowsForOwner ("radio"))
+                    rows.push_back (row);
+
             for (const auto* row : rows)
             {
                 const doc::Attribute attribute { element, row };
@@ -1756,6 +1762,7 @@ namespace wfg::tree
                              : isProcess ? "process"
                              : isTimecode ? "timecode"
                              : isScript ? "script"
+                             : isRadio ? "radio"
                                          : "memo";
                         break;
 

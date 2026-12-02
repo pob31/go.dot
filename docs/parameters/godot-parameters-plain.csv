@@ -405,6 +405,8 @@ script,language,What this script cue is written in: javascript (the default) or 
 script,source,The script this cue runs while it plays. It can hear and send to devices and fire cues. Edit it at the foot of the window; a change restarts it. Opening a show never runs it. Empty does nothing.
 script,midiIn,The show's MIDI port whose incoming messages this script hears. Empty for none.
 script,midiOut,The show's MIDI port this script sends MIDI on. Empty for none.
+radio,device,The wireless-mic receiver this radio cue watches a mic on. Its GO starts watching; it never changes the receiver. Empty watches nothing.
+radio,channel,"Which mic on that receiver: the receiver channel, numbered from 1, or on a Spectera the pack's id."
 timecode,format,"Which timecode this cue sends: mtc (MIDI Time Code, on the show's MTC port) or ltc (audio timecode, on the show's LTC output). The frame rate is the show's. A second cue of the same format takes over and ends this one."
 timecode,from,"The timecode this cue starts at, as HH:MM:SS:FF (hours, minutes, seconds, frames)."
 timecode,length,"How long, in seconds, this cue runs before it ends by itself. 0 runs until something stops it: Esc, a stop cue, its group ending, or another timecode cue of the same format."

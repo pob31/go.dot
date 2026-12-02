@@ -82,7 +82,7 @@ namespace wfg::cue
             || element == "Mic"  || element == "Video" || element == "Fade"
             || element == "Transport" || element == "Osc" || element == "Midi"
             || element == "Start" || element == "Process" || element == "Timecode"
-            || element == "Script";
+            || element == "Script" || element == "Radio";
     }
 
     //======================================================================
@@ -125,6 +125,8 @@ namespace wfg::cue
                                        "process",
                                        //  A script cue's language and source (namespace draft §66).
                                        "script",
+                                       //  A radio cue's receiver and channel (namespace draft §161).
+                                       "radio",
                                        //  A timecode cue's start and length (namespace draft §59).
                                        "timecode",
                                        //  A time group's member: its start and its chase (§60).

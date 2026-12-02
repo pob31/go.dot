@@ -135,6 +135,7 @@ namespace wfg::cue
             if (element == "Process") return "process";
             if (element == "Timecode") return "timecode";
             if (element == "Script") return "script";
+            if (element == "Radio") return "radio";
 
             return {};
         }
@@ -2124,6 +2125,24 @@ namespace wfg::cue
         return false;
     }
 
+    void Runner::stopWatching (const std::string& cueId)
+    {
+        std::vector<std::string> live;
+        for (const auto& run : runs.all())
+            if (run.cue == cueId && ! run.isFinished())
+                live.push_back (run.id);
+
+        for (const auto& id : live)
+            if (auto* run = runs.find (id))
+            {
+                //  As `run.kill` does: no footer, nothing asked of the cue, its post-wait included.
+                run->skipFooter = true;
+                run->killed = true;
+                run->askStop (0);
+                run->stopEndsWait = true;
+            }
+    }
+
     bool Runner::askPersistent (const std::string& listId, std::int64_t tick)
     {
         const auto list = document.findById (listId);
@@ -2631,7 +2650,7 @@ namespace wfg::cue
                     before the pointer suspends it, as it suspends a bed; the
                     pane's kill for the session. */
                 if (kind == "media" || kind == "mic" || isProcessLike (kind) || kind == "group"
-                      || kind == "video")
+                      || kind == "video" || kind == "radio")
                 {
                     /*  STILL SOUNDING, and left alone - unless it is the run
                         Esc paused, still on its way out over the panic fade:
@@ -6230,6 +6249,20 @@ namespace wfg::cue
                         for (const auto* sound : runs.childrenOf (runId))
                             if (sound->kind == "media" && ! sound->isFinished())
                                 held.soundsSought.push_back (sound->id);
+
+            return;
+        }
+
+        /*  A RADIO CUE WATCHES A MIC FROM ITS GO UNTIL IT IS STOPPED (namespace
+            draft §161, BOR): playing at once, and nothing launched, claimed or
+            sent - the receiver is the world (BEU), and what it says is the
+            mount table's whether anybody watches or not. Its run is what a
+            window reads to know the mic is watched; a stop, Esc or its group's
+            end takes it away like any run's. */
+        if (kind == "radio")
+        {
+            if (auto* run = runs.find (runId))
+                run->state = runState::playing;
 
             return;
         }
@@ -28255,6 +28288,33 @@ namespace wfg::cue
             GO, standby where it was. The pass's own records follow as
             `run.assert`, from the engine, so a replay re-injects them as it
             does a step's. */
+        /*  A MIC TAKEN OFF THE WATCH LIST (namespace draft §161, BOR; the
+            author, 2026-12-02: "watching should be possible to stop ... so real
+            problems are not masked by it"): the radio cue's live run killed, as
+            the running pane's kill - and so, in the persistent section, the cue
+            suspended until the section is asked again by hand (decision S).
+            Nothing is sent to the receiver. A cue not watched is applied and
+            does nothing, as a second kill is. */
+        registry.add ({ "watch.stop",
+                        "Stops watching a radio mic: the radio cue's run ends, its tile leaves the radio"
+                        " panel and its marks go. In the persistent section it stays off until the section"
+                        " is put back by hand. The receiver is never touched.",
+                        { { "cue", 's', false } },
+                        true,
+                        [&runner, &document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            const auto cue = document.findById (args[0].getString());
+
+                            if (! cue.isValid())
+                                return Outcome::rejected (reason::unknownId);
+
+                            if (! cue.hasType ("Radio"))
+                                return Outcome::rejected (reason::typeMismatch);
+
+                            runner.stopWatching (args[0].getString());
+                            return Outcome::ok (args);
+                        } });
+
         registry.add ({ "persistent.assert",
                         "Puts the list's persistent section back as it declares, now, without"
                         " moving standby: a cue the operator killed there is lifted, and what is not"

@@ -45,7 +45,7 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_pair_peerShowMatch[] = { "unknown"sv, "yes"sv, "no"sv };
     inline constexpr std::string_view enum_lists_timeFormat[] = { "seconds"sv, "clock"sv };
     inline constexpr std::string_view enum_list_kind[] = { "show"sv, "cart"sv };
-    inline constexpr std::string_view enum_cue_kind[] = { "memo"sv, "group"sv, "media"sv, "fade"sv, "transport"sv, "osc"sv, "midi"sv, "start"sv, "mic"sv, "video"sv, "process"sv, "timecode"sv, "script"sv };
+    inline constexpr std::string_view enum_cue_kind[] = { "memo"sv, "group"sv, "media"sv, "fade"sv, "transport"sv, "osc"sv, "midi"sv, "start"sv, "mic"sv, "video"sv, "process"sv, "timecode"sv, "script"sv, "radio"sv };
     inline constexpr std::string_view enum_cue_quantise[] = { "none"sv, "beat"sv, "bar"sv, "2bars"sv, "4bars"sv, "8bars"sv };
     inline constexpr std::string_view enum_cue_role[] = { "member"sv, "header"sv, "footer"sv, "persistent"sv };
     inline constexpr std::string_view enum_cue_override[] = { "file"sv, "on"sv, "off"sv };
@@ -85,7 +85,7 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_port_doh[] = { "takeBack"sv, "leave"sv };
     inline constexpr std::string_view enum_serial_framing[] = { "lines"sv, "slip"sv };
     inline constexpr std::string_view enum_serial_state[] = { "closed"sv, "opening"sv, "open"sv, "retrying"sv };
-    inline constexpr std::string_view enum_run_kind[] = { "memo"sv, "group"sv, "media"sv, "fade"sv, "transport"sv, "osc"sv, "midi"sv, "start"sv, "mic"sv, "video"sv, "process"sv, "timecode"sv, "script"sv };
+    inline constexpr std::string_view enum_run_kind[] = { "memo"sv, "group"sv, "media"sv, "fade"sv, "transport"sv, "osc"sv, "midi"sv, "start"sv, "mic"sv, "video"sv, "process"sv, "timecode"sv, "script"sv, "radio"sv };
     inline constexpr std::string_view enum_run_phase[] = { "entering"sv, "preparing"sv, "prepared"sv, "header"sv, "members"sv, "footer"sv };
     inline constexpr std::string_view enum_run_state[] = { "preparing"sv, "waiting"sv, "armed"sv, "playing"sv, "stopping"sv, "postWait"sv, "done"sv, "failed"sv };
     inline constexpr std::string_view enum_run_warning[] = { "no-channel"sv, "revoked"sv, "not-sent"sv, "left-to-operator"sv, "sought"sv };
@@ -1215,7 +1215,7 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::read, Kind::state, Persist::none, Scope::show,
           true, "memo"sv,
           false, 0.0, false, 0.0,
-          enum_cue_kind, 13,
+          enum_cue_kind, 14,
           ""sv, 50.0, false, "park"sv,
           ""sv,
           "What kind of cue this is, derived from the element rather than stored: a Group is a group and a Media is media. Deriving it is what stops a client turning one kind into another by writing a word, and what lets the grammar refuse a file attribute on a cue that plays nothing."sv,
@@ -3803,6 +3803,24 @@ namespace wfg::doc::generated
           "port"sv,
           "The identifier of the declared <Port> this script cue-s godot.midi.send goes out on (namespace draft 66), as a process cue-s midiOut: not at all when the port-s tx is off, and dropped by a double Esc while it is still queued. Empty for none."sv,
           "The show's MIDI port this script sends MIDI on. Empty for none."sv },
+        { "radio"sv, "device"sv,
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          false, ""sv,
+          false, 0.0, false, 0.0,
+          nullptr, 0,
+          ""sv, 50.0, false, "park"sv,
+          "mount"sv,
+          "The receiver this radio cue watches a mic on, by the device-s identifier (namespace draft 161, BOR): a device made from a preset with a watch map - a Shure or Sennheiser receiver, a Spectera base station. Its GO starts watching the mic and writes nothing to the receiver. Empty watches nothing, and wfg validate says so."sv,
+          "The wireless-mic receiver this radio cue watches a mic on. Its GO starts watching; it never changes the receiver. Empty watches nothing."sv },
+        { "radio"sv, "channel"sv,
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          false, ""sv,
+          false, 0.0, false, 0.0,
+          nullptr, 0,
+          ""sv, 50.0, false, "park"sv,
+          ""sv,
+          "Which mic on that receiver this cue watches (namespace draft 161): the receiver channel as its preset numbers it from one - 1 to 4 on an AD4Q or an EM 4 - or, on a Spectera, the pack by the mtUid the base station gave it. What is heard of it is published at /godot/watch/<device>/channel/<this>/."sv,
+          "Which mic on that receiver: the receiver channel, numbered from 1, or on a Spectera the pack's id."sv },
         { "timecode"sv, "format"sv,
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           true, "mtc"sv,
@@ -4104,7 +4122,7 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::read, Kind::state, Persist::none, Scope::show,
           false, ""sv,
           false, 0.0, false, 0.0,
-          enum_run_kind, 13,
+          enum_run_kind, 14,
           ""sv, 50.0, false, "park"sv,
           ""sv,
           "The kind of the cue this run instantiates, copied at launch so a client reading a run does not have to go and look the cue up - and so the answer survives the cue being edited underneath it."sv,

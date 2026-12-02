@@ -2136,7 +2136,7 @@ namespace wfg::cue
                 first step and again when it is not up - a logo, a mask, a
                 background, still or moving. */
             if (element == "Media" || element == "Midi" || element == "Mic" || element == "Process"
-                  || element == "Script" || element == "Video")
+                  || element == "Script" || element == "Video" || element == "Radio")
             {
                 PlannedRun run;
                 run.cue = id;

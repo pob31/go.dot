@@ -151,6 +151,7 @@ namespace wfg
             { "run.advance", C::run },
             { "run.seek", C::run },
             { "persistent.assert", C::run },
+            { "watch.stop", C::run },
             { "record.start", C::run },
             { "record.stop", C::run },
             { "process.send", C::run },

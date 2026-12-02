@@ -112,6 +112,9 @@ KNOWN_OWNERS = ("engine", "document", "list", "lists", "cue", "group", "mount",
                 # A script cue (namespace draft 66, AMM): its language, its source
                 # and its MIDI ports.
                 "script",
+                # A radio cue (namespace draft 161, BOR): the receiver and the
+                # channel or pack whose mic it watches.
+                "radio",
                 # A timecode cue (namespace draft 59, AHD): MTC or LTC, where its
                 # code starts and how long it runs.
                 "timecode",
