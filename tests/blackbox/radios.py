@@ -51,8 +51,10 @@ station closing the subscription, opened again; and a wrong password said.
 
 WHAT WAS HEARD IS READ FROM THE SESSION'S LOG, where every report is a
 `mount.heard` record with its address and typed values: a mounted node's HTTP
-answer is what Go.dot wrote, and what the device said reaches no client yet
-(WR.6's panel is what publishes it).
+answer is what Go.dot wrote. WHAT A RADIO MIC IS, by role, is published under
+/godot/watch since §161 (RW.2): the Shure part reads its battery, its pack and
+its RF there, the pack switched off, a radio cue watching with nothing sent and
+watch.stop ending it, and the receiver silenced leaving its heardTick behind.
 """
 
 import json
@@ -228,6 +230,70 @@ def run() -> int:
             report.check(settle(base + "lastReply", "< REP ERR >"),
                          "a REP ERR is the device's last reply", f"{read(base + 'lastReply')!r}")
 
+            # --- what was heard, published for every client (§161, RW.2) ----------
+            watch = f"/godot/watch/{RADIO}/"
+            one = watch + "channel/1/"
+
+            def number(address):
+                text = read(address)
+                try:
+                    return float(text)
+                except ValueError:
+                    return None
+
+            report.check(wait_for(lambda: number(one + "batteryBars") == 1.0),
+                         "the battery's one bar is published under /godot/watch", f"{read(one + 'batteryBars')!r}")
+            report.equal(read(one + "batteryBarsMax"), "5", "of five")
+            report.equal(read(one + "pack"), "on", "the pack heard: on")
+            report.check(wait_for(lambda: number(one + "rf") == -34.0),
+                         "the best antenna's RF in dBm, the first of the antennas", f"{read(one + 'rf')!r}")
+            report.equal(read(one + "batteryPercent"), "",
+                         "a battery per cent the receiver never told is not published, never as nought")
+            report.check(number(watch + "rf") == -75.0 and number(watch + "battery") == 50.0,
+                         "the device's thresholds: the author's -75 dBm and 50 %",
+                         f"rf {read(watch + 'rf')!r}, battery {read(watch + 'battery')!r}")
+
+            ad4.values("hand", "1/TX_MODEL=UNKNOWN")
+            report.check(settle(one + "pack", "off"), "the receiver's UNKNOWN pack is published as off",
+                         f"{read(one + 'pack')!r}")
+
+            # --- a radio cue watches and sends nothing (§161, RW.3) -----------------
+            RADIO_CUE = "R4D3W7C1"
+            send("cue.create", ["7K2QM9X4", 0, "radio", "Lead", RADIO_CUE, "device", RADIO, "channel", "1"])
+            report.check(settle(f"/godot/cue/{RADIO_CUE}/kind", "radio"), "a radio cue made on the receiver's channel 1")
+            #  WRITES are what a watch must never send; an earlier cue's verifying GET may still arrive.
+            def writes():
+                return [frame for frame in ad4.frames() if frame.startswith("< SET")]
+
+            sent = len(writes())
+            send("cue.fire", [RADIO_CUE])
+
+            def radio_run_state():
+                for run in read("/godot/run/order").split():
+                    if read(f"/godot/run/{run}/cue") == RADIO_CUE:
+                        return read(f"/godot/run/{run}/state")
+                return ""
+
+            report.check(wait_for(lambda: radio_run_state() == "playing"), "its GO watches: its run plays",
+                         f"{radio_run_state()!r}")
+            time.sleep(1.0)
+            report.check(radio_run_state() == "playing", "and goes on playing, as nothing ends a watch but a stop")
+            report.check(len(writes()) == sent, "and the receiver was written nothing", f"{writes()[sent:]}")
+
+            send("watch.stop", [RADIO_CUE])
+            report.check(wait_for(lambda: radio_run_state() in ("done", "")), "watch.stop ends the watch",
+                         f"{radio_run_state()!r}")
+            report.equal(len(writes()), sent, "still nothing written to the receiver")
+
+            # --- a receiver gone quiet (§161, BOT) ----------------------------------
+            ad4.values("silence", "on")
+            time.sleep(0.5)
+            quiet = read(watch + "heardTick")
+            time.sleep(1.5)
+            report.equal(read(watch + "heardTick"), quiet,
+                         "silenced, the device's heardTick stops where it was while the engine ticks on")
+            ad4.values("silence", "off")
+
             # --- a Sennheiser EW-DX on SSC (BES) -------------------------------------
             with MockReceiver(MOCK_SSC) as em:
                 sen = f"/godot/mount/{EWDX}/"
@@ -257,6 +323,9 @@ def run() -> int:
                 report.check(wait_for(lambda: heard("/ewdx/mates/tx1/battery/gauge", "i:90")),
                              "a pack's battery gauge")
                 report.check(wait_for(lambda: heard("/ewdx/m/rx1/af", "f:-24")), "a meter, as a float")
+                report.check(wait_for(lambda: number(f"/godot/watch/{EWDX}/channel/1/batteryPercent") == 90.0),
+                             "and the pack's battery published under /godot/watch, per cent (§161)",
+                             f"{read(f'/godot/watch/{EWDX}/channel/1/batteryPercent')!r}")
 
                 report.check(fire("/ewdx/rx1/mute", "T"), "the fixture's cue re-aimed at channel 1's mute")
                 report.check(wait_for(lambda: '{"rx1":{"mute":true}}' in em.values("messages")),
@@ -340,6 +409,9 @@ def run() -> int:
                 bs.values("hand", "/api/mts/paired/all/9/batteryFillLevel=20")
                 report.check(wait_for(lambda: heard("/spectera/api/mts/paired/all/9/batteryFillLevel", "i:20")),
                              "a pack's battery dropping, told as an event, is heard")
+                report.check(wait_for(lambda: number(f"/godot/watch/{SPECTERA}/channel/9/batteryPercent") == 20.0),
+                             "and published under /godot/watch as that pack's, by its mtUid (§161)",
+                             f"{read(f'/godot/watch/{SPECTERA}/channel/9/batteryPercent')!r}")
 
                 report.check(fire(pack + "bogus", "i:1"), "re-aimed at a field the base station does not have")
                 report.check(wait_for(lambda: "HTTP 400" in read(spec + "lastReply")),

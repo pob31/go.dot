@@ -36,6 +36,9 @@ A driver scripts it over HTTP, every answer an OSCQuery-like `{"VALUE": [...]}`:
                            battery dropping - told as a REP down every connection
     /_mock/say?< REP ERR >   a frame of its own, as it is, down every connection
     /_mock/drop            closes every connection, and keeps listening
+    /_mock/silence?on      says nothing more - no REP, no SAMPLE - its connections
+                           kept open, as a receiver whose network went quiet
+                           (namespace draft §161); ?off talks again
 
 The ports go out on one line, `osc <tcp> query <http>`, as mock_target.py's do.
 Stdlib only.
@@ -96,6 +99,7 @@ class Receiver:
         self.connections = []
         self.taken = 0
         self.meters = {}
+        self.quiet = False
 
     #  How the receiver spells a value: fixed width for a number, padded braces for a name.
     @staticmethod
@@ -108,6 +112,8 @@ class Receiver:
         return value
 
     def tell(self, frame):
+        if self.quiet:
+            return
         data = frame.encode("ascii", "replace")
         for conn in list(self.connections):
             try:
@@ -349,6 +355,9 @@ def handler_for(receiver):
                     frame = receiver.rep(int(ch), name)
                 else:
                     frame = None
+                if path == "/_mock/silence":
+                    receiver.quiet = query != "off"
+                    return self.reply([receiver.quiet])
                 if path == "/_mock/drop":
                     for conn in list(receiver.connections):
                         try:

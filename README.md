@@ -71,6 +71,10 @@ has stood in front of the thing.
   away and all of it is given back. Two cues that want the same input wait
   rather than fight, and the show warns about the overlap while you edit. Jump
   into the middle of an act and the right cues start at the right offsets.
+- **Radio mics watched** (new). A radio cue per mic watches a Shure or Sennheiser receiver's
+  channel from its GO until it is stopped: the pack's battery and the RF at each antenna, gathered
+  in one panel at the foot, green, orange or red with a shape and a word each, a button by the clock
+  and a strip in show mode. Watching never changes the receiver (namespace draft §161).
 - **An AI agent on the show** (new). An AI agent program on the same computer -
   Claude Code, Claude, ChatGPT - connects to Go.dot's MCP server
   (`http://127.0.0.1:7410/mcp`, turned on in *Show settings > AI Agent*), reads the
