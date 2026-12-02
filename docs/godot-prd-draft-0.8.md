@@ -4045,8 +4045,12 @@ Spectera can be reprogrammed on the fly from the Streamdeck thanks to Bitfocus C
 - *(proposed)* **Stops leave the radios alone** (§4.4): Esc and double Esc are about what Go.dot
   originates, and a performer's mic is not. A change that can cut a performer off - a frequency, an
   RF channel - is left out of Doh! and pressed twice on a deck.
-- *(proposed)* **Watched, never saved** (§4.10): battery, pack, RF and audio on a panel and as problem
-  marks where the mic is used, in words and bars as well as colour (§4.8).
+- **Watched, never saved** (§4.10; at the author's direction, 2026-12-02, namespace draft §161): a
+  Radio cue per mic puts it on the watch list from its GO until it is stopped - a little ahead as
+  the standby, always from the persistent section. Battery, pack, RF and audio gather in one panel
+  at the foot, pinned until shut and opened from the title line's warning button even when all is
+  green; a strip of the least height while the show is locked. Green, orange and red, each with
+  its own shape and word (§4.8), on the panel, the cue's row and as problem marks.
 
 ---
 

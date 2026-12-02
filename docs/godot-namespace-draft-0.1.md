@@ -35139,9 +35139,9 @@ The codes after §123's BEM. The first three are the author's; the rest mine *(p
 | WR.1 | The shure wire, the `angles` framing, REP and SAMPLE heard; the Shure presets | 6540cc63 |
 | WR.2 | A mock Shure receiver; `blackbox.radios` | 6540cc63 |
 | WR.3 | The ssc wire, a datagram link; the Sennheiser presets | 3aa834fc |
-| WR.4 | Mbed TLS, a TLS link, the pin | |
-| WR.5 | The sscv2 wire, Server-Sent Events; the Spectera preset | |
-| WR.6 | The radio panel, problem marks | |
+| WR.4 | Mbed TLS, a TLS link, the pin | df2df686 |
+| WR.5 | The sscv2 wire, Server-Sent Events; the Spectera preset | df2df686 |
+| WR.6 | The radio panel, problem marks: §161, RW.0-RW.8 | |
 | WR.7 | A rack channel's radio, names taken | |
 | WR.8 | Deck keys and dials | |
 | WR.9 | The JTSE bench pages | |
@@ -38426,3 +38426,96 @@ Words mine, owed: the tab's three sentences, the button, the port's sentence, th
 rule), ShowSettingsUiTests (nothing plugged: no button; plugged and unbound: the sentence, `ports/stuck`, the button and
 its command; restarting, refused, done). The real query read the D 700, the RME and a dock's audio on the author's
 machine; a stuck service was not to hand to try it on.
+
+## 161. Radio microphones watched: a cue per mic, the radio panel, three levels
+
+### 161.1 What it is, before its names
+
+A wireless microphone is two halves: the pack the performer wears (the transmitter, Tx: its battery, whether it is on)
+and the receiver channel at the rack (Rx: how strong the signal arrives at each antenna, the audio, a mute, a warning
+of interference). Go.dot has heard both halves since §124's wires were built (WR.1-WR.5), and showed neither: what a
+device reports was kept for the Runner and reached no client (§124, "owed to WR.6"). This section shows it: each mic
+the show cares about at this moment, its battery and its radio level, green when all is well, orange when it is
+getting low, red when the pack is no longer heard.
+
+### 161.2 The request and the answers
+
+The author, 2026-12-02: *"For wireless microphones, could we get the status (battery, RF at least)? In a special cue
+that would display the Rx/Tx for each mics?"* And, asked how:
+
+- *"One cue per microphone is going to fill up the screen. I would still use a cue per microphone to add them to the
+  watchlist. I would use a foot panel to gather the various microphone info and add a warning icon like for other:
+  green when batteries are fresh and Rx radio level is good, orange when below average and red when there's a missing
+  transmitter info either because the batteries have run out or it's out of range."*
+- *"I would say watch from the go and for permanent watching the persistent cues are best suited. Otherwise they can be
+  watched a little in advance since these cues are mostly monitoring."*
+- *"This would be shown when the session is locked in show mode I guess and would use the minimum amount of window
+  height. In edit mode, this would be toggled by the global warning icon even if it's green."*
+- *"And watching should be possible to stop. If a mic is only used for a scene, then it's best to remove it from the
+  watchlist if it's disconnected so real problems are not masked by it."*
+- The panel pinned until shut; the mics picked per cue; problem marks in the same round; the thresholds below as
+  proposed ("Yes, these defaults").
+
+### 161.3 Decisions
+
+- **BOR** (the author) **A Radio cue per mic.** `<Radio device="shure1" channel="2"/>`: one receiver channel, or one
+  Spectera pack by its id. Its GO starts a watch and writes nothing to the receiver (BEU: radios are the world); the
+  watch lasts until the cue is stopped - Esc, a stop cue aimed at it, its group ending, or **watch.stop** from its tile
+  or its row - so a mic used for one scene leaves the list with the scene and a pack switched off after it hides
+  nothing.
+- **BOS** (the author) **Watched a little in advance; permanently when persistent.** A Radio cue is watched while it
+  runs, and also while it is the standby or the anticipation window is preparing it, said as such on its tile. In the
+  list's persistent section (§3.29) it is asserted like any persistent cue; Esc leaves it watching, as Esc leaves a
+  persistent cue; watch.stop or a stop cue ends it, and it is not asserted again until its next GO or the show's next
+  opening (mine).
+- **BOT** (the author) **Three levels, in words and shapes as well as colour (§4.8).** Green, *OK*: battery at least
+  50 % (or two hours left) and the best antenna at least −75 dBm. Orange, *LOW*: the battery or the RF under that, or
+  the receiver reporting interference. Red, *NO PACK*: no transmitter heard - pack off, battery dead, out of range - and
+  *NO RX* when the receiver itself is unreachable or has said nothing for five seconds. Thresholds are the preset's,
+  overridden per device in the show (`mount/watch`, mine). A battery the receiver cannot read, with the pack present,
+  is not held against it: the RF alone decides (mine).
+- **BOU** (the author) **The radio panel at the foot, pinned until shut.** Every watched mic as a tile: Tx (battery bars,
+  percent, time left, pack on or off) and Rx (each antenna's level, the audio, mute, interference), the worst first
+  among the persistent, then the list's order. It is the one panel at the foot that is about no cue: a pick never
+  shuts it; opening another panel by hand does. In edit mode the title line's warning button opens and shuts it, and
+  that button is there whenever something is watched, green when all is well (the author: "even if it's green").
+  Also `view.radios` (§4.11) and a door on a Radio cue.
+- **BOV** (the author) **In show mode, a strip.** While the show is locked and something is watched, one row under the
+  transport - each mic's mark, name, battery and best RF, the worst first - the least height the window can give it.
+  A chip pressed shows its whole tile; watch.stop is the one thing it offers.
+- **BOW** (mine) **The engine publishes what is heard, by role, under `/godot/watch/<device>/<channel>/`**: name, pack,
+  batteryPercent, batteryMinutes, batteryBars and its maximum, rf (one value per antenna, dBm), audio, mute,
+  interference, heardTick; and each device's heardTick and thresholds. A value never heard, or a sentinel for unknown,
+  is absent, never zero. Every channel of every device whose preset has a watch map is published, watched or not:
+  which mics are watched is the client's reading of the runs, so the engine never needs to know. Never saved (§4.10),
+  never logged; a replay rebuilds it from the logged `mount.heard`. This closes §124's WR.6 note.
+- **BOX** (mine) **The watch map is the preset's, on its root** (`GODOT.WATCH`, beside `SAMPLE` and `IDS`), not on each
+  node as BEV said: a channel's roles are read together, and a Spectera pack has no fixed node to carry one. `CHANNELS`
+  names each role's address per channel; `COLLECTION` names a collection (Spectera's paired packs) and each role's path
+  inside an element. A role may take one value of several (`INDEX`, the Digital 6000's `/mm`), scale and offset it
+  (Shure's RSSI less 120), map words to numbers, read `h:mm`, and name its unknowns, its bad values and its absent ones.
+- **BOY** (mine) **Marks in three levels.** A watched Radio cue's row carries its mark (a tick, a battery with one bar, a
+  pack struck through) in its colour and its word; a problem (§64) only when it is not OK, at its level, the worst of a
+  cue's problems winning. A Radio cue not watched carries no status. Every other mark is drawn as it was.
+
+Words mine, owed: OK, LOW, NO PACK, NO RX; the tile's labels; why a mic is watched (running, standby, ahead,
+persistent); the empty panel's line; the guides' rows.
+
+### 161.4 Stages
+
+| Stage | What | Commit |
+|---|---|---|
+| RW.0 | This section; PRD §3.35 | |
+| RW.1 | The watch map in the presets; reading a channel | |
+| RW.2 | `/godot/watch` published | |
+| RW.3 | The Radio cue | |
+| RW.4 | What is watched, and its level (the client's model) | |
+| RW.5 | Marks and problems in three levels | |
+| RW.6 | The radio panel at the foot; the title line's button | |
+| RW.7 | The strip in show mode | |
+| RW.8 | The mocks told to fail; `blackbox.radios`; the guides | |
+
+Out of this round: a mic cue carrying its radio's mark (BEW, WR.7 - the same `radio:` key, once there is a link from a
+rack channel to a receiver channel), deck keys (WR.8), Spectera's level recording. To confirm on a real receiver:
+Spectera's field for a pack present, ULX-D's RF offset, SLX-D's one RSSI, EW-DX's pack present, the Digital 6000's
+battery words.
