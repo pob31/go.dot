@@ -25,6 +25,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -112,16 +113,18 @@ namespace wfg::cue
 
         /*  The owner word a row held live is kept under, from what its
             identifier names now: identifiers are the show's, one space for
-            every object, so the layer keys its rows by them alone. */
+            every object, so the layer keys its rows by them alone.
+
+            THE DOCUMENT'S OWN WORD (audit 2026-12-02). This knew a bus and a
+            canvas and called everything else a cue, so an aux's dynamics reset
+            under the lock - a Channel, addressed as `slot` - was kept to
+            /godot/cue/<aux>/..., which the show refuses: Keep cleared the layer
+            and the aux went back to its old dynamics. */
         std::string ownerOf (const juce::ValueTree& node)
         {
-            if (node.hasType ("Bus"))
-                return "bus";
+            const auto owner = doc::ShowDocument::addressOwnerFor (node.getType().toString().toStdString());
 
-            if (node.hasType ("Canvas"))
-                return "canvas";
-
-            return "cue";
+            return owner.empty() ? std::string ("cue") : std::string (owner);
         }
 
         //  An object's own row held live: a cue's EQ's, its dynamics' or its DCA mark's, an output's trim, a canvas's curve.
@@ -623,6 +626,13 @@ namespace wfg::cue
                             if (document.isLocked())
                                 return Outcome::rejected (reason::locked);
 
+                            /*  A ROW THE SHOW REFUSES IS NOT LOST (audit
+                                2026-12-02): it stays in the live layer, still
+                                heard and still offered to Keep, rather than
+                                being cleared with the rest as if it had been
+                                written. */
+                            std::vector<std::tuple<std::string, std::string, std::string>> refused;
+
                             for (const auto& [id, riding] : live.allRows())
                             {
                                 const auto node = document.findById (id);
@@ -633,7 +643,8 @@ namespace wfg::cue
                                 const auto owner = ownerOf (node);
 
                                 for (const auto& [row, text] : riding)
-                                    document.setAttribute ("/godot/" + owner + "/" + id + "/" + row, text);
+                                    if (! document.setAttribute ("/godot/" + owner + "/" + id + "/" + row, text).ok)
+                                        refused.emplace_back (id, row, text);
                             }
 
                             for (const auto& [sendId, send] : live.allSends())
@@ -703,6 +714,10 @@ namespace wfg::cue
                             }
 
                             live.clear();
+
+                            for (auto& [id, row, text] : refused)
+                                live.setRow (id, row, std::move (text));
+
                             return Outcome::ok (args);
                         } });
 

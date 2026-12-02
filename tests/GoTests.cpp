@@ -76,6 +76,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -3758,6 +3759,25 @@ TEST_CASE ("ticksFor: seconds as the document spells them, ticks as the engine c
     // Not a wait. The schema refuses these; this is the second net.
     CHECK (cue::ticksFor (-1.0) == 0);
     CHECK (cue::ticksFor (0.001) == 0);
+
+    /*  A wait too long for an int is held at the longest, never wrapped
+        negative to fire at once (audit 2026-12-02). */
+    const auto longest = std::numeric_limits<int>::max() / 2;
+    CHECK (cue::ticksFor (1.0e8) == longest);
+    CHECK (cue::ticksFor (1.0e308) == longest);
+    CHECK (cue::ticksFor (std::numeric_limits<double>::infinity()) == longest);
+    CHECK (cue::ticksFor (std::numeric_limits<double>::quiet_NaN()) == 0);
+    CHECK (cue::ticksFor (86400.0) == 86400 * 50);
+}
+
+TEST_CASE ("osc timeout: nought is the first reply or nothing - one question's round trip, never no time at all")
+{
+    /*  AUDIT 2026-12-02 (B1). Nought ticks of patience failed a verified cue on
+        its first visit, before the device had been asked anything. */
+    CHECK (cue::oscPatienceTicks (0.0) == 25);
+    CHECK (cue::oscPatienceTicks (5.0) == 250);
+    CHECK (cue::oscPatienceTicks (0.02) == 1);
+    CHECK (cue::oscPatienceTicks (-1.0) == 25);
 }
 
 TEST_CASE ("pre-wait: the run exists from the GO and fires when the wait has elapsed")
@@ -4080,6 +4100,38 @@ TEST_CASE ("run.late: a cue armed at standby is not late, which is what arming i
     REQUIRE (rig.tickUntil ([&] { return ! rig.audio.launches.empty(); }));
 
     CHECK (rig.runs.find (id)->late == 0);
+}
+
+TEST_CASE ("pre-wait: a cue armed at standby waits the pre-wait and post-wait it has at the GO, not those it was armed with")
+{
+    /*  AUDIT 2026-12-02 (A2). The arm copied the cue's waits onto the run, and
+        the GO that adopted the arm used that copy: a pre-wait set while the cue
+        stood by was never waited, and a post-wait changed then never followed
+        with. A cold GO reads them at the press, and so does this one now. */
+    Rig rig;
+    rig.setStandby (rig.mediaId);
+
+    REQUIRE (rig.submitAndTick ("audio.arm",
+                                { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+
+    const auto id = rig.runs.all().front().id;
+    REQUIRE (rig.runs.find (id)->state == cue::runState::armed);
+    REQUIRE (rig.runs.find (id)->preWaitTicks == 0);
+
+    //  Edited while it stands by, armed.
+    rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/preWait", "2");
+    rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/postWait", "3");
+
+    CHECK (rig.submitAndTick ("go").applied == 1);
+
+    const auto* run = rig.runs.find (id);
+    REQUIRE (run != nullptr);
+    CHECK (run->preWaitTicks == cue::ticksFor (2.0));
+    CHECK (run->postWaitTicks == cue::ticksFor (3.0));
+    CHECK (run->state == cue::runState::waiting);
+    CHECK (rig.audio.launches.empty());
 }
 
 //==============================================================================
@@ -15198,6 +15250,29 @@ TEST_CASE ("live: under the lock an EQ turn is heard, written to nothing, and no
     {
         CHECK (rig.set (rig.eq ("eqB2Gain"), osc::Value::float64 (99.0)).rejected == 1);
         CHECK (rig.set (rig.eq ("eqB2Freq"), osc::Value::string ("loud")).rejected == 1);
+    }
+
+    SUBCASE ("an aux's dynamics reset under the lock is kept to the aux, not lost (audit 2026-12-02, A7)")
+    {
+        /*  Keep wrote every row it held to /godot/cue/<id>/..., and an aux is
+            addressed as a slot: the show refused each write, the layer was
+            cleared anyway, and the aux went back to its old dynamics. */
+        rig.lock (false);
+        const auto aux = rig.document.createRackChannel ("stereo").id;
+        REQUIRE (! aux.empty());
+        REQUIRE (rig.document.setAttribute ("/godot/slot/" + aux + "/dynOn", "true").ok);
+        rig.lock (true);
+
+        CHECK (rig.submitAndTick ("dyn.reset", { osc::Value::string (aux) }).applied == 1);
+        REQUIRE (rig.live.rowOf (aux, "dynOn") != nullptr);
+        CHECK (rig.saved ("/godot/slot/" + aux + "/dynOn") == "true");
+
+        rig.lock (false);
+        CHECK (rig.submitAndTick ("live.keep").applied == 1);
+
+        CHECK (rig.saved ("/godot/slot/" + aux + "/dynOn") != "true");
+        CHECK (rig.live.rowOf (aux, "dynOn") == nullptr);
+        CHECK (rig.live.empty());
     }
 
     SUBCASE ("Keep is refused under the lock, and once unlocked is one undo step")

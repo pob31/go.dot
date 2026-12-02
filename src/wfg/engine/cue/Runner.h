@@ -166,6 +166,16 @@ namespace wfg::cue
         than the first. */
     int ticksFor (double seconds) noexcept;
 
+    /*  An OSC cue's patience, in ticks, from its `timeout` in seconds.
+
+        ZERO IS "THE FIRST REPLY OR NOTHING" (the schema's words), and that is
+        one question's round trip - half a second, the window `askTarget`
+        keeps one question outstanding for - and not no time at all (audit
+        2026-12-02). As nought ticks, a verified cue failed `timeout` on its
+        first visit, before the code that asks the device was reached: the
+        device was never asked, and every verified chain stopped there. */
+    int oscPatienceTicks (double seconds) noexcept;
+
     //==============================================================================
     /*  One coefficient of a cue's output stage: from one of the cue's own
         channels to one HARDWARE output channel, at a gain.

@@ -191,9 +191,10 @@ namespace wfg::cue
         std::string host;
         int queryPort = 0;
 
-        /*  Ticks spent waiting, against `timeout` seconds turned into ticks.
-            Zero total means the first answer or nothing, which is a real thing
-            to want from a device on a local switch. */
+        /*  Ticks spent waiting, against `timeout` seconds turned into ticks
+            (oscPatienceTicks). A timeout of nought means the first answer or
+            nothing, which is a real thing to want from a device on a local
+            switch: one question's round trip. */
         int ticksWaited = 0;
         int ticksAllowed = 250;
 

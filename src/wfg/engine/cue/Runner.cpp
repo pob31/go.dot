@@ -364,9 +364,27 @@ namespace wfg::cue
         if (! (seconds > 0.0))
             return 0;
 
-        const auto ticks = std::llround (seconds * static_cast<double> (TickClock::rateHz));
+        /*  HELD AT HALF THE RANGE OF AN INT (audit 2026-12-02): about 248 days
+            at 50 Hz, longer than any show, and short enough that `tick + wait`
+            cannot wrap either. A wait of 1e8 s used to narrow to a negative
+            number of ticks and fire at once; 1e308 or infinity was llround's
+            undefined answer. */
+        constexpr int longestTicks = std::numeric_limits<int>::max() / 2;
+        const auto rate = static_cast<double> (TickClock::rateHz);
+
+        if (seconds >= static_cast<double> (longestTicks) / rate)
+            return longestTicks;
+
+        const auto ticks = std::llround (seconds * rate);
 
         return ticks > 0 ? static_cast<int> (ticks) : 0;
+    }
+
+    int oscPatienceTicks (double seconds) noexcept
+    {
+        const auto ticks = ticksFor (seconds);
+
+        return ticks > 0 ? ticks : TickClock::rateHz / 2;
     }
 
     //==============================================================================
@@ -1117,6 +1135,16 @@ namespace wfg::cue
                         /*  AND ON THE BEAT GRID (namespace draft §122, BEB): a
                             cue that asks waits for the grid's next boundary, or
                             anchors the grid - decided at the GO, not the arm. */
+                        /*  ITS WAITS ARE THE CUE'S AT THE GO, as a cold GO's
+                            are (audit 2026-12-02): they were copied when it
+                            was armed, so a pre-wait or post-wait edited while
+                            it stood by was never heard. A run a Doh! armed to
+                            resume keeps its pre-wait of nought (armAtRoot). */
+                        armed->postWaitTicks = ticksFor (numberOf (cue, "postWait"));
+
+                        if (! armed->resumes)
+                            armed->preWaitTicks = ticksFor (numberOf (cue, "preWait"));
+
                         armed->quantise = textOf (cue, "quantise");
                         quantiseLaunch (*armed, tick);
 
@@ -16153,7 +16181,7 @@ namespace wfg::cue
         }
 
         const auto seconds = numberOf (cue, "timeout");
-        job.ticksAllowed = ticksFor (seconds);
+        job.ticksAllowed = oscPatienceTicks (seconds);
 
         /*  A PREPARED CUE ASKS BEFORE IT WRITES, and that order is the whole of
             §13.1 made operational.
@@ -18019,7 +18047,7 @@ namespace wfg::cue
             OscJob done;
             done.self = job.self;
             done.wait = oscWaitFrom (textOf (cue, "wait"));
-            done.ticksAllowed = ticksFor (numberOf (cue, "timeout"));
+            done.ticksAllowed = oscPatienceTicks (numberOf (cue, "timeout"));
 
             for (std::size_t n = 0; n < job.targets.size(); ++n)
             {
