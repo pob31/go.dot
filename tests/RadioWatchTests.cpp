@@ -266,3 +266,38 @@ TEST_CASE ("radio watch: numbers are said whole, in no locale's spelling")
     CHECK (batteryText (channel) == "3/5 bars");
     CHECK (whyText (WatchWhy::ahead) == "ahead");
 }
+
+TEST_CASE ("radio watch: a watched radio cue's row mark is its level's shape, word, tone and reasons; an unwatched one has none")
+{
+    RadioTile well;
+    well.watched = { "LEAD", "SH1", "2", WatchWhy::running };
+    well.device = "Shure rack 2";
+    well.status = { RadioLevel::ok, "OK", {} };
+
+    RadioTile flat;
+    flat.watched = { "BAND", "SH1", "3", WatchWhy::persistent };
+    flat.device = "Shure rack 3";
+    flat.status = { RadioLevel::low, "LOW", { "Battery 20 %: under 50 % and under 2 h 00." } };
+
+    RadioTile off;
+    off.watched = { "HOST", "SH1", "4", WatchWhy::ahead };
+    off.device = "Shure rack 4";
+    off.status = { RadioLevel::gone, "NO PACK", { "No pack is heard." } };
+
+    const auto marks = radioMarks ({ well, flat, off });
+    REQUIRE (marks.size() == 3);
+    CHECK (marks.at ("LEAD").icon == Icon::radioOk);
+    CHECK (marks.at ("LEAD").tone == Mark::Tone::ok);
+    CHECK (marks.at ("LEAD").meaning == "Shure rack 2, watched (running): all well.");
+    CHECK (marks.at ("BAND").icon == Icon::radioLow);
+    CHECK (marks.at ("BAND").tone == Mark::Tone::low);
+    CHECK (marks.at ("BAND").meaning == "Shure rack 3, watched (persistent)\nBattery 20 %: under 50 % and under 2 h 00.");
+    CHECK (marks.at ("HOST").icon == Icon::radioGone);
+    CHECK (marks.at ("HOST").text == "NO PACK");
+    CHECK (marks.at ("HOST").tone == Mark::Tone::failed);
+    CHECK (radioMarks ({}).empty());
+
+    //  Every other mark is drawn as it always was.
+    CHECK (Mark {}.tone == Mark::Tone::byIcon);
+    CHECK (iconFor ("radio") == Icon::radio);
+}

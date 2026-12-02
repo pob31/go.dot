@@ -397,6 +397,40 @@ namespace wfg::client::model
         return worst;
     }
 
+    Icon iconForLevel (RadioLevel level)
+    {
+        switch (level)
+        {
+            case RadioLevel::ok:   return Icon::radioOk;
+            case RadioLevel::low:  return Icon::radioLow;
+            case RadioLevel::gone: return Icon::radioGone;
+        }
+        return Icon::radioGone;
+    }
+
+    std::map<std::string, Mark> radioMarks (const std::vector<RadioTile>& tiles)
+    {
+        std::map<std::string, Mark> out;
+
+        for (const auto& tile : tiles)
+        {
+            std::string meaning = tile.device + ", watched (" + whyText (tile.watched.why) + ")";
+            if (tile.status.reasons.empty())
+                meaning += ": all well.";
+            else
+                for (const auto& reason : tile.status.reasons)
+                    meaning += "\n" + reason;
+
+            Mark mark { iconForLevel (tile.status.level), tile.status.word, meaning };
+            mark.tone = tile.status.level == RadioLevel::ok  ? Mark::Tone::ok
+                      : tile.status.level == RadioLevel::low ? Mark::Tone::low
+                                                             : Mark::Tone::failed;
+            out[tile.watched.cueId] = std::move (mark);
+        }
+
+        return out;
+    }
+
     std::string minutesText (double minutes)
     {
         const auto m = std::llround (std::max (0.0, minutes));

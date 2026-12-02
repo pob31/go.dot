@@ -93,7 +93,12 @@ namespace wfg::client::model
             cue that needs something this machine lacks, and the settings pages
             the main window's warnings name - a plugin, a rack, a surface and a
             serial port having no cue kind's icon to borrow. */
-        warning, plugin, rack, surface, serial
+        warning, plugin, rack, surface, serial,
+        /*  A RADIO MIC (namespace draft §161, BOY): the cue's kind - a pack
+            with its aerial - and how the mic it watches is, each a shape of
+            its own so colour never says it alone (§4.8): well, getting low,
+            gone. */
+        radio, radioOk, radioLow, radioGone
     };
 
     /*  THE ICON A ROW IS RECOGNISED BY: a group's mode (a sequence, a
@@ -126,6 +131,13 @@ namespace wfg::client::model
         Icon icon = Icon::none;
         std::string text;
         std::string meaning;
+
+        /*  THE COLOUR IT IS DRAWN IN, when its icon alone does not say it
+            (namespace draft §161, BOY): a radio mic is green, orange or red
+            by how it is, beside its shape and its word. `byIcon` is every
+            other mark, drawn as it always was. */
+        enum class Tone { byIcon, ok, low, failed };
+        Tone tone = Tone::byIcon;
 
         bool operator== (const Mark&) const = default;
     };

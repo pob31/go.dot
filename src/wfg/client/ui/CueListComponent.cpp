@@ -1189,7 +1189,13 @@ namespace wfg::client::ui
             /*  MISSING AND WHAT IS MISSING (namespace draft §64) in the failure
                 colour, each its own shape - a ring struck through, a triangle -
                 and its word after the name. */
-            const auto tone = ready->icon == model::Icon::missing || ready->icon == model::Icon::warning
+            /*  AND A WATCHED RADIO MIC BY HOW IT IS (namespace draft §161, BOY):
+                green, orange, red - each beside a shape and a word of its own. */
+            using Tone = model::Mark::Tone;
+            const auto tone = ready->tone == Tone::ok     ? Look::colour (theme, "live")
+                            : ready->tone == Tone::low    ? Look::colour (theme, "stopping")
+                            : ready->tone == Tone::failed ? Look::colour (theme, "failed")
+                            : ready->icon == model::Icon::missing || ready->icon == model::Icon::warning
                                 ? Look::colour (theme, "failed")
                             : ready->icon == model::Icon::partly ? Look::colour (theme, "waiting")
                                                                  : faint;

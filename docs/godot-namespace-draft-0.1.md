@@ -38498,8 +38498,11 @@ that would display the Rx/Tx for each mics?"* And, asked how:
   inside an element. A role may take one value of several (`INDEX`, the Digital 6000's `/mm`), scale and offset it
   (Shure's RSSI less 120), map words to numbers, read `h:mm`, and name its unknowns, its bad values and its absent ones.
 - **BOY** (mine) **Marks in three levels.** A watched Radio cue's row carries its mark (a tick, a battery with one bar, a
-  pack struck through) in its colour and its word; a problem (§64) only when it is not OK, at its level, the worst of a
-  cue's problems winning. A Radio cue not watched carries no status. Every other mark is drawn as it was.
+  pack struck through) in its colour - the theme's live, stopping and failed - and its word, its reasons in the tooltip,
+  laid over the readiness cell a radio cue has no other use for (`Mark::Tone`). Not routed through the page problems:
+  the title line's radio button (BOU) is where a watched mic's trouble is said once for the whole show, and a second
+  warning beside it would say it twice. A Radio cue not watched carries no status. Every other mark is drawn as it
+  was.
 
 Words mine, owed: OK, LOW, NO PACK, NO RX; the tile's labels; why a mic is watched (running, standby, ahead,
 persistent); the empty panel's line; the guides' rows.
@@ -38512,7 +38515,7 @@ persistent); the empty panel's line; the guides' rows.
 | RW.1 | The watch map in the presets; reading a channel | b67b4ee5 |
 | RW.2 | `/godot/watch` published | 314cab73 |
 | RW.3 | The Radio cue | af70d14d |
-| RW.4 | What is watched, and its level (the client's model) | |
+| RW.4 | What is watched, and its level (the client's model) | 066c0e2f |
 | RW.5 | Marks and problems in three levels | |
 | RW.6 | The radio panel at the foot; the title line's button | |
 | RW.7 | The strip in show mode | |

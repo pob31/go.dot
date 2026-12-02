@@ -78,6 +78,7 @@ namespace wfg::client::model
         if (kind == "process") return Icon::process;
         if (kind == "script")  return Icon::script;
         if (kind == "timecode") return Icon::timecode;
+        if (kind == "radio")   return Icon::radio;
         if (kind == "range")   return Icon::range;
         if (kind == "trigger") return Icon::trigger;
 

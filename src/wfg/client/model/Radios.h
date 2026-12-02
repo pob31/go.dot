@@ -41,7 +41,10 @@
     problems all read this, so they cannot disagree.
 */
 
+#include <wfg/client/model/Icons.h>
+
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -148,6 +151,16 @@ namespace wfg::client::model
 
     /** The worst level among them; ok when there are none. */
     RadioLevel worstOf (const std::vector<RadioTile>& tiles);
+
+    /*  EACH WATCHED RADIO CUE'S ROW MARK (BOY): its shape - a tick, a battery
+        with one bar, a pack struck through - its word, its reasons for the
+        tooltip and its tone, by cue. A radio cue not watched has none: a
+        scene that is over says nothing about a pack nobody wears now. Laid over
+        the readiness cell, which a radio cue has no other use for. */
+    std::map<std::string, Mark> radioMarks (const std::vector<RadioTile>& tiles);
+
+    /** The shape of a level: radioOk, radioLow, radioGone. */
+    Icon iconForLevel (RadioLevel level);
 
     //==========================================================================
     /*  NUMBERS AS A TILE SAYS THEM, whole and in no locale's spelling. */

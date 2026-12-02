@@ -659,6 +659,36 @@ namespace wfg::client::ui
                     line (l, 9.5f, 15.0f, 14.5f, 15.0f);
                     line (l, 12.0f, 15.0f, 12.0f, 21.0f);
                     break;
+
+                //  A RADIO MIC (namespace draft §161, BOY) ----------------------
+                case model::Icon::radio:
+                    //  A bodypack with its aerial: a wireless mic.
+                    l.addRoundedRectangle (7.0f, 8.0f, 10.0f, 13.0f, 2.0f);
+                    line (l, 14.5f, 8.0f, 14.5f, 2.5f);
+                    line (l, 10.0f, 12.0f, 14.0f, 12.0f);
+                    ring (f, 12.0f, 16.5f, 1.3f);
+                    break;
+
+                case model::Icon::radioOk:
+                    //  A tick: the pack is heard, its battery full enough, its signal strong.
+                    l.startNewSubPath (4.5f, 12.5f);
+                    l.lineTo (10.0f, 18.0f);
+                    l.lineTo (19.5f, 6.5f);
+                    break;
+
+                case model::Icon::radioLow:
+                    //  A battery with one bar left: getting low - the battery, the signal, interference.
+                    l.addRoundedRectangle (3.0f, 7.0f, 16.0f, 10.0f, 1.5f);
+                    f.addRectangle (19.0f, 10.0f, 2.0f, 4.0f);
+                    f.addRectangle (5.0f, 9.0f, 3.5f, 6.0f);
+                    break;
+
+                case model::Icon::radioGone:
+                    //  The pack struck through: not heard - off, flat, out of range, or its receiver gone.
+                    l.addRoundedRectangle (7.0f, 6.0f, 10.0f, 14.0f, 2.0f);
+                    line (l, 14.5f, 6.0f, 14.5f, 2.5f);
+                    line (l, 4.0f, 20.5f, 20.0f, 4.5f);
+                    break;
             }
 
             return s;

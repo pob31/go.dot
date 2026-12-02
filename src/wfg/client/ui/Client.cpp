@@ -75,6 +75,7 @@
 #include <wfg/client/model/Panic.h>
 #include <wfg/client/model/Readiness.h>
 #include <wfg/client/model/Problems.h>
+#include <wfg/client/model/Radios.h>
 #include <wfg/client/model/Reorder.h>
 #include <wfg/client/model/RunModel.h>
 #include <wfg/client/model/DirectOuts.h>
@@ -3249,6 +3250,11 @@ namespace wfg::client
             std::map<std::string, model::Mark> problemMarks;
             std::vector<model::PageProblems> problemPages;
 
+            /*  THE RADIO MICS WATCHED NOW (namespace draft §161, RW.4-RW.7), read
+                on every pass: the panel, the strip, the title line's button and
+                the rows' marks all draw this one reading. */
+            std::vector<model::RadioTile> radioTiles;
+
             /*  The warnings moved: the transport's buttons and the settings
                 window's marks are told, the window only if it has been made. */
             void problemsMoved()
@@ -3537,6 +3543,8 @@ namespace wfg::client
                     }
                 }
 
+                radioTiles = model::radioTiles (*snapshot);
+
                 //  What the show no longer has cannot stay picked.
                 selection.retain (show.rows());
                 if (! errorCueToInspect.empty()
@@ -3597,7 +3605,15 @@ namespace wfg::client
                 /*  How ready each row's cue is for GO (namespace draft §48, AAM) -
                     or what it needs and is missing, which takes the same cell
                     (§64): "ready" is untrue of a cue whose screen is not there. */
-                shell->cues.setReadiness (model::withProblems (model::readinessOf (*snapshot, show.rows()), problemMarks));
+                {
+                    auto marks = model::withProblems (model::readinessOf (*snapshot, show.rows()), problemMarks);
+
+                    //  A watched radio mic's mark in the same cell (§161, BOY): a radio cue needs nothing else.
+                    for (auto& [cue, mark] : model::radioMarks (radioTiles))
+                        marks[cue] = std::move (mark);
+
+                    shell->cues.setReadiness (std::move (marks));
+                }
 
                 /*  AND WHICH CUES ARE FLAGGED (§63, ALQ), read every pass for the
                     same reason: a flag is a state row, and moves no revision. */
