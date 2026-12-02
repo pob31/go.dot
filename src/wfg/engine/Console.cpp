@@ -470,6 +470,7 @@ namespace
         wfg::audio::registerEditRenderCommands (engine.commands(), nullptr, document);
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
+        wfg::process::scriptedit::registerCommands (engine.commands(), document, nullptr);   // as serve has it (audit 2026-12-02, B3)
         wfg::registerRescanCommands (engine.commands(), {}, {});
         wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
@@ -817,6 +818,7 @@ namespace
         wfg::audio::registerEditRenderCommands (engine.commands(), nullptr, document);
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
+        wfg::process::scriptedit::registerCommands (engine.commands(), document, nullptr);   // as serve has it (audit 2026-12-02, B3)
         wfg::registerRescanCommands (engine.commands(), {}, {});
         wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
@@ -1554,6 +1556,7 @@ namespace
         wfg::audio::registerEditRenderCommands (engine.commands(), nullptr, document);
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
+        wfg::process::scriptedit::registerCommands (engine.commands(), document, nullptr);   // as serve has it (audit 2026-12-02, B3)
         wfg::registerRescanCommands (engine.commands(), {}, {});
         wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 

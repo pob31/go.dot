@@ -192,6 +192,14 @@ namespace wfg::client::ui
             pick, no drop, no box opens on one. */
         void setSteps (const std::string& underCue, std::vector<model::Row> stepsToShow);
 
+        /*  The row the standby mark is drawn on, and the cue a row is - as
+            drawn, steps and landing lines counted. Public for a test. */
+        int standbyRowShown() const noexcept { return standbyRow; }
+        std::string idAtRow (int row) const
+        {
+            return row >= 0 && row < static_cast<int> (rows.size()) ? rows[static_cast<std::size_t> (row)].id : std::string {};
+        }
+
         /*  WHAT STANDING ELSEWHERE IN THE UNDO HISTORY CHANGED (2026-09-19):
             the cues that read differently from when the panel opened, and
             the ones that were not there. Marked on their rows while the
@@ -316,6 +324,16 @@ namespace wfg::client::ui
         static std::string draggedIdOf (const SourceDetails& details);
 
         int rowUnder (int y) const;
+
+        /*  A CUE'S ROW IN THIS LIST, as drawn: the Load to Time steps and a
+            drag's landing lines spliced in count, where ShowModel::indexOf
+            counts the model's rows alone (audit 2026-12-02, B6). -1 when it
+            is not drawn. */
+        int rowIndexOf (const std::string& id) const;
+
+        /*  The standby's and the open box's rows found again, after a splice
+            that did not go through show(). */
+        void refreshRowIndices();
 
         /*  How far down the row under `y` the pointer is, 0 at its top and 1
             at its bottom: what tells "on" from "after", for a row and a file. */

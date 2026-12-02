@@ -1276,6 +1276,61 @@ TEST_CASE ("cue list: a cue that needs something missing wears the warning in th
     }
 }
 
+TEST_CASE ("cue list: with Load to Time's steps under the aimed cue, the standby mark is on the standby cue's own row (audit 2026-12-02, B6)")
+{
+    /*  The standby's row was the model's index, which knows nothing of the
+        step rows spliced in under the aimed cue: the mark was drawn as many
+        rows too high as there were steps - on a step line, while the
+        transport named the cue below. */
+    wfg::doc::ShowDocument document;
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto aimed = document.createCue (list.id, 0, "memo", "Aimed").id;
+    const auto next = document.createCue (list.id, 1, "memo", "Next").id;
+    REQUIRE (document.createCue (list.id, 2, "memo", "After").ok);
+
+    wfg::Engine engine;
+    wfg::cue::RunTable runs;
+    wfg::tree::MountTable mounts;
+    wfg::tree::ParameterTree parameters { document, engine.commands(), mounts, runs };
+    parameters.markStale();
+
+    wfg::tree::EngineState state;
+    const auto snapshot = parameters.publish (0, state);
+    REQUIRE (snapshot != nullptr);
+
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, list.id));
+
+    const model::Theme theme;
+    ui::CueListComponent cues (theme, {});
+    cues.setSize (900, 300);
+
+    std::vector<model::Row> steps (4);
+
+    for (auto& step : steps)
+        step.rowKind = model::RowKind::step;
+
+    cues.setSteps (aimed, steps);
+    cues.show (show, next, {});
+
+    int aimedRow = -1;
+
+    for (int row = 0; row < 20 && aimedRow < 0; ++row)
+        if (cues.idAtRow (row) == aimed)
+            aimedRow = row;
+
+    REQUIRE (aimedRow >= 0);
+    CHECK (cues.standbyRowShown() == aimedRow + 5);   // the aimed cue, its four steps, then the standby
+    CHECK (cues.idAtRow (cues.standbyRowShown()) == next);
+
+    //  And with the steps taken away, right under the aimed cue.
+    cues.setSteps (aimed, {});
+    cues.show (show, next, {});
+    CHECK (cues.standbyRowShown() == aimedRow + 1);
+    CHECK (cues.idAtRow (cues.standbyRowShown()) == next);
+}
+
 TEST_CASE ("waveform: a file's length that arrives after the panel opened is taken up, and the bar can zoom (audit 2026-12-02, A13)")
 {
     /*  The rebuild had become the `else` of the picked-point test, so with no

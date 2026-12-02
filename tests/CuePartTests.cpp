@@ -581,6 +581,19 @@ TEST_CASE ("cue templates: a cue's settings kept under a name, stamped into a cu
     REQUIRE (picture.ok);
     CHECK (at (document, "/godot/cue/" + picture.id + "/source") == "movie");
 
+    /*  REFUSED BEFORE ANYTHING IS MADE (audit 2026-12-02, B4): a sound born
+        locked to a movie from a template carrying its speed, which the movie
+        owns, was made and then refused by the paste - a cue the command was
+        said not to have made. */
+    REQUIRE (document.findById (picture.id).hasType ("Video"));
+    const auto before = document.findById ("CP000001").getNumChildren();
+    std::string none;
+    const auto locked = document.createCueFrom ("CP000001", 0, made.id, "Locked voice", {}, {},
+                                                { { "file", "locked.wav" }, { "lockedTo", picture.id } }, none);
+    CHECK_FALSE (locked.ok);
+    CHECK (locked.reason == std::string (reason::lockedToMovie));
+    CHECK (document.findById ("CP000001").getNumChildren() == before);
+
     /*  STAMPED, NOT LINKED: the template saved again from another cue leaves
         the cue born from it as it was. */
     REQUIRE (document.saveCueTemplate (made.id, "CP000004").ok);

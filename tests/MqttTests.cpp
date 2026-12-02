@@ -852,6 +852,31 @@ TEST_CASE ("mqtt broker: clients connect, subscribe and hear each other, with th
     CHECK (lights.closedByBroker());
 }
 
+TEST_CASE ("mqtt broker: a socket that never says CONNECT is closed after its grace, and one that did stays (audit 2026-12-02)")
+{
+    /*  A port scanner, or a device that lost its power half way, kept a thread
+        and a socket until the broker stopped. Eleven and a half seconds: the
+        grace is ten, and the sweep looks once a second. */
+    Broker broker;
+    REQUIRE (broker.start (0, {}));
+    const auto port = broker.stateNow().port;
+
+    RawClient mute;
+    REQUIRE (mute.connectTo (port));
+
+    RawClient spoken;
+    REQUIRE (spoken.connectTo (port));
+    REQUIRE (spoken.send (Packet::connectWith ("spoken", 60)));
+    const auto ack = spoken.expect();
+    REQUIRE (ack.has_value());
+    CHECK (ack->returnCode == connack::accepted);
+
+    CHECK (mute.closedByBroker (11500));
+    CHECK_FALSE (spoken.closedByBroker (100));
+
+    broker.stop();
+}
+
 TEST_CASE ("mqtt broker: a will when a client goes without saying, a silent client dropped, and what is refused")
 {
     Broker broker;

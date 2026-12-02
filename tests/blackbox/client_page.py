@@ -542,6 +542,12 @@ def modules(locale: "str | None") -> int:
                                     f"and every gesture's arguments fit it ({counted} entries)",
                          "; ".join(wrong))
 
+            # The offline verbs wire serve's command set (audit 2026-12-02, B3):
+            # script.edit was serve's alone, so `wfg replay` refused it as an
+            # unknown command and called a faithful replay a failure.
+            report.check("script.edit" in known and "process.edit" in known,
+                         "wfg commands lists both editors' commands, script.edit and process.edit, as serve has them")
+
             in_shell = set(re.findall(r'data-cmd="([^"]+)"', shell))
             listed = set(table.get("buttons", []))
             report.equal(sorted(in_shell ^ listed), [],

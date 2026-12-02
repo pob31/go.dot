@@ -22,6 +22,7 @@
 #include <wfg/engine/document/ShowDocument.h>
 
 #include <algorithm>
+#include <optional>
 
 namespace wfg::doc::parts
 {
@@ -728,6 +729,33 @@ namespace wfg::doc
         if (kind != "media"
               && std::none_of (born.begin(), born.end(), [] (const auto& pair) { return pair.first == "source"; }))
             born.insert (born.begin(), { "source", kind });
+
+        /*  ASKED BEFORE THE CUE IS MADE (audit 2026-12-02, B4). The paste
+            below asks every refusal before its own first write, but the cue
+            is written before the paste: a refusal there left a cue made by a
+            command the log and the client were told was refused, in the
+            open step of Undo. The one refusal a new cue can meet is asked
+            here - the template unreadable, or a sound born locked to a movie
+            (`lockedTo`) given a template that carries its time or speed,
+            which the movie owns (namespace draft 37.5). */
+        {
+            const auto read = CanonicalXml::readPartFragment (found.getProperty ("parts").toString().toStdString());
+            const auto named = read.ok ? parts::partsForWords (read.parts) : std::nullopt;
+
+            if (! named.has_value())
+                return EditResult::failed (reason::badValue);
+
+            const auto carries = [&named] (parts::Part part)
+            {
+                return std::find (named->begin(), named->end(), part) != named->end();
+            };
+
+            const auto locked = std::find_if (born.begin(), born.end(), [] (const auto& pair) { return pair.first == "lockedTo"; });
+
+            if (kind == "media" && locked != born.end() && findById (locked->second).hasType ("Video")
+                  && (carries (parts::Part::time) || carries (parts::Part::speed)))
+                return EditResult::failed (reason::lockedToMovie);
+        }
 
         const auto made = createCue (parentId, index, kind == "media" ? "media" : "video", name, id, born);
 

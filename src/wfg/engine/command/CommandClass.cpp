@@ -223,6 +223,7 @@ namespace wfg
             { "pd.install", C::machine },
             { "process.edit", C::machine },
             { "process.help", C::machine },
+            { "script.edit", C::machine },       // opens a file in this machine's editor, as process.edit
             { "streamdeck.closeApp", C::machine },
             { "spacemouse.closeDriver", C::machine },
             { "remote.find", C::machine },

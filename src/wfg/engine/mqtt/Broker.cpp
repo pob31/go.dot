@@ -21,7 +21,12 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <map>
+#include <memory>
+#include <thread>
+#include <vector>
 
 namespace wfg::mqtt
 {
@@ -311,7 +316,10 @@ namespace wfg::mqtt
         }
 
         /*  Clients silent past one and a half times their keepalive: gone
-            without saying. */
+            without saying. AND A SOCKET THAT NEVER SAID CONNECT within ten
+            seconds of opening (audit 2026-12-02; MQTT 3.1.1, 3.1): a port
+            scanner, a device that lost its power half way, kept a thread
+            and a socket until the broker stopped. */
         std::vector<std::shared_ptr<Client>> silent()
         {
             std::vector<std::shared_ptr<Client>> gone;
@@ -319,15 +327,27 @@ namespace wfg::mqtt
             const auto now = Clock::now();
 
             for (const auto& client : clients)
-                if (client->connected && client->keepAlive > 0 && ! client->local)
+            {
+                if (client->local)
+                    continue;
+
+                if (! client->connected)
+                {
+                    if (now - client->lastHeard > connectGrace)
+                        gone.push_back (client);
+                }
+                else if (client->keepAlive > 0)
                 {
                     const auto limit = std::chrono::milliseconds (static_cast<long long> (client->keepAlive) * 1500);
                     if (now - client->lastHeard > limit)
                         gone.push_back (client);
                 }
+            }
 
             return gone;
         }
+
+        static constexpr auto connectGrace = std::chrono::seconds (10);
 
         std::uint64_t connectedCount()
         {
@@ -545,7 +565,17 @@ namespace wfg::mqtt
 
     void Broker::acceptOn (std::unique_ptr<juce::StreamingSocket> listener)
     {
-        std::vector<std::thread> serving;
+        /*  A THREAD A SOCKET, and whether it has finished: joined in the
+            sweep once it has (audit 2026-12-02, B5), where it was kept until
+            the broker stopped - a device reconnecting every few seconds left
+            a finished, unjoined thread for each, all evening. */
+        struct Serving
+        {
+            std::thread thread;
+            std::shared_ptr<std::atomic<bool>> done;
+        };
+
+        std::vector<Serving> serving;
         auto lastSweep = Clock::now();
 
         while (! stopping)
@@ -558,10 +588,13 @@ namespace wfg::mqtt
                 {
                     std::unique_ptr<juce::StreamingSocket> socket (raw);
                     auto client = hub->add (false);
-                    serving.emplace_back ([owned = std::move (socket), hubHeld = hub, client, this]() mutable
-                                          {
-                                              serveSocket (std::move (owned), hubHeld, client, stopping);
-                                          });
+                    auto done = std::make_shared<std::atomic<bool>> (false);
+                    std::thread thread ([owned = std::move (socket), hubHeld = hub, client, done, this]() mutable
+                                        {
+                                            serveSocket (std::move (owned), hubHeld, client, stopping);
+                                            done->store (true);
+                                        });
+                    serving.push_back ({ std::move (thread), std::move (done) });
                 }
             }
             else if (ready < 0)
@@ -576,6 +609,14 @@ namespace wfg::mqtt
                 lastSweep = Clock::now();
                 for (const auto& client : hub->silent())
                     hub->remove (client, false);
+
+                for (auto& one : serving)
+                    if (one.done->load() && one.thread.joinable())
+                        one.thread.join();
+
+                serving.erase (std::remove_if (serving.begin(), serving.end(),
+                                               [] (const Serving& one) { return ! one.thread.joinable(); }),
+                               serving.end());
             }
 
             {
@@ -586,9 +627,9 @@ namespace wfg::mqtt
 
         listener->close();
 
-        for (auto& thread : serving)
-            if (thread.joinable())
-                thread.join();
+        for (auto& one : serving)
+            if (one.thread.joinable())
+                one.thread.join();
     }
 
     void Broker::stop()

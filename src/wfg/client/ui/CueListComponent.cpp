@@ -832,7 +832,7 @@ namespace wfg::client::ui
                 shuts if the cue is gone. */
             if (editing())
             {
-                const auto at = model.indexOf (editId);
+                const auto at = rowIndexOf (editId);
 
                 if (at < 0)
                     cancelEdit();
@@ -854,7 +854,7 @@ namespace wfg::client::ui
             const auto pointerMoved = standbyId != standby;
 
             standby = standbyId;
-            standbyRow = model.indexOf (standbyId);
+            standbyRow = rowIndexOf (standbyId);
 
             if (! structureMoved)
             {
@@ -906,13 +906,13 @@ namespace wfg::client::ui
                 to paint; a selection is a handful of rows and a shift-click
                 over fifty is still fifty repaints at a hand's rate. */
             for (const auto& id : chosen)
-                if (const auto at = model.indexOf (id); at >= 0 && ! structureMoved)
+                if (const auto at = rowIndexOf (id); at >= 0 && ! structureMoved)
                     list.repaintRow (at);
 
             chosen = chosenIds;
 
             for (const auto& id : chosen)
-                if (const auto at = model.indexOf (id); at >= 0 && ! structureMoved)
+                if (const auto at = rowIndexOf (id); at >= 0 && ! structureMoved)
                     list.repaintRow (at);
         }
 
@@ -1701,6 +1701,44 @@ namespace wfg::client::ui
         return at >= 0 && at < static_cast<int> (rows.size()) ? at : -1;
     }
 
+    int CueListComponent::rowIndexOf (const std::string& id) const
+    {
+        if (id.empty())
+            return -1;
+
+        for (std::size_t n = 0; n < rows.size(); ++n)
+            if (rows[n].rowKind == model::RowKind::cue && rows[n].id == id && ! rows[n].derived)
+                return static_cast<int> (n);
+
+        return -1;
+    }
+
+    void CueListComponent::refreshRowIndices()
+    {
+        const auto was = standbyRow;
+        standbyRow = rowIndexOf (standby);
+
+        if (standbyRow != was)
+        {
+            if (was >= 0 && was < static_cast<int> (rows.size()))
+                list.repaintRow (was);
+
+            if (standbyRow >= 0)
+                list.repaintRow (standbyRow);
+        }
+
+        if (editing())
+        {
+            if (const auto at = rowIndexOf (editId); at < 0)
+                cancelEdit();
+            else if (at != editRow)
+            {
+                editRow = at;
+                placeEditor();
+            }
+        }
+    }
+
     double CueListComponent::fractionDown (int y) const
     {
         const auto inList = y - list.getY() + list.getViewport()->getViewPositionY();
@@ -2238,6 +2276,7 @@ namespace wfg::client::ui
 
         list.updateContent();
         list.repaint();
+        refreshRowIndices();
     }
 
     bool CueListComponent::hasBand (const std::string& groupOf, model::Section which) const
@@ -2322,6 +2361,7 @@ namespace wfg::client::ui
         {
             list.updateContent();
             list.repaint();
+            refreshRowIndices();
         }
     }
 
@@ -2337,6 +2377,7 @@ namespace wfg::client::ui
         {
             list.updateContent();
             list.repaint();
+            refreshRowIndices();
         }
     }
 
@@ -2382,6 +2423,7 @@ namespace wfg::client::ui
         {
             list.updateContent();
             list.repaint();
+            refreshRowIndices();
         }
     }
 
