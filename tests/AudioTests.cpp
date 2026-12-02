@@ -1027,6 +1027,26 @@ TEST_CASE ("M1: a stereo cue splits, sums and fans out without either channel le
                           { 1, 6, 0.5f } });
 }
 
+TEST_CASE ("M1: a stereo cue onto a show's only output, one mono channel, is heard - both sides merged, and either side alone")
+{
+    /*  THE SHOW WITH ONE MONO OUTPUT (the author, 2026-12-02: "No sound out
+        whatever the balance"). The output stage asked the graph for a buffer
+        as wide as the show's outputs and no wider, so a sound wider than the
+        show - stereo, into one mono mix or direct out - reached it without
+        its second channel. */
+    checkRouting (2, 1, { { 0, 0, 0.5f }, { 1, 0, 0.5f } });
+    checkRouting (2, 1, { { 1, 0, 1.0f } });
+    checkRouting (2, 1, { { 0, 0, 1.0f } });
+
+    /*  AND AT THE LEVEL IT WAS GIVEN: Tracktion folds its two-channel mix
+        onto a device of one at half each, so everything such a show played
+        was 6 dB low - a mono sound onto its one output too. */
+    checkRouting (1, 1, { { 0, 0, 1.0f } });
+
+    //  And wider than the show in general: six channels onto a stereo pair.
+    checkRouting (6, 2, { { 0, 0, 1.0f }, { 5, 0, 0.5f }, { 1, 1, 1.0f }, { 4, 1, 0.25f } });
+}
+
 TEST_CASE ("M1: routing is exact at the width the rig is actually built for")
 {
     /*  Eight channels into sixty-four outputs, with destinations near the top of

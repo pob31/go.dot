@@ -93,8 +93,19 @@ namespace wfg::audio
         /*  THE LOAD-BEARING LINE. `createNodeForPlugin` sizes the node to
             max (mainInputBus, this), so the default - which answers 2, from the
             base class's left/right channel names - would give a stereo buffer
-            and silently drop every channel above the second. */
-        return outputs;
+            and silently drop every channel above the second.
+
+            AS WIDE AS THE SOUND TOO, WHEN THE SOUND IS THE WIDER (2026-12-02;
+            the author: "No sound out whatever the balance"). Sized to the
+            show's outputs alone, the buffer of a show with ONE mono output
+            had one row: a stereo sound arrived without its right side, so the
+            fold of two sides onto one channel summed the left with nothing,
+            and a recording with its sound on the right was silence. The same
+            for any sound wider than the show - a six-channel file whose
+            matrix lands it on a pair. The matrix clears the rows past the
+            show's outputs, so nothing of the sound's own channels goes on
+            down the graph in them. */
+        return std::max (inputs, outputs);
     }
 
     //==============================================================================
@@ -103,7 +114,7 @@ namespace wfg::audio
         /*  Message thread, and the only place this object allocates. Everything
             the audio thread will touch is sized here (PRD §4.2). */
         scratch.setSize (inputs, info.blockSizeSamples, false, true, false);
-        outputPointers.assign (static_cast<std::size_t> (outputs), nullptr);
+        outputPointers.assign (static_cast<std::size_t> (std::max (inputs, outputs)), nullptr);     // a row of the buffer each
 
         cueMatrix.prepare (inputs, outputs, info.sampleRate, info.blockSizeSamples);
 
@@ -148,7 +159,8 @@ namespace wfg::audio
             this path - the buffer is a non-owning wrapper around the graph's
             channel pointers, and resizing it would allocate on the audio thread
             and then write somewhere nothing reads. */
-        const auto channels = destination.getNumChannels();
+        //  Never more rows than there are pointers for, whatever the graph hands over.
+        const auto channels = std::min (destination.getNumChannels(), static_cast<int> (outputPointers.size()));
         const auto copied = std::min (inputs, channels);
 
         auto remaining = context.bufferNumSamples;

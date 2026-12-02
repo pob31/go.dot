@@ -2183,6 +2183,21 @@ add_test(NAME blackbox.hosted-apply.fr_FR
 set_tests_properties(blackbox.hosted-apply.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
 
+# A show whose only output is one mono channel (2026-12-02, the author: "No
+# sound out whatever the balance"): a stereo sound reached the output stage
+# without its right side, and Tracktion folded its two-channel mix onto the
+# one-channel device at half. A right-only stereo file into one mono mix - at
+# rest, leaned each way - and into one mono direct out, and a mono sound, each
+# read off the render at the level it should have.
+add_test(NAME blackbox.mono-out.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/mono_out.py" --wfg-locale=C)
+set_tests_properties(blackbox.mono-out.C PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+add_test(NAME blackbox.mono-out.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/mono_out.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.mono-out.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+
 # An input keys a plugin (namespace draft 141, SC.1): one sound cue through the
 # test ducker with its key on a named input, the hosted interface fed silence
 # then a steady talkback. The cue at the ducker's gain alone, then ducked from

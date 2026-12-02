@@ -339,12 +339,24 @@ namespace wfg::audio
                 caller has its arithmetic changed behind its back. */
             const juce::ScopedNoDenormals denormalsOffWhileTracktionStartsUp;
 
+            /*  THE ENGINE'S OWN DEVICE IS NEVER ONE CHANNEL WIDE (2026-12-02; the
+                author's show with a single mono output). Tracktion's mix is two
+                channels wide at the least, and onto a device of one it folds
+                them - half of each (ChannelMap::conversion, 2 to 1). So a show
+                whose only output is one mono channel played everything 6 dB
+                low: the output's own channel halved, and a silent second one
+                added to it. The device inside is two wide for such a show; the
+                show's one output is its first channel, and everything this
+                host hands on - gains, the hold, the sink, the interface - is
+                counted in the show's outputs, as before. */
+            const auto engineOutputs = std::max (2, requested.outputChannels);
+
             /*  Constructed here rather than in the constructor so that a failed
                 start leaves nothing behind, and so the folder is not created by
                 the mere existence of a host that never runs. */
             engine = std::make_unique<te::Engine> (std::make_unique<Storage> (storageFolder),
                                                    std::make_unique<te::UIBehaviour>(),
-                                                   std::make_unique<Behaviour> (requested.outputChannels));
+                                                   std::make_unique<Behaviour> (engineOutputs));
 
             /*  Registered once, here. It only appends to a list and de-dupes on
                 the type string, so doing it after Engine construction is safe -
@@ -378,7 +390,7 @@ namespace wfg::audio
             te::HostedAudioDeviceInterface::Parameters parameters;
             parameters.sampleRate = requested.sampleRate;
             parameters.blockSize = requested.blockSize;
-            parameters.outputChannels = requested.outputChannels;
+            parameters.outputChannels = engineOutputs;
 
             /*  The inputs are handed over, and Tracktion is given no input
                 device to take them (`describeWaveDevices`): its own path locks
@@ -399,7 +411,7 @@ namespace wfg::audio
             /*  Sized once, here, and reused for every block. Allocating inside
                 processBlock would be the first violation of §4.2 in a file
                 whose whole purpose is to be callable from the audio thread. */
-            scratch.setSize (std::max (requested.outputChannels, requested.inputChannels),
+            scratch.setSize (std::max (engineOutputs, requested.inputChannels),
                              requested.blockSize, false, true, true);
             midi.ensureSize (256);
 
