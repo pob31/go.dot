@@ -10894,9 +10894,9 @@ namespace
                     }
                     catch (const std::exception& problem)
                     {
-                        wfg::ImportResult result;
-                        result.said = std::string ("the workspace was not imported: ") + problem.what();
-                        return result;
+                        wfg::ImportResult failed;
+                        failed.said = std::string ("the workspace was not imported: ") + problem.what();
+                        return failed;
                     }
                 };
 
