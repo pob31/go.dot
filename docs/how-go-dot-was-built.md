@@ -133,10 +133,10 @@ turn, not writing new code.
 
 **What it actually cost:** a Claude Max subscription, one month at the Max 20 tier
 and one at Max 5, so **about $300** for the first two months. November was one more
-month at Max 5, which brings the total to **about $400**. The same subscription also
-carried other work on the side: fixes to WFS-DIY and the start of a few other
-projects. So $400 is more than Go.dot alone cost, while the API figures above count
-Go.dot only.
+month at Max 5, which brings the total to **about $400**, and that subscription also
+carried other work on the side. It is a rough figure, and it does not need to be any
+finer: set it beside the API price above, the cost of hiring someone below, or the
+price of a ready-made show controller, and it hardly registers.
 
 **What it would have cost by hand:** at a tenth of the speed, this would be twenty
 months of a senior C++ audio engineer, €165,000 or more at French rates. Honestly,
