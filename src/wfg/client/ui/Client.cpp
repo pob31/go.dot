@@ -1262,6 +1262,7 @@ namespace wfg::client
                     case menuCartPads:
                     case menuBigElapsed:
                     case menuBigRemaining:
+                    case menuRadios:
                     case menuShowSettings:
                     case menuSurfaces:
                     case menuNetworkMonitor:

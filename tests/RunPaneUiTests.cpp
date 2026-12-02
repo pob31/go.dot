@@ -8113,7 +8113,7 @@ TEST_CASE ("new-cue bar: four buttons open their list under themselves, the rest
         if (button->onClick)
             button->onClick();
 
-    CHECK (chosen.size() == 6);   // group, transport, midi, mic, video (Phase 8a) and media (§38)
+    CHECK (chosen.size() == 7);   // group, transport, midi, mic, video (Phase 8a), media (§38) and radio (§161)
     for (const auto& [kind, anchor] : chosen)
     {
         CAPTURE (kind);
@@ -8125,7 +8125,7 @@ TEST_CASE ("new-cue bar: four buttons open their list under themselves, the rest
         CHECK ((*at)->getButtonText().endsWith (juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xbe"))));
     }
 
-    CHECK (created.size() == model::cueKinds().size() - 6);
+    CHECK (created.size() == model::cueKinds().size() - 7);
     for (const auto& kind : created)
         CHECK_FALSE (model::opensList (kind));
 

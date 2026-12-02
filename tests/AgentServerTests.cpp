@@ -467,6 +467,7 @@ TEST_CASE ("agent server: the guide is a resource the agent can read")
 
     const auto page = rig.server.handle (R"({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"godot://guide/show"}})");
     CHECK (juce::String (page).contains ("cue.create"));
+    CHECK (juce::String (page).contains ("watch.stop"));          // the radio mics (namespace draft 161)
 }
 
 TEST_CASE ("agent server: reached through the hub, over HTTP, as an agent program reaches it")

@@ -176,3 +176,35 @@ TEST_CASE ("agent model: a missing file and a page's problem, each said with whe
     CHECK (missing->sentence.find ("Cue 12 \"Rain\" plays rain.wav") != std::string::npos);
     CHECK (missing->where.find ("Find missing files") != std::string::npos);
 }
+
+TEST_CASE ("agent model: a watched radio mic that is not well is a problem godot_check lists, with its cue (161)")
+{
+    const auto s = [] (const char* v) { return osc::Value::string (v); };
+    auto snapshot = snapshotOf ({
+        { "/godot/run/order", s ("R1 R2") },
+        { "/godot/run/R1/kind", s ("radio") }, { "/godot/run/R1/state", s ("playing") }, { "/godot/run/R1/cue", s ("RAD1") },
+        { "/godot/run/R2/kind", s ("radio") }, { "/godot/run/R2/state", s ("playing") }, { "/godot/run/R2/cue", s ("RAD2") },
+        { "/godot/cue/RAD1/kind", s ("radio") }, { "/godot/cue/RAD1/device", s ("SH1") }, { "/godot/cue/RAD1/channel", s ("1") },
+        { "/godot/cue/RAD1/number", s ("3") }, { "/godot/cue/RAD1/name", s ("Lead") },
+        { "/godot/cue/RAD2/kind", s ("radio") }, { "/godot/cue/RAD2/device", s ("SH1") }, { "/godot/cue/RAD2/channel", s ("2") },
+        { "/godot/watch/SH1/heardTick", osc::Value::int64 (0) },
+        { "/godot/watch/SH1/channel/1/heardTick", osc::Value::int64 (0) },
+        { "/godot/watch/SH1/channel/1/pack", s ("off") },
+        { "/godot/watch/SH1/channel/2/heardTick", osc::Value::int64 (0) },
+        { "/godot/watch/SH1/channel/2/pack", s ("on") } });
+
+    const auto problems = model::agentProblems (snapshot);
+    const auto radio = std::find_if (problems.begin(), problems.end(),
+                                     [] (const ShowProblem& p) { return p.word == "NO PACK"; });
+    REQUIRE (radio != problems.end());
+    CHECK (radio->cues == std::vector<std::string> { "RAD1" });
+    CHECK (radio->sentence.find ("Radio mic 3 \"Lead\" on SH1 1 (watched, running):") == 0);
+    CHECK (radio->where.find ("Show > Radio mics") != std::string::npos);
+
+    //  The well one is not a problem.
+    CHECK (std::none_of (problems.begin(), problems.end(),
+                         [] (const ShowProblem& p) { return p.cues == std::vector<std::string> { "RAD2" }; }));
+
+    //  And the window's map, and the agent's guide to a show, say where the radio mics are.
+    CHECK (model::windowMap().find ("Radio mics") != std::string::npos);
+}

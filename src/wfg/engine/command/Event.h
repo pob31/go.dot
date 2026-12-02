@@ -151,7 +151,7 @@ namespace wfg
             BOB; `Answer.h`): an agent's tool call waits on it for the
             identifier of what it made or the reason it was refused. Null for
             every other event, never written to a log line, never replayed. */
-        std::shared_ptr<class Answer> answer;
+        std::shared_ptr<class Answer> answer {};   // `{}`: GCC's -Wmissing-field-initializers on every `{ origin, name, args }`
     };
 
     /*  Something that arrived and never became an event: a malformed datagram,

@@ -38481,7 +38481,7 @@ that would display the Rx/Tx for each mics?"* And, asked how:
   among the persistent, then the list's order. It is the one panel at the foot that is about no cue: a pick never
   shuts it; opening another panel by hand does. In edit mode the title line's warning button opens and shuts it, and
   that button is there whenever something is watched, green when all is well (the author: "even if it's green").
-  Also `view.radios` (§4.11) and a door on a Radio cue.
+  Also Show > Radio mics (§4.11), beside Waveform, and a door on a Radio cue's inspector.
 - **BOV** (the author) **In show mode, a strip.** While the show is locked and something is watched, one row under the
   transport - each mic's mark, name, battery and best RF, the worst first - the least height the window can give it.
   A chip pressed shows its whole tile; watch.stop is the one thing it offers.
@@ -38519,7 +38519,7 @@ persistent); the empty panel's line; the guides' rows.
 | RW.5 | Marks and problems in three levels | 5e3916af |
 | RW.6 | The radio panel at the foot; the title line's button | 8817cad0 |
 | RW.7 | The strip in show mode | 0954b32f |
-| RW.8 | The mocks told to fail; `blackbox.radios`; the guides | |
+| RW.8 | The mocks told to fail; `blackbox.radios`; the guides | cdc60654 |
 
 Out of this round: a mic cue carrying its radio's mark (BEW, WR.7 - the same `radio:` key, once there is a link from a
 rack channel to a receiver channel), deck keys (WR.8), Spectera's level recording. To confirm on a real receiver:

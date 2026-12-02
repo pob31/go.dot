@@ -16,6 +16,7 @@
 
 #include <wfg/client/model/AgentKnowledge.h>
 #include <wfg/client/model/Problems.h>
+#include <wfg/client/model/Radios.h>
 #include <wfg/client/model/SettingsPages.h>
 #include <wfg/client/model/Text.h>
 
@@ -45,7 +46,8 @@ namespace wfg::client::model
             " far left holds the pointer: the cue marked ▶ there is the standby, the one GO fires next, and its"
             " row is lit amber. A click in that column moves the ▶; a click on a row picks the cue to edit it.\n"
             "- **The Add row** above the list makes new cues: memo, media, mic, video, fade, transport, osc,"
-            " midi, process, script, group; those with a ▾ open a short menu of kinds. Sound files dragged onto"
+            " midi, process, script, radio, group; those with a ▾ open a short menu of kinds - radio lists each"
+            " receiver's mics. Sound files dragged onto"
             " the list become media cues.\n"
             "- **The inspector** on the right edits the picked cue: name, number, waits, follow, level and the"
             " rest of its kind. The buttons along its top open **panels at the foot of the window** - for a"
@@ -53,7 +55,14 @@ namespace wfg::client::model
             "- **The running pane** lists what is playing now, with time gone and time left, and stop and kill"
             " for each.\n"
             "- **The foot of the window** says what the last command did or why it was refused, and the"
-            " warnings: what the show lacks tonight, each pointing at where it is put right.\n\n"
+            " warnings: what the show lacks tonight, each pointing at where it is put right.\n"
+            "- **Radio mics**: while any wireless mic is watched (by a radio cue), a button beside the clock on"
+            " the title line shows how many and wears the worst one's colour - green, orange, red, with a tick,"
+            " a battery with one bar or a pack struck through. It opens the **radio panel** at the foot: a tile"
+            " per mic with its pack's battery (Tx) and each antenna's signal (Rx); the panel stays open whatever"
+            " cue is picked, until shut; the × on a tile stops watching that mic. A watched radio cue's row"
+            " wears the same mark and word (OK, LOW, NO PACK, NO RX). While the show is locked, a thin strip"
+            " under the transport shows them instead.\n\n"
 
             "## The menus\n\n"
             "- **File**: New show..., New performance..., Open show... and the recent shows, Import Ableton Live"
@@ -62,7 +71,7 @@ namespace wfg::client::model
             "- **Edit**: Undo, Redo, Undo history..., Cut / Copy / Paste cues, Save as template..., Apply"
             " template, Select all cues, Delete cue, Remove the cue list.\n"
             "- **Show**: Lock the show / Unlock the show, Doh! - take back the last GO, Pause / Play, flagging"
-            " cues, Redundancy, Load to time..., Waveform..., Convert the movie to HAP, Clean up the analysis"
+            " cues, Redundancy, Load to time..., Waveform..., Radio mics, Convert the movie to HAP, Clean up the analysis"
             " cache, Start the live recorder, **Show settings...**, Surfaces..., the cart's pads, Big elapsed"
             " time and Big remaining time, Network and MIDI monitor..., Video monitor..., Hide the projectors"
             " while unlocked.\n"
@@ -153,6 +162,23 @@ namespace wfg::client::model
                              "Cue " + (number.empty() ? std::string {} : number + " ") + "\"" + name + "\" plays "
                                + file + ", which is not where the show expects it: it will not play.",
                              { cue } });
+        }
+
+        /*  AND EVERY WATCHED RADIO MIC THAT IS NOT WELL (namespace draft §161):
+            what the title line's radio button and the panel say, in words. */
+        for (const auto& tile : radioTiles (snapshot))
+        {
+            if (tile.status.level == RadioLevel::ok)
+                continue;
+
+            std::string said = "Radio mic " + (tile.number.empty() ? std::string {} : tile.number + " ") + "\""
+                                 + tile.name + "\" on " + tile.device + " (watched, " + whyText (tile.watched.why)
+                                 + "):";
+            for (const auto& reason : tile.status.reasons)
+                said += " " + reason;
+
+            out.push_back ({ "the radio panel: the button beside the clock, or Show > Radio mics",
+                             tile.status.word, said, { tile.watched.cueId } });
         }
 
         return out;
