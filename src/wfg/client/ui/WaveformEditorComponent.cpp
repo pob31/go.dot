@@ -948,9 +948,28 @@ namespace wfg::client::ui
             TEST (audit 2026-12-02, A13): it had become the `else` of the
             picked-point line above when that was added, and with no point
             picked - the usual case - it never ran, so the bar stayed blank
-            and the zoom dead until a double-click. */
+            and the zoom dead until a double-click.
+
+            A WINDOW SOMEBODY ZOOMED IS KEPT (proofread 2026-12-02). The
+            length read here is the cue's `duration`, and for a cue being
+            edited that is how long its sections play (namespace draft 55): it
+            moves with every trimmed edge, slid piece and cut. Rebuilding the
+            view each time threw the zoom back to the whole file after every
+            such edit. Only a view of the whole thing - one built against
+            nought is that - follows the new length whole; a window keeps its
+            place and is pulled back inside. */
         if (! juce::approximatelyEqual (view.length, reading.fileLength))
-            view.reset (reading.fileLength);
+        {
+            if (view.isWholeThing())
+            {
+                view.reset (reading.fileLength);
+            }
+            else
+            {
+                view.length = std::max (0.0, reading.fileLength);
+                view.clamp();
+            }
+        }
 
         /*  THE TABLE IS HANDED THE SAME READING, never its own: two halves of
             one editor drawn from two moments would show an out-point in the

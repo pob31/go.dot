@@ -250,20 +250,28 @@ namespace wfg::client::model
                 continue;
             }
 
-            /*  To the tenth, built from integers so no locale's comma gets
-                in - the cell's own precision, so a trim nobody touched is
-                written back as it read. */
-            const auto value = at < trims.size() ? trims[at] : 0.0;
-            const auto tenths = static_cast<long> (value * 10.0 + (value < 0.0 ? -0.5 : 0.5));
-            const auto whole = (tenths < 0 ? -tenths : tenths) / 10;
-            const auto part = (tenths < 0 ? -tenths : tenths) % 10;
-
-            words.push_back (std::string (tenths < 0 ? "-" : "") + std::to_string (whole)
-                               + (part != 0 ? "." + std::to_string (part) : std::string {}));
+            /*  A TRIM NOBODY TOUCHED IS WRITTEN BACK AS IT IS (proofread
+                2026-12-02), in the engine's own spelling, which no locale's
+                comma gets into. It was written to the tenth, the cell's
+                precision, so a -3.25 somebody had sent became -3.3 the day
+                another output's trim was typed. */
+            words.push_back (osc::formatDouble (at < trims.size() ? trims[at] : 0.0));
         }
 
-        //  Nothing after the last that is not nought: a list is as long as it says something.
-        while (! words.empty() && decimal (words.back(), 0.0) > -0.05 && decimal (words.back(), 0.0) < 0.05)
+        /*  Nothing after the last that is not nought: a list is as long as it
+            says something. NOUGHT IS A WORD READ AS NOUGHT (proofread
+            2026-12-02): a word that is no number - "-", "3-5", "1.000.5" -
+            was taken for nought and dropped, and the noughts before it with
+            it, so a slip on the last output cleared its trim without a word.
+            It stays, and the engine refuses the list. And nought is nought,
+            not "under a twentieth": a typed 0.04 is a trim. */
+        const auto isNought = [&words] (std::size_t at)
+        {
+            const auto read = osc::parseDouble (words[at]);
+            return read.has_value() && ! (*read < 0.0) && ! (*read > 0.0);
+        };
+
+        while (! words.empty() && isNought (words.size() - 1))
             words.pop_back();
 
         std::string out;

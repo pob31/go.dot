@@ -510,6 +510,18 @@ namespace wfg::video::card
                 }
 
                 refused = 0;
+
+                /*  THE SECOND IT IS GIVEN TO ANSWER RUNS FROM THE FIRST FRAME
+                    IT HOLDS (proofread 2026-12-02). The watch in problem()
+                    counted from the last frame come back, so after any second
+                    with nothing sent - the render thread held, a read-back
+                    failing, the output off the configuration a moment - the
+                    first frame sent was already "a second without an answer"
+                    before the card could have shown it: a card in good health
+                    was called dead and let go for two seconds. */
+                if (std::none_of (slots.begin(), slots.end(), [] (const Slot& other) { return other.state == State::scheduled; }))
+                    heardAt = steadyNanos();
+
                 slot.state = State::scheduled;
                 return true;
             }
@@ -614,7 +626,9 @@ namespace wfg::video::card
                 (schedule), playback it stopped on its own (stoppedByCard), and
                 a card holding frames with none come back for a second - a card
                 sends one every frame, and a renderer with nothing to show
-                holds none there. */
+                holds none there. The second runs from the last frame come
+                back or, for a card that held none, from the frame it was
+                then given (schedule). */
             std::string problem() override
             {
                 const std::scoped_lock hold (lock);

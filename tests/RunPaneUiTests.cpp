@@ -1354,6 +1354,39 @@ TEST_CASE ("waveform: a file's length that arrives after the panel opened is tak
 
     CHECK (editor.shownView().length == doctest::Approx (12.0));
     CHECK (editor.shownView().to == doctest::Approx (12.0));
+
+    /*  AND A WINDOW SOMEBODY ZOOMED IS KEPT when the length moves again
+        (proofread 2026-12-02): a cue being edited reads the length its
+        sections play, which changes with every trimmed edge, and the rebuild
+        threw the zoom back to the whole file each time. */
+    const auto bar = editor.barBounds();
+    const auto middle = bar.getCentre().toFloat();
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent over (source, middle, juce::ModifierKeys(), juce::MouseInputSource::defaultPressure,
+                                 0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor, now, middle, now, 1, false);
+    juce::MouseWheelDetails wheel {};
+    wheel.deltaY = 0.5f;
+    editor.mouseWheelMove (over, wheel);
+    editor.mouseWheelMove (over, wheel);
+
+    const auto zoomed = editor.shownView();
+    REQUIRE_FALSE (zoomed.isWholeThing());
+
+    reading.fileLength = 11.0;
+    editor.show (reading, nullptr);
+
+    CHECK (editor.shownView().length == doctest::Approx (11.0));
+    CHECK (editor.shownView().from == doctest::Approx (zoomed.from));
+    CHECK (editor.shownView().to == doctest::Approx (zoomed.to));
+
+    //  A window past the new end is pulled back inside, its width kept.
+    reading.fileLength = 6.0;
+    editor.show (reading, nullptr);
+
+    CHECK (editor.shownView().length == doctest::Approx (6.0));
+    CHECK (editor.shownView().to <= doctest::Approx (6.0));
+    CHECK (editor.shownView().span() == doctest::Approx (std::min (zoomed.span(), 6.0)));
 }
 
 TEST_CASE ("waveform: the head row carries the cue's speed and mode beside the clock")

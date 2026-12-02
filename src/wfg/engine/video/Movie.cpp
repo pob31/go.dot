@@ -74,7 +74,12 @@ namespace wfg::video::movie
                     length = size - at;
                 }
 
-                if (length < header || at + length > size)
+                /*  Against what is left, never `at + length` against the size
+                    (proofread 2026-12-02): a 64-bit length near 2^64 wrapped
+                    that sum round to a small number, the box was taken, and
+                    the walk stepped back to where it had been - for ever,
+                    a box a turn, until the memory was gone. */
+                if (length < header || length > size - at)
                     break;
 
                 Box box;
@@ -146,8 +151,8 @@ namespace wfg::video::movie
 
             //  A VIDEO TRACK: its handler says `vide`.
             if (hdlr == nullptr || hdlr->size < 12 || std::memcmp (hdlr->body + 8, "vide", 4) != 0
-                  || mdhd == nullptr || minf == nullptr)
-                continue;
+                  || mdhd == nullptr || mdhd->size == 0 || minf == nullptr)
+                continue;       // an empty mdhd has no version byte to read
 
             const auto version = mdhd->body[0];
             const auto timeScale = version == 1 ? (mdhd->size >= 24 ? be32 (mdhd->body + 20) : 0u)

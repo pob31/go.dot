@@ -131,7 +131,12 @@ namespace wfg::import::qlab
                 }
                 if (size == 0)
                     size = static_cast<std::uint64_t> (in.getTotalLength() - start);
-                if (size < static_cast<std::uint64_t> (header))
+                /*  A box that runs past the file ends the walk, as Movie.cpp's
+                    does (proofread 2026-12-02): a 64-bit length near 2^64 is
+                    a negative step once it is a position, the seek below went
+                    BACK, and the import read the same boxes for ever. */
+                if (size < static_cast<std::uint64_t> (header)
+                      || size > static_cast<std::uint64_t> (in.getTotalLength() - start))
                     break;
 
                 if (std::string (reinterpret_cast<const char*> (head + 4), 4) == "moov")

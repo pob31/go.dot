@@ -529,6 +529,39 @@ TEST_CASE ("qlab import: a whole workspace from a folder - a still's own size re
     folder.deleteRecursively();
 }
 
+TEST_CASE ("qlab import: a movie whose box says a length past its file ends the read of it, and the import goes on (proofread 2026-12-02)")
+{
+    /*  The import reads a movie's boxes itself, apart from Movie.cpp, and its
+        walk had the fault that one was mended for: a 64-bit length of
+        2^64 - 16 is a step of -16 once it is a position, the seek went back to
+        the first box, and the import read the same two boxes for ever. */
+    juce::TemporaryFile scratch;
+    const auto folder = scratch.getFile().getSiblingFile ("godot-qlab-looping-" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+    REQUIRE (folder.getChildFile ("video").createDirectory());
+
+    const std::vector<std::uint8_t> looping { 0, 0, 0, 16, 'f', 'r', 'e', 'e', 0, 0, 0, 0, 0, 0, 0, 0,
+                                              0, 0, 0, 1, 's', 'k', 'i', 'p', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0 };
+    REQUIRE (folder.getChildFile ("video/loop.mov").replaceWithData (looping.data(), looping.size()));
+
+    fixture::Workspace w (5);
+    w.stages = { { "VIEW-1", "Stage 1", 1920, 1080, { "Output 1" }, false } };
+    const auto clip = w.video ("Clip", "video/loop.mov", "VIEW-1", { { 0, 0, 0.0 } }, { { "fullScreen", Value::boolean (true) } });
+    const auto bytes = w.bytes ({ w.group ("Main", 0, { clip }) });
+    const auto workspaceFile = folder.getChildFile ("Show.qlab5");
+    REQUIRE (workspaceFile.replaceWithData (bytes.data(), bytes.size()));
+
+    ImportOptions options;
+    options.into = folder.getChildFile ("Imported");
+    const auto outcome = importWorkspace (workspaceFile, options);
+    REQUIRE_MESSAGE (outcome.ok, outcome.error);
+
+    doc::ShowDocument document;
+    REQUIRE (doc::Bundle::open (options.into, document).ok);
+    CHECK (at (document, "/godot/cue/" + idFor ("cue:" + w.idOf (clip)) + "/source") == "movie");
+
+    folder.deleteRecursively();
+}
+
 //==============================================================================
 TEST_CASE ("file search: a drive or folder named Backup above the search is searched; only a Backup folder inside it is passed over (audit 2026-12-02, A12)")
 {
@@ -561,6 +594,31 @@ TEST_CASE ("file search: a drive or folder named Backup above the search is sear
     CHECK_FALSE (wfg::import::passedOverInSearch (vocals, room));
 
     room.getParentDirectory().getParentDirectory().deleteRecursively();
+}
+
+//==============================================================================
+TEST_CASE ("file search: the top of a drive as the folder searched ends, and a Backup folder under it is still passed over (proofread 2026-12-02)")
+{
+    /*  A root is its own parent and its own child to JUCE, so the walk up the
+        folders never ended: looking for media in E:\, or importing a workspace
+        kept at the top of a drive, hung for ever. Paths only - nothing here
+        need exist. */
+    auto top = juce::File::getSpecialLocation (juce::File::tempDirectory);
+
+    for (int climbed = 0; ! top.isRoot() && climbed < 64; ++climbed)
+        top = top.getParentDirectory();
+
+    REQUIRE (top.isRoot());
+
+    CHECK_FALSE (wfg::import::passedOverInSearch (top.getChildFile ("rain.wav"), top));
+    CHECK_FALSE (wfg::import::passedOverInSearch (top.getChildFile ("Sounds/Backup Takes/rain.wav"), top));
+    CHECK (wfg::import::passedOverInSearch (top.getChildFile ("Backup/rain.wav"), top));
+    CHECK (wfg::import::passedOverInSearch (top.getChildFile ("Set Project/Backup/Old/rain.wav"), top));
+    CHECK (wfg::import::passedOverInSearch (top.getChildFile ("Sounds/rain.wav.asd"), top));
+
+    //  A file that is not under the folder searched at all: the walk ends at the top too.
+    const auto elsewhere = top.getChildFile ("Shows").getChildFile ("Mine");
+    CHECK_FALSE (wfg::import::passedOverInSearch (top.getChildFile ("Other/Backup/rain.wav"), elsewhere));
 }
 
 //==============================================================================

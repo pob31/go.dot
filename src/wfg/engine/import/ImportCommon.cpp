@@ -109,22 +109,29 @@ namespace wfg::import
         return id;
     }
 
-    /*  A combining mark is dropped, and a composed Latin letter (U+00C0 to
-        U+017F) becomes the letter it is built on, by the table below -
-        Unicode's own decompositions, generated, not typed. The Lazzi sets name
-        five of their files decomposed, and the disk holds them composed. */
+    /*  THE WALK UP ENDS AT THE FOLDER SEARCHED, AND AT THE TOP OF A DRIVE
+        (proofread 2026-12-02). JUCE calls a root its own parent and its own
+        child - "E:" on Windows, "/" elsewhere - so with a drive's top as the
+        folder searched, `isAChildOf` alone never said no and the search of
+        E:\ never ended. */
     bool passedOverInSearch (const juce::File& file, const juce::File& root)
     {
         if (file.getFileExtension().equalsIgnoreCase (".asd"))
             return true;
 
-        for (auto folder = file.getParentDirectory(); folder.isAChildOf (root); folder = folder.getParentDirectory())
+        for (auto folder = file.getParentDirectory();
+             folder != root && ! folder.isRoot() && folder.isAChildOf (root);
+             folder = folder.getParentDirectory())
             if (folder.getFileName() == "Backup")
                 return true;
 
         return false;
     }
 
+    /*  A combining mark is dropped, and a composed Latin letter (U+00C0 to
+        U+017F) becomes the letter it is built on, by the table below -
+        Unicode's own decompositions, generated, not typed. The Lazzi sets name
+        five of their files decomposed, and the disk holds them composed. */
     juce::String folded (const juce::String& name)
     {
         static constexpr juce::juce_wchar latin[] = {

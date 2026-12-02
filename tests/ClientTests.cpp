@@ -7426,6 +7426,18 @@ TEST_CASE ("client: the matrix reads as a line for each of its outputs, each wit
     CHECK (model::trimsWith ({}, 2, "-1.5") == "0 0 -1.5");
     CHECK (model::trimsWith ({}, 0, "0").empty());
 
+    /*  A word that is no number stays for the engine to refuse (proofread
+        2026-12-02): it was read as nought and dropped, with the noughts before
+        it, so a slip on the last output cleared its trim. */
+    CHECK (model::trimsWith ({ -3.0, 0.0, -6.0 }, 2, "-") == "-3 0 -");
+    CHECK (model::trimsWith ({ 0.0, -6.0 }, 1, "3-5") == "0 3-5");
+    CHECK (model::trimsWith ({ 0.0, -6.0 }, 1, "1.000.5") == "0 1.000.5");
+
+    //  A small trim typed is a trim, and one nobody touched keeps its hundredths.
+    CHECK (model::trimsWith ({}, 0, "0.04") == "0.04");
+    CHECK (model::trimsWith ({ -3.25 }, 1, "-6") == "-3.25 -6");
+    CHECK (model::trimsWith ({ -3.25, 0.0, 0.0 }, 2, "0.0") == "-3.25");
+
     //  And the patch's rows are its numbers.
     const auto labels = model::channelLabels (rows, 0);
     REQUIRE (labels.size() == 7);

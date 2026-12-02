@@ -226,6 +226,18 @@ TEST_CASE ("movie: a QuickTime file's HAP frames found, timed and read")
     video::movie::MovieFile looped;
     CHECK_FALSE (looped.open (loop.getFullPathName().toStdString(), why));
 
+    /*  AND THE SAME INSIDE THE INDEX (proofread 2026-12-02): `at + length`
+        wrapped round for a 64-bit length of 2^64 - 8, the box was taken, and
+        the walk of `moov` stepped back to its start, a box a turn, until the
+        memory was gone. */
+    Bytes wrapping { 0, 0, 0, 32, 'm', 'o', 'o', 'v',
+                     0, 0, 0, 8, 'f', 'r', 'e', 'e',
+                     0, 0, 0, 1, 't', 'r', 'a', 'k', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF8 };
+    const auto wrap = writeMovie (folder, "wrap.mov", wrapping);
+    video::movie::MovieFile wrapped;
+    CHECK_FALSE (wrapped.open (wrap.getFullPathName().toStdString(), why));
+    CHECK (video::movie::durationOf (wrap.getFullPathName().toStdString()) < 0.0);
+
     folder.deleteRecursively();
 }
 
