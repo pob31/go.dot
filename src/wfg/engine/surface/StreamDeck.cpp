@@ -690,16 +690,20 @@ namespace wfg::surface
        #if JUCE_WINDOWS
         return ! elgatoProcesses().isEmpty();
        #elif JUCE_MAC
-        juce::ChildProcess launchctl;
+        /*  THE APP'S PROCESS, by its exact name - the one killElgatoApp ends
+            (audit 2026-12-02). `launchctl list <label>` was read as the table
+            plain `launchctl list` prints; given a label it prints a dictionary,
+            or a line saying there is no such service, and either read as
+            "running". pgrep prints a PID only while the app runs. */
+        juce::ChildProcess pgrep;
 
-        if (! launchctl.start (juce::StringArray { "launchctl", "list", "com.elgato.StreamDeck" }))
+        if (! pgrep.start (juce::StringArray { "pgrep", "-x", "Stream Deck" }, juce::ChildProcess::wantStdOut))
             return false;
 
-        launchctl.waitForProcessToFinish (2000);
-        const auto output = launchctl.readAllProcessOutput();
+        pgrep.waitForProcessToFinish (2000);
+        const auto output = pgrep.readAllProcessOutput().trim();
 
-        //  "PID\tStatus\tLabel", the PID "-" while it is not running.
-        return output.isNotEmpty() && ! output.startsWith ("-");
+        return output.isNotEmpty() && output.containsOnly ("0123456789\r\n");
        #else
         return false;
        #endif

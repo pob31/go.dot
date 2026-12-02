@@ -392,6 +392,8 @@ TEST_CASE ("midi cue: a sysex that is not a sysex is refused")
     refused ("F0 7E 00 06");             // opened and never closed
     refused ("7E 00 06 F7");             // closed and never opened
     refused ("F0 7E 90 06 F7");          // a status byte inside the dump
+    refused ("7E 90 06");                // and inside one the author did not frame (audit 2026-12-02)
+    refused ("7E F7 06");
 }
 
 TEST_CASE ("midi cue: hexBytes is where a typed-in dump is judged")

@@ -379,6 +379,12 @@ TEST_CASE ("stream deck layout: a cart from the top left, the show's keys at the
     CHECK (rolesOf (surface::deckLayoutFor (specOf ("pedal"), false, 4, 0))
            == std::vector<DeckRole> { DeckRole::pad, DeckRole::pad, DeckRole::cartPage });
 
+    //  One key left open is a pad, never only the page's key (audit 2026-12-02).
+    const auto oneOpen = surface::deckLayoutFor (specOf ("pedal"), false, 3, 0, { 0, 1 });
+    CHECK (oneOpen.keys[2].role == DeckRole::pad);
+    CHECK (oneOpen.keys[2].pad == 0);
+    CHECK (oneOpen.pages == 1);
+
     //  The Neo turns its pages with its touch keys: no key given up.
     const auto neo = surface::deckLayoutFor (specOf ("neo"), false, 12, 1);
     CHECK (neo.pages == 2);
@@ -498,6 +504,15 @@ TEST_CASE ("stream deck bridge: a pad is pressed and let go of as the Cart tab's
     desk.host.keysDown ("AL12K1A00001", { 7 });
     desk.step();
     CHECK (desk.submitted.empty());
+
+    /*  AND A KEY HELD WHILE THE SHOW STOPS NAMING THE DECK (audit 2026-12-02):
+        removed from the show settings, its pad is let go of at the next tick,
+        where nothing was ever released. */
+    desk.host.keysDown ("AL12K1A00001", { 1 });
+    desk.step();
+    desk.bridge.declare ({});
+    desk.step();
+    CHECK (desk.commands() == std::vector<std::string> { "cue.press CLP00002", "cue.release CLP00002" });
 }
 
 TEST_CASE ("stream deck bridge: the show's keys are GO, Esc and again, Doh!, Pause and the standby's arrows")

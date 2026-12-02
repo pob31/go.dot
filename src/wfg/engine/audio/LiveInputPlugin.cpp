@@ -83,13 +83,19 @@ namespace wfg::audio
     {
         rampLength.store (std::max (rampSeconds, seconds), std::memory_order_relaxed);
         openSample.store (sample, std::memory_order_relaxed);
-        wantOpen.store (true, std::memory_order_relaxed);
+
+        /*  RELEASED, and read below with acquire (audit 2026-12-02): the audio
+            thread reads the flag and the sample as a pair, and relaxed on a
+            weak memory (the show Mac's Apple Silicon) it could see this open's
+            flag with the last open's sample - in the past - and open the gate
+            a tick or two before its place. As RateVoice and Looper publish. */
+        wantOpen.store (true, std::memory_order_release);
     }
 
     void LiveInputPlugin::shut (double seconds) noexcept
     {
         rampLength.store (std::max (killSeconds, seconds), std::memory_order_relaxed);
-        wantOpen.store (false, std::memory_order_relaxed);
+        wantOpen.store (false, std::memory_order_release);
     }
 
     bool LiveInputPlugin::isPassing() const noexcept
@@ -149,7 +155,7 @@ namespace wfg::audio
 
         const auto first = sourceFirst.load (std::memory_order_relaxed);
         const auto take = std::clamp (sourceWidth.load (std::memory_order_relaxed), 1, maxTaken);
-        const auto open = wantOpen.load (std::memory_order_relaxed);
+        const auto open = wantOpen.load (std::memory_order_acquire);
         const auto at = openSample.load (std::memory_order_relaxed);
         const auto step = static_cast<float> (1.0 / std::max (1.0, rampLength.load (std::memory_order_relaxed)
                                                                       * sampleRateInUse));

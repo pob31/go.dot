@@ -279,10 +279,66 @@ namespace wfg::midi
         DeviceLists found { MidiInputs::availableDevices(), MidiSender::availableDevices(), pluggedSoundDevices() };
         std::vector<PortBound> results;
 
+        const auto there = [] (const std::vector<Device>& devices, const std::string& name, const std::string& id)
+        {
+            return std::any_of (devices.begin(), devices.end(), [&name, &id] (const Device& device)
+            {
+                return (! id.empty() && device.identifier == id) || (! name.empty() && device.name == name);
+            });
+        };
+
         for (const auto& id : portsToRetry (applied, lastBound, found.inputs, found.outputs))
             for (const auto& wish : applied)
                 if (wish.id == id)
                 {
+                    /*  A BOUND PORT KEEPS THE SIDE THAT WORKS (audit 2026-12-02,
+                        as the header promises): only the side whose device has
+                        gone is closed and opened again. Closing both reopened a
+                        working output at every rescan while its input was
+                        unplugged - a cue fired in between found no port, and the
+                        notes it had sounding were forgotten by the ledger. */
+                    const auto remembered = lastBound.find (id);
+                    const auto isBound = remembered != lastBound.end() && remembered->second;
+                    const auto namesInput = ! wish.inputDevice.empty() || ! wish.inputDeviceId.empty();
+                    const auto namesOutput = ! wish.outputDevice.empty() || ! wish.outputDeviceId.empty();
+                    const auto inputThere = namesInput && there (found.inputs, wish.inputDevice, wish.inputDeviceId);
+                    const auto outputThere = namesOutput && there (found.outputs, wish.outputDevice, wish.outputDeviceId);
+
+                    if (isBound && namesInput && namesOutput && inputThere != outputThere)
+                    {
+                        auto half = wish;
+
+                        if (outputThere)
+                        {
+                            half.outputDevice.clear();
+                            half.outputDeviceId.clear();
+                            inputs.close (id);
+                        }
+                        else
+                        {
+                            half.inputDevice.clear();
+                            half.inputDeviceId.clear();
+                            outputs.unbind (id);
+                        }
+
+                        auto result = bindOne (half);
+
+                        if (outputThere)
+                        {
+                            //  The output never moved: still bound, still the device it was.
+                            result.binding.bound = true;
+                            result.binding.deviceId = wish.outputDeviceId;
+                            result.outputMatched = wish.outputDeviceId;
+                        }
+                        else
+                        {
+                            result.inputMatched = wish.inputDeviceId;
+                        }
+
+                        results.push_back (std::move (result));
+                        continue;
+                    }
+
                     release (id);
                     results.push_back (bindOne (wish));
                 }

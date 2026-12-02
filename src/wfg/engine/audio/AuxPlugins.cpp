@@ -246,13 +246,13 @@ namespace wfg::audio
     void AuxInputPlugin::open() noexcept
     {
         rampLength.store (rampSeconds, std::memory_order_relaxed);
-        wantOpen.store (true, std::memory_order_relaxed);
+        wantOpen.store (true, std::memory_order_release);     // with its ramp, as LiveInputPlugin (audit 2026-12-02)
     }
 
     void AuxInputPlugin::shut (double seconds) noexcept
     {
         rampLength.store (std::max (killSeconds, seconds), std::memory_order_relaxed);
-        wantOpen.store (false, std::memory_order_relaxed);
+        wantOpen.store (false, std::memory_order_release);
     }
 
     bool AuxInputPlugin::isPassing() const noexcept
@@ -287,7 +287,7 @@ namespace wfg::audio
             destination.clear (channel, start, frames);
 
         auto g = gain.load (std::memory_order_relaxed);
-        const auto open = wantOpen.load (std::memory_order_relaxed);
+        const auto open = wantOpen.load (std::memory_order_acquire);
 
         if (! open && g <= 0.0f)
             return;

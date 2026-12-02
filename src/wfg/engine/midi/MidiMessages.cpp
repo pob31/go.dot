@@ -105,6 +105,21 @@ namespace wfg::midi
                 return out;
             }
 
+            /*  Every byte between the framing has to have its top bit clear:
+                anything else is a status byte, which would end the dump early
+                and leave the rest of it being read as messages. Asked of a
+                body the author did not frame as well (audit 2026-12-02): a
+                stray 90 in one played a note no ledger knew of. */
+            const auto first = opensIt ? std::size_t { 1 } : std::size_t { 0 };
+            const auto last = opensIt ? body.size() - 1 : body.size();
+
+            for (auto i = first; i < last; ++i)
+                if ((body[i] & 0x80) != 0)
+                {
+                    out.problem = sendError::badMessage;
+                    return out;
+                }
+
             if (! opensIt)
             {
                 out.bytes.push_back (0xf0);
@@ -112,16 +127,6 @@ namespace wfg::midi
                 out.bytes.push_back (0xf7);
                 return out;
             }
-
-            /*  Every byte between the framing has to have its top bit clear:
-                anything else is a status byte, which would end the dump early
-                and leave the rest of it being read as messages. */
-            for (std::size_t i = 1; i + 1 < body.size(); ++i)
-                if ((body[i] & 0x80) != 0)
-                {
-                    out.problem = sendError::badMessage;
-                    return out;
-                }
 
             out.bytes = std::move (body);
             return out;

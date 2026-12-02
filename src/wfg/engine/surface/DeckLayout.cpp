@@ -83,11 +83,14 @@ namespace wfg::surface
             open key to turning it - but the Neo, whose touch keys turn it. */
         const auto turnsByTouch = spec.touchKeys >= 2;
         const auto fits = pads <= room;
-        const auto perPage = room == 0               ? 0
-                           : fits || turnsByTouch    ? room
-                                                     : std::max (1, room - 1);
 
-        out.pages = perPage > 0 ? std::max (1, (pads + perPage - 1) / perPage) : 1;
+        /*  ONE OPEN KEY IS A PAD, never the page key (audit 2026-12-02): it
+            was given pad 0 and then taken for turning the page, so no cue of
+            the cart could be pressed. The first pad, on a page of its own. */
+        const auto pageKey = ! fits && ! turnsByTouch && room > 1;
+        const auto perPage = room == 0 ? 0 : pageKey ? room - 1 : room;
+
+        out.pages = perPage > 0 && (fits || turnsByTouch || pageKey) ? std::max (1, (pads + perPage - 1) / perPage) : 1;
         out.page = ((page % out.pages) + out.pages) % out.pages;
 
         const auto first = out.page * perPage;
@@ -99,7 +102,7 @@ namespace wfg::surface
             key.pad = first + at;
         }
 
-        if (! fits && ! turnsByTouch && room > 0)
+        if (pageKey)
             out.keys[static_cast<std::size_t> (openKeys.back())].role = DeckRole::cartPage;
 
         return out;

@@ -909,6 +909,12 @@ namespace wfg::surface
                 strip.panSteps = 0;
                 strip.panPress = false;
                 strip.panHeld.clear();
+
+                //  And a flipped EQ or dynamics ride it was turning (draft 153; audit 2026-12-02).
+                touchedAny = touchedAny || ! strip.pageRideHeld.empty();
+                strip.pageRideHeld.clear();
+                strip.pageSteps = 0;
+                strip.pagePress = false;
             }
 
             if (touchedAny)

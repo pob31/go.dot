@@ -4075,6 +4075,36 @@ TEST_CASE ("surface bridge: with the faders flipped, the EQ page turns the flipp
     CHECK (desk.writes() == std::vector<std::string> { "node.set /godot/cue/CUE00001/eqB1Gain 0.5" });
 }
 
+TEST_CASE ("surface bridge: a surface that goes while it holds a flipped EQ ride lets go of it (audit 2026-12-02)")
+{
+    /*  owe() let go of a fader's touch and a send's lean, but not the ride the
+        EQ page touches while the faders are flipped (153): a D700 unplugged
+        within half a second of a turn left the ride touched for the rest of
+        the session, gated against every other client (PRD 3.16). */
+    PageDesk desk;
+    desk.aimAt ("CUE00001");
+    desk.fake.text ("/godot/surface/lane", "CUE00002");
+    desk.fake.number ("/godot/surface/eqB1GainRide", -3.0);
+    desk.publish();
+
+    desk.press ("PORTBNK1", 0x2c);
+    desk.submitted.clear();
+
+    desk.hands ({ { "PORTBNK1", { 0xb0, 0x13, 0x01 } } });
+    REQUIRE_FALSE (desk.writes().empty());
+    REQUIRE (desk.writes().front() == "node.touch /godot/surface/eqB1GainRide");
+
+    desk.bridge.declare (desk.specs, [] (const std::string&)
+                         {
+                             surface::PortState gone;
+                             gone.name = "D700";
+                             return gone;
+                         });
+    desk.submitted.clear();
+    desk.hands ({});
+    CHECK (desk.writes() == std::vector<std::string> { "node.releaseAll" });
+}
+
 TEST_CASE ("surface bridge: EQ walks on to the aimed cue's dynamics - the whole stage on sixteen rotaries, a turn by its law, a press its switch (§141, BIA)")
 {
     PageDesk desk;

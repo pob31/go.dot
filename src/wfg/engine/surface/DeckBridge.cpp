@@ -335,6 +335,7 @@ namespace wfg::surface
         DeckHost& host;
         SurfaceTable& table;
         std::vector<Deck> decks;
+        std::vector<Deck> gone;     ///< decks the show stopped naming, let go of at the next beforeTick
         std::shared_ptr<const tree::TreeSnapshot> published;
         std::vector<DeckHost::Plugged> lastPlugged;
 
@@ -661,8 +662,13 @@ namespace wfg::surface
             for (const auto& [key, trigger] : deck.heldTriggers)
                 submit (commandFrom (deck.origin, "trigger.release", { osc::Value::string (trigger) }));
 
+            //  And the rides its dials hold (audit 2026-12-02).
+            for (const auto& [address, turnedAt] : deck.panHeld)
+                submit (commandFrom (deck.origin, "node.release", { osc::Value::string (address) }));
+
             deck.held.clear();
             deck.heldTriggers.clear();
+            deck.panHeld.clear();
             deck.down.clear();
             deck.dials = {};
         }
@@ -2273,7 +2279,7 @@ namespace wfg::surface
         }
 
         //  A surface gone lets go of its deck: nothing it held is held now.
-        for (const auto& old : s.decks)
+        for (auto& old : s.decks)
         {
             const auto kept = std::any_of (next.begin(), next.end(),
                                            [&old] (const State::Deck& deck) { return deck.spec.id == old.spec.id; });
@@ -2282,6 +2288,13 @@ namespace wfg::surface
             {
                 s.table.forget (old.spec.id);
                 changed = true;
+
+                /*  ITS HANDS LET GO AT THE NEXT TICK (audit 2026-12-02): a pad,
+                    a learnt key or a ride held as the deck was removed from the
+                    show was never released - the closed event that would have
+                    done it finds no deck by its serial any more. */
+                if (! old.held.empty() || ! old.heldTriggers.empty() || ! old.panHeld.empty())
+                    s.gone.push_back (std::move (old));
             }
         }
 
@@ -2300,10 +2313,15 @@ namespace wfg::surface
         for (const auto& deck : s.decks)
             before[deck.spec.id] = deck.serial;
 
+        for (auto& deck : s.gone)
+            s.release (deck, submit);
+
+        s.gone.clear();
         s.resolve();
 
+        //  Whatever it held: a learnt key or a ride alone too (audit 2026-12-02).
         for (auto& deck : s.decks)
-            if (before[deck.spec.id] != deck.serial && ! deck.held.empty())
+            if (before[deck.spec.id] != deck.serial)
                 s.release (deck, submit);
 
         for (const auto& event : s.host.drain())
