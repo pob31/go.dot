@@ -83,6 +83,7 @@ namespace wfg::mqtt
         isConnected = false;
         pingSentAt = -1;
         subscribedTopics.clear();
+        subscribesSent.clear();
         outgoing.clear();
     }
 
@@ -103,12 +104,20 @@ namespace wfg::mqtt
             outgoing.push_back (Packet::unsubscribeFrom (takePacketId(), std::move (gone)));
 
         std::vector<std::pair<std::string, std::uint8_t>> filters;
+        std::vector<std::string> sent;
         for (const auto& filter : now)
             if (validFilter (filter))
+            {
                 filters.emplace_back (filter, std::uint8_t { 0 });
+                sent.push_back (filter);
+            }
 
         if (! filters.empty())
-            outgoing.push_back (Packet::subscribeTo (takePacketId(), std::move (filters)));
+        {
+            const auto id = takePacketId();
+            subscribesSent[id] = std::move (sent);
+            outgoing.push_back (Packet::subscribeTo (id, std::move (filters)));
+        }
 
         subscribedTopics = what.topics;
     }
@@ -216,11 +225,21 @@ namespace wfg::mqtt
 
             case Type::suback:
             {
-                /*  A filter the broker would not take is said; the rest hold. */
-                const auto filters = tree::prefixesOf (subscribedTopics);
+                /*  A filter the broker would not take is said; the rest hold.
+                    Lined up against the filters that SUBSCRIBE sent, by its
+                    packet id (audit 2026-12-02): the topics row also holds the
+                    filters too malformed to send, and the list may have moved
+                    since, so the row named the wrong one. */
+                const auto sent = subscribesSent.find (packet.packetId);
+                if (sent == subscribesSent.end())
+                    return std::nullopt;
+
+                const auto& filters = sent->second;
                 for (std::size_t at = 0; at < packet.returnCodes.size() && at < filters.size(); ++at)
                     if (packet.returnCodes[at] == subscribeFailed)
                         said = "the broker refused the subscription to " + filters[at];
+
+                subscribesSent.erase (sent);
                 return std::nullopt;
             }
 

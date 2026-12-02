@@ -40,6 +40,7 @@
 #include <wfg/engine/serial/SerialTable.h>
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -122,6 +123,7 @@ namespace wfg::mqtt
         std::int64_t pingSentAt = -1;
         std::uint16_t nextPacketId = 1;
         std::string subscribedTopics;      // what the broker holds for us now
+        std::map<std::uint16_t, std::vector<std::string>> subscribesSent;   // by packet id, until its SUBACK
         std::string said;
         std::uint64_t droppedCount = 0;
         std::vector<Packet> outgoing;

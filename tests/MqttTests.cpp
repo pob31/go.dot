@@ -604,6 +604,19 @@ TEST_CASE ("mqtt session: the keepalive by ticks, a silent broker given up on, a
     REQUIRE (out.size() == 1u);
     partly.feed (Packet::subackWith (out[0].packetId, { 0, subscribeFailed }), 3);
     CHECK (partly.problem() == "the broker refused the subscription to +/temp");
+
+    /*  A FILTER TOO MALFORMED TO SEND is not counted against the answer
+        (audit 2026-12-02): only sensors/temp was subscribed, so a refusal
+        names it, not a+b. */
+    auto skipping = house();
+    skipping.topics = "a+b sensors/temp";
+    Session named (skipping);
+    named.tick (openLink (1), 0);
+    named.feed (Packet::connackWith (connack::accepted), 1);
+    out = named.tick (openLink (1), 2);
+    REQUIRE (out.size() == 1u);
+    named.feed (Packet::subackWith (out[0].packetId, { subscribeFailed }), 3);
+    CHECK (named.problem() == "the broker refused the subscription to sensors/temp");
 }
 
 TEST_CASE ("mqtt session: a changed filter list is carried to the broker in place")

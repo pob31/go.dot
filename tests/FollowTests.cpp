@@ -559,6 +559,57 @@ TEST_CASE ("follow: a record applied otherwise than on the main is counted and s
     CHECK (follower.differs().rfind ("2 records applied otherwise than on the main; the first, go at the main's tick 20", 0) == 0);
 }
 
+TEST_CASE ("follow: a record the full queue dropped puts the comparison out of step for one pass, not for the session (audit 2026-12-02)")
+{
+    //  The queue refuses the second submit: it dropped its oldest, which writes no record.
+    auto submits = 0;
+    pair::Follower follower { [&submits] (Event) { return ++submits != 2; } };
+    follower.start();
+
+    for (std::int64_t local = 100; local < 115; ++local)
+    {
+        follower.beat (local - 101, t0 + 20ms * (local - 101) + 2ms);
+        follower.beforeTick (local, t0 + 20ms * (local - 100), 0.001);
+    }
+
+    REQUIRE (follower.delayFixed());
+
+    const auto go = [] (const char* run) { return mainRecord (20, "go", { s (run) }); };
+    follower.record (go ("RUN00001"));
+    follower.record (go ("RUN00002"));
+    follower.record (go ("RUN00003"));
+
+    auto slot = 20 + follower.offset();
+    follower.beforeTick (slot, t0 + 20ms * (slot - 100), 0.001);
+    REQUIRE (follower.waiting() == 0u);
+
+    //  The first and the third come back; the second never does. Neither is counted.
+    for (const auto* run : { "RUN00001", "RUN00003" })
+    {
+        auto written = go (run);
+        written.origin = "main:cli";
+        follower.applied (written);
+    }
+
+    CHECK (follower.differences() == 0);
+
+    //  The next pass is lined up again: each comes back as itself, and agrees.
+    auto later = mainRecord (21, "go", { s ("RUN00004") });
+    follower.record (later);
+    ++slot;
+    follower.beforeTick (slot, t0 + 20ms * (slot - 100), 0.001);
+    later.origin = "main:cli";
+    follower.applied (later);
+    CHECK (follower.differences() == 0);
+
+    later.args = { s ("RUN00009") };
+    follower.record (mainRecord (22, "go", { s ("RUN00005") }));
+    ++slot;
+    follower.beforeTick (slot, t0 + 20ms * (slot - 100), 0.001);
+    follower.applied (later);
+    CHECK (follower.differences() == 1);
+}
+
 //==============================================================================
 /*  THE UNDO DEBT RD.3 LEFT (§58.7): an engine record that writes nothing to the
     show - `audio.armed`, whose moment is when THIS machine's media was ready -

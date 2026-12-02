@@ -251,6 +251,8 @@ namespace wfg::pair
     void Follower::start()
     {
         following = true;
+        inFlight.clear();       // a new follow inherits no list (audit 2026-12-02)
+        resyncing = false;
         fixed = false;
         delta = 0;
         slotOffset = 0;
@@ -389,6 +391,15 @@ namespace wfg::pair
 
     void Follower::submitDue (std::int64_t localTick, bool all, bool countLate)
     {
+        /*  A PASS AFTER THE QUEUE DROPPED ONE (audit 2026-12-02): every record
+            of the passes before has been written by now, so the list starts
+            again from nothing, lined up with what comes back from here on. */
+        if (resyncing)
+        {
+            inFlight.clear();
+            resyncing = false;
+        }
+
         while (! held.empty())
         {
             auto& entry = held.front();
@@ -460,17 +471,23 @@ namespace wfg::pair
             event.command = next.command;
             event.args = next.args;
 
-            inFlight.push_back (std::move (next));
+            if (! resyncing)
+                inFlight.push_back (std::move (next));
+
             held.pop_front();
 
-            if (submit)
-                submit (std::move (event));
+            /*  A FULL QUEUE MAKES ROOM BY DROPPING ITS OLDEST, which writes no
+                record: the list could no longer be lined up with what comes
+                back, and every later comparison was off by one for the rest of
+                the session. Nothing is compared until the next pass. */
+            if (submit && ! submit (std::move (event)))
+                resyncing = true;
         }
     }
 
     void Follower::applied (const LogRecord& written)
     {
-        if (! startsWith (written.origin, origin::fromMain) || inFlight.empty())
+        if (resyncing || ! startsWith (written.origin, origin::fromMain) || inFlight.empty())
             return;
 
         const auto mainRecord = std::move (inFlight.front());

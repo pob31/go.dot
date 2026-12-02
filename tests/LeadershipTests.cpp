@@ -1208,3 +1208,34 @@ TEST_CASE ("pause: two machines held are still two machines there - a pong's pas
     held.drain();
     CHECK (held.linked (now, 1.0));
 }
+
+TEST_CASE ("presence: a closed channel is no relay route - the other path heard takes its place, then none (audit 2026-12-02)")
+{
+    pair::Presence presence;
+    const auto beat = [] (std::int64_t tick)
+    {
+        return osc::Packet::bundle (osc::TimeTag {}, { osc::Packet::message (pair::wire::beat,
+                                                                             { osc::Value::int64 (tick), osc::Value::int64 (1) }) });
+    };
+
+    //  Two paths heard, the second most lately.
+    presence.heard ("pathA", beat (100), t0);
+    presence.heard ("pathB", beat (100), t0 + std::chrono::milliseconds (5));
+    presence.drain();
+    REQUIRE (presence.relayChannel() == "pathB");
+
+    //  Its switch fails: the route is the path still open, at once.
+    presence.closed ("pathB");
+    presence.drain();
+    CHECK (presence.relayChannel() == "pathA");
+
+    //  And with no path left, none - as its header says.
+    presence.closed ("pathA");
+    presence.drain();
+    CHECK (presence.relayChannel().empty());
+
+    //  A path opened again is the route again when it speaks.
+    presence.heard ("pathA", beat (101), t0 + std::chrono::seconds (1));
+    presence.drain();
+    CHECK (presence.relayChannel() == "pathA");
+}

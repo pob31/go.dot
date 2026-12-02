@@ -399,6 +399,7 @@ namespace wfg::pair
 
         std::deque<Held> held;
         std::deque<LogRecord> inFlight;
+        bool resyncing = false;     ///< the queue dropped one: nothing compared until the next pass
         std::int64_t seatCount = 0, droppedSeats = 0;
 
         std::int64_t lateCount = 0;

@@ -153,6 +153,27 @@ namespace wfg::pair
         if (item.kind == Item::Kind::closed)
         {
             known.erase (item.channel);
+
+            /*  A CLOSED CHANNEL IS NO RELAY ROUTE (audit 2026-12-02): the one
+                heard from most lately of those still open takes its place, or
+                none - commands went down the dead connection until another
+                channel next spoke, and for good with only one. `latest()` is
+                left as it is: it is meant to outlive the link. */
+            const std::lock_guard<std::mutex> held { lock };
+
+            if (relayVia == item.channel)
+            {
+                relayVia.clear();
+                LinkClock::time_point newest {};
+
+                for (const auto& [name, open] : known)
+                    if (open.heardAny && (relayVia.empty() || open.lastHeard > newest))
+                    {
+                        relayVia = name;
+                        newest = open.lastHeard;
+                    }
+            }
+
             return;
         }
 
@@ -220,15 +241,14 @@ namespace wfg::pair
 
         if (latestChannel.empty() || item.at >= latestAt)
         {
-            if (latestChannel != item.channel)
-            {
-                latestChannel = item.channel;
-
-                const std::lock_guard<std::mutex> held { lock };
-                relayVia = latestChannel;
-            }
-
+            latestChannel = item.channel;
             latestAt = item.at;
+
+            //  Also when the route was moved off this channel as another closed.
+            const std::lock_guard<std::mutex> held { lock };
+
+            if (relayVia != latestChannel)
+                relayVia = latestChannel;
         }
     }
 
