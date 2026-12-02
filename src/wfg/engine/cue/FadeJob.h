@@ -19,10 +19,14 @@
 /*
     A fade: a run's level moved from where it is to where a cue says, over time.
 
-    IN THE dB DOMAIN, and that is the only choice that sounds like a fader. A
-    linear ramp in gain spends most of its time in the top few decibels and then
-    drops off a cliff; a linear ramp in dB is what a hand on a fader does and
-    what every desk in every theatre has trained everyone to expect.
+    IN THE dB DOMAIN unless the fade says otherwise, because that is what
+    sounds like a fader: a linear ramp in gain spends most of its time in the
+    top few decibels and then drops off a cliff; a linear ramp in dB is what a
+    hand on a fader does and what every desk in every theatre has trained
+    everyone to expect. A fade has a LAW since namespace draft 158 -
+    decibels, QLab's slider, or gain (FadeShape.h, `FadeLaw`) - so an imported
+    fade moves as it did where it was made; decibels is the law of a fade
+    nobody gave one.
 
     IT RUNS ON THE TICK THREAD AT CONTROL RATE (PRD §3.4), fifty values a
     second, and each one is a single atomic store into the output stage. The

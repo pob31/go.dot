@@ -112,6 +112,59 @@ namespace wfg::cue
             ran off the end of the ruler hears the end, not the top again. */
         constexpr double seekHairSeconds = 0.001;
 
+        /*  WHERE A SEEK LANDS AMONG A CUE'S RANGES (namespace draft §30.4): the
+            range the second falls in; in a gap, the top of the next range to
+            begin; at or past the last out-point, a hair inside the range that
+            ends last. ONE RULE, FOR A SOUND AND A MOVIE (audit 2026-12-02, line
+            1006): it was written out in each seek, and a movie hands the second
+            it lands on to its locked sounds - so picture and sound landed
+            together only for as long as the two copies agreed. `range` is -1
+            with no ranges, and `at` then the second asked. */
+        struct SeekLanding
+        {
+            int range = -1;
+            double at = 0.0;
+        };
+
+        SeekLanding landingAmong (const std::vector<RangeSpec>& ranges, double seconds) noexcept
+        {
+            SeekLanding landing { -1, seconds };
+            const auto count = static_cast<int> (ranges.size());
+
+            if (count == 0)
+                return landing;
+
+            const auto sliceAt = [&ranges] (int index) -> const RangeSpec&
+            {
+                return ranges[static_cast<std::size_t> (index)];
+            };
+
+            for (auto index = 0; index < count && landing.range < 0; ++index)
+                if (seconds >= sliceAt (index).in && seconds < sliceAt (index).out)
+                    landing.range = index;
+
+            if (landing.range < 0)
+            {
+                auto next = -1;
+                auto last = 0;
+
+                for (auto index = 0; index < count; ++index)
+                {
+                    if (sliceAt (index).in > seconds && (next < 0 || sliceAt (index).in < sliceAt (next).in))
+                        next = index;
+
+                    if (sliceAt (index).out > sliceAt (last).out)
+                        last = index;
+                }
+
+                landing.range = next >= 0 ? next : last;
+                landing.at = next >= 0 ? sliceAt (next).in
+                                       : std::max (sliceAt (last).in, sliceAt (last).out - seekHairSeconds);
+            }
+
+            return landing;
+        }
+
         /*  HOW LONG A SOUGHT MOVIE WAITS FOR ITS LOCKED SOUNDS to play again
             before it runs on alone (namespace draft §47, AAC): two seconds, far
             past any arm a sound's file needs, so a sound that never comes back
@@ -366,8 +419,9 @@ namespace wfg::cue
 
         /*  HELD AT HALF THE RANGE OF AN INT (audit 2026-12-02): about 248 days
             at 50 Hz, longer than any show, and short enough that `tick + wait`
-            cannot wrap either. A wait of 1e8 s used to narrow to a negative
-            number of ticks and fire at once; 1e308 or infinity was llround's
+            cannot wrap either. A wait of 1e9 s used to narrow to a negative
+            number of ticks and fire at once - and 1e8 s to some 163 days,
+            the wrong wait rather than none; 1e308 or infinity was llround's
             undefined answer. */
         constexpr int longestTicks = std::numeric_limits<int>::max() / 2;
         const auto rate = static_cast<double> (TickClock::rateHz);
@@ -4297,42 +4351,15 @@ namespace wfg::cue
               last (RH), so a seek past the end is the end, never the top. */
         const auto ranges = rangesOf (cue);
         const auto count = static_cast<int> (ranges.size());
-        auto range = -1;
-        auto at = seconds;
+        const auto landing = landingAmong (ranges, seconds);
+        auto range = landing.range;
+        auto at = landing.at;
         auto into = 0.0;
         auto passKept = 0;
 
         if (count > 0)
         {
-            const auto sliceAt = [&ranges] (int index) -> const RangeSpec&
-            {
-                return ranges[static_cast<std::size_t> (index)];
-            };
-
-            for (auto index = 0; index < count && range < 0; ++index)
-                if (seconds >= sliceAt (index).in && seconds < sliceAt (index).out)
-                    range = index;
-
-            if (range < 0)
-            {
-                auto next = -1;
-                auto last = 0;
-
-                for (auto index = 0; index < count; ++index)
-                {
-                    if (sliceAt (index).in > seconds && (next < 0 || sliceAt (index).in < sliceAt (next).in))
-                        next = index;
-
-                    if (sliceAt (index).out > sliceAt (last).out)
-                        last = index;
-                }
-
-                range = next >= 0 ? next : last;
-                at = next >= 0 ? sliceAt (next).in
-                               : std::max (sliceAt (last).in, sliceAt (last).out - seekHairSeconds);
-            }
-
-            const auto& slice = sliceAt (range);
+            const auto& slice = ranges[static_cast<std::size_t> (range)];
             const auto length = slice.out - slice.in;
 
             into = std::max (0.0, at - slice.in);
@@ -4449,48 +4476,22 @@ namespace wfg::cue
             the ranges are the movie's own, which its locked sounds carry copies
             of, so the picture and the sound land on the same second. */
         const auto ranges = rangesOf (document.findById (job->cue));
-        auto target = std::max (0.0, seconds);
-        auto index = -1;
+        const auto landing = landingAmong (ranges, std::max (0.0, seconds));
+        auto target = landing.at;
+        auto index = landing.range;
         auto pass = 0;
 
         if (! ranges.empty())
         {
-            const auto count = static_cast<int> (ranges.size());
-            const auto sliceAt = [&ranges] (int at) -> const RangeSpec&
-            {
-                return ranges[static_cast<std::size_t> (at)];
-            };
-
-            for (auto at = 0; at < count && index < 0; ++at)
-                if (target >= sliceAt (at).in && target < sliceAt (at).out)
-                    index = at;
-
-            if (index < 0)
-            {
-                auto next = -1;
-                auto last = 0;
-
-                for (auto at = 0; at < count; ++at)
-                {
-                    if (sliceAt (at).in > target && (next < 0 || sliceAt (at).in < sliceAt (next).in))
-                        next = at;
-
-                    if (sliceAt (at).out > sliceAt (last).out)
-                        last = at;
-                }
-
-                index = next >= 0 ? next : last;
-                target = next >= 0 ? sliceAt (next).in
-                                   : std::max (sliceAt (last).in, sliceAt (last).out - seekHairSeconds);
-            }
+            const auto& slice = ranges[static_cast<std::size_t> (index)];
 
             //  THE PASS IT WAS ON, kept for a scrub inside the range it is in.
-            if (keepPass && sliceAt (index).id == job->rangeId)
+            if (keepPass && slice.id == job->rangeId)
             {
                 pass = job->pass;
 
-                if (sliceAt (index).loops > 0)
-                    pass = std::min (pass, sliceAt (index).loops - 1);
+                if (slice.loops > 0)
+                    pass = std::min (pass, slice.loops - 1);
             }
         }
         else if (duration > 0.0)

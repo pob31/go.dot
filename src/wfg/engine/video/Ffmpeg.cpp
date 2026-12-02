@@ -117,6 +117,12 @@ namespace wfg::video::ffmpeg
             if (! (over > 0.0) || ! (under > 0.0) || std::abs (over - under) < 1.0e-9 || width <= 0)
                 return;
 
+            /*  A ratio no camera or encoder means (proofread 2026-12-02): a
+                broken file saying 1:1000 probed as a picture of no size, and
+                was refused where it had played. It stretches nothing. */
+            if (over / under < 0.1 || over / under > 10.0)
+                return;
+
             //  Along the stored rows, which a quarter turn has made the height.
             if (quarter % 2 != 0)
                 height = 2 * static_cast<int> (std::lround (height * over / under / 2.0));

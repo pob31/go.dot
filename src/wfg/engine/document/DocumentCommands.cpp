@@ -783,8 +783,10 @@ namespace wfg::doc
 
         //----------------------------------------------------------------------
         registry.add ({ "insert.create",
-                        "Puts a media cue through a rack channel. In Phase 4 the claim is"
-                        " bookkeeping: the pool is here and the plugins are Phase 9's.",
+                        "Has a media cue claim a rack channel: an exclusive channel is held while"
+                        " the cue plays, so a mic cue fired on it waits, and a channel already held"
+                        " leaves the cue playing with a warning. The claim routes no sound - a cue's"
+                        " plugins are its own chain.",
                         { { "cue", 's', false }, { "channel", 's', false },
                           { "id", 's', true } },
                         true,

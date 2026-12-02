@@ -698,6 +698,42 @@ TEST_CASE ("verified: a device with nothing to say times out, and says which")
     CHECK (run->error == cue::oscError::timeout);
 }
 
+TEST_CASE ("verified: a timeout of nought is the first reply or nothing - the device is asked, and its answer counts (audit 2026-12-02, B1)")
+{
+    /*  Nought ticks of patience failed the cue on its first visit, before the
+        device had been asked anything, so a verified chain stopped there
+        whatever the device would have said. The helper's numbers were tested;
+        this is the cue itself (proofread 2026-12-02). */
+    {
+        VerifiedRig rig;
+        rig.device.target.says ({ osc::Value::float32 (0.75f) });
+
+        const auto cueId = rig.makeVerified ("f:0.75", "0");
+        rig.fire (cueId);
+
+        const auto* run = rig.runUntilFinished (cueId);
+        REQUIRE (run != nullptr);
+
+        INFO ("state " << run->state << ", error " << run->error);
+        CHECK (run->state == cue::runState::done);
+        CHECK (run->error.empty());
+    }
+
+    //  And a device with nothing to say still ends it: the first reply, or nothing.
+    {
+        VerifiedRig rig;
+        rig.device.target.says ({});
+
+        const auto cueId = rig.makeVerified ("f:0.75", "0");
+        rig.fire (cueId);
+
+        const auto* run = rig.runUntilFinished (cueId);
+        REQUIRE (run != nullptr);
+        CHECK (run->state == cue::runState::failed);
+        CHECK (run->error == cue::oscError::timeout);
+    }
+}
+
 TEST_CASE ("verified: an answer to somebody else's question does not count")
 {
     /*  THE LINE THAT MAKES THIS VERIFICATION RATHER THAN THE APPEARANCE OF IT.

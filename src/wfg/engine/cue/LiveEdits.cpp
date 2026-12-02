@@ -380,7 +380,21 @@ namespace wfg::cue
         {
             const auto parts = partsOf (address);
 
-            if (! parts.has_value() || (! isCueRow (*parts) && ! isSendRow (*parts)))
+            if (! parts.has_value())
+                return std::nullopt;
+
+            /*  A ROW THE LAYER HOLDS THOUGH ITS ADDRESS IS NOT ONE THAT RIDES
+                (proofread 2026-12-02): an aux's dynamics after a reset under
+                the lock - a reset rides for whatever it is asked of, a single
+                turn only for a cue. Unlocked, a write to such a row went to
+                the show and left the layer's value over it: the turn was not
+                heard, and Keep then wrote the reset's default over what had
+                just been decided. It is edited like any row that rides: the
+                show written, the live value gone. */
+            const auto heldOnly = ! isCueRow (*parts) && ! isSendRow (*parts) && ! document.isLocked()
+                                    && live.rowOf (parts->id, parts->row) != nullptr;
+
+            if (! isCueRow (*parts) && ! isSendRow (*parts) && ! heldOnly)
                 return std::nullopt;
 
             const auto* riding = isSendRow (*parts) ? live.sendOf (parts->id) : nullptr;
@@ -405,7 +419,7 @@ namespace wfg::cue
                 is the document's alone. */
             if (! document.isLocked())
             {
-                const auto isRiding = isCueRow (*parts)
+                const auto isRiding = (isCueRow (*parts) || heldOnly)
                                         ? live.rowOf (parts->id, parts->row) != nullptr
                                         : riding != nullptr && sendRides (*riding, parts->row);
 
@@ -417,7 +431,7 @@ namespace wfg::cue
                 if (! edit.ok)
                     return Outcome::rejected (edit.reason);
 
-                if (isCueRow (*parts))
+                if (isCueRow (*parts) || heldOnly)
                     live.dropRow (parts->id, parts->row);
                 else
                     live.dropSendValue (parts->id, parts->row);

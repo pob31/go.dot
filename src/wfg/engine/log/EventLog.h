@@ -41,6 +41,7 @@
 
 #include <wfg/engine/osc/OscValue.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -114,8 +115,17 @@ namespace wfg
             hashes, the clock parameters - each without its leading hash. */
         bool open (const std::string& path, const std::vector<std::string>& headerLines);
 
-        /** Writes into memory instead of a file, for tests. */
-        void openInMemory (const std::vector<std::string>& headerLines);
+        /*  Writes into memory instead of a file: a test's log, a replay's, and
+            what a serve falls back to with no file to write (no window and no
+            `--log`, or a session log that would not open).
+
+            `keepAtMost` IS FOR THAT SERVE (proofread 2026-12-02, audit line
+            851). Nobody reads a running show's log in memory, and it grew
+            without end - every record of an evening, a device's reports among
+            them, appended to one string on the tick thread, each regrowth a
+            copy of the whole. Past that many bytes nothing more is kept, and
+            one remark says so. Nought, a test's and a replay's, keeps all. */
+        void openInMemory (const std::vector<std::string>& headerLines, std::size_t keepAtMost = 0);
 
         bool isOpen() const noexcept;
 
@@ -152,6 +162,8 @@ namespace wfg
         std::unique_ptr<Writer> writer;
         bool inMemory = false;
         std::string memory;
+        std::size_t memoryLimit = 0;    // nought: no limit
+        bool memoryFull = false;
     };
 
     /*  The reader: a parsed log, header lines and records, in file order. */

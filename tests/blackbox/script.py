@@ -179,6 +179,14 @@ def run(locale: "str | None", keep_log: "Path | None") -> int:
             with Server(bundle, log=log, locale=locale) as server:
                 session(report, server, device, facts)
 
+                # A script.edit THE ENGINE REFUSES BEFORE ANY EDITOR IS ASKED - the cue it
+                # names is no script cue - so the log holds the command and the replay
+                # below has to know it (audit 2026-12-02, B3: it was registered in serve
+                # alone, and `wfg replay` called a faithful session a failure; the fix had
+                # no replay of its own). No editor opens on the machine running this.
+                command(server, "script.edit", ["NOSCRIPT"])
+                server.wait_for_log()
+
         if keep_log is not None:
             keep_log.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(log, keep_log)
@@ -186,6 +194,7 @@ def run(locale: "str | None", keep_log: "Path | None") -> int:
 
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
         report.check(" mount.heard " in text, "what the device reported is in the log as mount.heard")
+        report.check(" script.edit " in text, "a script.edit is in the log, refused: it named no script cue")
         report.check(f"script:{facts.get('run', '?')}" in text and " cue.fire " in text,
                      "and Bell's firing, under the script's own origin")
 

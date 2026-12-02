@@ -21,7 +21,11 @@
     as named commands, because every gesture is one (PRD §4.11): the window's
     switches send them, and so may anything else the operator drives.
 
-    - `agent.allow <on>`: the MCP server listens, on 127.0.0.1:7410, or stops.
+    - `agent.allow <on>`: the MCP server listens, or stops. An agent's address
+      is 127.0.0.1:7410 either way: a show in a window listens on a port of
+      its own and `wfg agent-hub` holds 7410 and passes requests on
+      (mcp/AgentHub.h); the show holds 7410 itself only with `--mcp-port` or
+      with no window.
       Remembered on this machine (`agent.txt` beside `pairing.xml`), never in a
       show. Off until somebody turns it on.
     - `agent.allowRun <on>`: an agent may run the show - GO, stops, the

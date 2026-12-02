@@ -32,6 +32,9 @@ namespace wfg::process::editor
     {
         constexpr const char* pdRelease = "0.56-5";
 
+        //  What openHelp answers when the help patch is in none of the folders: process.help's `help-missing`.
+        const std::string helpNotBeside = "Go.dot's help patch is not beside it";
+
         juce::File fileOf (const std::string& path)
         {
             return juce::File (juce::String::fromUTF8 (path.c_str()));
@@ -463,7 +466,7 @@ namespace wfg::process::editor
                 helpChild = std::move (child);
             return {};
         }
-        return "Go.dot's help patch is not beside it";
+        return helpNotBeside;
     }
 
     std::string Watch::hand (const Found& program, const std::string& verb, const std::string& path,
@@ -629,7 +632,8 @@ namespace wfg::process::editor
         registry.add (machineLocal ({ "process.help",
                         "Opens Go.dot's help patch - how a process cue's patch hears and sends - in plugdata or"
                         " Pure Data, as process.edit opens a patch. Taken under the lock: it changes nothing of the"
-                        " show. pd-missing on a machine with neither.",
+                        " show. pd-missing on a machine with neither, help-missing when the help patch is not beside"
+                        " Go.dot, and editor-failed when the program will not start.",
                         {},
                         false,
                         [watch] (CommandContext&, const std::vector<osc::Value>& args)
@@ -641,8 +645,9 @@ namespace wfg::process::editor
                             if (! program.has_value())
                                 return Outcome::rejected ("pd-missing");
 
+                            //  The patch not found is one answer, the program not starting another, as process.edit says them.
                             if (const auto problem = watch->openHelp (*program); ! problem.empty())
-                                return Outcome::rejected ("help-missing");
+                                return Outcome::rejected (problem == helpNotBeside ? "help-missing" : "editor-failed");
 
                             return Outcome::ok (args);
                         } }));

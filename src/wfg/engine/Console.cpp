@@ -5478,7 +5478,10 @@ namespace
                 std::cerr << "wfg: cannot write the log at " << logPath << "; this session keeps it in memory"
                           << std::endl;
 
-            engine.log().openInMemory (headerLines);
+            /*  A few megabytes and no more (proofread 2026-12-02): nothing reads
+                this log while the show runs, and unbounded it was every record
+                of the evening in one string, grown on the tick thread. */
+            engine.log().openInMemory (headerLines, 4u * 1024u * 1024u);
         }
 
         /*  AND THE SAME NUMBERS FOR DOH!'S DECISIONS (2026-10-02, D2, namespace
@@ -10086,16 +10089,33 @@ namespace
                              opened again first: stop() took its engine down, so
                              start() alone always failed, and the serve fell to a
                              silent dummy clock with no player. */
+                         /*  AND WHEN IT CANNOT COME BACK, THAT IS SAID (proofread
+                             2026-12-02), in the words the rebuild uses: a
+                             failure here fell to the same silent dummy with
+                             the error left empty. An error from the interface
+                             above is kept; this one is added to it. */
+                         const auto say = [&error] (const std::string& why)
+                         {
+                             error += (error.empty() ? "" : "; ") + (why.empty() ? std::string ("the hosted graph could not be built again") : why);
+                             return false;
+                         };
+
+                         if (! shape.problem.empty())
+                             return error.empty() ? say (shape.problem) : false;    // said above, when an interface was asked for
+
                          auto reopen = driver->openedWith();
                          reopen.outputChannels = shape.outputs;
 
                          if (! driver->open (reopen))
-                             return false;
+                             return say (driver->lastError());
 
                          driver->host().setProxyServices (proxyServices);
                          driver->host().setCardSound (cardSound.region());
-                         return driver->host().buildEdit (editSpecOf (shape, target, static_cast<std::int64_t> (proxyDeadlineUs)))
-                                  && driver->start();
+
+                         if (! driver->host().buildEdit (editSpecOf (shape, target, static_cast<std::int64_t> (proxyDeadlineUs))))
+                             return say (driver->host().lastError());
+
+                         return driver->start() || say (driver->lastError());
                      }())
             {
                 player = std::make_unique<wfg::audio::HostPlayer> (driver->host(), engine);
@@ -10692,13 +10712,16 @@ namespace
                         over one take.wav, and the second could not bind the
                         port; without it, the new window's agent goes through
                         the hub. `--render=` and not `--render`, which would
-                        catch `--renderer`. */
+                        catch `--renderer`. And `--mqtt-port`, the broker's
+                        port on this machine, which this process holds
+                        (proofread 2026-12-02): the new window's broker takes
+                        its show's own. */
                     if (text.startsWith ("--http-port") || text.startsWith ("--osc-port")
                           || text.startsWith ("--log") || text == "--recover"
                           || text == "--show-settings" || text == "--yield-to-opened"
                           || text.startsWith ("--capture") || text.startsWith ("--render=") || text == "--render"
                           || text.startsWith ("--midi-render") || text.startsWith ("--midi-play")
-                          || text.startsWith ("--mcp-port"))
+                          || text.startsWith ("--mcp-port") || text.startsWith ("--mqtt-port"))
                         continue;
 
                     command.add (text);

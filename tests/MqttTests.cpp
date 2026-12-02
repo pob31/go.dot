@@ -868,8 +868,10 @@ TEST_CASE ("mqtt broker: clients connect, subscribe and hear each other, with th
 TEST_CASE ("mqtt broker: a socket that never says CONNECT is closed after its grace, and one that did stays (audit 2026-12-02)")
 {
     /*  A port scanner, or a device that lost its power half way, kept a thread
-        and a socket until the broker stopped. Eleven and a half seconds: the
-        grace is ten, and the sweep looks once a second. */
+        and a socket until the broker stopped. The grace is ten seconds and the
+        sweep looks once a second or a little over; the wait ends when the
+        socket closes, and is given fourteen so a loaded runner's late sweep
+        is not a failure (eleven and a half left a third of a second). */
     Broker broker;
     REQUIRE (broker.start (0, {}));
     const auto port = broker.stateNow().port;
@@ -884,7 +886,7 @@ TEST_CASE ("mqtt broker: a socket that never says CONNECT is closed after its gr
     REQUIRE (ack.has_value());
     CHECK (ack->returnCode == connack::accepted);
 
-    CHECK (mute.closedByBroker (11500));
+    CHECK (mute.closedByBroker (14000));
     CHECK_FALSE (spoken.closedByBroker (100));
 
     broker.stop();

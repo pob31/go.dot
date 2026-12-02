@@ -53,6 +53,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -343,7 +344,44 @@ namespace wfg::video::camera
                     return across >= row && length >= across * static_cast<std::size_t> (height);
                 };
 
-                if (hasTwoD)
+                /*  A 2-D BUFFER IS MEASURED BY ITS OWN BYTES WHERE IT TELLS THEM
+                    (proofread 2026-12-02). Its "contiguous length" is the
+                    picture with no padding between its rows, while the pitch
+                    its lock gives may carry some: against pitch times height,
+                    every frame of a camera whose rows are padded was refused,
+                    and nothing said. IMF2DBuffer2 gives the buffer's start
+                    and length with the lock, and the rows read are checked
+                    to lie inside them; a buffer that is not one keeps the
+                    stricter test, which refuses a padded frame but never
+                    reads past one. */
+                Ref<IMF2DBuffer2> sized;
+                const auto hasSized = hasTwoD && SUCCEEDED (twoD->QueryInterface (IID_PPV_ARGS (sized.put())));
+
+                if (hasSized)
+                {
+                    BYTE* start = nullptr;
+                    DWORD length = 0;
+
+                    if (FAILED (sized->Lock2DSize (MF2DBuffer_LockFlags_Read, &first, &pitch, &start, &length)))
+                        return false;
+
+                    //  From the first row to the last, whichever way they run, inside [start, start + length).
+                    const auto across = static_cast<std::size_t> (pitch < 0 ? -static_cast<std::int64_t> (pitch) : pitch);
+                    const auto reach = across * static_cast<std::size_t> (height - 1);
+                    const auto firstAt = reinterpret_cast<std::uintptr_t> (first);
+                    const auto startAt = reinterpret_cast<std::uintptr_t> (start);
+                    const auto endAt = startAt + static_cast<std::uintptr_t> (length);
+                    const auto inside = start != nullptr && first != nullptr && across >= row
+                                          && (pitch < 0 ? firstAt >= startAt + reach && firstAt + row <= endAt
+                                                        : firstAt >= startAt && firstAt + reach + row <= endAt);
+
+                    if (! inside)
+                    {
+                        twoD->Unlock2D();
+                        return false;
+                    }
+                }
+                else if (hasTwoD)
                 {
                     DWORD length = 0;
 

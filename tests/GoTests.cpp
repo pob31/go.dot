@@ -3763,7 +3763,8 @@ TEST_CASE ("ticksFor: seconds as the document spells them, ticks as the engine c
     /*  A wait too long for an int is held at the longest, never wrapped
         negative to fire at once (audit 2026-12-02). */
     const auto longest = std::numeric_limits<int>::max() / 2;
-    CHECK (cue::ticksFor (1.0e8) == longest);
+    CHECK (cue::ticksFor (1.0e8) == longest);       // wrapped to some 163 days
+    CHECK (cue::ticksFor (1.0e9) == longest);       // wrapped negative: fired at once
     CHECK (cue::ticksFor (1.0e308) == longest);
     CHECK (cue::ticksFor (std::numeric_limits<double>::infinity()) == longest);
     CHECK (cue::ticksFor (std::numeric_limits<double>::quiet_NaN()) == 0);
@@ -15273,6 +15274,31 @@ TEST_CASE ("live: under the lock an EQ turn is heard, written to nothing, and no
         CHECK (rig.saved ("/godot/slot/" + aux + "/dynOn") != "true");
         CHECK (rig.live.rowOf (aux, "dynOn") == nullptr);
         CHECK (rig.live.empty());
+    }
+
+    SUBCASE ("an aux's row held by a reset, then edited unlocked, is the edit's: heard, and not written over by Keep (proofread 2026-12-02)")
+    {
+        /*  A reset rides for an aux though a single turn of its dynamics does
+            not, so an unlocked write to the row went to the show and left the
+            reset's value over it in the layer - and Keep, mended to write to
+            the aux, wrote that default over what had just been decided. */
+        rig.lock (false);
+        const auto aux = rig.document.createRackChannel ("stereo").id;
+        REQUIRE (! aux.empty());
+        const auto threshold = "/godot/slot/" + aux + "/dynThreshold";
+        REQUIRE (rig.document.setAttribute (threshold, "-33").ok);      // not the table's: the reset holds it
+        rig.lock (true);
+
+        CHECK (rig.submitAndTick ("dyn.reset", { osc::Value::string (aux) }).applied == 1);
+        REQUIRE (rig.live.rowOf (aux, "dynThreshold") != nullptr);
+
+        rig.lock (false);
+        CHECK (rig.set (threshold, osc::Value::float64 (-30.0)).applied == 1);
+        CHECK (rig.saved (threshold) == "-30");
+        CHECK (rig.live.rowOf (aux, "dynThreshold") == nullptr);
+
+        CHECK (rig.submitAndTick ("live.keep").applied == 1);
+        CHECK (rig.saved (threshold) == "-30");
     }
 
     SUBCASE ("Keep is refused under the lock, and once unlocked is one undo step")

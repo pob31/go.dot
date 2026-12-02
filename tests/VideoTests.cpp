@@ -2355,6 +2355,61 @@ TEST_CASE ("video: a movie turned a quarter by its display matrix is converted t
     folder.deleteRecursively();
 }
 
+TEST_CASE ("video: a movie of pixels that are not square is converted to HAP as wide as it is shown, every frame of it (proofread 2026-12-02)")
+{
+    /*  THE CASE THE SCALE IS FOR. A turned movie comes down the pipe already
+        the shape the probe says, so the case above passes with no scale at
+        all. An anamorphic one does not: FFmpeg hands over the stored 320 x
+        180, and only the converter's scale makes each frame the 456 x 180
+        the HAP writer was opened at. Without it the bytes of twenty-five
+        frames fill seventeen and a half, and none is a picture. */
+    const auto tools = video::ffmpeg::find();
+
+    if (! tools.found())
+        return;
+
+    const auto folder = juce::File::createTempFile ("convert-anamorphic");
+    REQUIRE (folder.createDirectory());
+    const auto squeezed = folder.getChildFile ("squeezed.mp4");
+
+    video::PipedChild maker;
+    REQUIRE (maker.start ({ tools.ffmpeg, "-nostdin", "-v", "error", "-y",
+                            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=1",
+                            "-vf", "setsar=64/45", "-c:v", "mpeg4", "-q:v", "3", squeezed.getFullPathName().toStdString() }));
+    maker.readAll();
+    REQUIRE (maker.wait (60000) == 0);
+
+    const auto probed = video::ffmpeg::probe (tools, squeezed.getFullPathName().toStdString());
+    REQUIRE (probed.ok);
+
+    if (probed.width != 456)
+    {
+        MESSAGE ("this FFmpeg wrote no sample aspect ratio (" << probed.width << " wide); nothing to convert stretched");
+        folder.deleteRecursively();
+        return;
+    }
+
+    CHECK (probed.height == 180);
+
+    video::ConversionRequest request;
+    request.id = "squeezed";
+    request.sourceName = "squeezed.mp4";
+    request.source = squeezed.getFullPathName().toStdString();
+    request.targetName = "squeezed (Hap).mov";
+    request.target = folder.getChildFile ("squeezed (Hap).mov").getFullPathName().toStdString();
+
+    std::string why;
+    REQUIRE_MESSAGE (video::convertMovie (request, why, [] (double) {}), why);
+
+    video::movie::MovieFile movie;
+    REQUIRE (movie.open (request.target, why));
+    CHECK (movie.info().width == 456);
+    CHECK (movie.info().height == 180);
+    CHECK (std::abs (static_cast<int> (movie.info().frames.size()) - 25) <= 1);
+
+    folder.deleteRecursively();
+}
+
 TEST_CASE ("video: a movie converted to HAP by FFmpeg and Go.dot, with its sound")
 {
     const auto tools = video::ffmpeg::find();

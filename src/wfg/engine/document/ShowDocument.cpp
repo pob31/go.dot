@@ -2398,8 +2398,8 @@ namespace wfg::doc
                 return any ({ "target", "verb", "andGo", "range" });
 
             if (element == "Fade")
-                return any ({ "target", "dca", "level", "levelOn", "rateOn", "sends", "eq", "dyn", "fx", "video",
-                              "stopWhenDone" });
+                return any ({ "target", "dca", "level", "levelOn", "rateOn", "sends", "places", "eq", "dyn", "fx", "video",
+                              "stopWhenDone" });     // `places` since the name reads it (audit 2026-12-02; proofread)
 
             //  MTC or LTC, from where, for how long (namespace draft §59).
             if (element == "Timecode")

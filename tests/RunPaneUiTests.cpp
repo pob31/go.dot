@@ -11481,6 +11481,13 @@ TEST_CASE ("waveform: the top half selects time and the lower half a section; x 
     REQUIRE (curvedId.empty());
     auto another = reading;
     another.subject = { model::Subject::Kind::waveform, "CUE00002" };
+
+    /*  The other cue's sections are its own (proofread 2026-12-02): with the
+        same identifiers under both, this passed just the same when the curve
+        was written to the cue shown AFTER - the mistake it is here to catch. */
+    for (auto& section : another.sections)
+        section.id = "OTH" + section.id.substr (3);
+
     editor.show (another, nullptr);
     CHECK (curvedId == "SEC00003");
     CHECK (curvedIn);

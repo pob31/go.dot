@@ -20,8 +20,10 @@
     THE MCP SERVER: AN AGENT ON THE SHOW (namespace draft §159, MCP.5).
 
     An agent program on this computer - Claude, ChatGPT, an editor - connects
-    to http://127.0.0.1:7410/mcp and is given five tools (BOA, and §159.6's
-    fifth):
+    to http://127.0.0.1:7410/mcp - this server's own port with no window or
+    with `--mcp-port`, else the agent hub's, which passes each request on to
+    a show's server on a port of its own and adds a sixth tool, `godot_shows`
+    (mcp/AgentHub.h) - and is given five tools (BOA, and §159.6's fifth):
 
       godot_read      the tree under an address, to a depth: values, types,
                       what each node is for

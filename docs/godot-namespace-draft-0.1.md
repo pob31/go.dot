@@ -30240,7 +30240,7 @@ plugins and the one Pd are also told in §51's ACN, where Pd as the editor is de
 
 | Command | Node | Params | Notes |
 |---|---|---|---|
-| `process.help` | `/godot/cmd/process/help` | — | Go.dot's help patch opened in plugdata or Pd, as `process.edit` opens a patch (AMG); taken under the lock; `pd-missing` with neither, `help-missing` when `godot-help.pd` is not beside Go.dot |
+| `process.help` | `/godot/cmd/process/help` | — | Go.dot's help patch opened in plugdata or Pd, as `process.edit` opens a patch (AMG); taken under the lock; `pd-missing` with neither, `help-missing` when `godot-help.pd` is not beside Go.dot, `editor-failed` when the program will not start |
 
 Machine-local (§58, RD.3), as `process.edit` is: never sent to a backup, no step of undo, nothing in
 the show; a replay takes it and opens nothing.

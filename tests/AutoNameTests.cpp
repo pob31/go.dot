@@ -326,6 +326,16 @@ TEST_CASE ("auto name: a name that was only ever the default follows the cue, a 
     show.set (fade, "name", "Fade out Rain");
     show.set (fade, "duration", "3");
     CHECK (show.name (fade) == "Fade out Rain");
+
+    /*  A SEND'S PLACE FEEDS THE NAME, so a name that was the default goes
+        with it (proofread 2026-12-02): the name read `places` since the
+        audit's fix, the rows that let a stored name go did not list it, and a
+        fade written "Fade out ..." kept saying so after a pan was added. */
+    show.set (fade, "name", "Fade out Squall");
+    REQUIRE (show.automatic (fade) == "Fade out Squall");
+    show.set (fade, "places", "mixA/pan:0.5");
+    CHECK (show.name (fade).empty());
+    CHECK (show.automatic (fade) == "Fade Squall");
 }
 
 TEST_CASE ("auto name: letting the default name go is one step of Undo with the edit")

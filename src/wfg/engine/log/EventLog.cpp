@@ -304,11 +304,13 @@ namespace wfg
         return true;
     }
 
-    void EventLog::openInMemory (const std::vector<std::string>& headerLines)
+    void EventLog::openInMemory (const std::vector<std::string>& headerLines, std::size_t keepAtMost)
     {
         close();
         inMemory = true;
         memory.clear();
+        memoryLimit = keepAtMost;
+        memoryFull = false;
         writeHeader (headerLines);
     }
 
@@ -326,8 +328,15 @@ namespace wfg
         {
             writer->push (std::move (line));
         }
-        else if (inMemory)
+        else if (inMemory && ! memoryFull)
         {
+            if (memoryLimit != 0 && memory.size() + line.size() + 1 > memoryLimit)
+            {
+                memoryFull = true;
+                memory += "# note the log kept in memory is full: nothing after this is kept\n";
+                return;
+            }
+
             memory += line;
             memory.push_back ('\n');
         }

@@ -67,11 +67,12 @@ def run(locale: "str | None") -> int:
         room = Path(scratch)
         bundle = common.copy_bundle(FIXTURE, room / "aux-send")
         render = room / "out.wav"
+        log = room / "session.log"
         (bundle / "media").mkdir(exist_ok=True)
         write_mono_constant(bundle / "media" / "tone.wav")
 
         with Server(bundle, locale=locale, sample_rate=RATE, buffer_size=BLOCK, hosted=True,
-                    render=render, engine_folder=room / "engine") as server:
+                    render=render, engine_folder=room / "engine", log=log) as server:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
                 report.check(common.wait_until(lambda: first_sound.frames_on_disk(render) >= RATE, timeout=30.0),
@@ -84,6 +85,15 @@ def run(locale: "str | None") -> int:
                 grew = common.wait_until(lambda: first_sound.frames_on_disk(render) >= before + RATE, timeout=15.0)
                 report.check(grew, "the render runs again after the Apply",
                              f"{before} frames, then {first_sound.frames_on_disk(render)}")
+
+                # THE APPLY ITSELF ARRIVED AND SAID NO ERROR (proofread 2026-12-02):
+                # a render that goes on is also what an Apply never taken looks
+                # like, so its own record is read - made once, its error empty.
+                server.wait_for_log()
+                ready = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                         if " audio.settingsReady " in line]
+                report.check(len(ready) == 1 and ' audio.settingsReady s:"" ' in ready[0],
+                             "the Apply was taken and says no error", "; ".join(ready) or "no record")
 
                 if grew:
                     went_at = first_sound.frames_on_disk(render)

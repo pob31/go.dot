@@ -1863,7 +1863,7 @@ namespace wfg::cue
             if (entry == nullptr || ! read.flag (entry->node, "cue", "enabled"))
                 continue;
 
-            const auto seconds = static_cast<double> (plan.instant - step.tick) / 50.0;
+            const auto seconds = static_cast<double> (plan.instant - step.tick) / static_cast<double> (TickClock::rateHz);
 
             if (step.origin == 'g')
                 lastGo = step.cue;

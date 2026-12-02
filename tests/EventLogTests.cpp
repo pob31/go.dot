@@ -290,3 +290,43 @@ TEST_CASE ("event log: a log in memory takes no notes and has nothing pending")
     CHECK (log.pending() == 0);
     CHECK (log.contents() == "# wfg-log 1\n");
 }
+
+TEST_CASE ("event log: a log in memory given a size keeps no more, says so once, and stays open; given none it keeps all (proofread 2026-12-02)")
+{
+    /*  A serve with no file to write kept every record of the evening in one
+        string, grown on the tick thread, which nothing read. */
+    LogRecord record;
+    record.kind = LogRecord::Kind::applied;
+    record.origin = "cli";
+    record.command = "noop";
+
+    EventLog capped;
+    capped.openInMemory ({}, 64);
+
+    for (int n = 0; n < 100; ++n)
+    {
+        record.tick = n;
+        capped.write (record);
+    }
+
+    const std::string full = "# note the log kept in memory is full: nothing after this is kept\n";
+    const auto& kept = capped.contents();
+    CHECK (capped.isOpen());
+    CHECK (kept.size() <= 64 + full.size());
+    CHECK (kept.rfind ("# wfg-log 1\nA 0 0 cli noop\n", 0) == 0);
+    REQUIRE (kept.size() > full.size());
+    CHECK (kept.compare (kept.size() - full.size(), full.size(), full) == 0);
+    CHECK (kept.find (full) == kept.size() - full.size());      // said once
+
+    EventLog whole;
+    whole.openInMemory ({});
+
+    for (int n = 0; n < 100; ++n)
+    {
+        record.tick = n;
+        whole.write (record);
+    }
+
+    CHECK (whole.contents().find ("A 99 0 cli noop\n") != std::string::npos);
+    CHECK (whole.contents().find ("# note") == std::string::npos);
+}

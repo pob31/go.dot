@@ -386,8 +386,8 @@ TEST_CASE ("movie: the probe gives the size a picture is shown at - turned by it
     CHECK (anamorphic.width == 1024);
     CHECK (anamorphic.height == 576);
 
-    //  Square pixels, or none said, stretch nothing.
-    for (const auto* aspect : { "1:1", "0:1", "N/A" })
+    //  Square pixels, none said, or a ratio no encoder means (1:1000 probed as no picture at all) stretch nothing.
+    for (const auto* aspect : { "1:1", "0:1", "N/A", "1:1000", "1000:1" })
     {
         const auto square = video::ffmpeg::parseProbe (std::string (R"({ "streams": [
             { "codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720, "avg_frame_rate": "25/1",
