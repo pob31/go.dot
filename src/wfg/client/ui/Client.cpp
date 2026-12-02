@@ -1085,6 +1085,12 @@ namespace wfg::client
 
                     //  A CART'S PADS (§125, BEZ) press and let go through the one door.
                     shell->pads.setSend ([this] (Event event) { send (std::move (event)); });
+
+                    //  THE RADIO MICS' STRIP IN SHOW MODE (§161, BOV): a chip picks its cue, its x stops watching.
+                    ui::RadiosPanelComponent::Actions strip;
+                    strip.pick = [this] (const std::string& cueId) { selection.set (cueId); inspectNow(); };
+                    strip.stopWatching = [this] (const std::string& cueId) { send (gesture::stopWatching (cueId)); };
+                    shell->radioStrip.setActions (std::move (strip));
                 }
 
                 shell->triggerKeysUp = [this]
@@ -3573,6 +3579,7 @@ namespace wfg::client
 
                 radioTiles = model::radioTiles (*snapshot);
                 showRadioButton();
+                shell->setRadios (radioTiles, model::isYes (reading.locked));
 
                 //  What the show no longer has cannot stay picked.
                 selection.retain (show.rows());

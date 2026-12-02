@@ -68,6 +68,9 @@ namespace wfg::client::ui
 
         void applyTheme (const model::Theme&);
 
+        /** What a click and a × do, given after it is made (the strip is the Shell's, its actions the window's). */
+        void setActions (Actions);
+
         /** The mics to draw. Cheap when nothing changed. */
         void show (const std::vector<model::RadioTile>& tiles);
 

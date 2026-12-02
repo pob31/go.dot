@@ -72,6 +72,11 @@ namespace wfg::client::ui
         repaint();
     }
 
+    void RadiosPanelComponent::setActions (Actions a)
+    {
+        actions = std::move (a);
+    }
+
     void RadiosPanelComponent::show (const std::vector<model::RadioTile>& next)
     {
         /*  The strip says the worst first (BOV); the panel keeps the model's

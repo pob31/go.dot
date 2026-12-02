@@ -42,6 +42,7 @@ namespace wfg::client::ui
           history (themeToUse, std::move (historyActions)),
           undoPanel (themeToUse, std::move (undoActions)),
           liveBar (themeToUse, {}),
+          radioStrip (themeToUse, {}, true),
           theme (themeToUse)
     {
         /*  NEITHER PANE TAKES THE FOCUS: it rests here, and `keyPressed` below
@@ -72,6 +73,8 @@ namespace wfg::client::ui
         addChildComponent (foot);
         liveBar.setVisible (false);
         addChildComponent (liveBar);
+        radioStrip.setVisible (false);
+        addChildComponent (radioStrip);
 
         setWantsKeyboardFocus (true);
     }
@@ -90,6 +93,7 @@ namespace wfg::client::ui
         undoPanel.applyTheme (theme);
         foot.applyTheme (theme);
         liveBar.applyTheme (theme);
+        radioStrip.applyTheme (theme);
         resized();
         repaint();
     }
@@ -104,6 +108,11 @@ namespace wfg::client::ui
         //  What a locked show rode live, under the transport and across the window, while it has anything.
         if (liveBar.isVisible())
             liveBar.setBounds (area.removeFromTop (juce::jmin (liveBar.preferredHeight(), area.getHeight())));
+
+        //  The radio mics in show mode (§161, BOV): the least height their chips need, under the transport.
+        if (radioStrip.isVisible())
+            radioStrip.setBounds (area.removeFromTop (juce::jmin (radioStrip.stripHeight (area.getWidth()),
+                                                                  area.getHeight() / 4)));
 
         /*  THE FOOT SPANS THE WHOLE WIDTH, under all three panes and not under
             the cue list alone (author, 2026-09-21: it is where a timeline, a
@@ -231,6 +240,22 @@ namespace wfg::client::ui
             liveBar.setVisible (wanted);
             resized();
         }
+    }
+
+    void Shell::setRadios (const std::vector<model::RadioTile>& tiles, bool locked)
+    {
+        const auto wanted = locked && ! tiles.empty();
+        const auto before = radioStrip.isVisible() ? radioStrip.stripHeight (getWidth()) : 0;
+
+        radioStrip.show (tiles);
+
+        if (wanted != radioStrip.isVisible())
+        {
+            radioStrip.setVisible (wanted);
+            resized();
+        }
+        else if (wanted && radioStrip.stripHeight (getWidth()) != before)
+            resized();
     }
 
     void Shell::setFoot (const model::Subject& wanted)

@@ -40,6 +40,7 @@
 #include <wfg/client/ui/InspectorComponent.h>
 #include <wfg/client/ui/ListTabsComponent.h>
 #include <wfg/client/ui/LiveBarComponent.h>
+#include <wfg/client/ui/RadiosPanelComponent.h>
 #include <wfg/client/ui/NewCueBarComponent.h>
 #include <wfg/client/ui/RunPaneComponent.h>
 #include <wfg/client/ui/TransportComponent.h>
@@ -124,6 +125,14 @@ namespace wfg::client::ui
             keep it or discard it. Hidden while nothing does. */
         LiveBarComponent liveBar;
         void setLive (int count, bool locked);
+
+        /*  THE RADIO MICS IN SHOW MODE (namespace draft §161, BOV; the author,
+            2026-12-02: "shown when the session is locked in show mode ... the
+            minimum amount of window height"): a strip of chips under the
+            transport while the show is locked and any mic is watched, its
+            actions given by the window. Hidden otherwise. */
+        RadiosPanelComponent radioStrip;
+        void setRadios (const std::vector<model::RadioTile>& tiles, bool locked);
 
         /*  THE NEW-CUE ROW STANDS WHILE THE SHOW MAY BE EDITED and goes when
             it is locked (author, 2026-09-18: "Lock makes them disappear"). A
