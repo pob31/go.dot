@@ -372,10 +372,10 @@ function controlFor(field) {
   const set = ' data-set="' + esc(field.address) + '"';
 
   /*  EVERY CUE THIS ONE CONTROL STANDS FOR, on the control itself: the first
-      address is the one `data-set` already names, and the rest are what
-      `sayMixed` reads to find out whether they agree and what a commit writes
-      to after gestures/fields.js has sent the first. A field of one cue
-      carries none of this and is drawn exactly as it always was. */
+      address is the one `data-set` already names, and with the rest it is
+      what `sayMixed` reads to find out whether they agree and what a commit
+      writes: gestures/fields.js sends them all as one `node.setMany`. A field
+      of one cue carries none of this and is drawn exactly as it always was. */
   const many = Array.isArray(field.all) && field.all.length > 1;
   const all = many ? ' data-all="' + esc(field.all.join(" ")) + '"' : "";
 
@@ -552,8 +552,8 @@ function sharedFields(ids, kinds) {
 
 /*  WHERE THE PANEL SAYS "MIXED", and it is said after every refresh rather than
     drawn once into the markup, because agreement is a live question: another
-    client - or the second, third and fourth write of this panel's own commit -
-    can bring four values together or take them apart while the panel stands
+    client - or this panel's own commit, one write over all of them - can
+    bring four values together or take them apart while the panel stands
     open.
 
     NOT UNDER SOMEBODY'S HANDS AND NOT OVER A COMMIT IN FLIGHT. Both rules are

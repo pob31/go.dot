@@ -143,9 +143,19 @@ document.addEventListener("change", (event) => {
       second and commits it - the same `run.seek` record either way, which is
       what keeps the desktop's gesture reachable from here (14.16, rule 3). */
   if (target && target.dataset && target.dataset.seek) {
+    /*  ESCAPE NEVER WRITES, HERE EITHER (proofread 2026-12-02). This branch
+        answers before the test further down, so a second typed and then
+        abandoned with Esc was sent as the blur fired `change`: the cue jumped
+        to a place somebody had just decided against. The box is emptied, so
+        the next blur has nothing to send either. */
+    if (target.dataset.abandoning === "yes") {
+      target.value = "";
+      return;
+    }
+
     const seconds = Number(target.value);
 
-    if (Number.isFinite(seconds) && seconds >= 0)
+    if (target.value !== "" && Number.isFinite(seconds) && seconds >= 0)
       gesture("seek", [str(target.dataset.seek), dbl(seconds)]);
 
     target.blur();

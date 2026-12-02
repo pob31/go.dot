@@ -271,3 +271,30 @@ test("a field over several picked cues is one node.setMany - one step of undo - 
 
   assert.deepEqual(packets, [{ address: "/godot/cue/A/name", args: [["s", "Thunder"]] }]);
 });
+
+test("Esc in a seek box sends no seek: a second typed and abandoned moves no cue, and Enter still does", () => {
+  /*  A browser fires `change` as a box whose text was edited loses the focus,
+      which is what Esc makes it do. */
+  const seek = element("INPUT", "number", { dataset: { seek: "RUN00001" } });
+  seek.blur = function () {
+    this.blurred++;
+    if (document.activeElement === this) document.activeElement = body;
+    if (this.value !== "") fire("change", { target: this });
+  };
+  seek.value = "30";
+  document.activeElement = seek;
+
+  escape();
+
+  assert.deepEqual(packets, [], "nothing is sent");
+  assert.equal(seek.value, "", "and the box is emptied, so a later blur sends nothing either");
+
+  //  Typed and committed, it seeks.
+  seek.value = "30";
+  seek.blur = function () { this.blurred++; };
+  fire("change", { target: seek });
+
+  assert.equal(packets.length, 1);
+  assert.equal(packets[0].address, "/godot/cmd/run/seek");
+  assert.deepEqual(packets[0].args, [["s", "RUN00001"], ["d", 30]]);
+});

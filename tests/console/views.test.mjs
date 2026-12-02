@@ -638,9 +638,9 @@ test("two cues of a kind offer that kind's fields, and each row stands for both"
   /*  ONE ROW, EVERY ADDRESS IT STANDS FOR. `data-set` is the first of them,
       which gestures/fields.js commits under all the rules it already keeps -
       what Escape takes back, what the in-flight mark says - and `data-all` is
-      every one of them, which is what the panel writes to after it. A row that
-      carried only the first would edit one cue while looking like it had edited
-      two. */
+      every one of them, which fields.js writes together as one `node.setMany`.
+      A row that carried only the first would edit one cue while looking like
+      it had edited two. */
   const target = controlAt(pane, "/godot/cue/A1/target");
 
   assert.equal(target.dataset.set, "/godot/cue/A1/target");
