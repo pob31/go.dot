@@ -886,6 +886,13 @@ namespace wfg::tree
                         for (const auto& field : fields.asArray())
                             if (field.isString())
                                 result.carryFields[path].push_back (field.asString());
+
+            //  Where a radio mic's battery and RF are heard (§161, BOX), under the prefix as every node is.
+            if (const auto* watching = property (*godot, "WATCH"); watching != nullptr)
+            {
+                result.watch = watch::parse (*watching, result.warnings);
+                result.watchBase = mountAt;
+            }
         }
 
         collect (*parsed.value, {}, rootPath, mountAt, mount, result.nodes, result.problems, result.warnings);
@@ -925,8 +932,13 @@ namespace wfg::tree
             return result;
         }
 
-        mounts[mount.id] = Entry { mount, result.nodes, result.warnings, result.getTemplate, result.subscribeTemplate,
-                                   result.sampleLayouts, result.collectionIds, result.carryFields };
+        Entry entry { mount, result.nodes, result.warnings, result.getTemplate, result.subscribeTemplate,
+                      result.sampleLayouts, result.collectionIds, result.carryFields, result.watch, result.watchBase, {} };
+        for (const auto& channel : entry.watch.channels)
+            for (auto& address : channel.roles.addresses (entry.watchBase))
+                entry.watchAddresses.insert (std::move (address));
+
+        mounts[mount.id] = std::move (entry);
         bumpShape();
         return result;
     }
@@ -948,7 +960,7 @@ namespace wfg::tree
         MountResult result;
         result.ok = true;
 
-        mounts[mount.id] = Entry { mount, {}, {}, {}, {}, {}, {}, {} };
+        mounts[mount.id] = Entry { mount, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} };
         bumpShape();
 
         return result;
@@ -1133,6 +1145,91 @@ namespace wfg::tree
             motor fader's step, a dB-mapped float - rather than what a hand did
             to it after. Set only while unset; the write below forgets it. */
         firstObservations.emplace (address, values);
+
+        touchWatch (address);
+    }
+
+    void MountTable::touchWatch (const std::string& address)
+    {
+        for (const auto& [id, entry] : mounts)
+        {
+            if (entry.watch.empty())
+                continue;
+
+            if (entry.watchAddresses.count (address) != 0)
+            {
+                ++watchVersion;
+                return;
+            }
+
+            if (! entry.watch.collection.empty())
+            {
+                const auto under = entry.watchBase + entry.watch.collection + "/";
+                if (address.compare (0, under.size(), under) == 0)
+                {
+                    ++watchVersion;
+                    return;
+                }
+            }
+        }
+    }
+
+    std::vector<std::string> MountTable::watchingMounts() const
+    {
+        std::vector<std::string> out;
+        for (const auto& [id, entry] : mounts)
+            if (! entry.watch.empty())
+                out.push_back (id);
+        return out;
+    }
+
+    const watch::Map* MountTable::watchOf (const std::string& mountId) const
+    {
+        const auto found = mounts.find (mountId);
+        return found == mounts.end() || found->second.watch.empty() ? nullptr : &found->second.watch;
+    }
+
+    std::vector<MountTable::WatchedChannel> MountTable::watchReadings (const std::string& mountId) const
+    {
+        std::vector<WatchedChannel> out;
+        const auto found = mounts.find (mountId);
+        if (found == mounts.end() || found->second.watch.empty())
+            return out;
+
+        const auto& entry = found->second;
+        const watch::Lookup heard = [this] (const std::string& address) -> std::pair<const osc::Values*, std::int64_t>
+        {
+            return { observedOf (address), observedAtTick (address) };
+        };
+
+        for (const auto& channel : entry.watch.channels)
+            out.push_back ({ channel.key, watch::read (channel.roles, entry.watchBase, heard) });
+
+        /*  A COLLECTION'S ELEMENTS ARE WHATEVER IT HAS SPOKEN OF (a Spectera's
+            paired packs, by mtUid): the first segment after its path of every
+            address observed under it, each read once. */
+        if (! entry.watch.collection.empty())
+        {
+            const auto under = entry.watchBase + entry.watch.collection + "/";
+            std::string last;
+            for (auto it = observations.lower_bound (under); it != observations.end(); ++it)
+            {
+                const auto& address = it->first;
+                if (address.compare (0, under.size(), under) != 0)
+                    break;
+
+                const auto slash = address.find ('/', under.size());
+                auto key = address.substr (under.size(), slash == std::string::npos ? std::string::npos
+                                                                                     : slash - under.size());
+                if (key.empty() || key == last)
+                    continue;
+
+                last = key;
+                out.push_back ({ key, watch::read (entry.watch.element, under + key, heard) });
+            }
+        }
+
+        return out;
     }
 
     std::int64_t MountTable::writesOf (const std::string& address) const
@@ -1159,6 +1256,7 @@ namespace wfg::tree
         observedTicks.erase (address);
         firstObservations.erase (address);
         heardTicks.erase (address);
+        touchWatch (address);
     }
 
     const osc::Values* MountTable::firstObservedOf (const std::string& address) const
@@ -1362,6 +1460,7 @@ namespace wfg::tree
     void MountTable::bumpShape()
     {
         ++version;
+        ++watchVersion;   // a device loaded or let go may be one a watch reads (§161)
 
         /*  The tree rebuilds the whole half from the values the nodes hold now,
             so what was written before is in it. */

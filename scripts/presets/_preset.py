@@ -122,6 +122,41 @@ def root(full_path, description, slug, vendor, model, sources, generated, transp
     return {"FULL_PATH": full_path, "DESCRIPTION": description, "GODOT": godot, "CONTENTS": contents or {}}
 
 
+def role(path, index=None, scale=None, offset=None, words=None, hours=False, unknown=None, when=None, most=None):
+    """One role of a radio mic's watch map (namespace draft §161, BOX): where it is heard, how it is read."""
+    made = {"PATH": path}
+    if index:
+        made["INDEX"] = index
+    if scale is not None:
+        made["SCALE"] = scale
+    if offset is not None:
+        made["OFFSET"] = offset
+    if words:
+        made["MAP"] = words
+    if hours:
+        made["FORMAT"] = "h:mm"
+    if unknown:
+        made["UNKNOWN"] = unknown
+    if when:
+        made["WHEN"] = when
+    if most is not None:
+        made["MAX"] = most
+    return made
+
+
+def watch(tree, channels=None, collection=None, roles=None, thresholds=None):
+    """The root's GODOT.WATCH (namespace draft §161, BOX): `channels` a list of (key, roles); or a `collection`'s
+    path and the `roles` inside one element. The thresholds are the author's defaults (BOT) unless given."""
+    made = {"THRESHOLDS": dict({"BATTERY_PERCENT": 50, "BATTERY_MINUTES": 120, "RF_DBM": -75, "SILENT_SECONDS": 5},
+                               **(thresholds or {}))}
+    if channels:
+        made["CHANNELS"] = [{"KEY": key, "ROLES": r} for key, r in channels]
+    if collection:
+        made["COLLECTION"] = {"PATH": collection, "ROLES": roles}
+    tree["GODOT"]["WATCH"] = made
+    return tree
+
+
 def count_leaves(node):
     contents = node.get("CONTENTS", {})
     own = 1 if "TYPE" in node or node.get("ACCESS") == 2 else 0

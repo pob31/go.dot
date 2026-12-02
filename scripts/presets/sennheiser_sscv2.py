@@ -56,7 +56,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _preset import container, leaf, root, span, vals, write  # noqa: E402
+from _preset import container, leaf, role, root, span, vals, watch, write  # noqa: E402
 
 SOURCES = [
     "Sennheiser, SPECTERA API v18.3.0 (OpenAPI 3.1, Spectera-openapi-api-18.3.yaml, loaded by "
@@ -166,11 +166,21 @@ def spectera():
                              "its pin the certificate's fingerprint, trusted once shown.",
                 "sennheiser-spectera", "Sennheiser", "Spectera base station (SSC v2, API 18.3)", SOURCES,
                 "scripts/presets/sennheiser_sscv2.py", transport="https", wire="sscv2", port=443, readback="subscribe",
-                contents={"api": container(P, "The base station's REST API.", contents)})
+                version=2, contents={"api": container(P, "The base station's REST API.", contents)})
     tree["GODOT"]["SUBSCRIBE"] = json.dumps(WATCHED, separators=(",", ":"))
     tree["GODOT"]["IDS"] = IDS
     tree["GODOT"]["CARRY"] = CARRY
-    return tree
+    #  What a mic's watch reads (namespace draft §161, BOX): each paired pack, by its mtUid. A pack the base station
+    #  no longer reaches says Disconnected; one asleep was put to sleep and is not missing. To confirm on a real one.
+    return watch(tree, collection="/api/mts/paired/all", roles={
+        "name": role("name"),
+        "batteryPercent": role("batteryFillLevel"),
+        "batteryMinutes": role("batteryRuntime"),
+        "batteryLow": role("batteryLow"),
+        "interference": role("interference/severity", when=["Low", "Medium", "High", "Critical"]),
+        "noPack": role("state", when=["Disconnected"]),
+        "rf": role("rssi"),
+    })
 
 
 EWDX_SOURCES = [
@@ -196,7 +206,7 @@ def ewdx():
                          "shown. Four channels described; an EM 2 has two.",
                 "sennheiser-ewdx", "Sennheiser", "EW-DX EM 2, EM 2 Dante, EM 4 Dante (SSC v2, firmware 4, API 1.7)",
                 EWDX_SOURCES, "scripts/presets/sennheiser_sscv2.py", transport="https", wire="sscv2", port=443,
-                readback="subscribe", contents={"api": container(P, "The receiver's REST API.", {})})
+                readback="subscribe", version=2, contents={"api": container(P, "The receiver's REST API.", {})})
 
     def place(path, node):
         put(tree, "/api" + path, node)
@@ -270,7 +280,17 @@ def ewdx():
                     "/api/channel/%d/diversityIndicator" % c, "/api/channel/%d/level" % c,
                     "/api/transmitters/%d" % c, "/api/transmitters/%d/battery" % c, "/api/transmitters/%d/warnings" % c]
     tree["GODOT"]["SUBSCRIBE"] = json.dumps(watched, separators=(",", ":"))
-    return tree
+    #  What a mic's watch reads (namespace draft §161, BOX): channel n and transmitter n, from nought; keyed from one.
+    return watch(tree, channels=[(str(c + 1), {
+        "name": role("/api/channel/%d/name" % c),
+        "batteryPercent": role("/api/transmitters/%d/battery/gauge" % c),
+        "batteryMinutes": role("/api/transmitters/%d/battery/lifetime" % c),
+        "batteryLow": role("/api/transmitters/%d/warnings" % c, when=["LowBattery"]),
+        "audio": role("/api/channel/%d/level/value" % c),
+        "mute": role("/api/transmitters/%d/mute" % c),
+        "noPack": role("/api/channel/%d/warnings" % c, when=["NoLink"]),
+        "rf": [role("/api/channel/%d/signalStrengthIndicator/value" % c)],
+    }) for c in range(4)])
 
 
 def put(tree, path, node):

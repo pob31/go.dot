@@ -41,7 +41,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _preset import command, leaf, root, span, vals, write  # noqa: E402
+from _preset import command, leaf, role, root, span, vals, watch, write  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EWDX_TABLE = os.path.join(HERE, "sources", "sennheiser", "ewdx-em-ssc-3.0.tsv")
@@ -97,7 +97,8 @@ def ewdx():
                          "name, mute, gain, frequency and warnings, its pack's battery, name, mute and trim, the device's "
                          "own - and its meters. Four channels described; an EM 2 has two.",
                 "sennheiser-ewdx-ssc", "Sennheiser", "EW-DX EM 2, EM 2 Dante, EM 4 Dante (SSC v1)", EWDX_SOURCES,
-                "scripts/presets/sennheiser_ssc.py", transport="udp", wire="ssc", port=45, readback="subscribe")
+                "scripts/presets/sennheiser_ssc.py", transport="udp", wire="ssc", port=45, readback="subscribe",
+                version=2)
 
     with open(EWDX_TABLE, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
@@ -144,7 +145,18 @@ def ewdx():
                                                       "mute", "type", "warnings")]
         watched += ["m/rx%d/%s" % (ch, n) for n in ("rssi", "rsqi", "divi", "af")]
     tree["GODOT"]["SUBSCRIBE"] = subscription(nested(watched))
-    return tree
+    #  What a mic's watch reads (namespace draft §161, BOX): a pack not there answers 424 and is never heard, and the
+    #  channel's warnings say NoLink.
+    return watch(tree, channels=[(str(ch), {
+        "name": role("/rx%d/name" % ch),
+        "batteryPercent": role("/mates/tx%d/battery/gauge" % ch),
+        "batteryMinutes": role("/mates/tx%d/battery/lifetime" % ch),
+        "batteryLow": role("/mates/tx%d/warnings" % ch, when=["LowBattery"]),
+        "audio": role("/m/rx%d/af" % ch),
+        "mute": role("/mates/tx%d/mute" % ch),
+        "noPack": role("/rx%d/warnings" % ch, when=["NoLink"]),
+        "rf": [role("/m/rx%d/rssi" % ch)],
+    }) for ch in channels])
 
 
 #  The EM 6000's per channel, from TI 1109's section 8: (name, type, access, description, range, unit).
@@ -185,7 +197,8 @@ def d6000():
                            "on UDP 45: each channel's mute, carrier, name and warnings, its pack's name, gain and battery, "
                            "the device's own, and the meters of both channels.",
                 "sennheiser-d6000", "Sennheiser", "Digital 6000 EM 6000, EM 6000 Dante (SSC v1)", D6000_SOURCES,
-                "scripts/presets/sennheiser_ssc.py", transport="udp", wire="ssc", port=45, readback="subscribe")
+                "scripts/presets/sennheiser_ssc.py", transport="udp", wire="ssc", port=45, readback="subscribe",
+                version=2)
 
     def place(path, row):
         _, types, access, description, ranges, unit = row
@@ -202,7 +215,20 @@ def d6000():
         watched += ["rx%d/%s" % (ch, n) for n in ("audio_mute", "carrier", "name", "active_warnings",
                                                   "skx/name", "skx/battery", "skx/gain")]
     tree["GODOT"]["SUBSCRIBE"] = subscription(nested(watched), throttle_ms=500)
-    return tree
+    #  What a mic's watch reads (namespace draft §161, BOX): /mm holds both channels, nine each - RF1, RF1 peak, RF2,
+    #  RF2 peak, diversity twice, link quality, AF, AF peak - and both dBm and dBFS are the value halved, less 127.5.
+    #  The battery is a state and the time left: 100%, 70%, 30% or low, and x:xx or -:--.
+    meters = {"SCALE": 0.5, "OFFSET": -127.5}
+    return watch(tree, channels=[(str(ch), {
+        "name": role("/rx%d/name" % ch),
+        "batteryPercent": role("/rx%d/skx/battery" % ch, words={"100%": 100, "70%": 70, "30%": 30, "low": 10}),
+        "batteryMinutes": role("/rx%d/skx/battery" % ch, index=1, hours=True),
+        "batteryLow": role("/rx%d/active_warnings" % ch, when=["LowBattery"]),
+        "audio": role("/mm", index=9 * (ch - 1) + 7, scale=meters["SCALE"], offset=meters["OFFSET"]),
+        "mute": role("/rx%d/audio_mute" % ch),
+        "noPack": role("/rx%d/active_warnings" % ch, when=["NoLink"]),
+        "rf": [role("/mm", index=9 * (ch - 1) + i, scale=meters["SCALE"], offset=meters["OFFSET"]) for i in (0, 2)],
+    }) for ch in (1, 2)])
 
 
 def main():

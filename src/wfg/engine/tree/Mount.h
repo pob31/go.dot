@@ -98,6 +98,7 @@
 */
 
 #include <wfg/engine/tree/Node.h>
+#include <wfg/engine/tree/Watch.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -383,6 +384,13 @@ namespace wfg::tree
             device last said of that element. */
         std::map<std::string, std::vector<std::string>> carryFields;
 
+        /*  WHERE A RADIO MIC'S BATTERY AND RF ARE HEARD (namespace draft §161,
+            BOX), from the root's `GODOT.WATCH`; empty for every other device.
+            `watchBase` is what the map's paths are under: the device's prefix,
+            as every node's. */
+        watch::Map watch;
+        std::string watchBase;
+
         static MountResult failed (std::string problem);
     };
 
@@ -644,6 +652,14 @@ namespace wfg::tree
         {
             ++heardCounts[mountId];
             heardTicks.insert_or_assign (address, tick);
+
+            //  A watching device heard at all is a receiver still there (§161, BOT).
+            if (auto& last = lastHeardTicks[mountId]; last != tick)
+            {
+                last = tick;
+                if (const auto found = mounts.find (mountId); found != mounts.end() && ! found->second.watch.empty())
+                    ++watchVersion;
+            }
         }
         std::uint64_t heardOf (const std::string& mountId) const
         {
@@ -701,6 +717,39 @@ namespace wfg::tree
             declares. */
         std::vector<std::string> ids() const;
 
+        /*  RADIO MICS, WATCHED (namespace draft §161, BOW): each channel of a
+            device whose preset has a watch map, read from what it was last
+            heard saying - for every channel, watched or not: which are watched
+            is the client's reading of the runs, and none of the engine's
+            business. A Spectera's channels are its paired packs, whichever it
+            has spoken of. Never saved. */
+        struct WatchedChannel
+        {
+            std::string key;
+            watch::Reading reading;
+        };
+
+        /** The devices with a watch map, in id order. */
+        std::vector<std::string> watchingMounts() const;
+
+        /** A device's watch map, or nullptr. */
+        const watch::Map* watchOf (const std::string& mountId) const;
+
+        /** A device's channels as last heard, in the map's order (a collection's by key). */
+        std::vector<WatchedChannel> watchReadings (const std::string& mountId) const;
+
+        /** The tick the device last reported anything on, or -1: how a receiver gone quiet is told. */
+        std::int64_t lastHeardTickOf (const std::string& mountId) const
+        {
+            const auto found = lastHeardTicks.find (mountId);
+            return found == lastHeardTicks.end() ? -1 : found->second;
+        }
+
+        /*  Moves when anything a watch map reads is heard or forgotten, or a
+            watching device is loaded or let go: what the tree rebuilds the
+            published readings by. */
+        std::uint64_t watchRevision() const noexcept { return watchVersion; }
+
     private:
         struct Entry
         {
@@ -712,9 +761,17 @@ namespace wfg::tree
             std::vector<std::vector<std::string>> sampleLayouts;
             std::map<std::string, std::string> collectionIds;
             std::map<std::string, std::vector<std::string>> carryFields;
+            watch::Map watch;
+            std::string watchBase;
+            std::set<std::string> watchAddresses;   // every address a channel's role reads
         };
 
         Node* findNode (const std::string& address);
+
+        /** Whether an address heard is one a watch map reads; bumps `watchVersion` when it is. */
+        void touchWatch (const std::string& address);
+
+        std::uint64_t watchVersion = 1;
 
         /** Whether a part above `address` says it takes what it does not list (GODOT.OPEN). */
         bool underOpenPart (const std::string& address);
@@ -750,6 +807,7 @@ namespace wfg::tree
         /** The reports heard from each device. See `noteHeard`. */
         std::map<std::string, std::uint64_t> heardCounts;
         std::map<std::string, std::int64_t> heardTicks;
+        std::map<std::string, std::int64_t> lastHeardTicks;   // by mount id
 
         /*  By mount id, and kept for mounts that are not in `mounts` at all -
             a device refused for having no port never became an entry, and the

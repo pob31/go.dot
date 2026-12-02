@@ -39,7 +39,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _preset import command, container, leaf, root, span, vals, write  # noqa: E402
+from _preset import command, container, leaf, role, root, span, vals, watch, write  # noqa: E402
 
 COMPANION = ("cross-read, not copied: bitfocus/companion-module-shure-wireless (MIT), its help page: the actions and "
              "feedbacks it offers per range, and that it sends `< GET 0 ALL >` and `< SET 0 METER_RATE ... >` with no "
@@ -91,15 +91,58 @@ def rows_under(prefix, rows, indexed):
     return contents
 
 
-def receiver(prefix, description, slug, model, sources, channels, device_rows, channel_rows, indexed, layouts):
+#  What a mic's watch reads per channel (namespace draft §161, BOX), heard values already in decibels: the wire
+#  takes each node's OFFSET off. The sentinels are the documents': 255 an unknown battery, 65533-65535 minutes not told.
+UNKNOWN_MINUTES = [65533, 65534, 65535]
+
+
+def watched(roles):
+    """A channel's roles, written for channel n: each is a function of n."""
+    return lambda n: {name: ([r(n) for r in made] if isinstance(made, list) else made(n)) for name, made in roles.items()}
+
+
+AD4_WATCH = watched({
+    "name": lambda n: role("/%d/CHAN_NAME" % n),
+    "batteryPercent": lambda n: role("/%d/TX_BATT_CHARGE_PERCENT" % n, unknown=[255]),
+    "batteryMinutes": lambda n: role("/%d/TX_BATT_MINS" % n, unknown=UNKNOWN_MINUTES),
+    "batteryBars": lambda n: role("/%d/TX_BATT_BARS" % n, unknown=[255], most=5),
+    "audio": lambda n: role("/%d/AUDIO_LEVEL_RMS" % n),
+    "mute": lambda n: role("/%d/TX_MUTE_MODE_STATUS" % n, when=["MUTE"]),
+    "interference": lambda n: role("/%d/INTERFERENCE_STATUS" % n, when=["DETECTED"]),
+    "noPack": lambda n: role("/%d/TX_MODEL" % n, when=["UNKNOWN"]),
+    "rf": [lambda n, a=a: role("/%d/RSSI/%d" % (n, a)) for a in range(1, 5)],
+})
+ULXD_WATCH = watched({
+    "name": lambda n: role("/%d/CHAN_NAME" % n),
+    "batteryPercent": lambda n: role("/%d/BATT_CHARGE" % n, unknown=[255]),
+    "batteryMinutes": lambda n: role("/%d/BATT_RUN_TIME" % n, unknown=UNKNOWN_MINUTES),
+    "batteryBars": lambda n: role("/%d/BATT_BARS" % n, unknown=[255], most=5),
+    "audio": lambda n: role("/%d/AUDIO_LVL" % n),
+    "mute": lambda n: role("/%d/TX_MUTE_STATUS" % n, when=["ON"]),
+    "interference": lambda n: role("/%d/RF_INT_DET" % n, when=["CRITICAL"]),
+    "noPack": lambda n: role("/%d/TX_TYPE" % n, when=["UNKN", "UNKNOWN"]),
+    "rf": [lambda n: role("/%d/RX_RF_LVL" % n)],
+})
+SLXD_WATCH = watched({
+    "name": lambda n: role("/%d/CHAN_NAME" % n),
+    "batteryMinutes": lambda n: role("/%d/TX_BATT_MINS" % n, unknown=UNKNOWN_MINUTES),
+    "batteryBars": lambda n: role("/%d/TX_BATT_BARS" % n, unknown=[255], most=5),
+    "audio": lambda n: role("/%d/AUDIO_LEVEL_RMS" % n),
+    "noPack": lambda n: role("/%d/TX_MODEL" % n, when=["UNKNOWN"]),
+    "rf": [lambda n: role("/%d/RSSI/1" % n)],
+})
+
+
+def receiver(prefix, description, slug, model, sources, channels, device_rows, channel_rows, indexed, layouts,
+             watching):
     contents = rows_under(prefix, device_rows, {})
     for ch in range(1, channels + 1):
         contents[str(ch)] = container(prefix + "/%d" % ch, "Channel %d." % ch,
                                       rows_under(prefix + "/%d" % ch, channel_rows, indexed))
     tree = root(prefix, description, slug, "Shure", model, sources, "scripts/presets/shure_wireless.py",
-                transport="tcp", wire="shure", port=2202, readback="notify", contents=contents)
+                transport="tcp", wire="shure", port=2202, readback="notify", version=2, contents=contents)
     tree["GODOT"]["SAMPLE"] = layouts
-    return tree
+    return watch(tree, channels=[(str(ch), watching(ch)) for ch in range(1, channels + 1)])
 
 
 GAIN = ("AUDIO_GAIN", "i", 3, "The channel's audio gain, -18 to +42 dB in steps of one; the receiver counts it from "
@@ -192,7 +235,7 @@ def axient():
                             "each channel's gain, mute, name, frequency and identify; what its pack says - battery, "
                             "model, mute, lock, power; its eight transmitter slots; and its meters once a second while "
                             "Rx is on. Four channels described; an AD4D has two.",
-                    "shure-axient-digital", "Axient Digital AD4D, AD4Q", AD4_SOURCES, 4, device, channel, indexed, layouts)
+                    "shure-axient-digital", "Axient Digital AD4D, AD4Q", AD4_SOURCES, 4, device, channel, indexed, layouts, AD4_WATCH)
 
 
 def ulxd():
@@ -244,7 +287,7 @@ def ulxd():
                              "each channel's gain, mute, name, frequency and identify; its pack's battery and state; "
                              "and its meters once a second while Rx is on. Firmware 1.4.8 takes five controllers at "
                              "once. Four channels described.",
-                    "shure-ulxd", "ULX-D ULXD4, ULXD4D, ULXD4Q", ULXD_SOURCES, 4, device, channel, {}, layouts)
+                    "shure-ulxd", "ULX-D ULXD4, ULXD4D, ULXD4Q", ULXD_SOURCES, 4, device, channel, {}, layouts, ULXD_WATCH)
 
 
 def slxd():
@@ -277,7 +320,7 @@ def slxd():
     return receiver("/slxd", "A Shure SLX-D receiver, an SLXD4 or SLXD4D, over its command strings on TCP 2202: each "
                              "channel's gain, name, frequency and identify (SLX-D has no mute command); its pack's "
                              "battery; and its meters once a second while Rx is on. Two channels described.",
-                    "shure-slxd", "SLX-D SLXD4, SLXD4D", SLXD_SOURCES, 2, device, channel, {"RSSI": (2, "antenna")}, layouts)
+                    "shure-slxd", "SLX-D SLXD4, SLXD4D", SLXD_SOURCES, 2, device, channel, {"RSSI": (2, "antenna")}, layouts, SLXD_WATCH)
 
 
 def main():

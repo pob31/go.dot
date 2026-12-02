@@ -115,6 +115,7 @@ add_executable(wfg_tests
     SerialTests.cpp
     MqttTests.cpp
     WireTests.cpp
+    WatchTests.cpp
     TrafficTapTests.cpp
     VerifiedCueTests.cpp
     JsonTests.cpp
