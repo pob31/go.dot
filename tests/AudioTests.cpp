@@ -2404,7 +2404,7 @@ TEST_CASE ("first sound: GO reaches the outputs the cue names, at the level it n
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Sound").id;
     const auto cueId = document.createCue (listId, 0, "media", "Thunder").id;
@@ -3212,7 +3212,7 @@ namespace
         doc::registerDocumentCommands (engine.commands(), document);
         cue::registerCueCommands (engine.commands(), document, focus);
         cue::registerRunCommands (engine.commands(), runs);
-        cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+        cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
         const auto listId = document.createList ("Sound").id;
         const auto mediaId = document.createCue (listId, 0, "media", "Rain").id;
@@ -4065,7 +4065,7 @@ TEST_CASE ("M13: three ranges play in order, and every boundary lands where the 
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Sound").id;
     const auto cueId = document.createCue (listId, 0, "media", "Bed").id;
@@ -4298,7 +4298,7 @@ TEST_CASE ("M13: an advance leaves a range that loops for ever, at the end of th
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Sound").id;
     const auto cueId = document.createCue (listId, 0, "media", "Bed").id;
@@ -5058,7 +5058,7 @@ TEST_CASE ("audio recovery: Doh! is let through an outage, as Esc is, and a GO s
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     audio::registerAudioCommands (engine.commands(), state);
     audio::registerAudioSettingsCommands (engine, document, runner, runs, state);
 
@@ -5107,7 +5107,7 @@ TEST_CASE ("audio recovery: a Doh! in an outage says on the readout what waits, 
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     audio::registerAudioCommands (engine.commands(), state);
     audio::registerAudioSettingsCommands (engine, document, runner, runs, state);
 
@@ -5329,7 +5329,7 @@ TEST_CASE ("eq: a peak on the voice doubles a sine at its centre, written live t
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Sound").id;
     const auto mediaId = document.createCue (listId, 0, "media", "Sine").id;
@@ -5503,7 +5503,7 @@ TEST_CASE ("double Esc: a voice's own EQ is silent within a block of the kill, w
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     auto audioNode = document.root().getChildWithName ("Audio");
     audioNode.setProperty (juce::Identifier ("tracks"), 2, nullptr);
@@ -6791,7 +6791,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             listId = document.createList ("Sound").id;
             cueId = document.createCue (listId, 0, "media", "Tone").id;
@@ -8953,7 +8953,7 @@ TEST_CASE ("audio host: LTC on the input sync/ltcIn names is read right after th
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto voice = document.createInput (1);
     const auto code = document.createInput (1);
@@ -9186,7 +9186,7 @@ TEST_CASE ("audio host: a song and its LTC fired together in one group start on 
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     document.root().getChildWithName ("Audio").setProperty (juce::Identifier ("tracks"), 2, nullptr);
 
@@ -9886,7 +9886,7 @@ TEST_CASE ("audio recovery: Pause and Play are let through an outage, and ask th
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     audio::registerAudioCommands (engine.commands(), state);
     audio::registerAudioSettingsCommands (engine, document, runner, runs, state);
 

@@ -696,8 +696,6 @@ namespace wfg::video::render
             return held.view;
         }
 
-        /*  NO GRADE, at an opacity: what came back through an insert, its
-            grade already in it, drawn opaque as a capture is. */
         /*  NO GRADE AND NO KEY: an insert's return, drawn opaque; a text cue's
             words, whose alpha is the letters (namespace draft 61). */
         static video_grade_t neutralGrade (double opacity, bool readAlpha = false) noexcept

@@ -101,14 +101,6 @@ namespace wfg::osc
             return rule->hosts.find (senderIp) != rule->hosts.end();
         }
 
-        /** Whether the gate is turned on at all, for a caller deciding whether
-            to bother building a set. */
-        bool isStrict() const
-        {
-            const std::lock_guard<std::mutex> lock { mutex };
-            return current != nullptr && current->strict;
-        }
-
     private:
         mutable std::mutex mutex;
         std::shared_ptr<const Allowed> current;

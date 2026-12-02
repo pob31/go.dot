@@ -44,9 +44,6 @@
 
 namespace wfg::cue
 {
-    /** `/godot/cue/<id>/moves/...`, and nothing else. */
-    bool isFadeMoveAddress (const std::string& address);
-
     /** The door. `catalogues` may be null: then any index is accepted. */
     doc::LiveWrite fadeMoveWriteFor (doc::ShowDocument& document, const plugin::CatalogueStore* catalogues);
 }

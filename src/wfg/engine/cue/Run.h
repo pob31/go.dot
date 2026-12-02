@@ -27,10 +27,9 @@
     fade writes `/godot/run/<id>/level` and leaves the document alone, so the
     show still says what the designer chose after a night of riding faders.
 
-    ONE CUE CAN HAVE SEVERAL RUNS, eventually. Not in Phase 2 - decision B of
-    2026-09-05 says a GO on a media cue that is already running is ignored - but
-    the identifier is a run's own rather than the cue's precisely so that Phase
-    3 can make them plural per group without renaming anything.
+    ONE CUE CAN HAVE SEVERAL RUNS, which is why the identifier is a run's own
+    rather than the cue's: a group's members, a refired cue and a cue a Doh!
+    left sounding each have theirs.
 
     THE TICK THREAD OWNS THIS, exclusively. Every field is written by a command
     handler and read by the tree's publish, both on that thread. Nothing here is
@@ -41,10 +40,9 @@
     machine happened to be doing, which §4.10 keeps out of the document - and a
     show reloaded is a show with nothing running, which is the truth.
 
-    WHAT PHASE 2 DOES NOT DO. Runs are not pruned: a finished run stays as
-    `done` and keeps its address, so a client that asked what happened can still
-    be told. The plan puts kill/advance/prune in Phase 3, where a group's
-    several runs make "which one" a real question.
+    A FINISHED RUN STAYS A WHILE as `done`, keeping its address, so a client
+    that asked what happened can still be told; it settles and is pruned later
+    (`RunTable`'s note says when).
 */
 
 #include <wfg/engine/audio/DynSettings.h>
@@ -140,13 +138,6 @@ namespace wfg::cue
         inline constexpr const char* failed = "failed";
     }
 
-    /*  Why a run failed, spelled once so the engine and a client agree.
-
-        These are not command rejection reasons: a GO that fails this way was
-        APPLIED - it was a legal thing to ask for at a moment when it could not
-        be done - and the log says so. A rejection means the request was
-        malformed; a failed run means the show is not in a state to honour it.
-    */
     /*  What a run did LESS of than it meant to, while still going.
 
         A separate vocabulary from `runError` on purpose, and the separation is
@@ -253,6 +244,13 @@ namespace wfg::cue
         inline constexpr const char* verified = "verified";
     }
 
+    /*  Why a run failed, spelled once so the engine and a client agree.
+
+        These are not command rejection reasons: a GO that fails this way was
+        APPLIED - it was a legal thing to ask for at a moment when it could not
+        be done - and the log says so. A rejection means the request was
+        malformed; a failed run means the show is not in a state to honour it.
+    */
     namespace runError
     {
         /** Every track was busy. A playing track is never stolen. */
@@ -1230,15 +1228,6 @@ namespace wfg::cue
         std::int64_t dueTick = 0;
 
         //======================================================================
-        /*  ENGINE STATE, PUBLISHED NOWHERE. These three are how the Runner
-            remembers what it is in the middle of; a client has no use for them
-            and no business writing them, so they carry no parameter row.
-
-            They are here rather than in a table beside the Runner because they
-            are facts about this run, and two places to look for a run's state
-            is one place too many. */
-
-        //======================================================================
         /*  ROUNDS. A group plays its members in rounds - one round is one pass
             through them - and `loops` says how many. Everything here belongs to
             a group run and is left at its default by every other kind.
@@ -1959,9 +1948,6 @@ namespace wfg::cue
         Run* find (const std::string& id);
         const Run* find (const std::string& id) const;
 
-        /** The run currently instantiating `cueId` and not yet finished, or
-            null. Decision B of 2026-09-05 is what asks this question: a GO on a
-            cue that is already running is applied and does nothing. */
         /*  The newest UNFINISHED run of this cue, or nothing.
 
             IT SKIPS A `preparing` RUN, which is not a special case but the

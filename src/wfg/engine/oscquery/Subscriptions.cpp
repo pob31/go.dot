@@ -54,8 +54,8 @@ namespace wfg::oscquery
         /*  Walked rather than looked up in a second address-keyed index. The
             table is one entry per open connection - a handful, not thousands -
             and a second index would be a second thing to keep in step for a
-            saving nobody would measure. Phase 6, with real surfaces on it, is
-            where that becomes worth revisiting. */
+            saving nobody would measure. Worth revisiting should connection
+            counts ever grow past a handful. */
         for (const auto& [connection, addresses] : byConnection)
             if (addresses.find (address) != addresses.end())
                 out.push_back (connection);

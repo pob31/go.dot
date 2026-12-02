@@ -25,6 +25,7 @@
     kept, as the runtime is (Ndi.h).
 */
 
+#include <wfg/engine/video/render/FrameUpload.h>
 #include <wfg/engine/video/render/Gpu.h>
 #include <wfg/engine/video/render/Ndi.h>
 #include <wfg/engine/video/render/Receiver.h>
@@ -103,65 +104,16 @@ namespace wfg::video::render
                 if (receiving.joinable())
                     receiving.join();
 
-                release();
+                newest.release();
             }
 
-            void update() override
-            {
-                std::vector<std::uint8_t> pixels;
-                int w = 0, h = 0;
+            //  A new image a frame, as a movie's frames are (FrameUpload.h).
+            void update() override                { newest.upload(); }
 
-                {
-                    const std::lock_guard<std::mutex> hold (lock);
-
-                    if (frameNumber == uploaded)
-                        return;
-
-                    uploaded = frameNumber;
-                    pixels.swap (newest);
-                    w = newestWidth;
-                    h = newestHeight;
-                }
-
-                if (w <= 0 || h <= 0 || pixels.size() < static_cast<std::size_t> (w) * static_cast<std::size_t> (h) * 4)
-                    return;
-
-                /*  A NEW IMAGE A FRAME, as a movie's frames are: BGRA where the
-                    device reads it (Direct3D, Metal), turned to RGBA where it
-                    does not (OpenGL). */
-                const auto bgra = sg_query_pixelformat (SG_PIXELFORMAT_BGRA8).sample;
-
-                if (! bgra)
-                    for (std::size_t at = 0; at + 3 < pixels.size(); at += 4)
-                        std::swap (pixels[at], pixels[at + 2]);
-
-                release();
-
-                sg_image_desc desc {};
-                desc.width = w;
-                desc.height = h;
-                desc.pixel_format = bgra ? SG_PIXELFORMAT_BGRA8 : SG_PIXELFORMAT_RGBA8;
-                desc.data.mip_levels[0].ptr = pixels.data();
-                desc.data.mip_levels[0].size = static_cast<std::size_t> (w) * static_cast<std::size_t> (h) * 4;
-                image = sg_make_image (desc);
-
-                sg_view_desc view {};
-                view.texture.image = image;
-                textureView = sg_make_view (view);
-                pictureWidth = w;
-                pictureHeight = h;
-
-                //  Handed back, so the next frame is copied into memory already made.
-                const std::lock_guard<std::mutex> hold (lock);
-
-                if (spare.capacity() < pixels.capacity())
-                    spare.swap (pixels);
-            }
-
-            sg_view picture() const override     { return textureView; }
-            int width() const override           { return pictureWidth; }
-            int height() const override          { return pictureHeight; }
-            bool connected() const override      { return arriving.load() && textureView.id != SG_INVALID_ID; }
+            sg_view picture() const override     { return newest.view(); }
+            int width() const override           { return newest.width(); }
+            int height() const override          { return newest.height(); }
+            bool connected() const override      { return arriving.load() && newest.view().id != SG_INVALID_ID; }
 
             double frameRate() const override
             {
@@ -256,12 +208,7 @@ namespace wfg::video::render
             void keep (const NDIlib_video_frame_v2_t& frame)
             {
                 const auto row = static_cast<std::size_t> (frame.xres) * 4;
-                std::vector<std::uint8_t> pixels;
-
-                {
-                    const std::lock_guard<std::mutex> hold (lock);
-                    pixels.swap (spare);
-                }
+                auto pixels = newest.spare();
 
                 pixels.resize (row * static_cast<std::size_t> (frame.yres));
 
@@ -269,24 +216,10 @@ namespace wfg::video::render
                     std::memcpy (pixels.data() + static_cast<std::size_t> (y) * row,
                                  frame.p_data + static_cast<std::ptrdiff_t> (y) * frame.line_stride_in_bytes, row);
 
+                newest.keep (std::move (pixels), frame.xres, frame.yres);
+
                 const std::lock_guard<std::mutex> hold (lock);
-                newest.swap (pixels);
-                newestWidth = frame.xres;
-                newestHeight = frame.yres;
-                ++frameNumber;
                 arrivals.arrived (secondsNow());
-            }
-
-            void release()
-            {
-                if (textureView.id != SG_INVALID_ID)
-                    sg_destroy_view (textureView);
-
-                if (image.id != SG_INVALID_ID)
-                    sg_destroy_image (image);
-
-                textureView = {};
-                image = {};
             }
 
             const std::string sender;
@@ -294,19 +227,12 @@ namespace wfg::video::render
             std::atomic<bool> stopping { false };
             std::atomic<bool> arriving { false };
 
+            //  The arrivals and the trouble; the frames have their own lock.
             mutable std::mutex lock;
-            std::vector<std::uint8_t> newest, spare;
-            int newestWidth = 0;
-            int newestHeight = 0;
-            std::uint64_t frameNumber = 0;
-            std::uint64_t uploaded = 0;
             ArrivalRate arrivals;
             std::string trouble;
 
-            sg_image image {};
-            sg_view textureView {};
-            int pictureWidth = 0;
-            int pictureHeight = 0;
+            NewestPicture newest;
         };
     }
 

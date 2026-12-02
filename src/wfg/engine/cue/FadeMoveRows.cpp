@@ -49,11 +49,6 @@ namespace wfg::cue
         }
     }
 
-    bool isFadeMoveAddress (const std::string& address)
-    {
-        return splitMove (address).has_value();
-    }
-
     doc::LiveWrite fadeMoveWriteFor (doc::ShowDocument& document, const plugin::CatalogueStore* catalogues)
     {
         return [&document, catalogues] (const std::string& address, const std::string& text,

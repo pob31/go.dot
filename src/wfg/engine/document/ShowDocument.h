@@ -101,8 +101,8 @@ namespace wfg::doc
 
         `document` holds everything a `persist == show` row or a structural door
         writes: names, kinds, order, routes, ranges, fades, mounts - what
-        someone decided (PRD §4.10). Phase 6's parameter and binding writes take
-        the second entry, and the reason they are separate is the reason there
+        someone decided (PRD §4.10). A second entry is reserved for parameter
+        and binding writes, should they ever be undoable, and the reason they are separate is the reason there
         is an enum at all: a fader ridden through an act emits hundreds of
         writes, and folded into one history they would bury the three edits
         somebody actually made. An operator reaching for Undo after a mistyped
@@ -1167,8 +1167,8 @@ namespace wfg::doc
             It guards two call sites today - `adopt`, which replaces the show
             wholesale, and `node.setMany`'s try, which writes a set and puts it
             back before anything of it may reach the stack (namespace draft
-            §30.11). The counted shape is for Phase 6, where a cue-driven recall
-            will write parameter rows in a domain that does have a history and
+            §30.11). The counted shape is for a cue-driven recall, should one
+            ever write parameter rows in a domain that does have a history: it
             must not bury an operator's edit under a hundred of them. */
         class ScopedUndoSuppression
         {

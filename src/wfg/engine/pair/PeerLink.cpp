@@ -172,12 +172,6 @@ namespace wfg::pair
             return address.size() > prefix.size() && address.substr (0, prefix.size()) == prefix;
         }
 
-        bool startsWithPairAddress (const std::uint8_t* data, std::size_t size) noexcept
-        {
-            return data != nullptr && size > prefix.size()
-                     && std::memcmp (data, prefix.data(), prefix.size()) == 0;
-        }
-
         std::vector<std::uint8_t> encode (const char* address, std::vector<osc::Value> args)
         {
             std::string error;
@@ -1981,11 +1975,6 @@ namespace wfg::pair
             impl->thread.join();
 
         impl->running.store (false);
-    }
-
-    bool Dialler::isRunning() const noexcept
-    {
-        return impl->running.load();
     }
 
     void Dialler::want (std::vector<std::string> peers)

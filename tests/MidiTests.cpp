@@ -535,7 +535,7 @@ TEST_CASE ("midi cue: firing one puts its bytes on the port the show named")
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Show").id;
     const auto cueId = document.createCue (listId, 0, "midi", "House lights").id;
@@ -588,7 +588,7 @@ TEST_CASE ("midi cue: a port nothing was bound to fails the run and not the load
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Show").id;
     const auto cueId = document.createCue (listId, 0, "midi", "House lights").id;
@@ -641,7 +641,7 @@ TEST_CASE ("midi cue: a port switched off sends nothing, and its run ends saying
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Show").id;
     const auto cueId = document.createCue (listId, 0, "midi", "House lights").id;
@@ -966,7 +966,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             listId = document.createList ("Show").id;
             port = declarePort (document, "Keys");
@@ -1724,7 +1724,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             listId = document.createList ("Show").id;
             port = declarePort (document, "Synth");
@@ -2610,7 +2610,7 @@ TEST_CASE ("hold: a MIDI cue on a port nothing is bound to ends done on a held m
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     const auto listId = document.createList ("Show").id;
     const auto cueId = document.createCue (listId, 0, "midi", "House lights").id;
@@ -3509,7 +3509,7 @@ TEST_CASE ("mtc lane: an MTC cue the Runner places reaches the port - the full f
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     MtcRig rig;
     runner.setMidiSink (&rig.outputs);
@@ -4503,7 +4503,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             const auto listId = document.createList ("Show").id;
             cueId = document.createCue (listId, 0, "midi", "Elsa fader").id;

@@ -64,11 +64,20 @@ namespace wfg
             log whose ticks do not ascend is not a log this engine wrote, so it
             is reported rather than sorted into shape. */
         std::size_t i = 0;
+        bool anyTick = false;
+        decltype (logFile.records[0].tick) previousTick {};
 
         while (i < logFile.records.size())
         {
             const auto tick = logFile.records[i].tick;
             std::size_t groupEnd = i;
+
+            if (anyTick && ! (tick > previousTick))
+                result.mismatches.push_back ("record " + std::to_string (i) + ": tick " + std::to_string (tick)
+                                             + " does not ascend after " + std::to_string (previousTick));
+
+            anyTick = true;
+            previousTick = tick;
 
             while (groupEnd < logFile.records.size() && logFile.records[groupEnd].tick == tick)
             {

@@ -1535,10 +1535,8 @@ namespace wfg::cue
         return ! wanted (run.cue);
     }
 
-    void Runner::revokePrepared (Engine& engine, std::int64_t tick, const std::string& runId)
+    void Runner::revokePrepared (std::int64_t tick, const std::string& runId)
     {
-        juce::ignoreUnused (engine);
-
         auto* run = runs.find (runId);
 
         if (run == nullptr || run->isFinished())
@@ -1552,7 +1550,7 @@ namespace wfg::cue
             children.push_back (child->id);
 
         for (const auto& child : children)
-            revokePrepared (engine, tick, child);
+            revokePrepared (tick, child);
 
         run = runs.find (runId);
 
@@ -2016,7 +2014,7 @@ namespace wfg::cue
         return addressesWritten;
     }
 
-    void Runner::observeAfterStep (Engine& engine, std::int64_t tick)
+    void Runner::observeAfterStep (std::int64_t tick)
     {
         if (mounts == nullptr || (asker == nullptr && sender_ == nullptr))
             return;
@@ -2038,11 +2036,11 @@ namespace wfg::cue
             if (declaration == nullptr || ! declaration->canBeAsked())
                 continue;
 
-            /*  ONE A SECOND, PER MOUNT. Fifty ticks, which is the same clock
+            /*  ONE A SECOND, PER MOUNT. A second of ticks, the same clock
                 everything else here counts in. */
             const auto last = observedAt.find (mountId);
 
-            if (last != observedAt.end() && tick - last->second < 50)
+            if (last != observedAt.end() && tick - last->second < TickClock::rateHz)
                 continue;
 
             observedAt[mountId] = tick;
@@ -2067,8 +2065,6 @@ namespace wfg::cue
                     ++asked;
             }
         }
-
-        juce::ignoreUnused (engine);
     }
 
     std::string Runner::assertCue (Engine& engine, std::int64_t tick,
@@ -2586,7 +2582,7 @@ namespace wfg::cue
             tick; comparing before the answers land would be comparing against
             last second's world, and a desk that has gone quiet must not stop the
             section asserting at all. Twenty-five ticks is half a second. */
-        if (tick - assertDue < 25 && mounts != nullptr)
+        if (tick - assertDue < TickClock::rateHz / 2 && mounts != nullptr)
             for (const auto& plan : plans)
                 for (const auto& value : plan.values)
                 {
@@ -2858,7 +2854,7 @@ namespace wfg::cue
         editable.setAttribute (finishedAddressOf (listId), next.empty() ? "true" : "false");
 
         noteFireOnList (landed, origin::engine, cause);
-        markFire (engine, tick, landed, origin::engine, cause);
+        markFire (tick, landed, origin::engine, cause);
         lists.stepped (listId, { tick, landed, 'f', cause });
 
         setFireCause (cause);
@@ -4823,7 +4819,7 @@ namespace wfg::cue
                              : ranges.empty()   ? numberOf (cue, "startOffset")
                                                 : ranges.front().in;
 
-            seekingRun (engine, tick, made);
+            seekingRun (tick, made);
             seekMedia (engine, tick, made, start, false);
         }
 
@@ -7662,9 +7658,8 @@ namespace wfg::cue
                             ! levelOn && ! speedMoves);
 
         if (levelOn)
-            beginFade (tick, cue[idProperty].toString().toStdString(),
-                              textOf (cue, "target"),
-                              runId, "fade",
+            beginFade (tick, textOf (cue, "target"),
+                              runId,
                               toDb,
                               numberOf (cue, "duration"),
                               shapesOf (cue),
@@ -7947,9 +7942,8 @@ namespace wfg::cue
                                ? numberOf (cue, "duration")
                                : 0.0;
 
-        beginFade (tick, cue[idProperty].toString().toStdString(),
-                          textOf (cue, "target"),
-                          runId, "transport",
+        beginFade (tick, textOf (cue, "target"),
+                          runId,
                           silenceDb, seconds,
                           fadeCurveFrom (textOf (cue, "curve")),
                           true, {});
@@ -8040,15 +8034,12 @@ namespace wfg::cue
     }
 
     void Runner::beginFade (std::int64_t tick,
-                            const std::string& selfCueId,
                             const std::string& targetCueId,
-                            const std::string& selfRunId, const std::string& kind,
+                            const std::string& selfRunId,
                             double toDb, double seconds, const FadeShapes& curve,
                             bool stopWhenDone, std::vector<doc::FadePoint> points,
                             int stopLagTicks)
     {
-        juce::ignoreUnused (selfCueId, kind);
-
         /*  THE RUN ALREADY EXISTS, and did not before PR 3.1. Every kind's run
             is now created in one place - `armInternal` - so that a pre-wait can
             sit between "the cue was fired" and "the fade starts" without each
@@ -8172,7 +8163,7 @@ namespace wfg::cue
         job.self = self;
         job.fromDb = fromDb;
         job.toDb = toDb;
-        job.ticksTotal = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        job.ticksTotal = ticksFor (seconds);
         job.curve = curve;
         job.points = std::move (points);
         job.stopWhenDone = stopWhenDone;
@@ -8332,7 +8323,7 @@ namespace wfg::cue
         job.toRate = target->stretch && stretchLimit > 0.0
                        ? std::copysign (std::min (std::abs (wanted), stretchLimit), wanted)
                        : wanted;
-        job.ticksTotal = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        job.ticksTotal = ticksFor (seconds);
         job.curve = curve;
         job.stopWhenDone = stopWhenDone;
 
@@ -8424,7 +8415,7 @@ namespace wfg::cue
         job.fromDb = dcas != nullptr ? dcas->trimOf (dcaId) : 0.0;
         job.handSerial = dcas != nullptr ? dcas->handSerialOf (dcaId) : 0;
         job.toDb = toDb;
-        job.ticksTotal = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        job.ticksTotal = ticksFor (seconds);
         job.curve = curve;
         job.points = std::move (points);
 
@@ -8486,7 +8477,7 @@ namespace wfg::cue
         }
 
         const auto touched = ofTheOpenGo (selfRunId);
-        const auto ticks = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        const auto ticks = ticksFor (seconds);
 
         for (const auto& want : wants)
         {
@@ -8587,7 +8578,7 @@ namespace wfg::cue
 
         const auto targetId = live->id;
         const auto touched = ofTheOpenGo (selfRunId) && goOfRun (targetId) != goRecord.serial;
-        const auto ticks = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        const auto ticks = ticksFor (seconds);
         auto first = true;
 
         for (const auto& move : moves)
@@ -9599,7 +9590,7 @@ namespace wfg::cue
         job.reportsSelf = false;
         job.fromDb = target->ownLevel;
         job.toDb = silenceDb;
-        job.ticksTotal = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        job.ticksTotal = ticksFor (seconds);
         job.curve = FadeCurve::linear;
         job.stopWhenDone = true;
         job.stopsAtTick = tick + job.ticksTotal;
@@ -10737,7 +10728,7 @@ namespace wfg::cue
             leftByGo.erase (leftByGo.begin());
     }
 
-    void Runner::endGo (Engine& engine, std::int64_t tick, const std::vector<std::string>& made,
+    void Runner::endGo (std::int64_t tick, const std::vector<std::string>& made,
                         const std::string& carriedOn)
     {
         const auto serial = goRecord.serial;
@@ -10765,7 +10756,7 @@ namespace wfg::cue
             point revoked - the operator went another way, and a later GO on the
             cue starts it from its top. What was left with devices' operators
             lives by its own rule, below. */
-        dropRoot (engine, tick, goRecord.list, carriedOn);
+        dropRoot (tick, goRecord.list, carriedOn);
 
         /*  AND THE LIST'S MARK, SETTLED (§24's table): an entry this GO filed is
             consumed - unless the GO stood on the marked cue and made no run of
@@ -10965,7 +10956,7 @@ namespace wfg::cue
                 if (audio->isPlaying (track))
                     quiet = false;
 
-        if (! quiet && tick < heldStopAt + 50)
+        if (! quiet && tick < heldStopAt + TickClock::rateHz)
             return;
 
         heldStopAt = -1;
@@ -10986,7 +10977,7 @@ namespace wfg::cue
         return refused.count (command) > 0;
     }
 
-    void Runner::markFire (Engine& engine, std::int64_t tick, const std::string& cueId,
+    void Runner::markFire (std::int64_t tick, const std::string& cueId,
                            const std::string& from, std::uint64_t cause)
     {
         const auto listId = listOfCue (cueId);
@@ -11014,7 +11005,7 @@ namespace wfg::cue
             held != marks.end() && held->second.root.has_value()
               && (held->second.cue == cueId || held->second.root->cue == cueId
                     || (held->second.root->kind == DohRoot::Kind::tree && isInside (cueId, held->second.root->cue))))
-            dropRoot (engine, tick, listId);
+            dropRoot (tick, listId);
 
         const auto found = marks.find (listId);
 
@@ -11046,7 +11037,7 @@ namespace wfg::cue
             leftByGo.erase (leftByGo.begin());
     }
 
-    void Runner::forgetGoOnJump (Engine& engine, std::int64_t tick, const std::string& listId)
+    void Runner::forgetGoOnJump (std::int64_t tick, const std::string& listId)
     {
         if (goRecord.serial != 0 && goRecord.list == listId)
         {
@@ -11063,7 +11054,7 @@ namespace wfg::cue
 
         /*  THE WHOLE MARK, its resume revoked (D2): the jump re-solves the
             world, and nothing paused carries on into it. */
-        dropMark (engine, tick, listId);
+        dropMark (tick, listId);
 
         for (auto entry = leftByGo.begin(); entry != leftByGo.end();)
         {
@@ -11258,7 +11249,7 @@ namespace wfg::cue
         lists.setResume (listId, text);
     }
 
-    void Runner::dropRoot (Engine& engine, std::int64_t tick, const std::string& listId,
+    void Runner::dropRoot (std::int64_t tick, const std::string& listId,
                            const std::string& carriedOn)
     {
         const auto found = marks.find (listId);
@@ -11287,7 +11278,7 @@ namespace wfg::cue
                 arms.push_back (run.id);
 
         for (const auto& id : arms)
-            revokePrepared (engine, tick, id);
+            revokePrepared (tick, id);
 
         /*  AND THE STANDBY MAKES THE CUE READY AFRESH when it stands on it -
             at its own offset and level, with its pre-wait. */
@@ -11296,16 +11287,16 @@ namespace wfg::cue
             resetAudioPreparation();
     }
 
-    void Runner::dropMark (Engine& engine, std::int64_t tick, const std::string& listId)
+    void Runner::dropMark (std::int64_t tick, const std::string& listId)
     {
-        dropRoot (engine, tick, listId);
+        dropRoot (tick, listId);
         marks.erase (listId);
         lists.setResume (listId, {});
     }
 
-    void Runner::setMark (Engine& engine, std::int64_t tick, const std::string& listId, DohMark mark)
+    void Runner::setMark (std::int64_t tick, const std::string& listId, DohMark mark)
     {
-        dropMark (engine, tick, listId);
+        dropMark (tick, listId);
 
         if (mark.root.has_value() || ! mark.left.empty())
             marks[listId] = std::move (mark);
@@ -11319,7 +11310,7 @@ namespace wfg::cue
         return run != nullptr && run->unadoptedAt >= 0 && run->unadoptedAt == tick;
     }
 
-    void Runner::seekingRun (Engine& engine, std::int64_t tick, const std::string& runId)
+    void Runner::seekingRun (std::int64_t tick, const std::string& runId)
     {
         const auto* run = runs.find (runId);
 
@@ -11340,7 +11331,7 @@ namespace wfg::cue
             GO on the cue is decision N's "already sounding" - never a second
             copy at the point. */
         if (! listId.empty())
-            dropRoot (engine, tick, listId, runId);
+            dropRoot (tick, listId, runId);
     }
 
     void Runner::snapshotAdoption (const std::string& runId, const std::string& parentGroup)
@@ -11644,7 +11635,7 @@ namespace wfg::cue
         }
     }
 
-    void Runner::notePlayheadOf (Engine& engine, std::int64_t tick, const std::string& runId,
+    void Runner::notePlayheadOf (std::int64_t tick, const std::string& runId,
                                  double from, int range)
     {
         for (auto& entry : marks)
@@ -11673,7 +11664,7 @@ namespace wfg::cue
                     it from its top. */
                 if (! notOver (document.findById (root.cue), root.range, root.range >= 0 ? root.sliceFrom : root.offset))
                 {
-                    dropRoot (engine, tick, listId);
+                    dropRoot (tick, listId);
                     return;
                 }
 
@@ -11688,7 +11679,7 @@ namespace wfg::cue
                         early.push_back (run.id);
 
                 for (const auto& id : early)
-                    revokePrepared (engine, tick, id);
+                    revokePrepared (tick, id);
 
                 if (! early.empty())
                     if (const auto list = document.findById (listId);
@@ -11708,7 +11699,7 @@ namespace wfg::cue
 
                 if (timecodeOverAt (document.findById (root.cue), from))
                 {
-                    dropRoot (engine, tick, listId);
+                    dropRoot (tick, listId);
                     return;
                 }
 
@@ -12648,7 +12639,7 @@ namespace wfg::cue
                 found != marks.end() && found->second.root.has_value())
             {
                 const auto forgotten = found->second.cue;
-                dropRoot (engine, tick, lastDohList);
+                dropRoot (tick, lastDohList);
                 lastDohTick = tick;
 
                 /*  IN AN AUDIO OUTAGE (D4's review, OJ) the press says what it
@@ -13178,7 +13169,7 @@ namespace wfg::cue
                 }
                 else if (run->kind == "media" || run->kind == "mic")
                 {
-                    revokePrepared (engine, tick, id);
+                    revokePrepared (tick, id);
                     givenBack.insert (id);
                 }
             }
@@ -13519,7 +13510,7 @@ namespace wfg::cue
                 playheadsOwed.push_back (heard.first);
         }
 
-        setMark (engine, tick, record.list, std::move (mark));
+        setMark (tick, record.list, std::move (mark));
 
         //  13a. THE DESK (D3, namespace draft §24.13): every address the GO
         //       wrote, each pre-send it committed folded in as that address's
@@ -16162,7 +16153,7 @@ namespace wfg::cue
         }
 
         const auto seconds = numberOf (cue, "timeout");
-        job.ticksAllowed = std::max (0, static_cast<int> (std::lround (seconds * 50.0)));
+        job.ticksAllowed = ticksFor (seconds);
 
         /*  A PREPARED CUE ASKS BEFORE IT WRITES, and that order is the whole of
             §13.1 made operational.
@@ -16493,9 +16484,6 @@ namespace wfg::cue
             return;
         }
 
-        /*  LEFT TO WHATEVER PLAYS ON THE PORT by a Doh of the GO that sent it
-            first (2026-10-01, namespace draft §24): nothing reaches the cable. */
-
         /*  THE FADE TAKES THE RUN (AXY), as a curve does: its GO's job handed
             over, to be given back done at the fade's end. A fade that may send
             nothing still times the cue. */
@@ -16522,6 +16510,9 @@ namespace wfg::cue
             job.curved = true;
         };
 
+        /*  LEFT TO WHATEVER PLAYS ON THE PORT by a Doh of the GO that sent it
+            first (2026-10-01, namespace draft §24): nothing reaches the cable.
+            A fade still runs, quiet, so the cue keeps its timing. */
         if (selfRun->sendsLeft)
         {
             job.left = true;
@@ -16718,10 +16709,11 @@ namespace wfg::cue
             }
 
             /*  ESC, A DOUBLE ESC, A STOP CUE, A KILL, THE FOOTER (ACL): a patch
-                has nothing to fade or let go of, so its run ends this tick - by
-                `advanceSends`' sweep of the stopping runs no job claims, which
-                runs after this - and the host closes the patch at its next quiet
-                point. */
+                has nothing to fade or let go of, so its run is ended by
+                `advanceWaits`' sweep of the stopping runs no job claims
+                (`processing` is not among them) - which has already run this
+                tick, or reaches it next tick if it was stopped since - and the
+                host closes the patch at its next quiet point. */
             if (run->state == runState::stopping || beingKilled (*run))
             {
                 job.finished = true;
@@ -16781,7 +16773,7 @@ namespace wfg::cue
                 atoms.push_back (word.isNumber ? process::Atom::of (word.number) : process::Atom::of (word.text));
             heard.push_back ({ "/godot/serial/" + port + "/in", std::move (atoms) });
         }
-        serialHeard.forgetBefore (tick - 50);
+        serialHeard.forgetBefore (tick - TickClock::rateHz);
 
         processHeardTick = tick - 1;
 
@@ -18027,7 +18019,7 @@ namespace wfg::cue
             OscJob done;
             done.self = job.self;
             done.wait = oscWaitFrom (textOf (cue, "wait"));
-            done.ticksAllowed = std::max (0, static_cast<int> (std::lround (numberOf (cue, "timeout") * 50.0)));
+            done.ticksAllowed = ticksFor (numberOf (cue, "timeout"));
 
             for (std::size_t n = 0; n < job.targets.size(); ++n)
             {
@@ -18115,7 +18107,7 @@ namespace wfg::cue
 
             auto& last = wireAskedAt[address];
 
-            if (last != 0 && askClock - last < 25)
+            if (last != 0 && askClock - last < TickClock::rateHz / 2)
                 return true;
 
             last = askClock == 0 ? 1 : askClock;
@@ -21162,14 +21154,9 @@ namespace wfg::cue
             return;
         }
 
-        /*  A GROUP AT STANDBY ARMS WHAT IT WOULD LAUNCH FIRST, which is the
-            other half of arming ahead and was owed from PR 3.3.
-
-            A pointer on a group is a pointer on a whole scene, and the scene's
-            first sound is as much "the next thing" as a media cue would be. Not
-            arming it meant GO on a group paid the disk with the operator's hand
-            already down - the exact cost arming ahead exists to avoid, moved
-            one level of nesting away where it was harder to see. */
+        /*  A TOP-LEVEL CUE ONLY, from here on: a group, or a cue inside one, is
+            armed by `prepareStandby` under its block (the return above). This
+            loop arms a plain cue, or the sounds of a top-level movie. */
         /*  AND HERE IS THE NULL-PLAYER GATE, moved down to where it belongs.
 
             It used to stand at the head of this function, which meant a session
@@ -21888,7 +21875,7 @@ namespace wfg::cue
             and a replay sees the same runs end. */
         advanceTimecode (engine, tick);
         advanceSends (engine);
-        observeAfterStep (engine, tick);
+        observeAfterStep (tick);
 
         /*  THE PLAYHEADS AN ESC PAUSED, read before the pass that may carry
             them on and before `updatePositions` below moves the readout on
@@ -22301,8 +22288,6 @@ namespace wfg::cue
 
     void Runner::advanceVideo (Engine& engine, std::int64_t tick)
     {
-        juce::ignoreUnused (tick);
-
         followCanvasLevels();
 
         //  A movie member's sounds whose movie is gone before it came up (namespace draft §49).
@@ -22859,7 +22844,7 @@ namespace wfg::cue
             const auto index = indexOf (job.rangeId);
 
             if (index < 0)
-                return forwards ? job.moviePosition : job.moviePosition;
+                return job.moviePosition;  // a range taken away ends where the playhead is, whichever way it goes
 
             const auto& playing = ranges[static_cast<std::size_t> (index)];
 
@@ -23555,7 +23540,6 @@ namespace wfg::cue
                     run->firstPassSamples = 0;
                     run->passesBefore = 0;
                     run->loopMove = 0;
-                    run->readerAtSliceStart = at < run->armedSlices.size() ? run->armedSlices[at].in : slice.in;
                     run->soundingSlice = slice.id;
                     run->bounceOwed = false;
 
@@ -27578,11 +27562,8 @@ namespace wfg::cue
 
     //==============================================================================
     void registerGoCommands (CommandRegistry& registry, Engine& engine, Runner& runner,
-                             doc::ShowDocument& document, Focus& focus,
-                             doc::IdRegistry& runIds)
+                             doc::ShowDocument& document, Focus& focus)
     {
-        juce::ignoreUnused (runIds);
-
         /*  The one write a fire makes on the document (namespace draft §27). */
         runner.setOverrideDocument (document);
 
@@ -27949,7 +27930,7 @@ namespace wfg::cue
                                 forgotten - the jump puts the show somewhere
                                 else, and what is due there goes out. And a
                                 resume is dropped, its arm revoked (D2). */
-                            runner.forgetGoOnJump (engine, context.tick, listId);
+                            runner.forgetGoOnJump (context.tick, listId);
 
                             const auto made = runner.loadToTime (engine, document, context.tick,
                                                                  listId, supplied);
@@ -28062,7 +28043,7 @@ namespace wfg::cue
                             {
                                 /*  A SEEK OF THE ARM A DOH LEFT AT THE POINT
                                     spends the resume on it (D2, GN). */
-                                runner.seekingRun (engine, context.tick, runId);
+                                runner.seekingRun (context.tick, runId);
                                 runner.seekMedia (engine, context.tick, runId, seconds, true);
                                 return Outcome::ok (applied);
                             }
@@ -28268,7 +28249,7 @@ namespace wfg::cue
                         " everything the horizon was holding for this run, and finishes it.",
                         { { "run", 's', false } },
                         true,
-                        [&engine, &runner] (CommandContext& context,
+                        [&runner] (CommandContext& context,
                                             const std::vector<osc::Value>& args)
                         {
                             const auto runId = args[0].getString();
@@ -28276,7 +28257,7 @@ namespace wfg::cue
                             if (! runner.knowsRun (runId))
                                 return Outcome::rejected (reason::unknownId);
 
-                            runner.revokePrepared (engine, context.tick, runId);
+                            runner.revokePrepared (context.tick, runId);
                             return Outcome::ok (args);
                         } });
 
@@ -28551,7 +28532,7 @@ namespace wfg::cue
                                 reached; the list's resume spent or dropped. The
                                 serial is read first, for the step. */
                             const auto serial = runner.goInHand();
-                            runner.endGo (engine, context.tick, made, outcome.carriedOn);
+                            runner.endGo (context.tick, made, outcome.carriedOn);
 
                             /*  A STEP, WRITTEN BY THE HANDLER. §3.13's manual
                                 waypoints, kept for the operator rather than by
@@ -28856,7 +28837,7 @@ namespace wfg::cue
                         " engine on the next tick: where the next GO carries it on from.",
                         { { "run", 's', false }, { "from", 'd', false }, { "range", 'i', true } },
                         true,
-                        [&engine, &runner] (CommandContext& context, const std::vector<osc::Value>& args)
+                        [&runner] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto runId = args[0].getString();
 
@@ -28868,7 +28849,7 @@ namespace wfg::cue
                             if (! (from >= 0.0))
                                 return Outcome::rejected (reason::badValue);
 
-                            runner.notePlayheadOf (engine, context.tick, runId, from,
+                            runner.notePlayheadOf (context.tick, runId, from,
                                                    args.size() > 2 ? args[2].getInt32() : -1);
                             return Outcome::ok (args);
                         } });
@@ -29011,7 +28992,7 @@ namespace wfg::cue
                                 left with a device's operator is let go, or filed
                                 under the GO that reached it (§24, HP). */
                             runner.noteFireOnList (cueId, from, cause);
-                            runner.markFire (engine, context.tick, cueId, from, cause);
+                            runner.markFire (context.tick, cueId, from, cause);
 
                             const auto id = args.size() > runAt ? args[runAt].getString()
                                                                 : std::string {};
@@ -29367,7 +29348,7 @@ namespace wfg::cue
                                 whatever a Doh left with a device's operator: a
                                 trigger is a deliberate send (§24). */
                             runner.noteFireOnList (cueId, from, 0);
-                            runner.markFire (engine, context.tick, cueId, from, 0);
+                            runner.markFire (context.tick, cueId, from, 0);
 
                             const auto id = args.size() > 1 ? args[1].getString()
                                                             : std::string {};

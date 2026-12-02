@@ -85,9 +85,6 @@ namespace wfg::client::ui
                 with Shift), a selection split at both ends or deleted. */
             std::function<void (const std::string& sectionId, bool inSide, double seconds)> edgeSection;
 
-            /** A section slid along the timeline from the lower half (§55.13). */
-            std::function<void (const std::string& sectionId, double seconds)> placeSection;
-
             /*  A SECTION SLID BY SECONDS, everything after it with it, beneath the
                 one before on the way left (namespace draft §82, AUD). */
             std::function<void (const std::string& sectionId, double seconds)> slideSection;
@@ -274,7 +271,6 @@ namespace wfg::client::ui
         juce::Rectangle<int> buttonsArea() const;
         juce::Rectangle<int> sectionsArea() const;
         std::vector<model::SectionLayout> sectionLayout() const;
-        double joinSecondsOf (std::size_t index) const;
         void paintSections (juce::Graphics&, juce::Rectangle<int>);
         void sayEdit();
         void showPickedSection();

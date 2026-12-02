@@ -138,10 +138,6 @@ namespace wfg::audio
 
     private:
         std::atomic<bool> endsOutside { false };
-
-    public:
-
-    private:
         std::array<Breakpoint, inboxSize> inbox {};
         std::atomic<std::uint32_t> inboxHead { 0 }, inboxTail { 0 };
         RateClock rateClock;

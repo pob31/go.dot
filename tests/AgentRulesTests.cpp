@@ -45,7 +45,7 @@ namespace
         {
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
         }
 
         std::optional<AgentRefusal> ask (const std::string& name, std::vector<osc::Value> args = {},

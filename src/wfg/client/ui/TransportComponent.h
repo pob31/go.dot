@@ -22,7 +22,8 @@
     Which show and whether the file holds it, where the clock is, which cue GO
     would fire, what undo would take back, whether the audio is running, and
     the last thing the engine refused - with the gestures that answer each:
-    GO, save, revert, undo, redo, the lock, and the recovery offer.
+    GO, save, revert, undo, redo and the recovery offer; the lock is shown in
+    words, and set from the menu.
 
     It is handed a TransportReading and never a snapshot: the model decides
     what the words are, this decides where they go. A label's setText repaints
@@ -92,7 +93,6 @@ namespace wfg::client::ui
             std::function<void()> revert;
             std::function<void()> recover;
             std::function<void()> discardRecovery;
-            std::function<void (bool)> setLocked;
             std::function<void()> reloadTheme;
 
             /*  THE PAIR'S BANNER BUTTON (namespace draft §58, RD.11): one of

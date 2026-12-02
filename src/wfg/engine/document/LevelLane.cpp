@@ -185,33 +185,13 @@ namespace wfg::doc
     LevelLane readBounded (std::string_view text, const char* element, const std::string& row,
                            const char* word, const char* unit)
     {
-        /*  XSD's list form, as Schema::parseList reads it: whitespace between,
-            leading and trailing ignored, and nothing at all is zero values. */
-        std::vector<double> values;
-        std::size_t i = 0;
+        std::string problem;
+        const auto numbers = numbersOf (text, problem);
 
-        while (i < text.size())
-        {
-            while (i < text.size() && std::isspace (static_cast<unsigned char> (text[i])) != 0)
-                ++i;
+        if (! numbers)
+            return refused (problem);
 
-            const auto start = i;
-
-            while (i < text.size() && std::isspace (static_cast<unsigned char> (text[i])) == 0)
-                ++i;
-
-            if (i == start)
-                break;
-
-            const auto token = text.substr (start, i - start);
-            const auto parsed = osc::parseDouble (token);
-
-            if (! parsed)
-                return refused ("element " + std::to_string (values.size())
-                                + ": expected a number, found \"" + std::string (token) + "\"");
-
-            values.push_back (*parsed);
-        }
+        const auto& values = *numbers;
 
         if (values.empty())
             return {};
@@ -271,37 +251,13 @@ namespace wfg::doc
 
     double laneLevelDb (const std::vector<LanePoint>& points, double seconds) noexcept
     {
-        if (points.empty())
-            return 0.0;
-
         /*  HELD AT BOTH ENDS. Before the first point the lane says what the
             first point says, and after the last what the last says: a lane
             drawn over the middle of a file does not also decide the rest of it
-            is at nought, which would be a step at a point nobody drew. */
-        if (! (seconds > points.front().seconds))
-            return points.front().levelDb;
-
-        if (! (seconds < points.back().seconds))
-            return points.back().levelDb;
-
-        /*  Straight in dB between the two points either side, which is what a
-            drawn fade does (§14.6). A lane is short - a few points to a few
-            hundred - and read once a tick per sounding cue, so a walk is the
-            honest cost; the strict climb the judge insists on is what makes
-            the span below never zero. */
-        for (std::size_t k = 1; k < points.size(); ++k)
-        {
-            const auto& to = points[k];
-
-            if (seconds < to.seconds)
-            {
-                const auto& from = points[k - 1];
-                const auto share = (seconds - from.seconds) / (to.seconds - from.seconds);
-
-                return from.levelDb + share * (to.levelDb - from.levelDb);
-            }
-        }
-
-        return points.back().levelDb;
+            is at nought, which would be a step at a point nobody drew. Straight
+            in dB between the two points either side, which is what a drawn fade
+            does (§14.6). Found by halving, since a recorded lane can be long
+            and this is read once a tick per sounding cue. */
+        return laneValueAt (points, seconds);
     }
 }

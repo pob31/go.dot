@@ -18,6 +18,7 @@
 
 #include <wfg/client/model/Scrub.h>
 #include <wfg/client/model/Text.h>
+#include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/json/JsonValue.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
@@ -244,7 +245,7 @@ namespace wfg::client::model
             StepLine line;
             line.cue = steps[n].cue;
             line.origin = steps[n].origin;
-            line.offset = static_cast<double> (steps[n].tick - firedAt) / 50.0;
+            line.offset = static_cast<double> (steps[n].tick - firedAt) / static_cast<double> (TickClock::rateHz);
             line.undone = steps[n].tick > instant;
             lines.push_back (line);
         }
@@ -308,7 +309,7 @@ namespace wfg::client::model
 
     std::string agoText (std::int64_t at, std::int64_t now)
     {
-        const auto seconds = std::max<std::int64_t> (0, now - at) / 50;
+        const auto seconds = std::max<std::int64_t> (0, now - at) / TickClock::rateHz;
 
         if (seconds < 60)
             return std::to_string (seconds) + " s ago";

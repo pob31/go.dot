@@ -77,7 +77,7 @@ namespace
                 exactly the shape a replay runs in, and it is why every case in
                 this file is about the model rather than about a sound. */
             cue::registerGoCommands (engine.commands(), engine, runner,
-                                     document, focus, runIds);
+                                     document, focus);
 
             listId = document.createList ("Sound").id;
             mediaId = document.createCue (listId, 0, "media", "Thunder").id;

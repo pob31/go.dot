@@ -1050,10 +1050,8 @@ namespace wfg::audio
             arm's snap, so the copy a voice is lent is laid out for it, and
             again on an edit to a sounding cue. Tick or message thread; one
             word on the place and, when the key comes or goes, a reset asked of
-            the plugin's child. And how wide the sidechain is laid out now,
-            nought for none or a plugin that would not take it. */
+            the plugin's child. */
         void setTrackFxKey (int trackIndex, int slot, const KeySource& key) noexcept;
-        int trackFxKeyHeld (int trackIndex, int slot) noexcept;
 
         /*  An arm: the cue's switch and every value for one entry, and the
             instance reset before its next block. Message thread, beside
@@ -1097,7 +1095,6 @@ namespace wfg::audio
             cue was routed correctly and still went quiet halfway through.
             Written on the audio thread as relaxed stores; read from anywhere. */
         float trackInputPeak (int trackIndex) const;
-        float trackOutputPeak (int trackIndex) const;
         void resetTrackPeaks (int trackIndex);
 
         /*  The output peak TAKEN - read and set back to nought in one

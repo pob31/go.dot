@@ -20,6 +20,7 @@
 #include <wfg/client/model/ListTabs.h>
 #include <wfg/client/model/Surfaces.h>
 
+#include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <algorithm>
@@ -321,11 +322,11 @@ namespace wfg::client::model
         const auto now = tickOf (tick);
         const auto at = tickOf (parts[2]);
 
-        /*  ON THE ENGINE'S CLOCK, fifty ticks a second, never this window's:
+        /*  ON THE ENGINE'S CLOCK (TickClock::rateHz), never this window's:
             the engine's own test - inside while fewer ticks have passed than
             the window holds - so the button goes idle on the tick a press
             would start being refused. */
-        constexpr std::int64_t ticksPerSecond = 50;
+        constexpr auto ticksPerSecond = static_cast<std::int64_t> (TickClock::rateHz);
         const auto window = static_cast<std::int64_t> (std::llround (dohWindowSeconds() * static_cast<double> (ticksPerSecond)));
 
         if (now < 0 || at < 0 || now < at || now - at >= window)

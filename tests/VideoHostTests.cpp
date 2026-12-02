@@ -1571,7 +1571,7 @@ TEST_CASE ("video host: M55b, a still on an armed bank's strip is seen at once w
     doc::registerDocumentCommands (engine.commands(), document, {}, cue::liveWriteFor (runs, dcas, document));
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     tree::registerTreeCommands (engine.commands(), touches);
 
     TestClock clock;

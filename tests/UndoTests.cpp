@@ -98,7 +98,7 @@ namespace
 
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             /*  NO PLAYER, deliberately. A Runner with no audio side moves the
                 standby and writes the same log — only the sound is missing,

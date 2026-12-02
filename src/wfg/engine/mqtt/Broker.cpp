@@ -633,11 +633,4 @@ namespace wfg::mqtt
 
         return std::make_unique<LocalLink> (hub, hub->add (true));
     }
-
-    std::size_t Broker::subscribers() const
-    {
-        const std::lock_guard<std::mutex> held (hub->lock);
-        return static_cast<std::size_t> (std::count_if (hub->clients.begin(), hub->clients.end(),
-                                                         [] (const std::shared_ptr<Client>& c) { return c->connected && ! c->filters.empty(); }));
-    }
 }

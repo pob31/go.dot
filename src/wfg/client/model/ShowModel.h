@@ -28,7 +28,8 @@
 
     WHAT IT IS KEYED ON, and this is the part that needed an engine change.
     The obvious key is the snapshot's document half, and it is the wrong one:
-    `markStale()` fires on ANY applied command (`Console.cpp:2987`), GO
+    `markStale()` fires on ANY applied command (Console.cpp, the tick's
+    `if (outcome.applied > 0) parameters.markStale();`), GO
     included, so a chain of runs starting and ending mints a fresh document
     half several times a second and a model keyed on it would rebuild five
     hundred rows at run rate for a show nobody edited. `/godot/document/revision`

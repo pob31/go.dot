@@ -645,7 +645,8 @@ the blanket recursive command below cannot bite you later, and checks the pins.
 > JUCE stayed empty, check (f) that `juce_simpleweb/asio` did not.
 >
 > `--depth 1` fails differently: our JUCE pin is not the tip of `develop`, and a
-> shallow fetch reports `fatal: reference is not a tree: 19edd538…`.
+> shallow fetch reports `fatal: reference is not a tree: <the pin's SHA>` (the pin is
+> `git ls-tree HEAD ThirdParty/JUCE`).
 >
 > `scripts/check-pins.py` enforces all of this, and it is the first CI job.
 
@@ -714,9 +715,11 @@ cmake --build build/manual --config Debug
 
 ### Presets
 
-Every preset in `CMakePresets.json` is exercised by CI. That is the rule that
-keeps the file from rotting: a preset nobody runs is a preset that stops working
-without telling anyone.
+Every preset in `CMakePresets.json` is exercised by CI, except the two farm
+timing test presets (`farm-linux-timed`, `farm-macos-timed`), which run on the
+test farm's NUC and Mac mini against Release builds, because a shared runner
+keeps no time. That is the rule that keeps the file from rotting: a preset
+nobody runs is a preset that stops working without telling anyone.
 
 | Preset | For |
 |---|---|
@@ -732,9 +735,13 @@ without telling anyone.
 Build presets append `-debug` / `-release` (`dev-debug`, `ci-linux-release`, …).
 
 Test presets: `ci-linux`, `ci-macos` and `ci-windows` are what each CI job's
-test step runs, four, three and four entries at once — each runner's cores.
-`vs-debug` runs the whole suite in `build/vs`, twelve at once, and
-`ci-windows` inherits it, as the `ci-windows` configure preset inherits `vs`.
+test step runs, four, three and two entries at once — each runner's cores,
+except Windows, held to two because four starved the engine-timing checks on
+the runner (the preset's description says how). `vs-debug` runs the whole suite
+in `build/vs`, twelve at once, and `ci-windows` inherits it, as the
+`ci-windows` configure preset inherits `vs`. `farm-linux-timed` and
+`farm-macos-timed` run the drivers labelled `timed`, one at a time, against a
+Release build on the farm.
 
 ### Targets
 

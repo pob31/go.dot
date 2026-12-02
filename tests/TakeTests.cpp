@@ -220,7 +220,7 @@ namespace
                                            cue::liveWriteFor (runs, dcas, document, &takes));
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
             cue::registerTakeCommands (engine.commands(), takes, runs, document);
 
             /*  SERVE'S TRANSACTION HOOK, so a ride on a live row is seen to open

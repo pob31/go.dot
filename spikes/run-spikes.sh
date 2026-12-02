@@ -95,6 +95,8 @@ spike_path() {
 #
 # Deliberately absent, and each for a stated reason:
 #   MTC      needs a real or virtual MIDI port (PRD 6.1 "Also verify")
+#   spike03b Phase 3's loop-join comparison (M12), not one of Phase 0's
+#            criteria; its verdict is in and nothing here re-runs it
 #
 # spike06 IS here: it measures PDC through the hosted device, which needs no
 # hardware. Its --use-rack live-input path against a real interface is the half

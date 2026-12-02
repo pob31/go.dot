@@ -483,7 +483,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document, {}, cue::textFieldWriteFor (fields));
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             runner.setVideo (&sink);
             runner.setSamplesPerTick (960);

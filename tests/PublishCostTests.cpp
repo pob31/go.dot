@@ -193,7 +193,7 @@ namespace
             cue::registerLiveCommands (registry, document, liveEdits);
             cue::registerRunCommands (registry, runs, [this] { audio::stopOutputTest (audioState); });
             cue::registerTakeCommands (registry, takes, runs, document, &runner.runNames());
-            cue::registerGoCommands (registry, engine, runner, document, focus, runIds);
+            cue::registerGoCommands (registry, engine, runner, document, focus);
             cue::registerLaneCommands (registry, engine, runner, document, lanes);
             cue::registerCurveCommands (registry, engine, runner, document, curveTable);
             video::registerVideoCommands (registry, nullptr);

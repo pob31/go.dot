@@ -512,7 +512,7 @@ namespace
                 });
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
             tree::registerMountCommands (engine.commands(), document, mounts, nowhere);
 
             runner.setMounts (&mounts, &sender, &probe);

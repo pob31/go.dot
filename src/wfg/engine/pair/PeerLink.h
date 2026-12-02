@@ -303,9 +303,6 @@ namespace wfg::pair
         /** Whether an address is the link's: `/godot/pair/` and something after it. */
         bool isPairAddress (std::string_view address) noexcept;
 
-        /** Whether raw OSC bytes are a message to one of the link's addresses, without decoding them. */
-        bool startsWithPairAddress (const std::uint8_t* data, std::size_t size) noexcept;
-
         /** The bytes of one message; empty when the codec refuses it (it never does for these). */
         std::vector<std::uint8_t> encode (const char* address, std::vector<osc::Value> args);
 
@@ -903,7 +900,6 @@ namespace wfg::pair
 
         bool start();
         void stop();
-        bool isRunning() const noexcept;
 
         /*  THE MAIN'S ADDRESSES, each `host:port` as `pair::peerAddresses`
             writes them - an IPv6 host in brackets. Tick thread; the same list

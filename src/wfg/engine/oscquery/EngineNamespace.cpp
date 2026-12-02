@@ -67,11 +67,9 @@ namespace wfg::oscquery
     void EngineNamespace::write (const std::string& origin, const osc::Packet& packet)
     {
         /*  A bundle is applied element by element, in order, and the time tag
-            is ignored in Phase 1. That is not the bundle being mishandled - it
-            is the honest thing to do before there is a scheduler to hand it to.
-            Phase 4's state solver is where a time tag starts meaning something,
-            and pretending to honour one now would make a client believe its
-            timing had been respected. */
+            is ignored, on purpose. Honouring one waits on spatcore keeping time
+            tags (§3.12), and pretending to honour one would make a client
+            believe its timing had been respected. */
         if (packet.isBundle())
         {
             for (const auto& element : packet.elements)

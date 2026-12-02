@@ -441,7 +441,7 @@ namespace wfg::cue
             this machine did not take under the state it now has. */
         for (const auto& listId : listIdsOf (document))
         {
-            forgetGoOnJump (engine, tick, listId);
+            forgetGoOnJump (tick, listId);
             lists.setResume (listId, {});
         }
 

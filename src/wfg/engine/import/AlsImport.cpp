@@ -1690,7 +1690,6 @@ namespace wfg::import::als
             write ("/godot/list/" + listId + "/standby", standby, -1);
         }
 
-        (void) set;
         return built;
     }
 

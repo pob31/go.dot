@@ -19,7 +19,7 @@
 /*
     The /godot namespace, served over HTTP and WebSocket on one port.
 
-    OSCQuery, as much of it as Phase 1 has anything to say. HTTP answers
+    OSCQuery, as much of it as Go.dot has anything to say. HTTP answers
     questions about the tree; the WebSocket carries subscriptions in text and
     OSC in binary, both ways. One port for both is not a convenience - the
     specification requires it, and it is the entire reason juce_simpleweb is a

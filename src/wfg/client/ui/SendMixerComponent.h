@@ -77,9 +77,6 @@ namespace wfg::client::ui
             /** `object.delete` on one send, from its cross. */
             std::function<void (const std::string& sendId)> removeSend;
 
-            /** A sentence for the panel's head. */
-            std::function<void (const juce::String&)> say;
-
             /*  A HAND ON A STRIP HOLDS ITS LEVELS (namespace draft §125, BFB):
                 `node.touch` before the first write, `node.release` when it comes
                 off - so two strips ridden together are one undo step. */

@@ -570,7 +570,7 @@ namespace
             wfg::doc::registerDocumentCommands (engine.commands(), document, foreignWrite());
             wfg::cue::registerCueCommands (engine.commands(), document, focus);
             wfg::cue::registerRunCommands (engine.commands(), runs);
-            wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             runner.setMounts (&mounts, &sender);
             runner.setMidiSink (&midiSink);

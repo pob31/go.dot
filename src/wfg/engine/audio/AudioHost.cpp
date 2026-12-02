@@ -4383,12 +4383,6 @@ namespace wfg::audio
             place->lane().setKeyed (! key.isNone());
     }
 
-    int AudioHost::trackFxKeyHeld (int trackIndex, int slot) noexcept
-    {
-        auto* lane = proxyLane (trackIndex, slot);
-        return lane != nullptr ? lane->keyHeld() : 0;
-    }
-
     std::uint64_t AudioHost::setTrackInsertTarget (int trackIndex, int slot, plugin::ProxyLane* lane) noexcept
     {
         if (trackIndex >= 0 && slot >= 0 && trackIndex < static_cast<int> (impl->voiceInserts.size()))
@@ -4698,14 +4692,6 @@ namespace wfg::audio
             return 0.0f;
 
         return impl->plugins[static_cast<std::size_t> (trackIndex)]->inputPeak();
-    }
-
-    float AudioHost::trackOutputPeak (int trackIndex) const
-    {
-        if (trackIndex < 0 || trackIndex >= static_cast<int> (impl->plugins.size()))
-            return 0.0f;
-
-        return impl->plugins[static_cast<std::size_t> (trackIndex)]->outputPeak();
     }
 
     void AudioHost::resetTrackPeaks (int trackIndex)

@@ -884,7 +884,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
             pair::registerPairCommands (engine.commands(), pairing);
 
             runner.setPlayer (&audio);

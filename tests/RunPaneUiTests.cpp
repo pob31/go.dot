@@ -11184,8 +11184,8 @@ TEST_CASE ("waveform: a frozen edit draws its bounce whole, once the analyser ha
 
 TEST_CASE ("waveform: the top half selects time and the lower half a section; x splits, Backspace leaves silence, Shift+Backspace closes up; the wheel bends a fade (namespace draft §55.9)")
 {
-    std::string splitCue, spanCue, removed, curvedId, placedId;
-    double splitAt = -1.0, spanFrom = -1.0, spanTo = -1.0, curve = 99.0, placedAt = -1.0;
+    std::string splitCue, spanCue, removed, curvedId;
+    double splitAt = -1.0, spanFrom = -1.0, spanTo = -1.0, curve = 99.0;
     bool ripple = false, leftGap = false, curvedIn = false, curvedAlone = false;
     int deletes = 0;
     juce::String said;
@@ -11199,7 +11199,6 @@ TEST_CASE ("waveform: the top half selects time and the lower half a section; x 
     actions.removeSection = [&] (const std::string& id, bool leaveGap) { removed = id; leftGap = leaveGap; };
     actions.curveSection = [&] (const std::string& id, bool inSide, double value, bool alone)
     { curvedId = id; curvedIn = inSide; curve = value; curvedAlone = alone; };
-    actions.placeSection = [&] (const std::string& id, double seconds) { placedId = id; placedAt = seconds; };
 
     std::string movedId;
     int movedTo = -1;
@@ -11286,7 +11285,6 @@ TEST_CASE ("waveform: the top half selects time and the lower half a section; x 
     editor.mouseDrag (mouse ({ xOf (31.0), lowY }, true, left));
     CHECK (said.contains ("what follows with it"));
     editor.mouseUp (mouse ({ xOf (31.0), lowY }, true, left));
-    CHECK (placedId.empty());
     CHECK (slidId == "SEC00002");
     CHECK (slidBy == doctest::Approx (4.0).epsilon (0.01));
 

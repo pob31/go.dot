@@ -676,7 +676,7 @@ TEST_CASE ("client: every gesture is a real command, with arguments it will acce
     cue::registerCueCommands (rig.engine.commands(), rig.document, focus);
     cue::registerRunCommands (rig.engine.commands(), rig.runs);
     doc::registerBundleCommands (rig.engine.commands(), rig.document, session, writer);
-    cue::registerGoCommands (rig.engine.commands(), rig.engine, runner, rig.document, focus, runIds);
+    cue::registerGoCommands (rig.engine.commands(), rig.engine, runner, rig.document, focus);
 
     /*  And the sandbox's two, so the Plugins tab's restart is a pin like the rest (Phase 9a). */
     plugin::PluginTable pluginTable;
@@ -8198,7 +8198,7 @@ TEST_CASE ("client: the load-to-time reading is the engine's answer, names and a
     cue::Runner runner { rig.document, rig.runs, runIds, focus };
     cue::registerCueCommands (rig.engine.commands(), rig.document, focus);
     cue::registerRunCommands (rig.engine.commands(), rig.runs);
-    cue::registerGoCommands (rig.engine.commands(), rig.engine, runner, rig.document, focus, runIds);
+    cue::registerGoCommands (rig.engine.commands(), rig.engine, runner, rig.document, focus);
     rig.parameters.setListState (&runner.listState());
 
     const auto listId = rig.document.createList ("Sound").id;
@@ -12039,7 +12039,7 @@ TEST_CASE ("client: the Doh! button names the GO the engine would take back, and
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     MountTable mounts;
     ParameterTree parameters { document, engine.commands(), mounts, runs };
@@ -12217,7 +12217,7 @@ TEST_CASE ("client: the Doh notice is shown whatever list has the focus, opening
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     MountTable mounts;
     ParameterTree parameters { document, engine.commands(), mounts, runs };

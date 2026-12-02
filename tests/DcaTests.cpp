@@ -102,7 +102,7 @@ namespace
                                            cue::liveWriteFor (runs, dcas, document));
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             /*  serve's transaction hook, rides skipped, so a case can ask what
                 a ride leaves on the stack. */

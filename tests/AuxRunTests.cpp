@@ -116,7 +116,7 @@ namespace
                                            cue::liveWriteFor (runs, dcas, document));
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             engine.setBeforeApply ([this] (const Command& appliedCommand, const Event& submitted,
                                            const std::vector<osc::Value>& coerced,

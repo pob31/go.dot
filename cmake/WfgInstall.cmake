@@ -18,8 +18,9 @@
 #
 # ONE FLAT FOLDER, NOT bin/ share/ AND lib/. The archive is unpacked somewhere by
 # a tester and run from there, and the launchers next to the binary find
-# everything relative to themselves. A prefix layout would be the right answer
-# for a distribution package, which this is not yet.
+# everything relative to themselves. The zip and the tarball carry this folder
+# as it is; the Windows installer and the Linux .deb are built from it later in
+# the workflow.
 #
 # ON macOS THE FOLDER HOLDS Go.dot.app instead of a loose binary and a launcher:
 # wfg, a small launcher as the bundle's main executable (packaging/macos), and
@@ -29,7 +30,9 @@
 # be refused. The signing itself is scripts/package-macos.sh's, after install:
 # CMake lays the bundle out and never signs it.
 #
-# What it deliberately does NOT do: build an installer, or sign for Windows.
+# What it deliberately does NOT do: build an installer, or sign for Windows. The
+# workflow wraps this folder in the Inno installer (packaging/windows/go.dot.iss)
+# and the .deb (scripts/package-linux-deb.sh) itself.
 
 # EVERY RULE HERE IS IN THE COMPONENT `wfg`, and the workflow installs that
 # component alone (`cmake --install ... --component wfg`). A plain install also
@@ -57,8 +60,8 @@ if(APPLE)
             DESTINATION "${_wfg_contents}" RENAME Info.plist COMPONENT wfg)
     install(FILES "${_wfg_packaging}/macos/launch.sh" DESTINATION "${_wfg_res}" COMPONENT wfg)
     # Info.plist's CFBundleIconFile, and the .wfg page its document type names.
-    # Windows carries its icons inside wfg.exe and Go.dot.exe; Linux's wait for
-    # a desktop entry to name them.
+    # Windows carries its icons inside wfg.exe and Go.dot.exe; Linux's desktop
+    # entry and hicolor icons are laid down by scripts/package-linux-deb.sh.
     install(FILES "${_wfg_packaging}/icons/Go.dot.icns"
                   "${_wfg_packaging}/icons/Go.dot-document.icns"
             DESTINATION "${_wfg_res}" COMPONENT wfg)

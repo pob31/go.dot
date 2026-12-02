@@ -39,7 +39,7 @@
     - "Teach me Go.dot" and "Check my show" (§159.6).
 
     One tool per command would be two hundred and forty tools, which an agent
-    pays for in every conversation; these four reach all of them, because
+    pays for in every conversation; these five reach all of them, because
     every action is a named command (PRD §4.11) and the tree describes itself.
 
     A CLIENT LIKE ANY OTHER (PRD §3.2). A command is submitted to the engine

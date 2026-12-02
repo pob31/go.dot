@@ -80,7 +80,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/ThirdParty/JUCE" juce)
 # 2. Tracktion Engine — the modules/ SUBDIRECTORY ONLY
 # ---------------------------------------------------------------------------
 
-# set(JUCE_VERSION ...): JUCE's own project(JUCE VERSION 8.0.13) sets that variable in
+# set(JUCE_VERSION ...): JUCE's own project(JUCE VERSION ...) sets that variable in
 # JUCE's DIRECTORY SCOPE only, so it is not visible here. Without this line, TE's
 # modules/CMakeLists.txt:25
 #     INSTALL_PATH "include/JUCE-${JUCE_VERSION}/modules"
@@ -171,9 +171,9 @@ target_include_directories(juce_simpleweb INTERFACE
 # needs only juce_audio_devices, which wfg_thirdparty already compiles.
 #
 # So spatcore needs exactly one thing from the build, and it is the ThirdParty
-# include root added in section 3 below. spatcore builds against JUCE 9 and
-# this tree against JUCE 8.0.13, so compile a header here before depending on
-# it. Go.dot's own osc/ codec is not a version workaround: spatcore's parser
+# include root added in section 3 below. spatcore and this tree each pin a
+# JUCE of their own, which need not be the same one, so compile a header here
+# before depending on it. Go.dot's own osc/ codec is not a version workaround: spatcore's parser
 # compiles on JUCE 8 (OSCArgument(true) promotes to the int32 overload in both
 # versions) but drops bundle time tags - see docs/godot-reuse-map-0.1.md.
 

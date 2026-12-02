@@ -408,16 +408,7 @@ namespace wfg::client::ui
                 chaining.moveFx = actions.moveFx;
                 chaining.addPlugin = actions.addPlugin;
                 chaining.load = actions.loadPlugins;
-                chaining.edit = [this] (const std::string& cueId, const std::string& pluginId)
-                {
-                    if (actions.editPlugin)
-                        actions.editPlugin (cueId, pluginId);
-                    else
-                    {
-                        note = "The plugin's own window is not built yet.";
-                        repaint();
-                    }
-                };
+                chaining.edit = actions.editPlugin;
                 chaining.openEq = [this] (const std::string& cueId)
                 {
                     /*  ON THE NEXT MESSAGE, not inside the click: opening
@@ -562,11 +553,6 @@ namespace wfg::client::ui
                 mixing.release = actions.release;
                 mixing.createSend = actions.createSend;
                 mixing.removeSend = actions.removeObject;
-                mixing.say = [this] (const juce::String& sentence)
-                {
-                    note = sentence;
-                    repaint();
-                };
 
                 mixing.dial = actions.dial;
                 mixing.openAux = [this] (const std::string& auxId)
@@ -598,7 +584,6 @@ namespace wfg::client::ui
                 editing.moveSection = actions.moveSection;
                 editing.removeSection = actions.removeSection;
                 editing.edgeSection = actions.edgeSection;
-                editing.placeSection = actions.placeSection;
                 editing.slideSection = actions.slideSection;
                 editing.fadeSection = actions.fadeSection;
                 editing.curveSection = actions.curveSection;

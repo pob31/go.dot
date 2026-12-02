@@ -40,9 +40,9 @@
     by our CMake (we add tracktion_engine/modules only), and may stay empty
     forever.
 
-    It is also NOT `--depth 1`: our JUCE pin (19edd538, JUCE 8.0.6+19) is not
-    the tip of develop, and a shallow submodule fetch fails with
-        fatal: reference is not a tree: 19edd538429c93d277bf95b55aaa7e3eb545f951
+    It is also NOT `--depth 1`: our JUCE pin (git ls-tree HEAD ThirdParty/JUCE)
+    is not the tip of develop, and a shallow submodule fetch fails with
+        fatal: reference is not a tree: <the pin's SHA>
     ========================================================================
 #>
 

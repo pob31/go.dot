@@ -771,7 +771,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             registerCueCommands (engine.commands(), document, focus);
             registerRunCommands (engine.commands(), runs);
-            registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            registerGoCommands (engine.commands(), engine, runner, document, focus);
         }
 
         Engine::TickResult tick (const std::string& name, std::vector<osc::Value> args = {})

@@ -875,9 +875,12 @@ namespace wfg::doc
 
         if (! showResult.ok)
         {
-            /*  The document is untouched - CanonicalXml::read refuses rather
-                than repairs - so whatever was open before this call is still
-                open, and the caller has lost nothing by trying. */
+            /*  NOT ALWAYS UNTOUCHED. A show that fails to parse or build leaves
+                the document as it was - CanonicalXml::read refuses rather than
+                repairs - but one that builds and then fails its final
+                validate() has already been adopted. So open into a fresh
+                document, as every caller does, or go through `readThenAdopt`
+                as revert and recover do. */
             for (const auto& problem : showResult.problems)
                 result.problems.push_back (std::string (showFileName) + ": " + problem);
 

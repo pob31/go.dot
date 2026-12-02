@@ -74,9 +74,10 @@ namespace wfg::client::gesture
 
     /*  NO ARGUMENTS, though both take an optional domain: one domain exists
         (`document`), and naming it would be this client deciding what the
-        default is rather than the engine. When Phase 6 adds the parameter
-        domain, the window will have somewhere to say which - and until it
-        does, saying nothing is the honest way to mean "the one there is". */
+        default is rather than the engine. Should a second domain arrive
+        (ShowDocument.h's UndoDomain), the window will need somewhere to say
+        which - and until then, saying nothing is the honest way to mean "the
+        one there is". */
     Event undo() { return plain ("undo"); }
     Event redo() { return plain ("redo"); }
 

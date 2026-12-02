@@ -22,7 +22,7 @@
 # for the first of them: a juce::String built from malformed UTF-8 could write past
 # its allocation, and Go.dot builds one from every WebSocket message the OSCQuery
 # server receives, from show files, from imported sets, and from text an OSC message
-# puts on a text cue. JUCE fixed it in 8.0.16 and 9.0.4; Tracktion pins 8.0.13.
+# puts on a text cue. JUCE fixed it in 8.0.16 and 9.0.4; Tracktion pinned 8.0.13 then.
 #
 # A JUCE patch is a fix JUCE has already made, never a change of Go.dot's own, and
 # each one goes when the pin moves to a JUCE that has it.

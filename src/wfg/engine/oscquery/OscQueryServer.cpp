@@ -345,7 +345,7 @@ namespace wfg::oscquery
             }
 
             /*  A pattern is refused before anything looks it up, and with a
-                reason that says which thing was wrong. Phase 1 resolves an
+                reason that says which thing was wrong. Go.dot resolves an
                 address to exactly one node; a client that put a star where a
                 cue identifier belongs has asked for something Go.dot does not
                 do, rather than named a node that is not there, and 404 would
@@ -396,13 +396,15 @@ namespace wfg::oscquery
             if (relative.empty())
                 relative = "index.html";
 
-            /*  NO WAY OUT OF THE DIRECTORY, and the check is on the RESOLVED
-                file rather than on the text of the request. Refusing strings
+            /*  NO WAY OUT OF THE DIRECTORY, and the check is on the path once
+                tidied rather than on the text of the request. Refusing strings
                 that contain ".." is the version everybody writes and it is not
-                enough: a symbolic link inside the directory, or an encoding the
-                request parser has already unescaped, walks straight past it.
-                Asking whether the file actually found is a descendant of the
-                directory is the question that cannot be talked around.
+                enough: an encoding the request parser has already unescaped
+                walks straight past it. `getChildFile` folds every ".." away and
+                `isAChildOf` asks whether what is left lies under the directory,
+                which stops a ".." and an absolute path. Both compare path text:
+                a symbolic link the operator put inside the --ui directory is
+                followed, deliberately.
 
                 This server binds an interface and answers anybody who can reach
                 it - that is what makes a tablet work - so "it is only ever

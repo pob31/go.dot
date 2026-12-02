@@ -2225,7 +2225,7 @@ TEST_CASE ("oscquery: go.doh is /godot/cmd/go/doh, and /godot/cmd/go is still GO
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
     tree::MountTable mounts;
     tree::ParameterTree parameters { document, engine.commands(), mounts, runs };

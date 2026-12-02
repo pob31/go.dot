@@ -241,7 +241,6 @@ namespace wfg::client
                 actions.revert          = [this] { send (gesture::revert()); };
                 actions.recover         = [this] { send (gesture::recover()); };
                 actions.discardRecovery = [this] { send (gesture::discardRecovery()); };
-                actions.setLocked       = [this] (bool locked) { send (gesture::setLocked (locked)); };
                 actions.reloadTheme     = [this] { reloadTheme(); };
 
                 /*  THE PAIR'S BANNER BUTTON (RD.11): the one command it names. */
@@ -822,8 +821,6 @@ namespace wfg::client
                     named command, one write on release. */
                 footActions.edgeSection = [this] (const std::string& sectionId, bool inSide, double seconds)
                                           { send (gesture::sectionEdge (sectionId, inSide, seconds)); };
-                footActions.placeSection = [this] (const std::string& sectionId, double seconds)
-                                           { send (gesture::sectionPlace (sectionId, seconds)); };
                 footActions.slideSection = [this] (const std::string& sectionId, double seconds)
                                            { send (gesture::sectionSlide (sectionId, seconds)); };
                 footActions.fadeSection = [this] (const std::string& sectionId, bool inSide, double seconds, bool alone)
@@ -4243,7 +4240,9 @@ namespace wfg::client
                 decision somebody is entitled to take, and setting the ceiling
                 afterwards is the obvious next thing they will do. So the
                 import happens and the sentence says what is missing, which is
-                the difference between this and the lock. */
+                the difference between this and the lock. Said at the end of
+                the import rather than per file, where the next file's progress
+                would cover it (§30, S7). */
             juce::String silenceWarning() const
             {
                 if (latest == nullptr || model::text (*latest, "/godot/audio/tracks") != "0")
@@ -4669,9 +4668,6 @@ namespace wfg::client
                     shell->transport.setNotice (juce::String (*said));
             }
 
-            /*  Answers what the cue still lacks to sound, in a sentence, or
-                nothing - said at the end of the import rather than here, where
-                the next file's progress would cover it (§30, S7). */
             //======================================================================
             /*  A MOVIE AND ITS HAP (namespace draft 37.5, WF-WJ).
 

@@ -1432,15 +1432,14 @@ namespace wfg::cue
 
         /*  Where the media lengths live, for the solve behind a jump.
 
-            Held by pointer and not owned, exactly as the parameter tree holds
-            it: absent - a replay, a test, a bundle with no media folder - every
-            length is unknown, which the solver reports as a confused entry
-            rather than a guess. */
-        /*  As the tree's, and for the same reason: a length learned after the
-            show opened swaps the map, so what is held is the POINTER TO THE
-            OWNER and the map is asked for where it is used. A test may hand in
-            a map of its own instead, and `wfg replay` hands in the lengths its
-            log recorded. */
+            Held by pointer and not owned, as the parameter tree holds it, and
+            for the same reason: a length learned after the show opened swaps
+            the map, so what is held is the POINTER TO THE OWNER and the map is
+            asked for where it is used. A test may hand in a map of its own
+            instead, and `wfg replay` hands in the lengths its log recorded.
+            Absent - a replay with none, a test, a bundle with no media folder -
+            every length is unknown, which the solver reports as a confused
+            entry rather than a guess. */
         void setMediaDurations (const std::map<std::string, double>* durationsToRead) noexcept
         {
             fixedDurations = durationsToRead;
@@ -1486,7 +1485,7 @@ namespace wfg::cue
 
             Depth first, children before parents, so nothing watching ever sees
             a finished group with live members underneath it. */
-        void revokePrepared (Engine& engine, std::int64_t tick, const std::string& runId);
+        void revokePrepared (std::int64_t tick, const std::string& runId);
 
         /*  A run whose pre-wait has elapsed, doing what firing it would have
             done had there been no wait. What the `run.fire` command calls.
@@ -1527,7 +1526,8 @@ namespace wfg::cue
             PRD §4.10 keeps it out of the document, and a show reopened tomorrow
             correctly has no aim. The parameter tree reads it to publish
             `list/aim`, `list/solve` and `list/statePosition`; `list.aim` writes
-            it; and PR 4.8's load-to-time will write the second half. */
+            the aim, and `list.loadToTime` writes the state position and retimes
+            the history. */
         ListState& listState() noexcept { return lists; }
         const ListState& listState() const noexcept { return lists; }
 
@@ -1646,18 +1646,6 @@ namespace wfg::cue
             quietly doing nothing. */
         bool knowsRun (const std::string& runId) const { return runs.find (runId) != nullptr; }
 
-        /*  Where a cue's destinations land on the rig, resolved through the
-            buses the show declares.
-
-            Public because it is worth testing on its own: it is the one piece
-            of arithmetic between "the designer said main and foldback" and "the
-            matrix multiplies these numbers", and getting it wrong sends a cue
-            somewhere nobody asked for.
-
-            `problem` is empty when it resolved. It is filled in rather than
-            thrown because a cue that cannot be routed fails its RUN - the
-            request was legal and the show cannot honour it - and never the
-            load. */
         /*  How wide a media cue is after the inserts it switches in
             (cue/InsertChain.h): what its routing reads (2026-09-26). */
         int chainChannelsOf (const juce::ValueTree& cue) const;
@@ -1670,7 +1658,20 @@ namespace wfg::cue
             (BHV). */
         audio::KeySource keySourceOf (const std::string& word) const;
 
-        /*  `moved` is a run's values a fade moved (namespace draft §26): a
+        /*  Where a cue's destinations land on the rig, resolved through the
+            buses the show declares.
+
+            Public because it is worth testing on its own: it is the one piece
+            of arithmetic between "the designer said main and foldback" and "the
+            matrix multiplies these numbers", and getting it wrong sends a cue
+            somewhere nobody asked for.
+
+            `problem` is empty when it resolved. It is filled in rather than
+            thrown because a cue that cannot be routed fails its RUN - the
+            request was legal and the show cannot honour it - and never the
+            load.
+
+            `moved` is a run's values a fade moved (namespace draft §26): a
             send it holds is heard at that level, and a bus the cue has no
             send into is a send of the run alone. Null at an arm.
             `laneOffsets` is what the run's send lanes ask for, by bus
@@ -1842,7 +1843,7 @@ namespace wfg::cue
 
         /*  `carriedOn` is the run a resume launched or brought back (D2): the
             list's resume is spent on it rather than revoked. */
-        void endGo (Engine& engine, std::int64_t tick, const std::vector<std::string>& made,
+        void endGo (std::int64_t tick, const std::vector<std::string>& made,
                     const std::string& carriedOn = {});
         std::uint64_t goInHand() const noexcept { return currentGo; }
 
@@ -2011,14 +2012,14 @@ namespace wfg::cue
             hook on the tick after the press: `go.dohPlayhead`'s handler, which
             writes it into the root - and starts the cue from its top instead
             when the length the log knows says it was all but over there. */
-        void notePlayheadOf (Engine& engine, std::int64_t tick, const std::string& runId,
+        void notePlayheadOf (std::int64_t tick, const std::string& runId,
                              double from, int range);
 
         /*  A SEEK OF THE RESUME ARM (GN, namespace draft §24.12): the hand put the cue somewhere and
             it plays there, so the resume is spent - not revoked - and what was
             left with devices' operators stays. Asked before the seek launches
             it. */
-        void seekingRun (Engine& engine, std::int64_t tick, const std::string& runId);
+        void seekingRun (std::int64_t tick, const std::string& runId);
 
         /*  WHETHER A RECORD DECIDED BEFORE A DOH, ON THE STATE IT UNDID, IS ONE
             TO IGNORE (GZ): a run the Doh handed back in this very tick. */
@@ -2088,17 +2089,18 @@ namespace wfg::cue
 
         /*  A FIRE OF A CUE A DOH LEFT WITH A DEVICE'S OPERATOR (§24, HP): by
             name or by a trigger it is a deliberate send, and the cue is no
-            longer held back; by a GO's start cue it is that GO reaching it. */
-        /*  AND IT SPENDS A RESUME OF THE CUE (D2): fired by name, by a trigger
+            longer held back; by a GO's start cue it is that GO reaching it.
+
+            AND IT SPENDS A RESUME OF THE CUE (D2): fired by name, by a trigger
             or by a start cue, it starts from its top, the arm at the point
             revoked first. */
-        void markFire (Engine& engine, std::int64_t tick, const std::string& cueId,
+        void markFire (std::int64_t tick, const std::string& cueId,
                        const std::string& from, std::uint64_t cause);
 
         /*  A JUMP ON THE LIST RETIMES THE HISTORY THE GO LIVED IN: the record
             is forgotten, and so is everything a Doh left on that list - its
             resume revoked. */
-        void forgetGoOnJump (Engine& engine, std::int64_t tick, const std::string& listId);
+        void forgetGoOnJump (std::int64_t tick, const std::string& listId);
 
         /*  Which GO a run belongs to: the GO whose effect made it (a footer an
             older act ran because of it) before the GO that made or adopted it. */
@@ -2178,8 +2180,9 @@ namespace wfg::cue
 
         /*  WHAT AN OPERATOR WOULD LOOK AT, every five ticks on a leader and on
             a follower to compare (pair/Summary.h): each list's standby and each
-            live run's state and playhead. */
-        /*  `onRecordClock` - a follower's own, to lay against its leader's -
+            live run's state and playhead.
+
+            `onRecordClock` - a follower's own, to lay against its leader's -
             takes the record lag back off each sound placed on the leader's
             samples (RD.9, `recordLagSeconds`), so a playhead reads as it would
             had the sound started on this machine's own tick grid, where the
@@ -2855,11 +2858,6 @@ namespace wfg::cue
             GO's, which the sounds fired with it carry as theirs (AHN). */
         void fireTimecode (const juce::ValueTree& cue, const std::string& runId, std::int64_t tick);
 
-        /*  `selfCueId` is the fade or stop cue being fired; `targetCueId` is
-            the cue it acts on. They are two arguments and not one because the
-            run being created belongs to the FIRST - a run says which cue it
-            instantiates - while the level being moved belongs to the second.
-            Conflating them made liveRunOf answer with the fade's own run. */
         /*  What the fades already on a target meant, once they have been
             resolved and removed. Two answers, deliberately: which runs are over
             is a question about LIFETIME, and which stop is inherited is a
@@ -2876,11 +2874,13 @@ namespace wfg::cue
             passes it empty, having no curve to draw (§14.6). `stopLagTicks`
             holds a stop of its own back that many ticks past the level's
             arrival: a fade that also moves the speed stops once the speed has
-            been heard too (§22.6, ED). */
+            been heard too (§22.6, ED). `targetCueId` is the cue whose level
+            moves; `selfRunId` is the fade or stop cue's own run, made already
+            by `armInternal` - a run says which cue it instantiates, and the
+            fade's is not its target's. */
         void beginFade (std::int64_t tick,
-                        const std::string& selfCueId,
                         const std::string& targetCueId,
-                        const std::string& selfRunId, const std::string& kind,
+                        const std::string& selfRunId,
                         double toDb, double seconds, const FadeShapes&, bool stopWhenDone,
                         std::vector<doc::FadePoint> points,
                         int stopLagTicks = 0);
@@ -4346,7 +4346,7 @@ namespace wfg::cue
             not queued for later - the next step gets a fresh sweep, and an
             observation of a moment that has passed is worth less than the cost
             of asking for it. */
-        void observeAfterStep (Engine& engine, std::int64_t tick);
+        void observeAfterStep (std::int64_t tick);
 
         /** The addresses this show writes, by mount, rebuilt when the show changes. */
         const std::map<std::string, std::vector<std::string>>& writtenAddresses() const;
@@ -4824,10 +4824,10 @@ namespace wfg::cue
             it - and the standby asked to make the cue ready again; a whole mark
             dropped, what was left with devices' operators with it; a mark set,
             the one it replaces dropped first. */
-        void dropRoot (Engine& engine, std::int64_t tick, const std::string& listId,
+        void dropRoot (std::int64_t tick, const std::string& listId,
                        const std::string& carriedOn = {});
-        void dropMark (Engine& engine, std::int64_t tick, const std::string& listId);
-        void setMark (Engine& engine, std::int64_t tick, const std::string& listId, DohMark mark);
+        void dropMark (std::int64_t tick, const std::string& listId);
+        void setMark (std::int64_t tick, const std::string& listId, DohMark mark);
 
         /*  The `list/resume` readout, from the list's mark. */
         void publishResume (const std::string& listId);
@@ -5228,6 +5228,5 @@ namespace wfg::cue
         what a button on a surface does.
     */
     void registerGoCommands (CommandRegistry& registry, Engine& engine, Runner& runner,
-                             doc::ShowDocument& document, Focus& focus,
-                             doc::IdRegistry& runIds);
+                             doc::ShowDocument& document, Focus& focus);
 }

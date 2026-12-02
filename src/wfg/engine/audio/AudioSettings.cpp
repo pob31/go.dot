@@ -221,7 +221,7 @@ namespace wfg::audio
                 std::vector<std::string> prepared;
                 for (const auto& run : runner.runTable().all())
                     if (! run.isFinished()) prepared.push_back (run.id);
-                for (const auto& id : prepared) runner.revokePrepared (engine, context.tick, id);
+                for (const auto& id : prepared) runner.revokePrepared (context.tick, id);
 
                 /*  AND WHAT THEY PRE-SENT IS PUT BACK, by a hook, once the
                     rebuild is over and a write is let in again (2026-10-02,
@@ -370,7 +370,7 @@ namespace wfg::audio
                 }
 
                 for (const auto& id : prepared)
-                    runner.revokePrepared (engine, context.tick, id);
+                    runner.revokePrepared (context.tick, id);
 
                 /*  AND WHAT THEY PRE-SENT IS PUT BACK, by a hook (2026-10-02,
                     K5, namespace draft §23.16; the author's ruling 6d). Not

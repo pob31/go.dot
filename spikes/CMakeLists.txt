@@ -79,10 +79,10 @@ set(WFG_SPIKES
 # is his call, and it is flagged in the README as an open question.
 
 foreach(spike IN LISTS WFG_SPIKES)
-    # Guarded by EXISTS because six of the seven are unwritten. A hard
-    # add_executable on a missing source is a configure-time error, which would
-    # make the `spikes` preset unusable until all seven exist - exactly backwards
-    # for throwaway code that is meant to be written one at a time.
+    # Every spike is written and reported (docs/spikes), so a missing main.cpp is
+    # a spike removed or renamed without this list being told - an error, not a
+    # skip, or the spikes job would stay green over exactly the rot it exists to
+    # catch.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${spike}/main.cpp")
         add_executable(${spike} "${spike}/main.cpp")
 
@@ -101,6 +101,7 @@ foreach(spike IN LISTS WFG_SPIKES)
         # them rotting silently against a TE bump, and does not RUN them, which
         # is what stops throwaway code from reddening a build.
     else()
-        message(STATUS "wfg: spike ${spike} not written yet - skipping")
+        message(FATAL_ERROR "wfg: spike ${spike} has no ${spike}/main.cpp - "
+                            "remove it from WFG_SPIKES or put it back")
     endif()
 endforeach()

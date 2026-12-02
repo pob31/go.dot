@@ -456,7 +456,7 @@ namespace
         wfg::cue::registerLiveCommands (engine.commands(), document, liveEdits);
         wfg::cue::registerRunCommands (engine.commands(), runs, [&audioState] { wfg::audio::stopOutputTest (audioState); });
         wfg::cue::registerTakeCommands (engine.commands(), takes, runs, document, &runner.runNames());
-        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
         wfg::cue::registerLaneCommands (engine.commands(), engine, runner, document, lanes);
         wfg::cue::registerCurveCommands (engine.commands(), engine, runner, document, curveTable);
         wfg::video::registerVideoCommands (engine.commands(), nullptr);
@@ -803,7 +803,7 @@ namespace
             has to replay on a laptop with no show open. */
         wfg::cue::registerRunCommands (engine.commands(), runs, [&audioState] { wfg::audio::stopOutputTest (audioState); });
         wfg::cue::registerTakeCommands (engine.commands(), takes, runs, document, &runner.runNames());
-        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
         wfg::cue::registerLaneCommands (engine.commands(), engine, runner, document, lanes);
         wfg::cue::registerCurveCommands (engine.commands(), engine, runner, document, curveTable);
         wfg::video::registerVideoCommands (engine.commands(), nullptr);
@@ -1540,7 +1540,7 @@ namespace
         wfg::cue::registerLiveCommands (engine.commands(), document, liveEdits);
         wfg::cue::registerRunCommands (engine.commands(), runs, [&audioState] { wfg::audio::stopOutputTest (audioState); });
         wfg::cue::registerTakeCommands (engine.commands(), takes, runs, document, &runner.runNames());
-        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
         wfg::cue::registerLaneCommands (engine.commands(), engine, runner, document, lanes);
         wfg::cue::registerCurveCommands (engine.commands(), engine, runner, document, curveTable);
         wfg::video::registerVideoCommands (engine.commands(), nullptr);
@@ -3611,15 +3611,16 @@ namespace
     /*  `wfg serve <bundle> --sample-rate=N --buffer=N [--hosted [--render=<wav>]]`
         `                     [--http-port=N] [--osc-port=N] [--log=<file>]`
 
-        The whole of Phase 1, running: a document loaded, a tree published every
-        tick, an OSCQuery server answering, a UDP socket taking OSC, and an
-        event log recording every one of it.
+        A show running: a document loaded, a tree published every tick, an
+        OSCQuery server answering, a UDP socket taking OSC, and an event log
+        recording every one of it - and, with `--device` or `--window`, an audio
+        interface, a window and everything else this verb has grown since.
 
         THE CLOCK PARAMETERS HAVE NO DEFAULTS, deliberately, exactly as the
         spikes had none. A sample rate Go.dot picked for itself is a sample rate
-        nobody chose, and Phase 2 replaces this flag with the rate the device
-        actually reports - at which point a default here would be a number
-        silently disagreeing with the hardware.
+        nobody chose. They are asked for only when nothing else gives a rate:
+        with `--device` or `--window` the interface's own rate is used, and a
+        default here would be a number silently disagreeing with the hardware.
 
         PORT 0 IS THE INTERESTING CASE and the reason a fix went upstream: both
         ports accept 0, bind an ephemeral one, and PRINT THE NUMBER THEY GOT.
@@ -3632,7 +3633,7 @@ namespace
             wfg: osc 51235
 
         `--hosted` PUTS THE AUDIO GRAPH UNDER THE CLOCK. Without it the blocks
-        come from Phase 1's dummy clock, which advances a counter and makes no
+        come from the dummy clock, which advances a counter and makes no
         sound. With it they come from a real Tracktion playback graph, generated
         from this show's own <Audio> element, paced on the same schedule -
         `--render=<wav>` then writes what came out, which is how a machine with
@@ -3645,14 +3646,13 @@ namespace
         `wfg: recovery available`, beside the port lines - and leaves the
         decision to whoever is using the show, because a headless engine has
         nobody to ask. The flag is for somebody with nobody to click on their
-        behalf: a restart script, the black-box driver. (The line above this
-        paragraph is the Phase 1 shape; the usage string in `runConsole` is the
-        whole one, and is the one to keep current.)
+        behalf: a restart script, the black-box driver. (The lines at the top
+        of this comment are the first flags only; the usage string in
+        `runConsole` is the whole list, and is the one to keep current.)
 
-        THE MAIN THREAD RUNS THE JUCE DISPATCH LOOP and nothing else. Phase 2
-        needs it there - plugin scanning and device callbacks are message-thread
-        work - and standing it up now means Phase 2 does not restructure this
-        verb. The model belongs to the tick thread; this one waits.
+        THE MAIN THREAD RUNS THE JUCE DISPATCH LOOP and nothing else: plugin
+        scanning, device callbacks and the window are message-thread work. The
+        model belongs to the tick thread; this one waits.
     */
     static int runServe (const juce::ArgumentList& args, const wfg::ClientFactory& makeClient,
                          const wfg::AgentKnowledge& agentKnowledge)
@@ -3729,9 +3729,10 @@ namespace
         if (! args.containsOption ("--window") && ! args.containsOption ("--device")
             && (! args.containsOption ("--sample-rate") || ! args.containsOption ("--buffer")))
         {
-            std::cerr << "wfg serve: --sample-rate=N and --buffer=N are both required.\n"
-                         "    They have no defaults on purpose: a rate Go.dot chose for\n"
-                         "    itself is a rate nobody chose. Phase 2 reads it from the device."
+            std::cerr << "wfg serve: --sample-rate=N and --buffer=N are both required\n"
+                         "    without --device or --window. They have no defaults on purpose:\n"
+                         "    a rate Go.dot chose for itself is a rate nobody chose. With\n"
+                         "    --device=<name> or --window, the interface's own rate is used."
                       << std::endl;
             return 2;
         }
@@ -4936,7 +4937,7 @@ namespace
                 then took, so the next reading of a log says which it was. */
             engine.log().note (note);
         };
-        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+        wfg::cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
         wfg::cue::registerLaneCommands (engine.commands(), engine, runner, document, lanes);
         wfg::cue::registerCurveCommands (engine.commands(), engine, runner, document, curveTable, &spaceMouse);
         wfg::tree::registerTreeCommands (engine.commands(), touches);
@@ -9768,9 +9769,9 @@ namespace
                                     It is correct and it is cheap where it
                                     matters: a tick with nothing in its queue
                                     does no work, and that is almost every tick.
-                                    The listener is the Phase 2 refinement, when
-                                    a show is large enough for the difference to
-                                    be measurable. */
+                                    A listener is the refinement to reach for if
+                                    a show is ever large enough for the
+                                    difference to be measurable. */
                                 if (outcome.applied > 0)
                                     parameters.markStale();
 

@@ -92,9 +92,9 @@ git@github.com:juce-framework/JUCE.git over SSH, which fails on every CI runner 
 every keyless clone with 'Permission denied (publickey)' three levels down. Go.dot
 pins JUCE itself; TE's vendored copy is never built and may stay empty forever.
 
-Do NOT use --depth 1 either: our JUCE pin (19edd538, JUCE 8.0.13+19) is not the tip of
-develop, and a shallow submodule fetch fails with
-'fatal: reference is not a tree: 19edd538429c93d277bf95b55aaa7e3eb545f951'.
+Do NOT use --depth 1 either: our JUCE pin (git ls-tree HEAD ThirdParty/JUCE) is not
+the tip of develop, and a shallow submodule fetch fails with
+'fatal: reference is not a tree: <the pin's SHA>'.
 
 A clone without --recurse-submodules leaves the gitlinks empty and the juce:: and
 tracktion:: targets are never defined, which is why this message exists instead of an

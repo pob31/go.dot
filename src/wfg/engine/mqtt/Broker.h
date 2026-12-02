@@ -92,9 +92,6 @@ namespace wfg::mqtt
             the protocol as a socket client does - CONNECT first. */
         std::unique_ptr<serial::Link> localLink (std::string& problem);
 
-        /*  The whole hub, for tests: how many hold a subscription now. */
-        std::size_t subscribers() const;
-
         struct Client;
         struct Hub;
 

@@ -2519,12 +2519,6 @@ namespace wfg::client::ui
         return model::layoutSections (reading.sections, view, barArea().getWidth());
     }
 
-    double WaveformEditorComponent::joinSecondsOf (std::size_t index) const
-    {
-        const auto starts = model::sectionStarts (reading.sections);
-        return index < starts.size() ? starts[index] : 0.0;
-    }
-
     void WaveformEditorComponent::tell (const juce::String& sentence)
     {
         if (actions.say != nullptr)

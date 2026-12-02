@@ -63,7 +63,7 @@ import { tree } from "../plumbing/tree.js";
     arrows are how it is worked, and it lets go of the focus once it has been
     picked from with the mouse (the change listener says so).
 
-    ESCAPE LETS GO, and that is all it does. It takes the focus off whatever
+    ESCAPE LETS GO of a field that holds the focus. It takes the focus off whatever
     holds it, so the keys come back to the transport without a click on
     something harmless first; and it is answered before the guard, because a
     field is exactly where it is wanted. A field with an edit in it is put
@@ -76,9 +76,10 @@ import { tree } from "../plumbing/tree.js";
     put-back value as an edit. An Escape that ends a composition belongs to
     the input method and is left to it. WebKit reports that key after the
     composition has ended, so it arrives with `isComposing` false, and only
-    its keyCode, 229, says whose it was. It is not the graceful abort PRD §4.4
-    gives Esc. That is Phase 10's, and until then this page says nothing
-    about the three levels of stop rather than implying half of one.
+    its keyCode, 229, says whose it was. With nothing holding the focus, Esc
+    is PRD §4.4's stop: one press the graceful abort ("Escape"), a second
+    within DOUBLE_ESCAPE_MS the immediate one ("Escape Escape"), as the
+    Escape branch below explains.
 
     AND UNDO ON CTRL/⌘-Z, AND SAVE ON CTRL/⌘-S, which are the two modified keys
     this page claims, and MODIFIED KEYS ARE STILL ANSWERED FIRST - after Escape

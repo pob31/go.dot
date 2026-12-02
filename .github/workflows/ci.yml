@@ -550,8 +550,8 @@ jobs:
         run: cmake --preset spikes
 
       - name: Build (Debug)
-        # Spikes not yet written are skipped by spikes/CMakeLists.txt with a
-        # STATUS message, so this stays green as the seven land one at a time.
+        # Every spike in spikes/CMakeLists.txt's list is built; one whose
+        # main.cpp is missing fails the configure step above.
         run: cmake --build --preset spikes-debug
 
   # ---------------------------------------------------------------------------

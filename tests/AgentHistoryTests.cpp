@@ -59,7 +59,7 @@ namespace
 
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
             runner.setSamplesPerTick (960);
 
             engine.setBeforeApply ([this] (const Command& appliedCommand, const Event& submitted,

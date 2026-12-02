@@ -17,6 +17,7 @@
 #include <wfg/client/model/Radios.h>
 
 #include <wfg/client/model/Text.h>
+#include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <algorithm>
@@ -27,8 +28,8 @@ namespace wfg::client::model
 {
     namespace
     {
-        //  The engine's tick (TickClock::rateHz), as the transport's Doh! window counts it.
-        constexpr double ticksPerSecond = 50.0;
+        //  The engine's tick, as the transport's Doh! window counts it.
+        constexpr double ticksPerSecond = static_cast<double> (TickClock::rateHz);
 
         const tree::Node* nodeAt (const tree::TreeSnapshot& snapshot, const std::string& address)
         {

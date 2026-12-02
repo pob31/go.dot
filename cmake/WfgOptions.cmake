@@ -64,13 +64,13 @@ option(WFG_BUILD_SPIKES
 option(WFG_WARNINGS_AS_ERRORS
     "Treat warnings as errors in Go.dot's own code (not in JUCE/TE sources)" OFF)
 
-# devplan:336 makes RT-safety instrumentation a permanent build configuration from
-# Phase 2 onward ("RT-safety instrumentation stays on in tests"). Nothing reads
-# WFG_RT_CHECKS at runtime yet — there is no audio callback to instrument until
-# Phase 2 — so the only thing it does today is prove the wiring: the definition is
-# threaded through wfg::deps and tests/ToolchainTests.cpp asserts it actually
-# arrives. Getting that plumbing wrong is much cheaper to find now than under a
-# real-time assertion two phases from here.
+# devplan:336 makes RT-safety instrumentation a permanent build configuration
+# ("RT-safety instrumentation stays on in tests"). WFG_RT_CHECKS compiles the
+# counting allocator hook (src/wfg/engine/rt/RtAllocatorHook.cpp) and the
+# real-time scopes (rt/RtCheck.h, rt/RtCounters.h) that hold the audio thread to
+# PRD §4.2. OFF, they compile to nothing and the tests' §4.2 checks are skipped
+# with only a MESSAGE, so keep it ON in every test configuration. The definition
+# is threaded through wfg::deps, and tests/ToolchainTests.cpp asserts it arrives.
 option(WFG_RT_CHECKS
     "Compile Go.dot's real-time safety instrumentation (WFG_RT_CHECKS=1)" ON)
 

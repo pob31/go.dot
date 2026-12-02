@@ -284,10 +284,10 @@ TEST_CASE ("toolchain: JUCE carries Go.dot's own changes - a touch source may ex
 TEST_CASE ("toolchain: the WFG_RT_CHECKS switch is threaded through")
 {
     /*  devplan:336 makes RT-safety instrumentation a permanent build
-        configuration from Phase 2 onwards. Nothing reads WFG_RT_CHECKS yet, so
-        this case exists purely to keep the switch from rotting between now and
-        then: it asserts that when the option is ON the define actually reaches
-        a compiled target.
+        configuration. WFG_RT_CHECKS turns on the allocator hook and the
+        real-time scopes (rt/RtCheck.h), and the §4.2 checks lean on them, so
+        this case keeps the switch from rotting: it asserts that when the
+        option is ON the define actually reaches a compiled target.
 
         KNOWN LIMIT, recorded rather than papered over. This translation unit
         cannot distinguish "the option was turned OFF deliberately" from "the

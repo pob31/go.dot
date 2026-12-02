@@ -16,6 +16,7 @@
 
 #include <wfg/engine/cue/Solver.h>
 
+#include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/cue/CueList.h>
 #include <wfg/engine/cue/CurveJob.h>
 #include <wfg/engine/cue/FadeMoves.h>
@@ -1809,7 +1810,7 @@ namespace wfg::cue
             it fired" is the tick before its step, so its own step - and every
             other step on the same tick - is in the future. */
         const auto ticksIn = aim.offset >= 0.0
-                               ? static_cast<std::int64_t> (std::llround (aim.offset * 50.0))
+                               ? static_cast<std::int64_t> (std::llround (aim.offset * static_cast<double> (TickClock::rateHz)))
                                : -1;
         plan.instant = firedAt + ticksIn;
 

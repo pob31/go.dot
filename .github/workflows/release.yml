@@ -20,7 +20,9 @@ name: Release
 # stapled, as Go.dot.app in a DMG (the job `macos` and scripts/package-macos.sh
 # say how). Windows is not signed yet: that needs a code-signing certificate
 # nobody holds yet, and the Windows README.txt tells the tester how to get past
-# SmartScreen meanwhile. Nothing here builds an installer.
+# SmartScreen meanwhile. Windows ships a zip and an unsigned Inno Setup
+# installer (packaging/windows/go.dot.iss); Linux a tarball and a .deb
+# (scripts/package-linux-deb.sh), both made from the same installed folder.
 #
 # TWO WAYS IN:
 #   * push a tag `vX.Y.Z`. The downloads are built and published as a GitHub

@@ -130,7 +130,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             listId = document.createList ("Show").id;
             set ("/godot/list/goDebounce", "0");
@@ -756,7 +756,7 @@ namespace
             doc::registerDocumentCommands (engine.commands(), document);
             cue::registerCueCommands (engine.commands(), document, focus);
             cue::registerRunCommands (engine.commands(), runs);
-            cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+            cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
 
             runner.setPlayer (&audio);
             runner.setVideo (&pictures);
@@ -1390,7 +1390,7 @@ TEST_CASE ("time group on its code: a replay of a session with code.heard record
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     runner.setSamplesPerTick (static_cast<int> (perTick));
 
     const auto result = replay (engine, original);
@@ -2190,7 +2190,7 @@ TEST_CASE ("time group chasing: a replay of a session with locates and a group a
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     runner.setSamplesPerTick (static_cast<int> (perTick));
     runner.setMediaDurations (&rig.lengths);
 
@@ -3118,7 +3118,7 @@ TEST_CASE ("time group catching up: a replay of a session with catch-up chasers,
     doc::registerDocumentCommands (engine.commands(), document);
     cue::registerCueCommands (engine.commands(), document, focus);
     cue::registerRunCommands (engine.commands(), runs);
-    cue::registerGoCommands (engine.commands(), engine, runner, document, focus, runIds);
+    cue::registerGoCommands (engine.commands(), engine, runner, document, focus);
     runner.setSamplesPerTick (static_cast<int> (perTick));
     runner.setMediaDurations (&rig.lengths);
 
