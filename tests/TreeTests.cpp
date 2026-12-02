@@ -2550,3 +2550,76 @@ TEST_CASE ("tree: a value says whether it is still at its default (2026-12-01)")
     REQUIRE (snapshot->find (announce + "/flagged") != nullptr);
     CHECK_FALSE (snapshot->find (announce + "/flagged")->atDefault());
 }
+
+//==============================================================================
+TEST_CASE ("tree: a radio mic as last heard is published under /godot/watch, an unknown never as nought (161)")
+{
+    /*  Namespace draft §161, BOW: what a receiver says of each channel reaches
+        every client, from its own half, made again only when something a watch
+        map reads moved - and a role never told is absent, not zero. */
+    Engine engine;
+    doc::ShowDocument document;
+    MountTable mounts;
+    cue::RunTable runs;
+    ParameterTree parameters { document, engine.commands(), mounts, runs };
+
+    const juce::File preset { juce::String (std::string (WFG_REPO_ROOT)) + "/presets/devices/shure-ulxd.json" };
+    MountDeclaration receiver;
+    receiver.id = "SHURE001";
+    receiver.prefix = "/shure1";
+    receiver.namespaceFile = "presets/shure-ulxd.json";
+    receiver.port = 2202;
+    REQUIRE (mounts.load (receiver, preset.loadFileAsString().toStdString()).ok);
+
+    EngineState state;
+    state.version = "test";
+
+    mounts.noteObservation ("/shure1/2/CHAN_NAME", { osc::Value::string ("Lead") }, 3, -1);
+    mounts.noteObservation ("/shure1/2/BATT_CHARGE", { osc::Value::int32 (72) }, 3, -1);
+    mounts.noteObservation ("/shure1/2/BATT_RUN_TIME", { osc::Value::int32 (65535) }, 3, -1);
+    mounts.noteObservation ("/shure1/2/TX_TYPE", { osc::Value::string ("ULXD2") }, 3, -1);
+    mounts.noteObservation ("/shure1/2/RX_RF_LVL", { osc::Value::int32 (-64) }, 4, -1);
+    mounts.noteHeard ("SHURE001", "/shure1/2/RX_RF_LVL", 4);
+
+    const auto first = parameters.publish (5, state);
+    const std::string two = "/godot/watch/SHURE001/channel/2/";
+
+    const auto valueAt = [] (const TreeSnapshot& snapshot, const std::string& address)
+    {
+        const auto* node = snapshot.find (address);
+        REQUIRE_MESSAGE (node != nullptr, address);
+        REQUIRE (node->soleValue().has_value());
+        return *node->soleValue();
+    };
+
+    CHECK (valueAt (*first, two + "name") == osc::Value::string ("Lead"));
+    CHECK (valueAt (*first, two + "batteryPercent") == osc::Value::float32 (72.0f));
+    CHECK (valueAt (*first, two + "pack") == osc::Value::string ("on"));
+    CHECK (valueAt (*first, two + "rf") == osc::Value::float32 (-64.0f));
+    CHECK (valueAt (*first, two + "heardTick") == osc::Value::int64 (4));
+    CHECK (valueAt (*first, "/godot/watch/SHURE001/heardTick") == osc::Value::int64 (4));
+    CHECK (valueAt (*first, "/godot/watch/SHURE001/battery") == osc::Value::float32 (50.0f));
+    CHECK (valueAt (*first, "/godot/watch/SHURE001/rf") == osc::Value::float32 (-75.0f));
+
+    //  Minutes not told (65535) and a channel never heard publish nothing to read as a flat battery.
+    CHECK (first->find (two + "batteryMinutes") == nullptr);
+    CHECK (first->find ("/godot/watch/SHURE001/channel/1/batteryPercent") == nullptr);
+    CHECK (first->find ("/godot/watch/SHURE001/channel/1/heardTick") != nullptr);
+
+    //  Containers down to each channel, so a client walks it as any other part of /godot.
+    CHECK (first->find ("/godot/watch") != nullptr);
+    CHECK (first->find ("/godot/watch/SHURE001/channel/2") != nullptr);
+
+    //  Nothing heard since: the next publish shares the half, and a diff says nothing moved there.
+    const auto second = parameters.publish (6, state);
+    const auto quiet = diff (*first, *second);
+    CHECK (std::none_of (quiet.valueChanged.begin(), quiet.valueChanged.end(),
+                         [] (const std::string& a) { return a.starts_with ("/godot/watch"); }));
+
+    //  The pack switched off: the receiver says UNKN, and the half is made again.
+    mounts.noteObservation ("/shure1/2/TX_TYPE", { osc::Value::string ("UNKN") }, 7, -1);
+    const auto third = parameters.publish (8, state);
+    CHECK (valueAt (*third, two + "pack") == osc::Value::string ("off"));
+    const auto moved = diff (*second, *third);
+    CHECK (std::find (moved.valueChanged.begin(), moved.valueChanged.end(), two + "pack") != moved.valueChanged.end());
+}

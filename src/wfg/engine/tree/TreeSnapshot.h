@@ -76,12 +76,16 @@ namespace wfg::tree
             processor's snapshot of seventy inputs is 5,300 messages, six rows
             each - thirty thousand rows the show's half was made again with on
             every GO, every stop and every run that ended. */
+        /*  AND FIVE SINCE §161 (2026-12-02, BOW): the radio mics as last heard,
+            `watchedNodes`, made again only when a receiver said something a
+            watch map reads, not on every tick that publishes. */
         TreeSnapshot (std::int64_t tickIndex,
                       std::shared_ptr<const std::vector<Node>> documentNodes,
                       std::shared_ptr<const std::vector<Node>> mountedNodes,
                       std::vector<Node> runtimeNodes,
                       std::shared_ptr<const std::vector<Node>> mountedWritten = {},
-                      std::shared_ptr<const std::vector<Node>> messageNodes = {});
+                      std::shared_ptr<const std::vector<Node>> messageNodes = {},
+                      std::shared_ptr<const std::vector<Node>> watchedNodes = {});
 
         /** The tick this was published at. */
         std::int64_t tick() const noexcept { return tickAt; }
@@ -129,6 +133,11 @@ namespace wfg::tree
         /*  THE SHOW'S MESSAGES AND CURVES (namespace draft §88, AUV), shared by
             pointer from one snapshot to the next while no edit touches them. */
         std::shared_ptr<const std::vector<Node>> messages;
+
+        /*  THE RADIO MICS AS LAST HEARD (namespace draft §161, BOW), under
+            /godot/watch: made again only when what a watch map reads moved, and
+            shared from one snapshot to the next until it does. */
+        std::shared_ptr<const std::vector<Node>> watched;
 
         friend TreeDiff diff (const TreeSnapshot& before, const TreeSnapshot& after);
     };

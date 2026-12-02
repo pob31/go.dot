@@ -59,13 +59,15 @@ namespace wfg::tree
                                 std::shared_ptr<const std::vector<Node>> mountedNodes,
                                 std::vector<Node> runtimeNodes,
                                 std::shared_ptr<const std::vector<Node>> mountedWritten,
-                                std::shared_ptr<const std::vector<Node>> messageNodes)
+                                std::shared_ptr<const std::vector<Node>> messageNodes,
+                                std::shared_ptr<const std::vector<Node>> watchedNodes)
         : tickAt (tickIndex),
           document (std::move (documentNodes)),
           mounted (std::move (mountedNodes)),
           runtime (std::move (runtimeNodes)),
           written (std::move (mountedWritten)),
-          messages (std::move (messageNodes))
+          messages (std::move (messageNodes)),
+          watched (std::move (watchedNodes))
     {
     }
 
@@ -77,6 +79,11 @@ namespace wfg::tree
             polls somebody else's namespace through us. */
         if (const auto* node = findIn (runtime, address))
             return node;
+
+        //  The radio mics as last heard (§161), as small as the runtime's and as polled.
+        if (watched != nullptr)
+            if (const auto* node = findIn (*watched, address))
+                return node;
 
         if (document != nullptr)
             if (const auto* node = findIn (*document, address))
@@ -101,6 +108,7 @@ namespace wfg::tree
     std::size_t TreeSnapshot::size() const noexcept
     {
         return runtime.size()
+                 + (watched != nullptr ? watched->size() : 0)
                  + (document != nullptr ? document->size() : 0)
                  + (messages != nullptr ? messages->size() : 0)
                  + (mounted != nullptr ? mounted->size() : 0);
@@ -115,6 +123,7 @@ namespace wfg::tree
         const auto& docNodes = document != nullptr ? *document : empty;
         const auto& messageNodes = messages != nullptr ? *messages : empty;
         const auto& mountNodes = mounted != nullptr ? *mounted : empty;
+        const auto& watchNodes = watched != nullptr ? *watched : empty;
 
         /*  A FOUR-WAY MERGE rather than a concatenate-and-sort: all four are
             already in address order, so this is linear and the result is too.
@@ -125,6 +134,7 @@ namespace wfg::tree
         auto b = runtime.begin();
         auto c = mountNodes.begin();
         auto d = messageNodes.begin();
+        auto e = watchNodes.begin();   // and the radio mics (§161): five
 
         /*  AND THE WRITTEN MOUNTED NODES, each in the place of its copy in the
             mounted half (ZC): both in address order, so one walks beside the
@@ -147,6 +157,9 @@ namespace wfg::tree
             if (d != messageNodes.end() && (least == nullptr
                                              || d->address < least->address))
                                                                     { least = &*d; from = 3; }
+            if (e != watchNodes.end() && (least == nullptr
+                                           || e->address < least->address))
+                                                                    { least = &*e; from = 4; }
 
             if (from < 0)
                 break;
@@ -165,7 +178,8 @@ namespace wfg::tree
             if (from == 0)      ++a;
             else if (from == 1) ++b;
             else if (from == 2) ++c;
-            else                ++d;
+            else if (from == 3) ++d;
+            else                ++e;
         }
 
         return result;
@@ -210,6 +224,7 @@ namespace wfg::tree
         };
 
         take (runtime, nullptr);
+        if (watched != nullptr)  take (*watched, nullptr);
         if (document != nullptr) take (*document, nullptr);
         if (messages != nullptr) take (*messages, nullptr);
         if (mounted != nullptr)  take (*mounted, written.get());
@@ -312,6 +327,9 @@ namespace wfg::tree
             diffSorted (pointersTo (before.messages.get()), pointersTo (after.messages.get()), result);
 
         diffSorted (pointersTo (&before.runtime), pointersTo (&after.runtime), result);
+
+        if (before.watched != after.watched)
+            diffSorted (pointersTo (before.watched.get()), pointersTo (after.watched.get()), result);
 
         if (before.mounted != after.mounted || before.written != after.written)
             diffSorted (mountedView (before.mounted.get(), before.written.get()),

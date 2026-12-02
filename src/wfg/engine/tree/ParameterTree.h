@@ -1003,6 +1003,14 @@ namespace wfg::tree
         std::uint64_t mountValueRevision = 0;
         void copyMountWritten();
 
+        /*  THE RADIO MICS AS LAST HEARD (namespace draft §161, BOW), a half of
+            their own under /godot/watch, made again only when the mount table's
+            watch revision moved: a receiver's meters arrive once a second, the
+            tree publishes fifty times. */
+        std::shared_ptr<const std::vector<Node>> watchPart;
+        std::uint64_t watchRevisionSeen = 0;
+        void rebuildWatchPart();
+
         /*  The plugin table's revision the document half was built from: the
             proxy host writes that table on the message thread, which must not
             mark the tree stale, so the tree asks instead (Phase 9a). */

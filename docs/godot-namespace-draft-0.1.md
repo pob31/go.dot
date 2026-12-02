@@ -38483,9 +38483,10 @@ that would display the Rx/Tx for each mics?"* And, asked how:
 - **BOV** (the author) **In show mode, a strip.** While the show is locked and something is watched, one row under the
   transport - each mic's mark, name, battery and best RF, the worst first - the least height the window can give it.
   A chip pressed shows its whole tile; watch.stop is the one thing it offers.
-- **BOW** (mine) **The engine publishes what is heard, by role, under `/godot/watch/<device>/<channel>/`**: name, pack,
-  batteryPercent, batteryMinutes, batteryBars and its maximum, rf (one value per antenna, dBm), audio, mute,
-  interference, heardTick; and each device's heardTick and thresholds. A value never heard, or a sentinel for unknown,
+- **BOW** (mine) **The engine publishes what is heard, by role, under `/godot/watch/<device>/channel/<key>/`**: name,
+  pack (on or off), batteryPercent, batteryMinutes, batteryBars and batteryBarsMax, batteryLow, rf (one value per
+  antenna, dBm, nil for one not heard), audio, mute, interference, heardTick; and each device's heardTick and its
+  thresholds - battery, minutes, rf, silent. A value never heard, or a sentinel for unknown,
   is absent, never zero. Every channel of every device whose preset has a watch map is published, watched or not:
   which mics are watched is the client's reading of the runs, so the engine never needs to know. Never saved (§4.10),
   never logged; a replay rebuilds it from the logged `mount.heard`. This closes §124's WR.6 note.
@@ -38505,8 +38506,8 @@ persistent); the empty panel's line; the guides' rows.
 
 | Stage | What | Commit |
 |---|---|---|
-| RW.0 | This section; PRD §3.35 | |
-| RW.1 | The watch map in the presets; reading a channel | |
+| RW.0 | This section; PRD §3.35 | d85e6716 |
+| RW.1 | The watch map in the presets; reading a channel | b67b4ee5 |
 | RW.2 | `/godot/watch` published | |
 | RW.3 | The Radio cue | |
 | RW.4 | What is watched, and its level (the client's model) | |

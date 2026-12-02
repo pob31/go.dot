@@ -4123,6 +4123,121 @@ namespace wfg::tree
         mountValueRevision = mounts.valueRevision();
     }
 
+    void ParameterTree::rebuildWatchPart()
+    {
+        /*  WHAT EACH RADIO MIC WAS LAST HEARD SAYING (namespace draft §161, BOW):
+            per device, the tick it last said anything and its thresholds; per
+            channel, each role the receiver has told. A role never heard, or
+            heard as unknown, is not published at all - never as nought, which
+            a window would read as a flat battery. Never saved (§4.10): what the
+            machine is hearing, not what anybody decided. */
+        std::vector<Node> nodes;
+
+        const auto leaf = [&nodes] (std::string address, const char* tags,
+                                    const std::shared_ptr<const NodeShape>& shape, osc::Values values)
+        {
+            Node node;
+            node.address = std::move (address);
+            node.kind = Kind::state;
+            node.access = Access::read;
+            node.typeTags = tags;
+            node.shape = shape;
+            node.values = std::move (values);
+            nodes.push_back (std::move (node));
+        };
+
+        static const auto heardShape = describedAs ("The engine tick this was last heard saying anything on; -1 never. "
+                                                    "Fifty ticks a second: a receiver quiet past its silent threshold is "
+                                                    "out of reach (namespace draft 161)");
+        static const auto batteryThreshold = describedAs ("Battery per cent at or above which a pack is well (161, BOT)");
+        static const auto minutesThreshold = describedAs ("Battery minutes left at or above which a pack is well, "
+                                                          "whatever its per cent");
+        static const auto rfThreshold = describedAs ("RF in dBm at the best antenna at or above which a pack is well");
+        static const auto silentThreshold = describedAs ("Seconds a receiver may say nothing before it is out of reach");
+        static const auto nameShape = describedAs ("The channel's name, as the receiver says it");
+        static const auto packShape = describedAs ("on: a pack is heard; off: the receiver says none is (switched off, "
+                                                   "battery dead, out of range); absent while the receiver has not said");
+        static const auto percentShape = describedAs ("The pack's battery, per cent");
+        static const auto minutesShape = describedAs ("The pack's battery, minutes left");
+        static const auto barsShape = describedAs ("The pack's battery in bars, of batteryBarsMax");
+        static const auto barsMaxShape = describedAs ("How many bars a full battery shows");
+        static const auto lowShape = describedAs ("The receiver or the pack says the battery is low");
+        static const auto rfShape = describedAs ("The RF level at each antenna in dBm, one value each in the receiver's "
+                                                 "order; nil for an antenna not heard");
+        static const auto audioShape = describedAs ("The audio level, dBFS");
+        static const auto muteShape = describedAs ("The pack or the channel muted");
+        static const auto interferenceShape = describedAs ("The receiver reports interference");
+
+        const auto real = [] (double v) { return osc::Value::float32 (static_cast<float> (v)); };
+        const auto whole = [] (double v) { return osc::Value::int32 (static_cast<std::int32_t> (std::lround (v))); };
+
+        for (const auto& id : mounts.watchingMounts())
+        {
+            const auto* map = mounts.watchOf (id);
+            if (map == nullptr)
+                continue;
+
+            const auto device = pathOf ({ godot, "/watch/", id });
+            leaf (device + "/heardTick", "h", heardShape, { osc::Value::int64 (mounts.lastHeardTickOf (id)) });
+            leaf (device + "/battery", "f", batteryThreshold, { real (map->thresholds.batteryPercent) });
+            leaf (device + "/minutes", "f", minutesThreshold, { real (map->thresholds.batteryMinutes) });
+            leaf (device + "/rf", "f", rfThreshold, { real (map->thresholds.rfDbm) });
+            leaf (device + "/silent", "f", silentThreshold, { real (map->thresholds.silentSeconds) });
+
+            for (const auto& [key, r] : mounts.watchReadings (id))
+            {
+                const auto base = pathOf ({ device, "/channel/", key, "/" });
+
+                leaf (base + "heardTick", "h", heardShape, { osc::Value::int64 (r.heardTick) });
+                if (r.name)
+                    leaf (base + "name", "s", nameShape, { osc::Value::string (*r.name) });
+                if (r.noPack)
+                    leaf (base + "pack", "s", packShape, { osc::Value::string (*r.noPack ? "off" : "on") });
+                if (r.batteryPercent)
+                    leaf (base + "batteryPercent", "f", percentShape, { real (*r.batteryPercent) });
+                if (r.batteryMinutes)
+                    leaf (base + "batteryMinutes", "i", minutesShape, { whole (*r.batteryMinutes) });
+                if (r.batteryBars)
+                {
+                    leaf (base + "batteryBars", "i", barsShape, { whole (*r.batteryBars) });
+                    leaf (base + "batteryBarsMax", "i", barsMaxShape, { whole (r.batteryBarsMax) });
+                }
+                if (r.batteryLow)
+                    leaf (base + "batteryLow", *r.batteryLow ? "T" : "F", lowShape, { osc::Value::boolean (*r.batteryLow) });
+                if (r.audio)
+                    leaf (base + "audio", "f", audioShape, { real (*r.audio) });
+                if (r.mute)
+                    leaf (base + "mute", *r.mute ? "T" : "F", muteShape, { osc::Value::boolean (*r.mute) });
+                if (r.interference)
+                    leaf (base + "interference", *r.interference ? "T" : "F", interferenceShape,
+                          { osc::Value::boolean (*r.interference) });
+
+                if (std::any_of (r.rf.begin(), r.rf.end(), [] (const auto& v) { return v.has_value(); }))
+                {
+                    osc::Values antennas;
+                    std::string tags;
+                    for (const auto& antenna : r.rf)
+                    {
+                        antennas.push_back (antenna ? real (*antenna) : osc::Value::nil());
+                        tags += antenna ? 'f' : 'N';
+                    }
+                    Node node;
+                    node.address = base + "rf";
+                    node.kind = Kind::state;
+                    node.access = Access::read;
+                    node.typeTags = tags;
+                    node.shape = rfShape;
+                    node.values = std::move (antennas);
+                    nodes.push_back (std::move (node));
+                }
+            }
+        }
+
+        sortWithContainers (nodes, { std::string (godot) }, false);
+        watchPart = std::make_shared<const std::vector<Node>> (std::move (nodes));
+        watchRevisionSeen = mounts.watchRevision();
+    }
+
     namespace
     {
         /** Identifiers as a container's `order` spells them: space-separated. */
@@ -4368,6 +4483,10 @@ namespace wfg::tree
             rebuildMountPart();
         else if (mounts.valueRevision() != mountValueRevision)
             copyMountWritten();
+
+        //  The radio mics as last heard (§161, BOW): asked, as the mounted half is.
+        if (watchPart == nullptr || mounts.watchRevision() != watchRevisionSeen)
+            rebuildWatchPart();
 
         /*  As many as the last publish made, so the half is not moved again
             and again as it grows: a run's rows and a cue's are the same tick
@@ -6045,7 +6164,8 @@ namespace wfg::tree
         runtimeNodesSeen = runtime.size();
 
         auto result = std::make_shared<const TreeSnapshot> (tick, documentPart, mountPart,
-                                                            std::move (runtime), mountWritten, messagePart);
+                                                            std::move (runtime), mountWritten, messagePart,
+                                                            watchPart);
 
         {
             const std::lock_guard<std::mutex> lock { publishMutex };
