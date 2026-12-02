@@ -594,6 +594,32 @@ TEST_CASE ("cue templates: a cue's settings kept under a name, stamped into a cu
     CHECK (locked.reason == std::string (reason::lockedToMovie));
     CHECK (document.findById ("CP000001").getNumChildren() == before);
 
+    /*  AND SO IS AN IDENTIFIER HANDED IN FOR A SEND OR AN INSERT that is taken,
+        malformed, given twice or the cue's own (proofread 2026-12-02): the
+        door that makes the send refused it, with the cue already made. The
+        row given twice is read as the cue is born with it - its last. */
+    for (const auto& childIds : std::vector<std::vector<std::string>> { { "CP000002" }, { "not an id" },
+                                                                       { "CQ000001", "CQ000001" }, { "CQ000009" } })
+    {
+        std::string made2;
+        const auto refused = document.createCueFrom ("CP000001", 0, made.id, "Bad child", "CQ000009", childIds,
+                                                     { { "file", "voice.wav" } }, made2);
+        CHECK_FALSE (refused.ok);
+        CHECK (refused.reason == std::string (reason::unknownId));
+        CHECK (document.findById ("CP000001").getNumChildren() == before);
+        CHECK_FALSE (document.findById ("CQ000009").isValid());
+    }
+
+    const auto twice = document.createCueFrom ("CP000001", 0, made.id, "Locked twice", {}, {},
+                                               { { "file", "locked.wav" }, { "lockedTo", "" }, { "lockedTo", picture.id } }, none);
+    CHECK (twice.reason == std::string (reason::lockedToMovie));
+    CHECK (document.findById ("CP000001").getNumChildren() == before);
+
+    //  A paste onto cues that are there asks the same before its first write.
+    const auto levelBefore = at (document, "/godot/cue/CP000003/level");
+    CHECK (document.applyCueTemplate (made.id, { "CP000003" }, { "CP000002" }).reason == std::string (reason::unknownId));
+    CHECK (at (document, "/godot/cue/CP000003/level") == levelBefore);
+
     /*  STAMPED, NOT LINKED: the template saved again from another cue leaves
         the cue born from it as it was. */
     REQUIRE (document.saveCueTemplate (made.id, "CP000004").ok);

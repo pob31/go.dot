@@ -464,6 +464,8 @@ namespace wfg::pair
                 sample = osc::Value::int64 (clockMap.sampleOnThisClock (sample.getInt64(), slotOffset, sampleRate));
             }
 
+            const auto mainTick = next.tick;
+
             Event event;
             event.origin.reserve (origin::fromMain.size() + next.origin.size());
             event.origin.append (origin::fromMain);
@@ -479,9 +481,26 @@ namespace wfg::pair
             /*  A FULL QUEUE MAKES ROOM BY DROPPING ITS OLDEST, which writes no
                 record: the list could no longer be lined up with what comes
                 back, and every later comparison was off by one for the rest of
-                the session. Nothing is compared until the next pass. */
+                the session. Nothing is compared until the next pass.
+
+                AND IT IS SAID (proofread 2026-12-02): what the queue dropped
+                was waiting to be applied here - most likely one of the main's
+                own records of this pass - and never will be. Passing over the
+                comparison alone left that unsaid; the five-tick summaries
+                tell a lost GO or a lost edit, and nothing told a lost live
+                value or a send to a device. Counted as a difference, so the
+                operator reads it where every other one is read. */
             if (submit && ! submit (std::move (event)))
+            {
                 resyncing = true;
+                ++differenceCount;
+
+                if (firstDifference.empty())
+                    firstDifference = "at the main's tick " + std::to_string (mainTick)
+                                    + " this machine's queue was full and dropped a record waiting in it, never applied here";
+
+                sayDifferences();
+            }
         }
     }
 
@@ -523,6 +542,11 @@ namespace wfg::pair
             firstDifference = mainRecord.command + " at the main's tick " + std::to_string (mainRecord.tick) + ": " + what;
         }
 
+        sayDifferences();
+    }
+
+    void Follower::sayDifferences()
+    {
         differsText = std::to_string (differenceCount)
                     + (differenceCount == 1 ? " record" : " records")
                     + " applied otherwise than on the main; the first, " + firstDifference;

@@ -331,6 +331,20 @@ TEST_CASE ("bus commands: deleting an output takes its routes with it, in one un
         routes and every repacked channel come back together. */
     REQUIRE (document.undo (doc::UndoDomain::document).has_value());
     CHECK (doc::CanonicalXml::write (document) == before);
+
+    /*  AND `object.delete` IS THE SAME DELETE (proofread 2026-12-02): it took
+        the bus out alone, leaving the route that named it to fail bad-route
+        at GO and the outputs after it where they were. */
+    document.beginTransaction ("object.delete", 0, "test", {});
+    REQUIRE (document.remove ("J3MT5XYA").ok);
+    CHECK_FALSE (document.findById ("J3MT5XYA").isValid());
+    CHECK_FALSE (document.findById ("F7HR8TVD").isValid());
+    CHECK (document.findById ("P9XKC2WR").isValid());
+    CHECK (document.getAttribute ("/godot/slot/S1000001/bus") == "");
+    CHECK (document.getAttribute ("/godot/bus/K4NV6ZB1/firstChannel") == "0");
+
+    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+    CHECK (doc::CanonicalXml::write (document) == before);
 }
 
 TEST_CASE ("bus commands: a settled show keeps its channels when the list is edited")

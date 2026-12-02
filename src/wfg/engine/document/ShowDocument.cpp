@@ -3554,8 +3554,11 @@ namespace wfg::doc
                 if (! node.isValid() || ! node.hasType (elementType))
                     return EditResult::failed (reason::unknownId);
 
-                /*  AN INPUT TAKES NOTHING WITH IT today: no cue names one until
-                    the mic cue does (namespace draft §18.2). */
+                /*  AN INPUT TAKES NOTHING WITH IT, on purpose: what names it -
+                    a mic cue, the LTC input, an insert's key - is left as it
+                    was written. Empty or naming nothing, each ends the same
+                    way at GO and is said by validate, and Undo, which puts
+                    the input back under its identifier, finds them whole. */
                 if (! outputs)
                 {
                     std::vector<std::string> released;
@@ -6703,6 +6706,19 @@ namespace wfg::doc
             ADO): the one implementation, whichever verb asked. */
         if (node.hasType ("Section") && ! carryingSections)
             return removeSection (id);
+
+        /*  AN OUTPUT OR AN INPUT GOES BY ITS OWN DOOR, whichever verb asked
+            (proofread 2026-12-02; OutputLayout.h: "one door, one rule"). Taken
+            out here it left every route, send and direct out that named it -
+            each a run that fails bad-route at GO, silent on every output and
+            not only the one deleted - and the outputs after it unpacked.
+            `object.delete` is the delete the agent's guide names, so it must
+            be `bus.delete` for a bus. The door takes the node out itself. */
+        if (node.hasType ("Bus"))
+            return removeBus (id);
+
+        if (node.hasType ("Input"))
+            return removeInput (id);
 
         /*  Every identifier under it comes back, not just its own — deleting a
             group deletes its cues, and leaving their identifiers reserved would

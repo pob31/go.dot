@@ -1082,6 +1082,32 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
     //  A port never heard of counts as not bound: tried.
     CHECK (PortBinder::portsToRetry ({ wish ("PORTNEW1", "", "D700") }, {}, ins, outs) == Ids { "PORTNEW1" });
 
+    /*  WHICH SIDE IS TRIED (proofread 2026-12-02). A port naming both keeps
+        the side it holds on a device that is there, whichever side that is:
+        `bound` is the output's word, so with the output unplugged the input
+        was kept at the first rescan only and closed and reopened at every one
+        after. Arguments: names input, names output, input open, output bound,
+        input there, output there. */
+    using Sides = PortBinder::RetrySides;
+    CHECK (PortBinder::sidesToRetry (true, true, true, true, false, true) == Sides::input);     // input unplugged
+    CHECK (PortBinder::sidesToRetry (true, true, true, true, true, false) == Sides::output);    // output unplugged
+    CHECK (PortBinder::sidesToRetry (true, true, true, false, true, false) == Sides::output);   // ... and at the next rescan
+    CHECK (PortBinder::sidesToRetry (true, true, false, true, false, true) == Sides::input);    // the same for the input
+    CHECK (PortBinder::sidesToRetry (true, true, false, true, true, true) == Sides::input);     // the input is back: it alone
+    CHECK (PortBinder::sidesToRetry (true, true, true, false, true, true) == Sides::output);    // the output is back: it alone
+    CHECK (PortBinder::sidesToRetry (true, true, false, false, true, true) == Sides::both);     // holds neither
+    CHECK (PortBinder::sidesToRetry (true, true, true, true, false, false) == Sides::both);     // both gone
+    CHECK (PortBinder::sidesToRetry (true, false, true, false, true, false) == Sides::both);    // one side by design
+    CHECK (PortBinder::sidesToRetry (false, true, false, true, false, true) == Sides::both);
+
+    //  A bound port whose input came back is tried - for that input; one whose input is open is left.
+    const std::vector<Device> padsBack { { "Keys", "in#1" }, { "Pads", "in#2" } };
+    CHECK (PortBinder::portsToRetry (show, bound, padsBack, outs, { { "PORTHALF", false }, { "PORTHERE", true } })
+             == Ids { "PORTWAIT", "PORTGONE", "PORTHALF" });
+    CHECK (PortBinder::portsToRetry (show, bound, padsBack, outs, { { "PORTHALF", true }, { "PORTHERE", true } })
+             == Ids { "PORTWAIT", "PORTGONE" });
+    CHECK (PortBinder::portsToRetry (show, bound, padsBack, outs) == Ids { "PORTWAIT", "PORTGONE" });
+
     /*  AND THE LOOK ITSELF, WITH NO HARDWARE: a port whose device no machine
         has is tried again and says why again; the lists the look found are
         handed over once. */

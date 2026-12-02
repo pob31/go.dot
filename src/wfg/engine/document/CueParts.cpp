@@ -391,6 +391,15 @@ namespace wfg::doc
             targets.push_back (std::move (target));
         }
 
+        /*  AND THE IDENTIFIERS HANDED IN, which are asked here too (proofread
+            2026-12-02): one that is malformed, taken or given twice was
+            refused by the door that makes a send or an insert - after rows
+            had been written and sends taken away, which is what the heading
+            above says cannot happen. One left empty is drawn, as ever. */
+        for (auto id = ids.begin(); id != ids.end(); ++id)
+            if (! id->empty() && (! Id::isValid (*id) || registry.isTaken (*id) || std::find (ids.begin(), id, *id) != id))
+                return EditResult::failed (reason::unknownId);
+
         //------------------------------------------------------------------
         std::vector<std::string> drawn;
         std::size_t supplied = 0;
@@ -734,10 +743,19 @@ namespace wfg::doc
             below asks every refusal before its own first write, but the cue
             is written before the paste: a refusal there left a cue made by a
             command the log and the client were told was refused, in the
-            open step of Undo. The one refusal a new cue can meet is asked
-            here - the template unreadable, or a sound born locked to a movie
+            open step of Undo. What a new cue can be refused for is asked
+            here - the template unreadable, a sound born locked to a movie
             (`lockedTo`) given a template that carries its time or speed,
-            which the movie owns (namespace draft 37.5). */
+            which the movie owns (namespace draft 37.5), and an identifier
+            handed in for one of its sends or inserts that is malformed,
+            taken, given twice or the cue's own (proofread 2026-12-02: the
+            paste was the first to ask, with the cue already made). */
+        for (auto childId = childIds.begin(); childId != childIds.end(); ++childId)
+            if (! childId->empty()
+                  && (! Id::isValid (*childId) || registry.isTaken (*childId) || *childId == id
+                        || std::find (childIds.begin(), childId, *childId) != childId))
+                return EditResult::failed (reason::unknownId);
+
         {
             const auto read = CanonicalXml::readPartFragment (found.getProperty ("parts").toString().toStdString());
             const auto named = read.ok ? parts::partsForWords (read.parts) : std::nullopt;
@@ -750,9 +768,10 @@ namespace wfg::doc
                 return std::find (named->begin(), named->end(), part) != named->end();
             };
 
-            const auto locked = std::find_if (born.begin(), born.end(), [] (const auto& pair) { return pair.first == "lockedTo"; });
+            //  The LAST pair of a row given twice is the one the cue is born with.
+            const auto locked = std::find_if (born.rbegin(), born.rend(), [] (const auto& pair) { return pair.first == "lockedTo"; });
 
-            if (kind == "media" && locked != born.end() && findById (locked->second).hasType ("Video")
+            if (kind == "media" && locked != born.rend() && findById (locked->second).hasType ("Video")
                   && (carries (parts::Part::time) || carries (parts::Part::speed)))
                 return EditResult::failed (reason::lockedToMovie);
         }

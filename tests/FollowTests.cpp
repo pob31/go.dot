@@ -583,6 +583,13 @@ TEST_CASE ("follow: a record the full queue dropped puts the comparison out of s
     follower.beforeTick (slot, t0 + 20ms * (slot - 100), 0.001);
     REQUIRE (follower.waiting() == 0u);
 
+    /*  THE DROP ITSELF IS SAID, ONCE (proofread 2026-12-02): a record that was
+        waiting here was never applied, and that is a difference from the main
+        whatever the comparison of the others says. */
+    CHECK (follower.differences() == 1);
+    CHECK (follower.differs() == "1 record applied otherwise than on the main; the first, at the main's tick 20"
+                                 " this machine's queue was full and dropped a record waiting in it, never applied here");
+
     //  The first and the third come back; the second never does. Neither is counted.
     for (const auto* run : { "RUN00001", "RUN00003" })
     {
@@ -591,7 +598,7 @@ TEST_CASE ("follow: a record the full queue dropped puts the comparison out of s
         follower.applied (written);
     }
 
-    CHECK (follower.differences() == 0);
+    CHECK (follower.differences() == 1);
 
     //  The next pass is lined up again: each comes back as itself, and agrees.
     auto later = mainRecord (21, "go", { s ("RUN00004") });
@@ -600,14 +607,14 @@ TEST_CASE ("follow: a record the full queue dropped puts the comparison out of s
     follower.beforeTick (slot, t0 + 20ms * (slot - 100), 0.001);
     later.origin = "main:cli";
     follower.applied (later);
-    CHECK (follower.differences() == 0);
+    CHECK (follower.differences() == 1);
 
     later.args = { s ("RUN00009") };
     follower.record (mainRecord (22, "go", { s ("RUN00005") }));
     ++slot;
     follower.beforeTick (slot, t0 + 20ms * (slot - 100), 0.001);
     follower.applied (later);
-    CHECK (follower.differences() == 1);
+    CHECK (follower.differences() == 2);
 }
 
 //==============================================================================

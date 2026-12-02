@@ -367,6 +367,7 @@ namespace wfg::pair
 
         void submitDue (std::int64_t localTick, bool all, bool countLate = true);
         void compare (const LogRecord& mainRecord, const LogRecord& written);
+        void sayDifferences();
 
         Submit submit;
         double tickSeconds = 0.02;

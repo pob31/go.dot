@@ -49,6 +49,7 @@ namespace wfg::midi
             if (inputs.openAs (wish.inputDevice, wish.inputDeviceId, wish.id, out.inputMatched, why))
             {
                 out.binding.bound = true;
+                out.inputOpen = true;
             }
             else
             {
@@ -66,6 +67,7 @@ namespace wfg::midi
             {
                 out.binding.bound = true;
                 out.binding.deviceId = out.outputMatched;
+                out.outputBound = true;
             }
             else
             {
@@ -225,17 +227,44 @@ namespace wfg::midi
         for (const auto& result : results)
         {
             if (result.gone)
+            {
                 lastBound.erase (result.id);
+                lastInputOpen.erase (result.id);
+                lastOutputBound.erase (result.id);
+            }
             else
+            {
                 lastBound[result.id] = result.binding.bound;
+                lastInputOpen[result.id] = result.inputOpen;
+                lastOutputBound[result.id] = result.outputBound;
+            }
         }
+    }
+
+    PortBinder::RetrySides PortBinder::sidesToRetry (bool namesInput, bool namesOutput, bool inputOpen, bool outputBound,
+                                                     bool inputThere, bool outputThere) noexcept
+    {
+        if (! namesInput || ! namesOutput)
+            return RetrySides::both;
+
+        const auto keepsInput = inputOpen && inputThere;
+        const auto keepsOutput = outputBound && outputThere;
+
+        if (keepsOutput && ! keepsInput)
+            return RetrySides::input;
+
+        if (keepsInput && ! keepsOutput)
+            return RetrySides::output;
+
+        return RetrySides::both;
     }
 
     //==========================================================================
     std::vector<std::string> PortBinder::portsToRetry (const std::vector<PortWish>& applied,
                                                        const std::map<std::string, bool>& bound,
                                                        const std::vector<Device>& inputs,
-                                                       const std::vector<Device>& outputs)
+                                                       const std::vector<Device>& outputs,
+                                                       const std::map<std::string, bool>& inputOpen)
     {
         const auto there = [] (const std::vector<Device>& devices, const std::string& name, const std::string& id)
         {
@@ -267,7 +296,15 @@ namespace wfg::midi
             const auto inputGone = namesInput && ! there (inputs, wish.inputDevice, wish.inputDeviceId);
             const auto outputGone = namesOutput && ! there (outputs, wish.outputDevice, wish.outputDeviceId);
 
-            if (inputGone || outputGone)
+            /*  AND A BOUND PORT WHOSE INPUT IS BACK (proofread 2026-12-02): bound
+                is the output's word, so a port that kept its output while its
+                input was unplugged read as whole the moment the input's
+                device was there again, and no rescan opened it. */
+            const auto open = inputOpen.find (wish.id);
+            const auto inputBack = namesInput && namesOutput && ! inputGone
+                                     && open != inputOpen.end() && ! open->second;
+
+            if (inputGone || outputGone || inputBack)
                 out.push_back (wish.id);
         }
 
@@ -287,28 +324,37 @@ namespace wfg::midi
             });
         };
 
-        for (const auto& id : portsToRetry (applied, lastBound, found.inputs, found.outputs))
+        const auto was = [] (const std::map<std::string, bool>& kept, const std::string& id)
+        {
+            const auto remembered = kept.find (id);
+            return remembered != kept.end() && remembered->second;
+        };
+
+        for (const auto& id : portsToRetry (applied, lastBound, found.inputs, found.outputs, lastInputOpen))
             for (const auto& wish : applied)
                 if (wish.id == id)
                 {
-                    /*  A BOUND PORT KEEPS THE SIDE THAT WORKS (audit 2026-12-02,
-                        as the header promises): only the side whose device has
-                        gone is closed and opened again. Closing both reopened a
-                        working output at every rescan while its input was
-                        unplugged - a cue fired in between found no port, and the
-                        notes it had sounding were forgotten by the ledger. */
-                    const auto remembered = lastBound.find (id);
-                    const auto isBound = remembered != lastBound.end() && remembered->second;
+                    /*  A PORT KEEPS THE SIDE THAT WORKS (audit 2026-12-02, as the
+                        header promises): only the other side is closed and
+                        opened again. Closing both reopened a working output at
+                        every rescan while its input was unplugged - a cue fired
+                        in between found no port, and the notes it had sounding
+                        were forgotten by the ledger. Which side works is asked
+                        of each side (sidesToRetry), not of the one word
+                        `bound`, which is the output's. */
                     const auto namesInput = ! wish.inputDevice.empty() || ! wish.inputDeviceId.empty();
                     const auto namesOutput = ! wish.outputDevice.empty() || ! wish.outputDeviceId.empty();
                     const auto inputThere = namesInput && there (found.inputs, wish.inputDevice, wish.inputDeviceId);
                     const auto outputThere = namesOutput && there (found.outputs, wish.outputDevice, wish.outputDeviceId);
+                    const auto sides = sidesToRetry (namesInput, namesOutput, was (lastInputOpen, id), was (lastOutputBound, id),
+                                                     inputThere, outputThere);
 
-                    if (isBound && namesInput && namesOutput && inputThere != outputThere)
+                    if (sides != RetrySides::both)
                     {
+                        const auto keptOutput = sides == RetrySides::input;
                         auto half = wish;
 
-                        if (outputThere)
+                        if (keptOutput)
                         {
                             half.outputDevice.clear();
                             half.outputDeviceId.clear();
@@ -323,16 +369,19 @@ namespace wfg::midi
 
                         auto result = bindOne (half);
 
-                        if (outputThere)
+                        if (keptOutput)
                         {
                             //  The output never moved: still bound, still the device it was.
                             result.binding.bound = true;
                             result.binding.deviceId = wish.outputDeviceId;
                             result.outputMatched = wish.outputDeviceId;
+                            result.outputBound = true;
                         }
                         else
                         {
+                            //  The input never moved: still open, whatever came of the output.
                             result.inputMatched = wish.inputDeviceId;
+                            result.inputOpen = true;
                         }
 
                         results.push_back (std::move (result));

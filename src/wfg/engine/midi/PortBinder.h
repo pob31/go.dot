@@ -89,6 +89,8 @@ namespace wfg::midi
         std::string inputMatched;     ///< the identifiers found, for the caller to write down
         std::string outputMatched;
         bool gone = false;            ///< the show no longer declares it: forget it
+        bool inputOpen = false;       ///< each side as it came out, for the next rescan:
+        bool outputBound = false;     ///< `binding.bound` is one word for the two
     };
 
     class PortBinder
@@ -146,7 +148,24 @@ namespace wfg::midi
         static std::vector<std::string> portsToRetry (const std::vector<PortWish>& applied,
                                                       const std::map<std::string, bool>& bound,
                                                       const std::vector<Device>& inputs,
-                                                      const std::vector<Device>& outputs);
+                                                      const std::vector<Device>& outputs,
+                                                      const std::map<std::string, bool>& inputOpen = {});
+
+        /*  WHICH SIDE OF A PORT IT TRIES AGAIN IS TRIED (proofread 2026-12-02),
+            said apart so a test can ask with no device opened. A port that
+            names both and holds one of them on a device that is there keeps
+            that side and tries the other alone: a rescan never closes a cable
+            that works. That was true only of a port marked bound, and `bound`
+            is the output's word - so with the output unplugged and the input
+            working, the first rescan kept the input and every one after it
+            closed and reopened it, a trigger or a frame of timecode arriving
+            meanwhile lost. `portsToRetry` takes the inputs known open for the
+            other half of it: a bound port whose input came back is tried, for
+            that input alone. */
+        enum class RetrySides { both, input, output };
+
+        static RetrySides sidesToRetry (bool namesInput, bool namesOutput, bool inputOpen, bool outputBound,
+                                        bool inputThere, bool outputThere) noexcept;
 
     private:
         PortBound bindOne (const PortWish& wish);
@@ -167,6 +186,8 @@ namespace wfg::midi
         std::vector<PortWish> applied;        // the message thread's own
         std::uint64_t appliedSeq = 0;         // the message thread's own
         std::map<std::string, bool> lastBound; // the message thread's own: what each port came to
+        std::map<std::string, bool> lastInputOpen;   // and each side of it, apart
+        std::map<std::string, bool> lastOutputBound;
 
         //  The message thread's own: what came of each port, remembered for the next rescan.
         void remember (const std::vector<PortBound>& results);
