@@ -198,7 +198,13 @@ namespace wfg::video::render
                     {
                         int w = 0, h = 0, rowBytes = 0;
 
-                        if (cardInput->newest (yuv, w, h, rowBytes, serial))
+                        /*  A FRAME SHORTER THAN ITS SIZE SAYS IS NOT CONVERTED
+                            (audit 2026-12-02, B2): uyvyToBgra reads rowBytes
+                            times h bytes and checks nothing, so a frame paired
+                            with a larger format's size read past its end. */
+                        if (cardInput->newest (yuv, w, h, rowBytes, serial)
+                              && w > 0 && h > 0 && rowBytes > 0
+                              && yuv.size() >= static_cast<std::size_t> (rowBytes) * static_cast<std::size_t> (h))
                         {
                             auto bgra = newest.spare();
                             bgra.resize (static_cast<std::size_t> (w) * static_cast<std::size_t> (h) * 4);

@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <thread>
+#include <utility>
 
 namespace wfg::video::ffmpeg
 {
@@ -77,6 +78,50 @@ namespace wfg::video::ffmpeg
             const auto over = numberOf (text.upToFirstOccurrenceOf ("/", false, false));
             const auto under = numberOf (text.fromFirstOccurrenceOf ("/", false, false));
             return under > 0.0 ? over / under : 0.0;
+        }
+
+        /*  THE SIZE THE PICTURE IS SHOWN AT, from the size it is stored at
+            (audit 2026-12-02, A11): turned a quarter by its display matrix -
+            `side_data_list`'s rotation, or an older ffprobe's `tags.rotate` -
+            and stretched by its sample aspect ratio. FFmpeg turns the frames it
+            decodes by itself, so a portrait phone movie came down the pipe
+            1080 wide and was packed as HAP 1920 wide: diagonal garbage. An
+            anamorphic one came out squeezed. Every reader of the probe wants
+            the picture's own shape; the converter and the preview scale to it. */
+        void shownSize (const juce::var& stream, int& width, int& height)
+        {
+            double rotation = 0.0;
+
+            if (const auto* sides = stream["side_data_list"].getArray())
+                for (const auto& side : *sides)
+                    if (side.hasProperty ("rotation"))
+                        rotation = numberOf (side["rotation"]);
+
+            if (juce::exactlyEqual (rotation, 0.0) && stream["tags"].isObject())
+                rotation = numberOf (stream["tags"]["rotate"]);
+
+            const auto quarter = static_cast<long> (std::lround (rotation / 90.0));
+
+            if (quarter % 2 != 0)
+                std::swap (width, height);
+
+            //  "64:45"; "1:1", "0:1" and "N/A" stretch nothing.
+            const auto aspect = stream["sample_aspect_ratio"].toString();
+
+            if (! aspect.contains (":"))
+                return;
+
+            const auto over = numberOf (aspect.upToFirstOccurrenceOf (":", false, false));
+            const auto under = numberOf (aspect.fromFirstOccurrenceOf (":", false, false));
+
+            if (! (over > 0.0) || ! (under > 0.0) || std::abs (over - under) < 1.0e-9 || width <= 0)
+                return;
+
+            //  Along the stored rows, which a quarter turn has made the height.
+            if (quarter % 2 != 0)
+                height = 2 * static_cast<int> (std::lround (height * over / under / 2.0));
+            else
+                width = 2 * static_cast<int> (std::lround (width * over / under / 2.0));
         }
     }
 
@@ -154,6 +199,7 @@ namespace wfg::video::ffmpeg
                     out.codec = stream["codec_name"].toString().toStdString();
                     out.width = static_cast<int> (numberOf (stream["width"]));
                     out.height = static_cast<int> (numberOf (stream["height"]));
+                    shownSize (stream, out.width, out.height);
                     auto written = stream["avg_frame_rate"];
                     out.frameRate = rateOf (written);
 

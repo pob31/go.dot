@@ -132,6 +132,14 @@ namespace wfg::video
             for (const auto* word : { "-map", "0:v:0", "-an", "-sn", "-fps_mode", "cfr" })
                 command.push_back (word);
 
+            /*  AT THE SIZE THE PICTURE IS SHOWN AT, which is the probe's
+                (Ffmpeg.cpp, shownSize) and the size the writer is opened at
+                below (audit 2026-12-02, A11): FFmpeg turns a rotated movie by
+                itself, and this scale stretches an anamorphic one to square
+                pixels, so every frame is the size the HAP file says. */
+            command.push_back ("-vf");
+            command.push_back ("scale=" + std::to_string (probe.width) + ":" + std::to_string (probe.height) + ",setsar=1");
+
             command.push_back ("-r");
             command.push_back (std::to_string (timeScale) + "/" + std::to_string (frameDuration));
 

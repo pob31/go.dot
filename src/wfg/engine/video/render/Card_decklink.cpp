@@ -35,6 +35,7 @@
  #include <CoreFoundation/CoreFoundation.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -317,7 +318,7 @@ namespace wfg::video::card
 
             HRESULT STDMETHODCALLTYPE ScheduledFrameCompleted (IDeckLinkVideoFrame* frame, BMDOutputFrameCompletionResult result) override;
 
-            HRESULT STDMETHODCALLTYPE ScheduledPlaybackHasStopped() override     { return S_OK; }
+            HRESULT STDMETHODCALLTYPE ScheduledPlaybackHasStopped() override;
 
             HRESULT STDMETHODCALLTYPE QueryInterface (REFIID iid, LPVOID* to) override
             {
@@ -424,6 +425,9 @@ namespace wfg::video::card
 
             ~DeckLinkOutput() override
             {
+                //  Our own stop, which the card's word that playback stopped must not read as a fault.
+                quitting.store (true);
+
                 if (running)
                 {
                     BMDTimeValue stoppedAt = 0;
@@ -497,9 +501,15 @@ namespace wfg::video::card
                 if (output->ScheduleVideoFrame (slot.frame.get(), index * duration, duration, chosen.format.timeScale) != S_OK)
                 {
                     slot.state = State::free;
+
+                    //  As the AJA output counts its refused transfers.
+                    if (++refused > 25 && lost.empty())
+                        lost = "the card stopped taking frames";
+
                     return false;
                 }
 
+                refused = 0;
                 slot.state = State::scheduled;
                 return true;
             }
@@ -532,6 +542,13 @@ namespace wfg::video::card
                     return false;
 
                 running = output->StartScheduledPlayback (first * chosen.format.frameDuration, chosen.format.timeScale, 1.0) == S_OK;
+
+                if (running)
+                {
+                    const std::scoped_lock hold (lock);
+                    heardAt = steadyNanos();
+                }
+
                 return running;
             }
 
@@ -588,16 +605,45 @@ namespace wfg::video::card
                 return soundOn && output->GetBufferedAudioSampleFrameCount (&buffered) == S_OK ? static_cast<int> (buffered) : 0;
             }
 
+            /*  WHAT WENT WRONG SINCE IT OPENED (audit 2026-12-02, A8). This was
+                never written, so an unplugged Thunderbolt box or a driver that
+                stopped playback left the output dead and said nothing - every
+                frame held by a card that would never give it back, so nothing
+                more could be lent - while the same fault on an AJA card was
+                said and the card opened again. Now: frames it keeps refusing
+                (schedule), playback it stopped on its own (stoppedByCard), and
+                a card holding frames with none come back for a second - a card
+                sends one every frame, and a renderer with nothing to show
+                holds none there. */
             std::string problem() override
             {
                 const std::scoped_lock hold (lock);
+
+                if (lost.empty() && running && heardAt > 0
+                      && std::any_of (slots.begin(), slots.end(), [] (const Slot& slot) { return slot.state == State::scheduled; })
+                      && steadyNanos() - heardAt > stalledNanos)
+                    lost = "the card stopped answering";
+
                 return lost;
+            }
+
+            /*  On the driver's thread: playback ended, and not by our hand. */
+            void stoppedByCard()
+            {
+                if (quitting.load())
+                    return;
+
+                const std::scoped_lock hold (lock);
+
+                if (lost.empty())
+                    lost = "the card stopped playing";
             }
 
             /*  On the driver's thread: the frame is the card's no longer. */
             void completed (IDeckLinkVideoFrame* frame, BMDOutputFrameCompletionResult result)
             {
                 const std::scoped_lock hold (lock);
+                heardAt = steadyNanos();
 
                 for (auto& slot : slots)
                     if (static_cast<IDeckLinkVideoFrame*> (slot.frame.get()) == frame)
@@ -636,6 +682,12 @@ namespace wfg::video::card
             std::array<Slot, 8> slots;
             Completions counted;
             std::string lost;
+            int refused = 0;                      ///< ScheduleVideoFrame refusals in a row
+            std::int64_t heardAt = 0;             ///< the steady clock at the card's last word of a frame
+            std::atomic<bool> quitting { false };
+
+            //  A second with frames on the card and none back: fifty frames at 50 Hz.
+            static constexpr std::int64_t stalledNanos = 1'000'000'000;
         };
 
         HRESULT STDMETHODCALLTYPE OutputCallback::ScheduledFrameCompleted (IDeckLinkVideoFrame* frame, BMDOutputFrameCompletionResult result)
@@ -644,6 +696,16 @@ namespace wfg::video::card
 
             if (owner != nullptr)
                 owner->completed (frame, result);
+
+            return S_OK;
+        }
+
+        HRESULT STDMETHODCALLTYPE OutputCallback::ScheduledPlaybackHasStopped()
+        {
+            const std::scoped_lock hold (lock);
+
+            if (owner != nullptr)
+                owner->stoppedByCard();
 
             return S_OK;
         }

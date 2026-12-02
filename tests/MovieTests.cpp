@@ -328,6 +328,58 @@ TEST_CASE ("movie: ffprobe's answer read - the picture, its alpha, its sound, it
     CHECK_FALSE (video::ffmpeg::parseProbe ("not json").ok);
 }
 
+TEST_CASE ("movie: the probe gives the size a picture is shown at - turned by its display matrix, stretched by its pixels (audit 2026-12-02, A11)")
+{
+    /*  A portrait phone movie is stored 1920 x 1080 and turned a quarter;
+        FFmpeg turns its frames, so a converter that believed the stored size
+        packed 1080-wide frames as 1920-wide HAP. */
+    const auto phone = video::ffmpeg::parseProbe (R"({ "streams": [
+        { "codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080, "avg_frame_rate": "30/1",
+          "side_data_list": [ { "side_data_type": "Display Matrix", "rotation": -90 } ] } ],
+        "format": { "duration": "8.0" } })");
+
+    REQUIRE (phone.ok);
+    CHECK (phone.width == 1080);
+    CHECK (phone.height == 1920);
+
+    //  An older ffprobe says it in a tag; a half turn changes no shape.
+    const auto tagged = video::ffmpeg::parseProbe (R"({ "streams": [
+        { "codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720, "avg_frame_rate": "25/1",
+          "tags": { "rotate": "270" } } ] })");
+    CHECK (tagged.width == 720);
+    CHECK (tagged.height == 1280);
+
+    const auto upsideDown = video::ffmpeg::parseProbe (R"({ "streams": [
+        { "codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720, "avg_frame_rate": "25/1",
+          "side_data_list": [ { "rotation": 180 } ] } ] })");
+    CHECK (upsideDown.width == 1280);
+    CHECK (upsideDown.height == 720);
+
+    //  Anamorphic PAL widescreen, 720 x 576 stored at 64:45, shown 1024 wide.
+    const auto anamorphic = video::ffmpeg::parseProbe (R"({ "streams": [
+        { "codec_type": "video", "codec_name": "dvvideo", "width": 720, "height": 576, "avg_frame_rate": "25/1",
+          "sample_aspect_ratio": "64:45" } ] })");
+    CHECK (anamorphic.width == 1024);
+    CHECK (anamorphic.height == 576);
+
+    //  Square pixels, or none said, stretch nothing.
+    for (const auto* aspect : { "1:1", "0:1", "N/A" })
+    {
+        const auto square = video::ffmpeg::parseProbe (std::string (R"({ "streams": [
+            { "codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720, "avg_frame_rate": "25/1",
+              "sample_aspect_ratio": ")") + aspect + R"(" } ] })");
+        CHECK (square.width == 1280);
+        CHECK (square.height == 720);
+    }
+
+    //  Turned and stretched: the stretch is along the stored rows, now its height.
+    const auto both = video::ffmpeg::parseProbe (R"({ "streams": [
+        { "codec_type": "video", "codec_name": "dvvideo", "width": 720, "height": 576, "avg_frame_rate": "25/1",
+          "sample_aspect_ratio": "64:45", "side_data_list": [ { "rotation": 90 } ] } ] })");
+    CHECK (both.width == 576);
+    CHECK (both.height == 1024);
+}
+
 /*  AND ASKED FOR REAL, where FFmpeg is on this machine: skipped where it is
     not, which is CI until F.7 ships it. A movie FFmpeg makes, then asks. */
 TEST_CASE ("movie: FFmpeg, where it is found, describes a movie it made")

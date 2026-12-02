@@ -2295,6 +2295,66 @@ TEST_CASE ("video: the part of a movie the cues use, and the edit a finished con
     converted from a second in with its sound - a HAP movie Go.dot reads,
     as many frames as the span holds, and a WAV as long - then the same
     through the converter's thread, and once cancelled. */
+TEST_CASE ("video: a movie turned a quarter by its display matrix is converted to HAP the shape it is shown (audit 2026-12-02, A11)")
+{
+    /*  FFmpeg turns the frames it decodes, so a converter that opened its HAP
+        writer at the stored 320 x 180 packed 180-wide frames as 320-wide ones:
+        diagonal garbage. Made here as a plain clip, then copied with a display
+        matrix of a quarter turn. */
+    const auto tools = video::ffmpeg::find();
+
+    if (! tools.found())
+        return;
+
+    const auto folder = juce::File::createTempFile ("convert-turned");
+    REQUIRE (folder.createDirectory());
+    const auto plain = folder.getChildFile ("plain.mp4");
+    const auto turned = folder.getChildFile ("turned.mp4");
+
+    video::PipedChild maker;
+    REQUIRE (maker.start ({ tools.ffmpeg, "-nostdin", "-v", "error", "-y",
+                            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=1",
+                            "-c:v", "mpeg4", "-q:v", "3", plain.getFullPathName().toStdString() }));
+    maker.readAll();
+    REQUIRE (maker.wait (60000) == 0);
+
+    video::PipedChild turner;
+    REQUIRE (turner.start ({ tools.ffmpeg, "-nostdin", "-v", "error", "-y",
+                             "-display_rotation", "90", "-i", plain.getFullPathName().toStdString(),
+                             "-c", "copy", turned.getFullPathName().toStdString() }));
+    turner.readAll();
+
+    const auto probed = turner.wait (60000) == 0 ? video::ffmpeg::probe (tools, turned.getFullPathName().toStdString())
+                                                 : video::ffmpeg::Probe {};
+
+    if (! probed.ok || probed.width != 180)
+    {
+        MESSAGE ("this FFmpeg wrote no display matrix; nothing to convert turned");
+        folder.deleteRecursively();
+        return;
+    }
+
+    CHECK (probed.height == 320);
+
+    video::ConversionRequest request;
+    request.id = "turned";
+    request.sourceName = "turned.mp4";
+    request.source = turned.getFullPathName().toStdString();
+    request.targetName = "turned (Hap).mov";
+    request.target = folder.getChildFile ("turned (Hap).mov").getFullPathName().toStdString();
+
+    std::string why;
+    REQUIRE_MESSAGE (video::convertMovie (request, why, [] (double) {}), why);
+
+    video::movie::MovieFile movie;
+    REQUIRE (movie.open (request.target, why));
+    CHECK (movie.info().width == 180);
+    CHECK (movie.info().height == 320);
+    CHECK (std::abs (static_cast<int> (movie.info().frames.size()) - 25) <= 1);
+
+    folder.deleteRecursively();
+}
+
 TEST_CASE ("video: a movie converted to HAP by FFmpeg and Go.dot, with its sound")
 {
     const auto tools = video::ffmpeg::find();

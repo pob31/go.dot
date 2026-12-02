@@ -1004,7 +1004,11 @@ namespace wfg::video::card
                 if (! card.AutoCirculateInitForInput (channel, 4) || ! card.AutoCirculateStart (channel))
                     return false;
 
+                /*  THE OLD FORMAT'S LAST FRAME GOES WITH IT (audit 2026-12-02,
+                    B2): kept, `newest` handed it over with the new size, and a
+                    720p frame read as 1080 ran past the end of its buffer. */
                 const std::scoped_lock hold (lock);
+                latest.clear();
                 latestFormat = format;
                 latestRowBytes = static_cast<int> (described.GetBytesPerRow());
                 return true;
