@@ -4172,7 +4172,10 @@ namespace wfg::tree
         static const auto rfShape = describedAs ("The RF level at each antenna in dBm, one value each in the receiver's "
                                                  "order; nil for an antenna not heard");
         static const auto audioShape = describedAs ("The audio level, dBFS");
-        static const auto muteShape = describedAs ("The pack or the channel muted");
+        static const auto packMuteShape = describedAs ("The pack muted by its own switch: the performer is not heard");
+        static const auto rxMuteShape = describedAs ("The receiver's audio output muted for this channel");
+        static const auto rxMuteAddressShape = describedAs ("Where the receiver's output mute is: node.set it to F (a bool)"
+                                                            " to unmute (namespace draft 161)");
         static const auto interferenceShape = describedAs ("The receiver reports interference");
 
         const auto real = [] (double v) { return osc::Value::float32 (static_cast<float> (v)); };
@@ -4213,8 +4216,12 @@ namespace wfg::tree
                     leaf (base + "batteryLow", *r.batteryLow ? "T" : "F", lowShape, { osc::Value::boolean (*r.batteryLow) });
                 if (r.audio)
                     leaf (base + "audio", "f", audioShape, { real (*r.audio) });
-                if (r.mute)
-                    leaf (base + "mute", *r.mute ? "T" : "F", muteShape, { osc::Value::boolean (*r.mute) });
+                if (r.packMute)
+                    leaf (base + "packMute", *r.packMute ? "T" : "F", packMuteShape, { osc::Value::boolean (*r.packMute) });
+                if (r.rxMute)
+                    leaf (base + "rxMute", *r.rxMute ? "T" : "F", rxMuteShape, { osc::Value::boolean (*r.rxMute) });
+                if (! r.rxMuteAddress.empty())
+                    leaf (base + "rxMuteAddress", "s", rxMuteAddressShape, { osc::Value::string (r.rxMuteAddress) });
                 if (r.interference)
                     leaf (base + "interference", *r.interference ? "T" : "F", interferenceShape,
                           { osc::Value::boolean (*r.interference) });

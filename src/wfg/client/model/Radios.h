@@ -32,7 +32,8 @@
 
     - HOW EACH IS, in three levels, each with its own word and shape as well as
       colour (§4.8): OK; LOW - the battery under half (or under two hours left),
-      the best antenna under -75 dBm, interference; and gone - NO PACK when the
+      the best antenna under -75 dBm, interference, a mute (the author,
+      2026-12-02: "MUTE should be a warning in orange"); and gone - NO PACK when the
       receiver says none is there or never said anything of the channel, NO RX
       when the receiver itself is out of reach or has gone quiet. The numbers are
       the device's thresholds, its preset's (the author's defaults).
@@ -88,7 +89,9 @@ namespace wfg::client::model
         double batteryBarsMax = 0.0;
         std::optional<bool> batteryLow;
         std::optional<double> audio;
-        std::optional<bool> mute;
+        std::optional<bool> packMute;     // the performer's switch
+        std::optional<bool> rxMute;       // the receiver's output
+        std::string rxMuteAddress;        // where an unmute writes; empty when the receiver has none
         std::optional<bool> interference;
         std::vector<std::optional<double>> rf;   // dBm per antenna
         std::int64_t heardTick = -1;

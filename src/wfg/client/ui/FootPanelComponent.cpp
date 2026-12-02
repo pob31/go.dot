@@ -478,6 +478,7 @@ namespace wfg::client::ui
                 RadiosPanelComponent::Actions watching;
                 watching.pick = actions.pickCue;
                 watching.stopWatching = actions.stopWatching;
+                watching.unmuteReceiver = actions.unmuteReceiver;
                 radios = std::make_unique<RadiosPanelComponent> (theme, std::move (watching), false);
                 addAndMakeVisible (*radios);
                 break;

@@ -60,7 +60,8 @@ namespace wfg::client::model
             " the title line shows how many and wears the worst one's colour - green, orange, red, with a tick,"
             " a battery with one bar or a pack struck through. It opens the **radio panel** at the foot: a tile"
             " per mic with its pack's battery (Tx) and each antenna's signal (Rx); the panel stays open whatever"
-            " cue is picked, until shut; the × on a tile stops watching that mic. A watched radio cue's row"
+            " cue is picked, until shut; the × on a tile stops watching that mic, and UNMUTE Rx, on a mic whose"
+            " receiver output is muted, unmutes it. A watched radio cue's row"
             " wears the same mark and word (OK, LOW, NO PACK, NO RX). While the show is locked, a thin strip"
             " under the transport shows them instead.\n\n"
 

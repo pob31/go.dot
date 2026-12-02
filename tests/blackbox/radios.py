@@ -253,6 +253,18 @@ def run() -> int:
                          "the device's thresholds: the author's -75 dBm and 50 %",
                          f"rf {read(watch + 'rf')!r}, battery {read(watch + 'battery')!r}")
 
+            # --- a mute is a warning, and the receiver's is unmuted from the panel (§161) ---
+            ad4.values("hand", "1/AUDIO_MUTE=ON")
+            report.check(settle(one + "rxMute", "true"), "the receiver's output muted is published",
+                         f"{read(one + 'rxMute')!r}")
+            report.equal(read(one + "rxMuteAddress"), "/ad4/1/AUDIO_MUTE", "with where an unmute writes")
+            report.equal(read(one + "packMute"), "false", "and the pack's own switch apart from it")
+            send("node.set", [read(one + "rxMuteAddress"), False])   # as UNMUTE Rx sends it: a bool
+            report.check(wait_for(lambda: "< SET 1 AUDIO_MUTE OFF >" in ad4.frames()),
+                         "UNMUTE Rx's node.set arrives as the receiver's own SET, OFF",
+                         f"{ad4.frames()[-3:]}, lastError {read('/godot/engine/lastError')!r}")
+            report.check(settle(one + "rxMute", "false"), "and the receiver's REP clears it", f"{read(one + 'rxMute')!r}")
+
             ad4.values("hand", "1/TX_MODEL=UNKNOWN")
             report.check(settle(one + "pack", "off"), "the receiver's UNKNOWN pack is published as off",
                          f"{read(one + 'pack')!r}")

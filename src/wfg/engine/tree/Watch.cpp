@@ -142,7 +142,8 @@ namespace wfg::tree::watch
                                           : name == "batteryBars"    ? &roles.batteryBars
                                           : name == "batteryLow"     ? &roles.batteryLow
                                           : name == "audio"          ? &roles.audio
-                                          : name == "mute"           ? &roles.mute
+                                          : name == "packMute"       ? &roles.packMute
+                                          : name == "rxMute"         ? &roles.rxMute
                                           : name == "interference"   ? &roles.interference
                                           : name == "noPack"         ? &roles.noPack
                                                                      : nullptr;
@@ -266,7 +267,8 @@ namespace wfg::tree::watch
 
     bool Roles::empty() const noexcept
     {
-        return ! name && ! batteryPercent && ! batteryMinutes && ! batteryBars && ! batteryLow && ! audio && ! mute
+        return ! name && ! batteryPercent && ! batteryMinutes && ! batteryBars && ! batteryLow && ! audio && ! packMute
+            && ! rxMute
             && ! interference && ! noPack && rf.empty();
     }
 
@@ -276,7 +278,7 @@ namespace wfg::tree::watch
         const auto add = [&] (const std::optional<Role>& r) { if (r) out.push_back (base + r->path); };
 
         add (name); add (batteryPercent); add (batteryMinutes); add (batteryBars); add (batteryLow);
-        add (audio); add (mute); add (interference); add (noPack);
+        add (audio); add (packMute); add (rxMute); add (interference); add (noPack);
         for (const auto& r : rf)
             out.push_back (base + r.path);
 
@@ -343,7 +345,7 @@ namespace wfg::tree::watch
                 const auto fix = [] (std::optional<Role>& r) { if (r && r->path.front() != '/') r->path = "/" + r->path; };
                 fix (map.element.name); fix (map.element.batteryPercent); fix (map.element.batteryMinutes);
                 fix (map.element.batteryBars); fix (map.element.batteryLow); fix (map.element.audio);
-                fix (map.element.mute); fix (map.element.interference); fix (map.element.noPack);
+                fix (map.element.packMute); fix (map.element.rxMute); fix (map.element.interference); fix (map.element.noPack);
                 for (auto& r : map.element.rf)
                     if (r.path.front() != '/')
                         r.path = "/" + r.path;
@@ -371,7 +373,12 @@ namespace wfg::tree::watch
         }
         if (roles.audio)        out.audio = heard.number (*roles.audio);
         if (roles.batteryLow)   out.batteryLow = heard.flag (*roles.batteryLow);
-        if (roles.mute)         out.mute = heard.flag (*roles.mute);
+        if (roles.packMute)     out.packMute = heard.flag (*roles.packMute);
+        if (roles.rxMute)
+        {
+            out.rxMute = heard.flag (*roles.rxMute);
+            out.rxMuteAddress = base + roles.rxMute->path;
+        }
         if (roles.interference) out.interference = heard.flag (*roles.interference);
         if (roles.noPack)       out.noPack = heard.flag (*roles.noPack);
 
@@ -393,7 +400,8 @@ namespace wfg::tree::watch
         return a.name == b.name && exactly (a.batteryPercent, b.batteryPercent)
             && exactly (a.batteryMinutes, b.batteryMinutes) && exactly (a.batteryBars, b.batteryBars)
             && exactly (a.batteryBarsMax, b.batteryBarsMax) && a.batteryLow == b.batteryLow
-            && exactly (a.audio, b.audio) && a.mute == b.mute && a.interference == b.interference
+            && exactly (a.audio, b.audio) && a.packMute == b.packMute && a.rxMute == b.rxMute
+            && a.rxMuteAddress == b.rxMuteAddress && a.interference == b.interference
             && a.noPack == b.noPack && a.heardTick == b.heardTick;
     }
 

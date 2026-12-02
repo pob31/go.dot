@@ -136,6 +136,9 @@ namespace wfg::client::ui
                 Placed placed;
                 placed.area = { x, y, chipW, chipH };
                 placed.stop = placed.area.withLeft (placed.area.getRight() - chipH).reduced (chipH / 4);
+                if (tiles[i].channel && tiles[i].channel->rxMute == std::optional<bool> (true)
+                      && ! tiles[i].channel->rxMuteAddress.empty())
+                    placed.unmute = juce::Rectangle<int> (placed.stop.getX() - u * 6, y + chipH / 2, u * 6 - u / 4, chipH / 2 - 2);
                 placed.tile = i;
                 out.push_back (placed);
                 x += chipW + gap;
@@ -157,6 +160,15 @@ namespace wfg::client::ui
             Placed placed;
             placed.area = { gap + column * (tileW + gap), gap + row * (tileH + gap), tileW, tileH };
             placed.stop = juce::Rectangle<int> (placed.area.getRight() - u * 2, placed.area.getY() + u / 4, u * 2 - u / 4, u * 2 - u / 4);
+
+            //  The Rx line, as paintTile lays it: under the head, the receiver's line and Tx.
+            if (tiles[i].channel && tiles[i].channel->rxMute == std::optional<bool> (true)
+                  && ! tiles[i].channel->rxMuteAddress.empty())
+            {
+                const auto rxTop = placed.area.getY() + juce::roundToInt (u * (0.35 + 1.6 + 1.1 + 1.35));
+                placed.unmute = juce::Rectangle<int> (placed.area.getRight() - u * 7, rxTop + u / 8, u * 7 - u / 2,
+                                                      juce::roundToInt (u * 1.35) - u / 4);
+            }
             placed.tile = i;
             out.push_back (placed);
         }
@@ -242,6 +254,9 @@ namespace wfg::client::ui
         const auto channel = tile.channel.value_or (model::RadioChannel {});
         g.drawFittedText (juce::String (model::batteryText (channel)) + "   " + juce::String (model::rfText (channel.bestRf())),
                           inner.toNearestInt(), juce::Justification::centredLeft, 1);
+
+        if (! placed.unmute.isEmpty())
+            paintUnmute (g, placed.unmute);
 
         //  The ×: stop watching.
         g.setColour (Look::colour (theme, hovered == static_cast<int> (placed.tile) ? "ink" : "ink-faint"));
@@ -329,9 +344,14 @@ namespace wfg::client::ui
             auto said = juce::String (model::batteryText (channel));
             if (channel.packOn == std::optional<bool> (false))
                 said = "no pack";
-            if (channel.mute == std::optional<bool> (true))
-                said << "  MUTE";
             g.drawFittedText (said, line.toNearestInt(), juce::Justification::centredLeft, 1);
+
+            //  THE PACK MUTED, in the warning's colour and in words (§4.8).
+            if (channel.packMute == std::optional<bool> (true))
+            {
+                g.setColour (Look::colour (theme, "stopping"));
+                g.drawText ("MUTE Tx", line.toNearestInt(), juce::Justification::centredRight, false);
+            }
         }
 
         //  Rx: THE RECEIVER - each antenna a bar and its dBm, then the audio, INTERF when it says so.
@@ -360,6 +380,15 @@ namespace wfg::client::ui
             if (channel.interference == std::optional<bool> (true))
                 said << "  INTERF";
             g.drawFittedText (said, line.toNearestInt(), juce::Justification::centredLeft, 1);
+
+            //  THE RECEIVER'S OUTPUT MUTED: a button that unmutes it, or the word where the receiver cannot be set.
+            if (! placed.unmute.isEmpty())
+                paintUnmute (g, placed.unmute);
+            else if (channel.rxMute == std::optional<bool> (true))
+            {
+                g.setColour (Look::colour (theme, "stopping"));
+                g.drawText ("MUTE Rx", line.toNearestInt(), juce::Justification::centredRight, false);
+            }
         }
 
         //  THE AUDIO, when the receiver meters it.
@@ -378,6 +407,18 @@ namespace wfg::client::ui
         }
     }
 
+    void RadiosPanelComponent::paintUnmute (juce::Graphics& g, juce::Rectangle<int> where) const
+    {
+        const auto tone = Look::colour (theme, "stopping");
+        g.setColour (tone.withAlpha (0.25f));
+        g.fillRoundedRectangle (where.toFloat(), 3.0f);
+        g.setColour (tone);
+        g.drawRoundedRectangle (where.toFloat().reduced (0.5f), 3.0f, 1.0f);
+        g.setColour (Look::colour (theme, "ink"));
+        g.setFont (Look::font (theme, 10.0f));
+        g.drawFittedText ("UNMUTE Rx", where, juce::Justification::centred, 1);
+    }
+
     void RadiosPanelComponent::mouseUp (const juce::MouseEvent& event)
     {
         for (const auto& placed : layout (getWidth()))
@@ -391,6 +432,11 @@ namespace wfg::client::ui
             {
                 if (actions.stopWatching)
                     actions.stopWatching (cueId);
+            }
+            else if (placed.unmute.contains (event.getPosition()))
+            {
+                if (actions.unmuteReceiver && tiles[placed.tile].channel)
+                    actions.unmuteReceiver (tiles[placed.tile].channel->rxMuteAddress);
             }
             else if (actions.pick)
                 actions.pick (cueId);
@@ -433,6 +479,10 @@ namespace wfg::client::ui
 
             if (placed.stop.contains (at))
                 return "Stop watching this mic (watch.stop). Its receiver is not touched.";
+
+            if (placed.unmute.contains (at))
+                return "Unmute the receiver's output for this mic (node.set "
+                         + juce::String (tiles[placed.tile].channel->rxMuteAddress) + " false).";
 
             const auto& tile = tiles[placed.tile];
             auto said = juce::String (tile.name) + " - " + juce::String (tile.device) + ", "

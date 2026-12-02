@@ -107,7 +107,8 @@ AD4_WATCH = watched({
     "batteryMinutes": lambda n: role("/%d/TX_BATT_MINS" % n, unknown=UNKNOWN_MINUTES),
     "batteryBars": lambda n: role("/%d/TX_BATT_BARS" % n, unknown=[255], most=5),
     "audio": lambda n: role("/%d/AUDIO_LEVEL_RMS" % n),
-    "mute": lambda n: role("/%d/TX_MUTE_MODE_STATUS" % n, when=["MUTE"]),
+    "packMute": lambda n: role("/%d/TX_MUTE_MODE_STATUS" % n, when=["MUTE"]),
+    "rxMute": lambda n: role("/%d/AUDIO_MUTE" % n),
     "interference": lambda n: role("/%d/INTERFERENCE_STATUS" % n, when=["DETECTED"]),
     "noPack": lambda n: role("/%d/TX_MODEL" % n, when=["UNKNOWN"]),
     "rf": [lambda n, a=a: role("/%d/RSSI/%d" % (n, a)) for a in range(1, 5)],
@@ -118,7 +119,8 @@ ULXD_WATCH = watched({
     "batteryMinutes": lambda n: role("/%d/BATT_RUN_TIME" % n, unknown=UNKNOWN_MINUTES),
     "batteryBars": lambda n: role("/%d/BATT_BARS" % n, unknown=[255], most=5),
     "audio": lambda n: role("/%d/AUDIO_LVL" % n),
-    "mute": lambda n: role("/%d/TX_MUTE_STATUS" % n, when=["ON"]),
+    "packMute": lambda n: role("/%d/TX_MUTE_STATUS" % n, when=["ON"]),
+    "rxMute": lambda n: role("/%d/AUDIO_MUTE" % n),
     "interference": lambda n: role("/%d/RF_INT_DET" % n, when=["CRITICAL"]),
     "noPack": lambda n: role("/%d/TX_TYPE" % n, when=["UNKN", "UNKNOWN"]),
     "rf": [lambda n: role("/%d/RX_RF_LVL" % n)],
@@ -140,7 +142,7 @@ def receiver(prefix, description, slug, model, sources, channels, device_rows, c
         contents[str(ch)] = container(prefix + "/%d" % ch, "Channel %d." % ch,
                                       rows_under(prefix + "/%d" % ch, channel_rows, indexed))
     tree = root(prefix, description, slug, "Shure", model, sources, "scripts/presets/shure_wireless.py",
-                transport="tcp", wire="shure", port=2202, readback="notify", version=2, contents=contents)
+                transport="tcp", wire="shure", port=2202, readback="notify", version=3, contents=contents)
     tree["GODOT"]["SAMPLE"] = layouts
     return watch(tree, channels=[(str(ch), watching(ch)) for ch in range(1, channels + 1)])
 

@@ -38475,7 +38475,14 @@ that would display the Rx/Tx for each mics?"* And, asked how:
   the receiver reporting interference. Red, *NO PACK*: no transmitter heard - pack off, battery dead, out of range - and
   *NO RX* when the receiver itself is unreachable or has said nothing for five seconds. Thresholds are the preset's,
   overridden per device in the show (`mount/watch`, mine). A battery the receiver cannot read, with the pack present,
-  is not held against it: the RF alone decides (mine).
+  is not held against it: the RF alone decides (mine). A mute is a warning too (the author, 2026-12-02: "MUTE should
+  be a warning in orange"): the pack's own switch (*MUTE Tx*) or the receiver's output (*MUTE Rx*), watched apart -
+  `packMute` and `rxMute` - wherever the receiver says them (Axient Digital, ULX-D, EW-DX; the Digital 6000 its output
+  only; SLX-D and Spectera neither).
+- **BOZ** (the author, 2026-12-02: "I've never used the Rx Mute. The short cut to unmute Rx would be good") **UNMUTE
+  Rx.** A mic whose receiver output is muted wears a button on its tile and its chip that unmutes it: `node.set` of the
+  receiver's own mute (`rxMuteAddress`, published) to F - an ordinary device write, one step of Undo. The one thing the
+  panel writes; the pack's switch is the performer's and is never offered.
 - **BOU** (the author) **The radio panel at the foot, pinned until shut.** Every watched mic as a tile: Tx (battery bars,
   percent, time left, pack on or off) and Rx (each antenna's level, the audio, mute, interference), the worst first
   among the persistent, then the list's order. It is the one panel at the foot that is about no cue: a pick never
@@ -38487,7 +38494,7 @@ that would display the Rx/Tx for each mics?"* And, asked how:
   A chip pressed shows its whole tile; watch.stop is the one thing it offers.
 - **BOW** (mine) **The engine publishes what is heard, by role, under `/godot/watch/<device>/channel/<key>/`**: name,
   pack (on or off), batteryPercent, batteryMinutes, batteryBars and batteryBarsMax, batteryLow, rf (one value per
-  antenna, dBm, nil for one not heard), audio, mute, interference, heardTick; and each device's heardTick and its
+  antenna, dBm, nil for one not heard), audio, packMute, rxMute and rxMuteAddress, interference, heardTick; and each device's heardTick and its
   thresholds - battery, minutes, rf, silent. A value never heard, or a sentinel for unknown,
   is absent, never zero. Every channel of every device whose preset has a watch map is published, watched or not:
   which mics are watched is the client's reading of the runs, so the engine never needs to know. Never saved (§4.10),

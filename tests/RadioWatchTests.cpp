@@ -171,6 +171,18 @@ TEST_CASE ("radio watch: OK, LOW and gone at each of the author's thresholds")
     CHECK (statusOf (wellReceiver().yes ("/godot/watch/SH1/channel/2/interference", true), 1000).level == RadioLevel::low);
     CHECK (statusOf (wellReceiver().yes ("/godot/watch/SH1/channel/2/interference", false), 1000).level == RadioLevel::ok);
     CHECK (statusOf (wellReceiver().yes ("/godot/watch/SH1/channel/2/batteryLow", true), 1000).level == RadioLevel::low);
+
+    //  A MUTE IS A WARNING (the author, 2026-12-02): the pack's switch or the receiver's output, each said.
+    {
+        const auto pack = statusOf (wellReceiver().yes ("/godot/watch/SH1/channel/2/packMute", true), 1000);
+        CHECK (pack.level == RadioLevel::low);
+        CHECK (pack.reasons == std::vector<std::string> { "The pack is muted: its own switch." });
+        const auto rx = statusOf (wellReceiver().yes ("/godot/watch/SH1/channel/2/rxMute", true), 1000);
+        CHECK (rx.level == RadioLevel::low);
+        CHECK (rx.reasons == std::vector<std::string> { "The receiver's output is muted." });
+        CHECK (statusOf (wellReceiver().yes ("/godot/watch/SH1/channel/2/rxMute", false)
+                                        .yes ("/godot/watch/SH1/channel/2/packMute", false), 1000).level == RadioLevel::ok);
+    }
 }
 
 TEST_CASE ("radio watch: NO PACK and NO RX - a pack off, a channel never told, a receiver quiet, unreachable or unknown")

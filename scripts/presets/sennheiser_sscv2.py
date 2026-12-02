@@ -166,7 +166,7 @@ def spectera():
                              "its pin the certificate's fingerprint, trusted once shown.",
                 "sennheiser-spectera", "Sennheiser", "Spectera base station (SSC v2, API 18.3)", SOURCES,
                 "scripts/presets/sennheiser_sscv2.py", transport="https", wire="sscv2", port=443, readback="subscribe",
-                version=2, contents={"api": container(P, "The base station's REST API.", contents)})
+                version=3, contents={"api": container(P, "The base station's REST API.", contents)})
     tree["GODOT"]["SUBSCRIBE"] = json.dumps(WATCHED, separators=(",", ":"))
     tree["GODOT"]["IDS"] = IDS
     tree["GODOT"]["CARRY"] = CARRY
@@ -206,7 +206,7 @@ def ewdx():
                          "shown. Four channels described; an EM 2 has two.",
                 "sennheiser-ewdx", "Sennheiser", "EW-DX EM 2, EM 2 Dante, EM 4 Dante (SSC v2, firmware 4, API 1.7)",
                 EWDX_SOURCES, "scripts/presets/sennheiser_sscv2.py", transport="https", wire="sscv2", port=443,
-                readback="subscribe", version=2, contents={"api": container(P, "The receiver's REST API.", {})})
+                readback="subscribe", version=3, contents={"api": container(P, "The receiver's REST API.", {})})
 
     def place(path, node):
         put(tree, "/api" + path, node)
@@ -287,7 +287,8 @@ def ewdx():
         "batteryMinutes": role("/api/transmitters/%d/battery/lifetime" % c),
         "batteryLow": role("/api/transmitters/%d/warnings" % c, when=["LowBattery"]),
         "audio": role("/api/channel/%d/level/value" % c),
-        "mute": role("/api/transmitters/%d/mute" % c),
+        "packMute": role("/api/transmitters/%d/mute" % c),
+        "rxMute": role("/api/channel/%d/mute" % c),
         "noPack": role("/api/channel/%d/warnings" % c, when=["NoLink"]),
         "rf": [role("/api/channel/%d/signalStrengthIndicator/value" % c)],
     }) for c in range(4)])

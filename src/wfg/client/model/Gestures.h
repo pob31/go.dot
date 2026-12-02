@@ -111,6 +111,12 @@ namespace wfg::client::gesture
         on its radio cue - its tile's ×. Nothing is sent to the receiver. */
     Event stopWatching (const std::string& cueId);
 
+    /*  A RECEIVER'S OUTPUT UNMUTED (namespace draft §161; the author, 2026-12-02:
+        "The short cut to unmute Rx would be good"): `node.set` on the mute the
+        receiver publishes (`/godot/watch/.../rxMuteAddress`), to false as a
+        bool - a device's on/off node takes no word for it. */
+    Event unmuteReceiver (const std::string& address);
+
     /** Undo and redo: the buttons, and ctrl/⌘-Z and ctrl/⌘-shift-Z. */
     Event undo();
     Event redo();

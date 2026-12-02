@@ -48,7 +48,7 @@
     the collection's path. A role reads argument INDEX (nought by default) of the
     value heard there, takes a word through MAP or `h:mm` through FORMAT, then
     SCALE and OFFSET; a value in UNKNOWN is as if never heard. A flag role -
-    noPack, mute, interference, batteryLow - is true when any argument is one of
+    noPack, packMute, rxMute, interference, batteryLow - is true when any argument is one of
     its WHEN, or, with no WHEN, when the value is itself true or non-zero.
 */
 
@@ -100,7 +100,8 @@ namespace wfg::tree::watch
         std::optional<Role> batteryBars;
         std::optional<Role> batteryLow;
         std::optional<Role> audio;
-        std::optional<Role> mute;
+        std::optional<Role> packMute;   // the performer's switch, on the pack
+        std::optional<Role> rxMute;     // the receiver's audio output, which Go.dot can also set
         std::optional<Role> interference;
         std::optional<Role> noPack;
         std::vector<Role> rf;   // one per antenna, in the receiver's order
@@ -152,7 +153,11 @@ namespace wfg::tree::watch
         double batteryBarsMax = 0.0;
         std::optional<bool> batteryLow;
         std::optional<double> audio;
-        std::optional<bool> mute;
+        std::optional<bool> packMute;
+        std::optional<bool> rxMute;
+
+        /** Where the receiver's output mute is, under the device's prefix: what an unmute writes. Empty when none. */
+        std::string rxMuteAddress;
         std::optional<bool> interference;
         std::optional<bool> noPack;
         std::vector<std::optional<double>> rf;

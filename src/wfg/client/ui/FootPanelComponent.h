@@ -203,6 +203,7 @@ namespace wfg::client::ui
                 cue; its × is `watch.stop`. */
             std::function<void (const std::string& cueId)> pickCue;
             std::function<void (const std::string& cueId)> stopWatching;
+            std::function<void (const std::string& address)> unmuteReceiver;
 
             /*  RECORDING THE LANE FROM A FADER (namespace draft §20.9): arm this
                 cue's lane (empty cancels), let the fader go, start a pass from

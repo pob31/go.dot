@@ -686,6 +686,7 @@ namespace wfg::client
                     inspectNow();
                 };
                 footActions.stopWatching = [this] (const std::string& cueId) { send (gesture::stopWatching (cueId)); };
+                footActions.unmuteReceiver = [this] (const std::string& address) { send (gesture::unmuteReceiver (address)); };
                 /*  A RANGE'S OUT POINT THAT REACHES THE END IS THE END (namespace
                     draft §99, AXQ): a drag to the end of the bar, the end typed in
                     the table - sent with `toEnd`, one record. */
@@ -1090,6 +1091,7 @@ namespace wfg::client
                     ui::RadiosPanelComponent::Actions strip;
                     strip.pick = [this] (const std::string& cueId) { selection.set (cueId); inspectNow(); };
                     strip.stopWatching = [this] (const std::string& cueId) { send (gesture::stopWatching (cueId)); };
+                    strip.unmuteReceiver = [this] (const std::string& address) { send (gesture::unmuteReceiver (address)); };
                     shell->radioStrip.setActions (std::move (strip));
                 }
 

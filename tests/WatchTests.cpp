@@ -82,7 +82,7 @@ TEST_CASE ("watch: a map's thresholds, channels and roles are read; what is not 
         "CHANNELS": [ { "KEY": "1", "ROLES": { "batteryBars": { "PATH": "/1/B", "MAX": 5, "UNKNOWN": [255] },
                                                 "rf": [ { "PATH": "/1/R/1" }, { "PATH": "/1/R/2" } ],
                                                 "colour": { "PATH": "/1/C" },
-                                                "mute": { "PATH": "/1/M", "WHEN": ["MUTE", 1] } } },
+                                                "packMute": { "PATH": "/1/M", "WHEN": ["MUTE", 1] } } },
                       { "KEY": "1", "ROLES": {} },
                       { "ROLES": {} } ]
     })");
@@ -101,8 +101,8 @@ TEST_CASE ("watch: a map's thresholds, channels and roles are read; what is not 
     REQUIRE (roles.batteryBars);
     CHECK (about (roles.batteryBars->max, 5.0));
     CHECK (roles.rf.size() == 2);
-    REQUIRE (roles.mute);
-    CHECK (roles.mute->when.size() == 2);
+    REQUIRE (roles.packMute);
+    CHECK (roles.packMute->when.size() == 2);
 
     //  A role Go.dot does not read, a key named twice, a channel with no key: each said, none guessed.
     CHECK (warnings.size() == 3);
@@ -135,6 +135,8 @@ TEST_CASE ("watch: an Axient Digital channel - battery, four antennas, the pack,
     table.noteObservation ("/shure1/1/INTERFERENCE_STATUS", { s ("DETECTED") }, 12, -1);
     table.noteObservation ("/shure1/1/RSSI/1", { i (-62) }, 13, -1);
     table.noteObservation ("/shure1/1/RSSI/3", { i (-90) }, 13, -1);
+    table.noteObservation ("/shure1/1/AUDIO_MUTE", { osc::Value::boolean (true) }, 13, -1);
+    table.noteObservation ("/shure1/1/TX_MUTE_MODE_STATUS", { s ("ON") }, 13, -1);
     CHECK (table.watchRevision() > before);
 
     const auto readings = table.watchReadings ("SHURE001");
@@ -155,6 +157,11 @@ TEST_CASE ("watch: an Axient Digital channel - battery, four antennas, the pack,
     CHECK (! r.rf[1]);
     CHECK (about (r.rf[2], -90.0));
     CHECK (r.heardTick == 13);
+
+    //  Two mutes: the receiver's output, which an unmute writes where it is, and the pack's switch.
+    CHECK (r.rxMute == std::optional<bool> (true));
+    CHECK (r.rxMuteAddress == "/shure1/1/AUDIO_MUTE");
+    CHECK (r.packMute == std::optional<bool> (false));
 
     //  The pack gone: the receiver says UNKNOWN for its model and 255 for its battery.
     table.noteObservation ("/shure1/1/TX_MODEL", { s ("UNKNOWN") }, 20, -1);

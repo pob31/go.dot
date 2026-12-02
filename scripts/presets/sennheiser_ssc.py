@@ -98,7 +98,7 @@ def ewdx():
                          "own - and its meters. Four channels described; an EM 2 has two.",
                 "sennheiser-ewdx-ssc", "Sennheiser", "EW-DX EM 2, EM 2 Dante, EM 4 Dante (SSC v1)", EWDX_SOURCES,
                 "scripts/presets/sennheiser_ssc.py", transport="udp", wire="ssc", port=45, readback="subscribe",
-                version=2)
+                version=3)
 
     with open(EWDX_TABLE, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
@@ -153,7 +153,8 @@ def ewdx():
         "batteryMinutes": role("/mates/tx%d/battery/lifetime" % ch),
         "batteryLow": role("/mates/tx%d/warnings" % ch, when=["LowBattery"]),
         "audio": role("/m/rx%d/af" % ch),
-        "mute": role("/mates/tx%d/mute" % ch),
+        "packMute": role("/mates/tx%d/mute" % ch),
+        "rxMute": role("/rx%d/mute" % ch),
         "noPack": role("/rx%d/warnings" % ch, when=["NoLink"]),
         "rf": [role("/m/rx%d/rssi" % ch)],
     }) for ch in channels])
@@ -198,7 +199,7 @@ def d6000():
                            "the device's own, and the meters of both channels.",
                 "sennheiser-d6000", "Sennheiser", "Digital 6000 EM 6000, EM 6000 Dante (SSC v1)", D6000_SOURCES,
                 "scripts/presets/sennheiser_ssc.py", transport="udp", wire="ssc", port=45, readback="subscribe",
-                version=2)
+                version=3)
 
     def place(path, row):
         _, types, access, description, ranges, unit = row
@@ -225,7 +226,7 @@ def d6000():
         "batteryMinutes": role("/rx%d/skx/battery" % ch, index=1, hours=True),
         "batteryLow": role("/rx%d/active_warnings" % ch, when=["LowBattery"]),
         "audio": role("/mm", index=9 * (ch - 1) + 7, scale=meters["SCALE"], offset=meters["OFFSET"]),
-        "mute": role("/rx%d/audio_mute" % ch),
+        "rxMute": role("/rx%d/audio_mute" % ch),
         "noPack": role("/rx%d/active_warnings" % ch, when=["NoLink"]),
         "rf": [role("/mm", index=9 * (ch - 1) + i, scale=meters["SCALE"], offset=meters["OFFSET"]) for i in (0, 2)],
     }) for ch in (1, 2)])

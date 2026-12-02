@@ -174,7 +174,9 @@ namespace wfg::client::model
             out.batteryBarsMax = *most;
         out.batteryLow = flagAt (snapshot, base + "batteryLow");
         out.audio = numberAt (snapshot, base + "audio");
-        out.mute = flagAt (snapshot, base + "mute");
+        out.packMute = flagAt (snapshot, base + "packMute");
+        out.rxMute = flagAt (snapshot, base + "rxMute");
+        out.rxMuteAddress = text (snapshot, base + "rxMuteAddress");
         out.interference = flagAt (snapshot, base + "interference");
 
         if (const auto* rf = nodeAt (snapshot, base + "rf"))
@@ -348,6 +350,12 @@ namespace wfg::client::model
 
         if (channel->interference == std::optional<bool> (true))
             out.reasons.push_back ("The receiver reports interference.");
+
+        //  A MUTE IS A WARNING (the author, 2026-12-02): a pack muted by accident before an entrance.
+        if (channel->packMute == std::optional<bool> (true))
+            out.reasons.push_back ("The pack is muted: its own switch.");
+        if (channel->rxMute == std::optional<bool> (true))
+            out.reasons.push_back ("The receiver's output is muted.");
 
         out.level = out.reasons.empty() ? RadioLevel::ok : RadioLevel::low;
         out.word = out.reasons.empty() ? "OK" : "LOW";

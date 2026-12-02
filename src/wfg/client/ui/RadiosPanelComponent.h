@@ -29,8 +29,9 @@
     - AT THE FOOT, a tile per mic, wrapping into rows: the cue's number and name,
       the mark and its word, why it is watched; then Tx - the battery as bars
       and as per cent and time left - and Rx - a bar and dBm per antenna, the
-      audio, MUTE and INTERF when the receiver says so. A tile clicked picks its
-      cue; its × stops watching it (`watch.stop`).
+      audio, INTERF when the receiver says so; MUTE Tx when the pack is muted,
+      and UNMUTE Rx, a button, when the receiver's output is. A tile clicked
+      picks its cue; its × stops watching it (`watch.stop`).
 
     - IN SHOW MODE, A STRIP of the least height the window can give it (the
       author: "would use the minimum amount of window height"): one chip per
@@ -62,6 +63,11 @@ namespace wfg::client::ui
 
             /** `watch.stop` on the cue: its mic leaves the watch list. */
             std::function<void (const std::string& cueId)> stopWatching;
+
+            /*  THE RECEIVER'S OUTPUT UNMUTED (the author, 2026-12-02: "The short
+                cut to unmute Rx would be good"): `node.set <address> F` on the
+                receiver's own mute - the one thing the panel writes. */
+            std::function<void (const std::string& address)> unmuteReceiver;
         };
 
         RadiosPanelComponent (const model::Theme&, Actions, bool strip);
@@ -88,6 +94,7 @@ namespace wfg::client::ui
         {
             juce::Rectangle<int> area;
             juce::Rectangle<int> stop;
+            juce::Rectangle<int> unmute;    // where "UNMUTE Rx" is pressed, when the receiver's output is muted
             std::size_t tile = 0;
         };
 
@@ -95,6 +102,7 @@ namespace wfg::client::ui
         void paintTile (juce::Graphics&, const model::RadioTile&, const Placed&) const;
         void paintChip (juce::Graphics&, const model::RadioTile&, const Placed&) const;
         juce::Colour toneOf (model::RadioLevel) const;
+        void paintUnmute (juce::Graphics&, juce::Rectangle<int> where) const;
         int unit() const;
 
         model::Theme theme;

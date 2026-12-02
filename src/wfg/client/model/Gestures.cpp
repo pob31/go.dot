@@ -67,6 +67,11 @@ namespace wfg::client::gesture
         return { origin::window, "watch.stop", { osc::Value::string (cueId) } };
     }
 
+    Event unmuteReceiver (const std::string& address)
+    {
+        return { origin::window, "node.set", { osc::Value::string (address), osc::Value::boolean (false) } };
+    }
+
     /*  NO ARGUMENTS, though both take an optional domain: one domain exists
         (`document`), and naming it would be this client deciding what the
         default is rather than the engine. When Phase 6 adds the parameter
