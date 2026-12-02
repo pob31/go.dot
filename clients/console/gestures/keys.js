@@ -23,6 +23,7 @@ import { chordOf } from "../model/chords.js";
 import { shownList } from "../model/lists.js";
 import { selection } from "../model/selection.js";
 import { tree } from "../plumbing/tree.js";
+import { int, str } from "../plumbing/osc.js";
 
 /*  GO ON SPACE (§3.5, which calls it a sacred convention), and the standby on
     the arrows. Refused while the focus is in a control whose keys are what
@@ -63,10 +64,11 @@ import { tree } from "../plumbing/tree.js";
     arrows are how it is worked, and it lets go of the focus once it has been
     picked from with the mouse (the change listener says so).
 
-    ESCAPE LETS GO of a field that holds the focus. It takes the focus off whatever
-    holds it, so the keys come back to the transport without a click on
-    something harmless first; and it is answered before the guard, because a
-    field is exactly where it is wanted. A field with an edit in it is put
+    ESCAPE LETS GO of a field that holds the focus - a box, a menu, a text
+    area, whatever `wantsTheKeys` says takes typing or choosing - so the keys
+    come back to the transport without a click on something harmless first;
+    and it is answered before the guard, because a field is exactly where it
+    is wanted. A field with an edit in it is put
     back to the last value it committed before it is left - what it said when
     it was entered, or what an Enter has sent since. A field commits on
     `change`, which leaving it fires, so a blur on its own would commit the
@@ -76,10 +78,11 @@ import { tree } from "../plumbing/tree.js";
     put-back value as an edit. An Escape that ends a composition belongs to
     the input method and is left to it. WebKit reports that key after the
     composition has ended, so it arrives with `isComposing` false, and only
-    its keyCode, 229, says whose it was. With nothing holding the focus, Esc
-    is PRD §4.4's stop: one press the graceful abort ("Escape"), a second
-    within DOUBLE_ESCAPE_MS the immediate one ("Escape Escape"), as the
-    Escape branch below explains.
+    its keyCode, 229, says whose it was. Everywhere else - nothing holding
+    the focus, or a button, the aim slider or a checkbox holding it - Esc is
+    PRD §4.4's stop: one press the graceful abort ("Escape"), a second within
+    DOUBLE_ESCAPE_MS the immediate one ("Escape Escape"), as the Escape branch
+    below explains.
 
     AND UNDO ON CTRL/⌘-Z, AND SAVE ON CTRL/⌘-S, which are the two modified keys
     this page claims, and MODIFIED KEYS ARE STILL ANSWERED FIRST - after Escape
@@ -141,7 +144,7 @@ let lastEscape = -Infinity;
 const keysHeld = new Map();
 
 function releaseHeld(code) {
-  for (const trigger of keysHeld.get(code) || []) gesture("release-trigger", [trigger]);
+  for (const trigger of keysHeld.get(code) || []) gesture("release-trigger", [str(trigger)]);
 
   keysHeld.delete(code);
 }
@@ -176,13 +179,26 @@ document.addEventListener("keydown", (event) => {
         second within the window is the immediate one, no footers. The
         window is counted from the FIRST press, so a hammered key is a stop
         and then kills, harmlessly. With a field held, Esc still only lets
-        go of it: abandoning a half-typed value must not also stop the show. */
-    if (!held || held === document.body || typeof held.blur !== "function") {
+        go of it: abandoning a half-typed value must not also stop the show.
+
+        A FIELD, AND NOT ANYTHING THAT CAN HOLD THE FOCUS (audit 2026-12-02).
+        The test here used to be "something holds it", and Chromium and
+        Firefox leave the focus on a button after a mouse click: right after
+        GO was clicked, the first Esc only took the focus off the GO button
+        and the show went on, and the second - the hand reaching for the
+        immediate stop - arrived as the graceful one. A button, the slider or
+        a checkbox has nothing half-typed to abandon, so Esc over one lets go
+        of it AND stops; only what `wantsTheKeys` calls a field is spared. */
+    if (!held || held === document.body || typeof held.blur !== "function" || !wantsTheKeys(held)) {
       const now = Date.now();
       const second = now - lastEscape <= DOUBLE_ESCAPE_MS;
 
       lastEscape = now;
       event.preventDefault();
+
+      //  So the next Space is GO, and not that same button pressed again.
+      if (held && held !== document.body && typeof held.blur === "function") held.blur();
+
       press(second ? "Escape Escape" : "Escape");
       return;
     }
@@ -258,7 +274,7 @@ document.addEventListener("keydown", (event) => {
   if (bound && bound.length) {
     event.preventDefault();
 
-    for (const trigger of bound) gesture("fire-trigger", [trigger]);
+    for (const trigger of bound) gesture("fire-trigger", [str(trigger)]);
 
     keysHeld.set(event.code, bound.slice());
     return;
@@ -283,7 +299,7 @@ document.addEventListener("keydown", (event) => {
           so between two windows the desktop carries it. */
       if (selection.chosen.length) {
         event.preventDefault();
-        gesture("copy", [selection.chosen.join(" ")]);
+        gesture("copy", [str(selection.chosen.join(" "))]);
       }
     } else if (letter === "v" && !event.shiftKey) {
       const fragment = tree.get("/godot/document/clipboard", "");
@@ -302,7 +318,7 @@ document.addEventListener("keydown", (event) => {
                                        ? "/godot/list/" : "/godot/cue/") + into + "/order");
           const at = anchor && siblings.indexOf(anchor) >= 0 ? siblings.indexOf(anchor) + 1
                                                              : siblings.length;
-          gesture("paste", [into, at, fragment]);
+          gesture("paste", [str(into), int(at), str(fragment)]);
         }
       }
     } else if (letter === "s" && !event.shiftKey) {
@@ -349,7 +365,7 @@ document.addEventListener("keydown", (event) => {
     const writes = [];
 
     for (const id of picked) {
-      if (isFlagged(id) !== flagging) writes.push("/godot/cue/" + id + "/flagged", flagging ? "true" : "false");
+      if (isFlagged(id) !== flagging) writes.push(str("/godot/cue/" + id + "/flagged"), str(flagging ? "true" : "false"));
     }
 
     if (writes.length) gesture("flag", writes);

@@ -78,6 +78,10 @@ namespace wfg::client::model
         is a slip, not a minute and a quarter). */
     std::optional<double> typedTime (const std::string& typed);
 
-    /*  Whether `typed` is written as a clock: it has a colon, or a unit. */
+    /*  Whether `typed` is written as a clock - it has a colon, or a unit - or
+        with a decimal comma: whatever the row's number reader would not take
+        as typed, so the time is written as its seconds. `2,5` used to go to
+        the engine as typed and be refused (audit 2026-12-02); a French booth
+        types it. */
     bool typedAsClock (const std::string& typed);
 }

@@ -18391,6 +18391,8 @@ TEST_CASE ("client: a time is written in seconds or as a clock, the hours only p
     CHECK (model::typedTime ("4m") == doctest::Approx (240.0));
     CHECK (model::typedAsClock ("2m30"));
     CHECK_FALSE (model::typedAsClock ("83.5"));
+    CHECK (model::typedAsClock ("2,5"));                   // a decimal comma, written as 2.5
+    CHECK (*model::typedTime ("2,5") == doctest::Approx (2.5));
     CHECK_FALSE (model::typedTime ("3s1m").has_value());   // out of order
     CHECK_FALSE (model::typedTime ("1m75s").has_value());  // a slip
     CHECK_FALSE (model::typedTime ("1h2h").has_value());

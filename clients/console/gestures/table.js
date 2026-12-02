@@ -33,6 +33,7 @@
     the file under only one of the two. */
 
 import { command } from "../plumbing/link.js";
+import { typed } from "../plumbing/osc.js";
 
 /*  Empty until it has loaded, and filled in place, so a module that holds it
     holds the loaded table from then on. `problem` says why it did not load,
@@ -53,10 +54,12 @@ async function loadTable() {
 
 /*  The command a gesture's name stands for, sent with `args`. False, and
     nothing sent, for a gesture the table does not name - which is also what
-    happens before the table has loaded. */
+    happens before the table has loaded. An argument passed bare is typed as
+    the table declares it (plumbing/osc.js, `typed`), so a caller that forgot
+    to wrap one sends what it meant rather than a packet the engine refuses. */
 function gesture(name, args) {
   const entry = table.gestures[name];
-  return entry ? command(entry.command, args || []) : false;
+  return entry ? command(entry.command, typed(entry.args, args || [])) : false;
 }
 
 /*  The same, for a key: "Space", "ArrowDown", "Mod+Z". Every key the table

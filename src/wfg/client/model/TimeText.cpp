@@ -219,6 +219,7 @@ namespace wfg::client::model
     bool typedAsClock (const std::string& typed)
     {
         return typed.find (':') != std::string::npos
+                 || typed.find (',') != std::string::npos
                  || std::any_of (typed.begin(), typed.end(), isUnit);
     }
 

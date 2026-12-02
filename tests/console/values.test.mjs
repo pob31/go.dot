@@ -217,3 +217,20 @@ test("a refresh leaves a just-committed box alone until the engine agrees, and n
   refreshFields(pane([input]));
   assert.equal(input.value, 2);
 });
+
+test("a time typed with a decimal comma commits with a point, as the engine reads a number", () => {
+  /*  THE FRENCH BOOTH'S `2,5` (audit 2026-12-02). model/time.js always read
+      it, but the commit only asked it to for a clock or a unit, so the comma
+      went to the engine as typed and was refused. */
+  const time = box("/godot/cue/A/preWait", "2,5", false);
+  time.type = "text";
+  time.dataset.time = "yes";
+  assert.equal(commitText(time), "2.5");
+
+  time.value = "1:02,5";
+  assert.equal(commitText(time), "62.5");
+
+  //  A plain number is still sent as typed.
+  time.value = "83.5";
+  assert.equal(commitText(time), "83.5");
+});

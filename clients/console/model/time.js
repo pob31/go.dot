@@ -62,9 +62,11 @@ export function readingWords(seconds) {
   return clockShown() ? clockTime(seconds, 1) : seconds.toFixed(1) + " s";
 }
 
-/*  Whether a box holds a clock or a time with its units, rather than a plain number. */
+/*  Whether a box holds a clock, a time with its units or a decimal comma,
+    rather than a plain number the engine reads as typed. `2,5` used to be
+    sent as typed and refused (audit 2026-12-02); a French booth types it. */
 export function typedAsClock(text) {
-  return /[:hms]/i.test(String(text));
+  return /[:hms,]/i.test(String(text));
 }
 
 /*  A TIME WITH ITS UNITS (§151, BKQ; the author: "Could we also type in 1h34m3s1 and

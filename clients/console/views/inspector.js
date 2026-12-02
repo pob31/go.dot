@@ -25,7 +25,7 @@ import { str } from "../plumbing/osc.js";
 import { panel } from "../model/remember.js";
 import { selection } from "../model/selection.js";
 import { el, esc, cueName, shownName } from "./common.js";
-import { isList, shownValue, commitText, refreshFields } from "./values.js";
+import { isList, shownValue, refreshFields } from "./values.js";
 
 /*  Every address in the tree that belongs to these objects, whatever owner word
     publishes each one. A media cue carries `/godot/cue/<id>/name` and
@@ -470,14 +470,13 @@ const KINDS = ["memo", "media", "mic", "video", "fade", "transport", "osc", "mid
     purpose: a rewrite that made the ordinary case subtly different would be a
     bad trade for a panel somebody opens now and then.
 
-    N SEPARATE WRITES, AND N SEPARATE UNDOS. A commit here sends one `node.set`
-    datagram per cue, because that is all the engine offers: there is no bulk
-    command and nobody has asked for one. So an edit to four cues is four
-    transactions in the history, and taking it back is four presses of ctrl/⌘-Z.
-    That is worth writing down rather than hiding: the alternative is an engine
-    change, and the honest thing in the meantime is to say so where somebody
-    reaching for the gesture will read it - the panel's own title sentence, and
-    the delete button's. Recorded here, not built.
+    ONE EDIT, ONE STEP OF UNDO (namespace draft §30.11; audit 2026-12-02). A
+    commit here used to be one `node.set` per cue, because the engine had no
+    bulk command when this panel was written - so four cues edited were four
+    presses of ctrl/⌘-Z. Since 2026-10-05 it has `node.setMany`, one record,
+    all or none, and gestures/fields.js sends every cue's row in it, as the
+    desktop's inspector does. Delete is still one command per cue, on both
+    clients and on purpose: N decisions, N records, and the button says so.
 
     WHAT IS NOT BUILT, AND WHERE IT WOULD GO. §3.5 also gives the group view a
     filter by contained kind - "all audio, all video, all OSC, all MIDI" - so
@@ -627,21 +626,11 @@ function sayMixed(pane) {
     nothing: nothing here sends anything until somebody commits an edit or
     presses delete, and by then the browser has had the module for minutes.
 
-    THE FIRST OF THE N IS NOT SENT HERE, and that is the shape of the whole
-    feature: the control carries the first address in `data-set` and the first
-    identifier in `data-delete`, so gestures/fields.js commits it under all its
-    own rules - what Escape takes back, what a menu does when it is picked from,
-    what the in-flight mark says - and gestures/clicks.js deletes it as the
-    named command it already is (§4.11). This sends the SAME thing to the rest.
-    Two handlers, one rule, and none of that rule copied. */
-function writeRest(addresses, text) {
-  if (!addresses.length) return;
-
-  import("../plumbing/link.js").then((link) => {
-    for (const address of addresses) link.setNode(address, text);
-  });
-}
-
+    THE FIRST OF THE N IS NOT DELETED HERE: the button carries the first
+    identifier in `data-delete`, so gestures/clicks.js deletes it as the named
+    command it already is (§4.11), and this sends the same to the rest. An
+    edit is not sent from here at all: gestures/fields.js sends the whole set
+    as one `node.setMany`. */
 function deleteRest(ids) {
   if (!ids.length) return;
 
@@ -660,19 +649,6 @@ function wirePane(pane) {
   if (!pane || pane.dataset.wired === "yes" || typeof pane.addEventListener !== "function") return;
 
   pane.dataset.wired = "yes";
-
-  pane.addEventListener("change", (event) => {
-    const target = event.target;
-    const all = target && target.dataset ? target.dataset.all : undefined;
-
-    if (!all) return;
-
-    /*  ESCAPE NEVER WRITES, and it must not write to the other three either.
-        gestures/fields.js marks the field while it takes the focus away. */
-    if (target.dataset.abandoning === "yes") return;
-
-    writeRest(String(all).split(" ").slice(1), commitText(target));
-  });
 
   pane.addEventListener("click", (event) => {
     const button = event.target && event.target.closest
@@ -774,8 +750,8 @@ function renderMany(pane, chosen) {
       kinds.filter((one) => one === kind).length + " " + kind).join(" · ");
 
     let out =
-      '<div class="who" title="every edit here is written to each of the ' + chosen.length +
-      ' separately: taking one back is ' + chosen.length + ' presses of undo">' +
+      '<div class="who" title="every edit here is written to all ' + chosen.length +
+      ' cues at once: one press of undo takes it back">' +
       '<span class="text">' + chosen.length + ' cues</span>' +
       '<span class="kind">' + esc(tally) + "</span></div>";
 

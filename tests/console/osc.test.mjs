@@ -117,3 +117,27 @@ test("a list goes as one string, which is how the door takes one", () => {
   assert.deepEqual(bytes(packet),
                    [...s("/godot/cue/E4GP6QSC/points"), ...s(",s"), ...s("0 0 0.5 -30 1 -10")]);
 });
+
+test("a bare argument is typed as the gesture table declares it, and a typed one left alone", async () => {
+  /*  THE SAFEGUARD UNDER gestures/table.js (audit 2026-12-02): a bare string
+      once went out as the tag "undefined" and a NaN float, and the engine
+      refused every key trigger, copy, paste and F the keyboard sent. */
+  const { typed } = await import("../../clients/console/plumbing/osc.js");
+
+  assert.deepEqual(typed(["s", "i", "s"], ["L1", 3, "<x/>"]),
+                   [str("L1"), int(3), str("<x/>")]);
+
+  //  Pairs, as node.setMany takes them: the declared list read round again.
+  assert.deepEqual(typed(["s", "s"], ["/a", "true", "/b", "true"]).map((a) => a.tag), ["s", "s", "s", "s"]);
+
+  //  Already typed is kept, whatever the table says.
+  assert.deepEqual(typed(["s", "s", "d"], [str("L1"), "A", dbl(1.5)]), [str("L1"), str("A"), dbl(1.5)]);
+
+  //  A boolean is its tag; nothing declared is text.
+  assert.deepEqual(typed(["s", "T"], ["R", false]).map((a) => a.tag), ["s", "F"]);
+  assert.deepEqual(typed([], [7]), [str(7)]);
+
+  //  And the packet it makes is one the engine reads.
+  assert.deepEqual(bytes(oscEncode("/godot/cmd/trigger/fire", typed(["s"], ["7A"]))),
+                   [...s("/godot/cmd/trigger/fire"), ...s(",s"), ...s("7A")]);
+});

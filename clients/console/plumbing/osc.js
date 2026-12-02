@@ -76,4 +76,32 @@ const int = (value) => ({ tag: "i", value: Number(value) });
     or the slider would drift under its own readout. */
 const dbl = (value) => ({ tag: "d", value: Number(value) });
 
-export { oscString, oscEncode, str, int, dbl };
+/*  EVERY ARGUMENT TYPED, as the gesture table declares it (audit 2026-12-02).
+    oscEncode reads `tag` and `value` and nothing else, so a bare string or
+    number handed to it went out as the tag "undefined" and a NaN float: a
+    packet the engine refuses, with nothing on the page to say so. That is how
+    the keyboard's key triggers, copy, paste and F were all lost. An argument
+    already typed is left as it is; a bare one takes the type the table names
+    at its place, the declared list read round again for a command that takes
+    pairs (`node.setMany`'s address, value, address, value...), and text where
+    the table names nothing - text being the road every value takes to the
+    engine anyway (plumbing/link.js, setNode). */
+function typed(declared, args) {
+  const kinds = Array.isArray(declared) ? declared : [];
+
+  return (args || []).map((arg, at) => {
+    if (arg && typeof arg === "object" && typeof arg.tag === "string") return arg;
+
+    const kind = kinds.length ? kinds[at % kinds.length] : "s";
+
+    if (kind === "i") return int(arg);
+    if (kind === "d") return dbl(arg);
+    if (kind === "f") return { tag: "f", value: Number(arg) };
+    if (kind === "T" || kind === "F")
+      return { tag: arg === true || arg === "true" ? "T" : "F", value: arg === true || arg === "true" };
+
+    return str(arg);
+  });
+}
+
+export { oscString, oscEncode, str, int, dbl, typed };

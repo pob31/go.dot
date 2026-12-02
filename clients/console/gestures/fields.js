@@ -163,7 +163,16 @@ document.addEventListener("change", (event) => {
 
   const sent = commitText(target);
 
-  setNode(address, sent);
+  /*  ONE EDIT OVER SEVERAL CUES IS ONE COMMAND (namespace draft §30.11; audit
+      2026-12-02). A control in the inspector that stands for several picked
+      cues carries every address in `data-all`, its own first. They go as one
+      `node.setMany` - one record, one step of Undo, all or none - as the
+      desktop's inspector sends them, and no longer as one `node.set` here and
+      one more per cue from views/inspector.js. */
+  const all = target.dataset.all ? String(target.dataset.all).split(" ").filter(Boolean) : [];
+
+  if (all.length > 1) gesture("set-all", allWrites(all, sent));
+  else setNode(address, sent);
 
   /*  WHAT THIS BOX SAYS NOW, until the engine says it too (views/values.js).
       The refresh skips a box whose last commit the tree has not caught up
@@ -188,4 +197,14 @@ document.addEventListener("change", (event) => {
   }
 });
 
-export { pointer, SLIDER_STEPS };
+/*  `node.setMany`'s arguments for one value written to every address:
+    address, value, address, value. */
+function allWrites(addresses, text) {
+  const writes = [];
+
+  for (const address of addresses) writes.push(str(address), str(text));
+
+  return writes;
+}
+
+export { pointer, SLIDER_STEPS, allWrites };
