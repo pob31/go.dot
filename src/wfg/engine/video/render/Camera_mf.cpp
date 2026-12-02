@@ -178,7 +178,9 @@ namespace wfg::video::camera
             moment; it asks for the next frame only while `reader` is set. */
         struct Shared
         {
-            //  Set before the first frame is asked for, then only read.
+            /*  The reader's shape: set before the first frame is asked for,
+                and again when the reader says its type changed (a camera that
+                renegotiates its size). Under `lock`. */
             UINT32 width = 0;
             UINT32 height = 0;
             LONG defaultStride = 0;
@@ -187,11 +189,32 @@ namespace wfg::video::camera
             std::condition_variable changed;
             IMFSourceReader* reader = nullptr;    ///< not held: the reader holds the callback
             std::vector<std::uint8_t> latest;
+            UINT32 latestWidth = 0;               ///< the size `latest` was taken at
+            UINT32 latestHeight = 0;
             std::uint64_t frameSerial = 0;
             std::int64_t arrivedAt = 0;
             std::string trouble;
             bool flushed = false;
         };
+
+        /*  The size and the way its rows run, as the reader now sends them, into
+            `shared` (its lock held by the caller, or nobody else yet using it). */
+        bool readShape (IMFSourceReader* reader, Shared& shared)
+        {
+            Ref<IMFMediaType> current;
+            UINT32 width = 0, height = 0;
+
+            if (FAILED (reader->GetCurrentMediaType (firstVideo, current.put()))
+                  || FAILED (MFGetAttributeSize (current.get(), MF_MT_FRAME_SIZE, &width, &height)))
+                return false;
+
+            UINT32 stride = 0;
+            shared.width = width;
+            shared.height = height;
+            shared.defaultStride = SUCCEEDED (current->GetUINT32 (MF_MT_DEFAULT_STRIDE, &stride)) ? static_cast<LONG> (stride)
+                                                                                                 : static_cast<LONG> (width) * 4;
+            return true;
+        }
 
         /*  THE READER'S CALLBACK: a frame turned BGRA, top row first, and the
             next asked for. One frame is asked at a time, so one call at a time. */
@@ -243,12 +266,25 @@ namespace wfg::video::camera
                     return S_OK;
                 }
 
+                /*  A CAMERA THAT CHANGED ITS SIZE is read at the new one (audit
+                    2026-12-02): the old size, copied from a smaller buffer,
+                    read past its end on Media Foundation's thread. */
+                if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0)
+                {
+                    const std::scoped_lock hold (shared->lock);
+
+                    if (shared->reader != nullptr)
+                        readShape (shared->reader, *shared);
+                }
+
                 const auto taken = sample != nullptr && take (sample);
                 const std::scoped_lock hold (shared->lock);
 
                 if (taken)
                 {
                     shared->latest.swap (frame);
+                    shared->latestWidth = frameWidth;
+                    shared->latestHeight = frameHeight;
                     ++shared->frameSerial;
                     shared->arrivedAt = nowNanos();
                     shared->trouble.clear();
@@ -282,17 +318,43 @@ namespace wfg::video::camera
                 if (FAILED (sample->ConvertToContiguousBuffer (buffer.put())))
                     return false;
 
-                const auto width = shared->width;
-                const auto height = shared->height;
+                UINT32 width = 0, height = 0;
+                LONG defaultStride = 0;
+                {
+                    const std::scoped_lock hold (shared->lock);
+                    width = shared->width;
+                    height = shared->height;
+                    defaultStride = shared->defaultStride;
+                }
+
+                if (width == 0 || height == 0)
+                    return false;
+
+                const auto row = static_cast<std::size_t> (width) * 4;
                 BYTE* first = nullptr;
                 LONG pitch = 0;
                 Ref<IMF2DBuffer> twoD;
                 const auto hasTwoD = SUCCEEDED (buffer->QueryInterface (IID_PPV_ARGS (twoD.put())));
 
+                //  Rows of the size read, and as many of them as the buffer holds; else no frame.
+                const auto holds = [&] (std::size_t length)
+                {
+                    const auto across = static_cast<std::size_t> (pitch < 0 ? -static_cast<std::int64_t> (pitch) : pitch);
+                    return across >= row && length >= across * static_cast<std::size_t> (height);
+                };
+
                 if (hasTwoD)
                 {
-                    if (FAILED (twoD->Lock2D (&first, &pitch)))
+                    DWORD length = 0;
+
+                    if (FAILED (twoD->GetContiguousLength (&length)) || FAILED (twoD->Lock2D (&first, &pitch)))
                         return false;
+
+                    if (! holds (length))
+                    {
+                        twoD->Unlock2D();
+                        return false;
+                    }
                 }
                 else
                 {
@@ -302,11 +364,17 @@ namespace wfg::video::camera
                     if (FAILED (buffer->Lock (&data, nullptr, &length)))
                         return false;
 
-                    pitch = shared->defaultStride;
+                    pitch = defaultStride;
+
+                    if (! holds (length))
+                    {
+                        buffer->Unlock();
+                        return false;
+                    }
+
                     first = pitch < 0 ? data + static_cast<std::ptrdiff_t> (-pitch) * static_cast<std::ptrdiff_t> (height - 1) : data;
                 }
 
-                const auto row = static_cast<std::size_t> (width) * 4;
                 frame.resize (row * static_cast<std::size_t> (height));
 
                 for (UINT32 y = 0; y < height; ++y)
@@ -323,12 +391,15 @@ namespace wfg::video::camera
                 else
                     buffer->Unlock();
 
+                frameWidth = width;
+                frameHeight = height;
                 return true;
             }
 
             const std::shared_ptr<Shared> shared;
             std::atomic<long> count { 1 };
             std::vector<std::uint8_t> frame;
+            UINT32 frameWidth = 0, frameHeight = 0;
         };
 
         //======================================================================
@@ -377,8 +448,8 @@ namespace wfg::video::camera
                     return false;
 
                 bgra = shared->latest;
-                width = static_cast<int> (shared->width);
-                height = static_cast<int> (shared->height);
+                width = static_cast<int> (shared->latestWidth);
+                height = static_cast<int> (shared->latestHeight);
                 serial = shared->frameSerial;
                 return true;
             }
@@ -557,19 +628,18 @@ namespace wfg::video::camera
                 }
 
                 //  The size and the way its rows run, as the reader now sends it.
-                Ref<IMFMediaType> current;
+                bool shaped = false;
+                {
+                    const std::scoped_lock hold (shared->lock);
+                    shaped = readShape (reader.get(), *shared);
+                }
 
-                if (FAILED (reader->GetCurrentMediaType (stream, current.put()))
-                      || FAILED (MFGetAttributeSize (current.get(), MF_MT_FRAME_SIZE, &shared->width, &shared->height)))
+                if (! shaped)
                 {
                     source->Shutdown();
                     why = "the camera would not say its size";
                     return nullptr;
                 }
-
-                UINT32 stride = 0;
-                shared->defaultStride = SUCCEEDED (current->GetUINT32 (MF_MT_DEFAULT_STRIDE, &stride)) ? static_cast<LONG> (stride)
-                                                                                                       : static_cast<LONG> (shared->width) * 4;
 
                 return std::make_unique<MfSource> (std::move (source), std::move (reader), shared, word, offered);
             }

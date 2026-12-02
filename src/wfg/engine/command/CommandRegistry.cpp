@@ -17,6 +17,8 @@
 #include <wfg/engine/command/CommandRegistry.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 namespace wfg
 {
@@ -48,22 +50,35 @@ namespace wfg
         /*  Coerce a value to the declared tag, or return nullopt when the two
             are not compatible. The numeric family (i h f d) converts within
             itself and nowhere else; a bool parameter accepts T, F and an int.  */
+        /*  A NUMBER TOO BIG FOR ITS INTEGER is a type mismatch, never a cast
+            (audit 2026-12-02): a float out of range is undefined behaviour,
+            INT_MIN on x86 and saturated on Apple Silicon, so one packet read
+            two ways. The bounds are exact powers of two; NaN fails both. */
+        bool fitsInt32 (double d) noexcept   { return d >= -2147483648.0 && d < 2147483648.0; }
+        bool fitsInt64 (double d) noexcept   { return d >= -9223372036854775808.0 && d < 9223372036854775808.0; }
+
         std::optional<osc::Value> coerceImpl (char declared, const osc::Value& v)
         {
             switch (declared)
             {
                 case 'i':
                     if (v.isInt32())   return v;
-                    if (v.isFloat32()) return osc::Value::int32 (static_cast<std::int32_t> (v.getFloat32()));
-                    if (v.isInt64())   return osc::Value::int32 (static_cast<std::int32_t> (v.getInt64()));
-                    if (v.isFloat64()) return osc::Value::int32 (static_cast<std::int32_t> (v.getFloat64()));
+                    if (v.isFloat32() && fitsInt32 (static_cast<double> (v.getFloat32())))
+                        return osc::Value::int32 (static_cast<std::int32_t> (v.getFloat32()));
+                    if (v.isInt64() && v.getInt64() >= std::numeric_limits<std::int32_t>::min()
+                                    && v.getInt64() <= std::numeric_limits<std::int32_t>::max())
+                        return osc::Value::int32 (static_cast<std::int32_t> (v.getInt64()));
+                    if (v.isFloat64() && fitsInt32 (v.getFloat64()))
+                        return osc::Value::int32 (static_cast<std::int32_t> (v.getFloat64()));
                     return std::nullopt;
 
                 case 'h':
                     if (v.isInt64())   return v;
                     if (v.isInt32())   return osc::Value::int64 (v.getInt32());
-                    if (v.isFloat32()) return osc::Value::int64 (static_cast<std::int64_t> (v.getFloat32()));
-                    if (v.isFloat64()) return osc::Value::int64 (static_cast<std::int64_t> (v.getFloat64()));
+                    if (v.isFloat32() && fitsInt64 (static_cast<double> (v.getFloat32())))
+                        return osc::Value::int64 (static_cast<std::int64_t> (v.getFloat32()));
+                    if (v.isFloat64() && fitsInt64 (v.getFloat64()))
+                        return osc::Value::int64 (static_cast<std::int64_t> (v.getFloat64()));
                     return std::nullopt;
 
                 case 'f':

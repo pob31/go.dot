@@ -126,6 +126,7 @@ TEST_CASE ("als import: scene numbers as Live shows them, and the scenes importe
     CHECK_FALSE (parseScenes ("0").has_value());
     CHECK_FALSE (parseScenes ("3-1").has_value());
     CHECK_FALSE (parseScenes ("one").has_value());
+    CHECK_FALSE (parseScenes ("1-2000000000").has_value());     // refused, not built (audit 2026-12-02)
 
     /*  QS: the named scenes that do something - the fixture's third scene has
         no name, and stays out. */

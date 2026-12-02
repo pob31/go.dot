@@ -672,34 +672,7 @@ namespace wfg::import::als
 
     std::optional<std::set<int>> parseScenes (const std::string& text)
     {
-        std::set<int> out;
-        juce::StringArray parts;
-        parts.addTokens (juce::String (text), ",", {});
-        parts.trim();
-        parts.removeEmptyStrings();
-
-        if (parts.isEmpty())
-            return std::nullopt;
-
-        for (const auto& part : parts)
-        {
-            const auto from = part.upToFirstOccurrenceOf ("-", false, false).trim();
-            const auto to = part.contains ("-") ? part.fromFirstOccurrenceOf ("-", false, false).trim() : from;
-
-            if (! from.containsOnly ("0123456789") || ! to.containsOnly ("0123456789") || from.isEmpty() || to.isEmpty())
-                return std::nullopt;
-
-            const auto low = from.getIntValue();
-            const auto high = to.getIntValue();
-
-            if (low < 1 || high < low)
-                return std::nullopt;
-
-            for (auto scene = low; scene <= high; ++scene)
-                out.insert (scene - 1);
-        }
-
-        return out;
+        return import::numberRanges (text);
     }
 
     juce::File findMedia (const FileReference& reference, const juce::File& setFolder)

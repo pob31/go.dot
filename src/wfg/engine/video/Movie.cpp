@@ -357,6 +357,13 @@ namespace wfg::video::movie
                 return parse (moov.data(), moov.size(), details, why);
             }
 
+            /*  A BOX THAT RUNS PAST THE FILE ends the walk, as boxesIn ends
+                its own (audit 2026-12-02): a 64-bit length of 2^63 or more
+                stepped `at` backwards, and a crafted pair of boxes walked
+                the same sixteen bytes for ever. */
+            if (length > static_cast<std::uint64_t> (total - at))
+                break;
+
             at += static_cast<std::int64_t> (length);
         }
 

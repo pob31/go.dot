@@ -214,6 +214,18 @@ TEST_CASE ("movie: a QuickTime file's HAP frames found, timed and read")
     CHECK_FALSE (nothing.open (junk.getFullPathName().toStdString(), why));
     CHECK (video::movie::durationOf (junk.getFullPathName().toStdString()) < 0.0);
 
+    /*  A BOX LONGER THAN THE FILE ends the walk (audit 2026-12-02): a 64-bit
+        length of 2^64 - 16 stepped back to -16, the read went on at 16, and
+        a second box of 16 there stepped back to 0 - for ever. */
+    Bytes looping (32, 0);
+    const std::uint8_t first[16] { 0, 0, 0, 1, 'f', 'r', 'e', 'e', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0 };
+    const std::uint8_t second[16] { 0, 0, 0, 1, 's', 'k', 'i', 'p', 0, 0, 0, 0, 0, 0, 0, 16 };
+    std::copy (std::begin (first), std::end (first), looping.begin());
+    std::copy (std::begin (second), std::end (second), looping.begin() + 16);
+    const auto loop = writeMovie (folder, "loop.mov", looping);
+    video::movie::MovieFile looped;
+    CHECK_FALSE (looped.open (loop.getFullPathName().toStdString(), why));
+
     folder.deleteRecursively();
 }
 

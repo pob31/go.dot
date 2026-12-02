@@ -32,6 +32,7 @@
 #include <wfg/engine/command/EventQueue.h>
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 #include <thread>
 #include <vector>
@@ -203,6 +204,17 @@ TEST_CASE ("command signature: numbers coerce within their family and nowhere el
     CHECK_FALSE (CommandRegistry::checkArgs (wantsInt, { osc::Value::boolean (true) }).ok);
     CHECK_FALSE (CommandRegistry::checkArgs (wantsInt, { osc::Value::nil() }).ok);
     CHECK_FALSE (CommandRegistry::checkArgs (wantsInt, { osc::Value::impulse() }).ok);
+
+    // A number too big for the integer is a mismatch, never a cast that reads one way on
+    // x86 and another on Apple Silicon (audit 2026-12-02).
+    const auto wantsInt64 = makeCommand ("wants.int64", { { "v", 'h', false } });
+    CHECK (CommandRegistry::checkArgs (wantsInt, { osc::Value::float64 (3e9) }).reason == reason::typeMismatch);
+    CHECK (CommandRegistry::checkArgs (wantsInt, { osc::Value::float64 (1e300) }).reason == reason::typeMismatch);
+    CHECK (CommandRegistry::checkArgs (wantsInt, { osc::Value::float32 (-3e9f) }).reason == reason::typeMismatch);
+    CHECK (CommandRegistry::checkArgs (wantsInt, { osc::Value::int64 (std::int64_t (1) << 40) }).reason == reason::typeMismatch);
+    CHECK (CommandRegistry::checkArgs (wantsInt64, { osc::Value::float64 (1e300) }).reason == reason::typeMismatch);
+    CHECK (CommandRegistry::checkArgs (wantsInt, { osc::Value::float64 (-2147483648.0) }).ok);
+    CHECK (CommandRegistry::checkArgs (wantsInt64, { osc::Value::float64 (3e9) }).args[0].getInt64() == 3000000000);
 }
 
 TEST_CASE ("command signature: a boolean parameter accepts T, F and an int")

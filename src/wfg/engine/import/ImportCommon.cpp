@@ -38,6 +38,44 @@ namespace wfg::import
         return osc::formatDouble (std::round (value * scale) / scale);
     }
 
+    std::optional<std::set<int>> numberRanges (const std::string& text)
+    {
+        std::set<int> out;
+        juce::StringArray parts;
+        parts.addTokens (juce::String (text), ",", {});
+        parts.trim();
+        parts.removeEmptyStrings();
+
+        if (parts.isEmpty())
+            return std::nullopt;
+
+        //  Digits only, and few enough that getIntValue cannot wrap.
+        const auto counted = [] (const juce::String& digits)
+        {
+            return ! digits.isEmpty() && digits.length() <= 9 && digits.containsOnly ("0123456789");
+        };
+
+        for (const auto& part : parts)
+        {
+            const auto from = part.upToFirstOccurrenceOf ("-", false, false).trim();
+            const auto to = part.contains ("-") ? part.fromFirstOccurrenceOf ("-", false, false).trim() : from;
+
+            if (! counted (from) || ! counted (to))
+                return std::nullopt;
+
+            const auto low = from.getIntValue();
+            const auto high = to.getIntValue();
+
+            if (low < 1 || high < low || high > largestRange)
+                return std::nullopt;
+
+            for (auto number = low; number <= high; ++number)
+                out.insert (number - 1);
+        }
+
+        return out;
+    }
+
     std::uint64_t fnv1a (const std::string& text)
     {
         std::uint64_t hash = 14695981039346656037ull;

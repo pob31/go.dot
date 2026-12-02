@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -98,6 +99,13 @@ namespace wfg::import
     std::string number (double value, int decimals);
 
     std::uint64_t fnv1a (const std::string& text);
+
+    /*  "1-3, 5" AS {0, 1, 2, 4}: numbers from one, turned to indices from
+        nought - QLab's lists, Live's scenes. Nothing above `largestRange`
+        is expanded, so a typo of `1-2000000000` is refused rather than built
+        (audit 2026-12-02); nullopt for anything else that is not a range. */
+    constexpr int largestRange = 99999;
+    std::optional<std::set<int>> numberRanges (const std::string& text);
 
     /** An identifier drawn from `salt` and a key: eight characters of Crockford base32. */
     std::string idFor (const std::string& salt, const std::string& key);

@@ -295,6 +295,12 @@ TEST_CASE ("qlab import: cue list numbers as QLab shows them")
     CHECK_FALSE (parseLists ("0").has_value());
     CHECK_FALSE (parseLists ("2-1").has_value());
     CHECK_FALSE (parseLists ("main").has_value());
+
+    //  A range past any workspace is refused, not built (audit 2026-12-02).
+    CHECK_FALSE (parseLists ("1-2000000000").has_value());
+    CHECK_FALSE (parseLists ("1-2147483647").has_value());
+    CHECK_FALSE (parseLists ("99999999999").has_value());
+    CHECK (parseLists ("99999").has_value());
 }
 
 TEST_CASE ("qlab import: the author's own workspaces build into shows that validate, when WFG_QLAB_CORPUS names a folder of them")

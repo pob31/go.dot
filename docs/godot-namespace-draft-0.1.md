@@ -24047,7 +24047,8 @@ Mine, proposed:
 ### 51.5 Commands and records
 
 - `process.edit s cue` - the cue's patch opened in plugdata or Pd (ACN). Refused `locked`,
-  `pd-missing`.
+  `pd-missing`, and `editor-failed` when the patch's file cannot be written or the program will not
+  start (audit 2026-12-02).
 - `process.send s run s name [atoms...]` - hands atoms to a name a running patch receives: the
   canvas's live boxes, a surface, a test.
 - `pd.install` - Pure Data 0.56-5 downloaded into Go.dot's own folder (ACO), as `ffmpeg.install`.
@@ -24057,7 +24058,7 @@ Mine, proposed:
   `serial.heard serial line`, origin `serial:<id>`, a line each, at most 64 a tick from a port (the rest
   the next tick): taken on the tick from the port's thread, as `mount.heard` is from the socket's, and
   what a patch and the tree read, so a replay holds the same lines.
-- Refusals: `pd-missing`.
+- Refusals: `pd-missing`, `editor-failed`.
 
 ### 51.6 Measurements
 

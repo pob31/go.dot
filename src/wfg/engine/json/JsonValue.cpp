@@ -18,6 +18,9 @@
 
 #include <wfg/engine/osc/OscValue.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace wfg::json
 {
     namespace
@@ -80,7 +83,11 @@ namespace wfg::json
 
     int Value::asInt() const noexcept
     {
-        return kind == Type::number ? static_cast<int> (numberValue) : 0;
+        //  Held to an int's range before the cast, which is undefined past it (audit 2026-12-02).
+        if (kind != Type::number || std::isnan (numberValue))
+            return 0;
+
+        return static_cast<int> (std::clamp (numberValue, -2147483648.0, 2147483647.0));
     }
 
     const std::string& Value::asString() const noexcept

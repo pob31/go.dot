@@ -251,8 +251,15 @@ namespace wfg::process::editor
         if (! isWindow (mine) || ! isWindow (theirs))
             return saved;
 
+        /*  A FIRST LINE WITH NO SEMICOLON is a file still being written, or
+            cut short: nothing to keep yet (audit 2026-12-02). substr (npos)
+            threw out_of_range from the console's timer. */
+        const auto semicolon = saved.find (';');
+        if (semicolon == std::string::npos)
+            return {};
+
         return "#N canvas " + theirs[2] + " " + theirs[3] + " " + theirs[4] + " " + theirs[5] + " " + mine[6]
-                 + saved.substr (saved.find (';'));
+                 + saved.substr (semicolon);
     }
 
     //==========================================================================
@@ -563,9 +570,13 @@ namespace wfg::process::editor
             if (modified == one.modified || ! file.existsAsFile())
                 continue;
 
-            one.modified = modified;
+            //  A half-written file is read again at the next pass, its time not yet taken.
             auto text = keepWindow (file.loadFileAsString().toStdString(), one.text);
-            if (text.empty() || text == one.text)
+            if (text.empty())
+                continue;
+
+            one.modified = modified;
+            if (text == one.text)
                 continue;
             one.text = text;
             changed.emplace_back (one.cue, std::move (text));
@@ -584,7 +595,8 @@ namespace wfg::process::editor
         registry.add (machineLocal ({ "process.edit",
                         "Opens a process cue's patch in plugdata or Pure Data, as a program of its own; each save"
                         " there comes back as the cue's patch (namespace draft 51, ACN). Refused while the show is"
-                        " locked, and pd-missing on a machine with neither.",
+                        " locked, pd-missing on a machine with neither, and editor-failed when the patch's file cannot be"
+                        " written or the program will not start.",
                         { { "cue", 's', false } },
                         false,
                         [&document, watch] (CommandContext&, const std::vector<osc::Value>& args)
@@ -606,8 +618,10 @@ namespace wfg::process::editor
                                 return Outcome::rejected ("pd-missing");
 
                             const auto text = document.getAttribute ("/godot/cue/" + cueId + "/patch").value_or (std::string {});
+                            /*  An editor was found, so a failure here is the patch's file or the
+                                program's start, never a missing Pd (audit 2026-12-02). */
                             if (const auto problem = watch->open (*program, cueId, text); ! problem.empty())
-                                return Outcome::rejected ("pd-missing");
+                                return Outcome::rejected ("editor-failed");
 
                             return Outcome::ok (args);
                         } }));

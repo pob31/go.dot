@@ -197,12 +197,31 @@ namespace wfg::video
         impl->output = readEnd;
         return true;
        #else
+        /*  BOTH ENDS CLOSE ON EXEC (audit 2026-12-02), so a child another
+            thread starts meanwhile never holds this pipe's write end - a probe
+            then waited for EOF until that child, a whole conversion, ended.
+            Linux makes them so atomically; the Mac has no pipe2, so it marks
+            them at once and, more to the point, spawns with
+            POSIX_SPAWN_CLOEXEC_DEFAULT: its children get the three handles
+            below and nothing else, as Windows' do. */
         int ends[2] { -1, -1 };
 
+       #if defined (__APPLE__)
         if (::pipe (ends) != 0)
             return false;
 
         ::fcntl (ends[0], F_SETFD, FD_CLOEXEC);
+        ::fcntl (ends[1], F_SETFD, FD_CLOEXEC);
+       #else
+        if (::pipe2 (ends, O_CLOEXEC) != 0)
+            return false;
+       #endif
+
+        posix_spawnattr_t attributes;
+        ::posix_spawnattr_init (&attributes);
+       #if defined (__APPLE__)
+        ::posix_spawnattr_setflags (&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+       #endif
 
         posix_spawn_file_actions_t actions;
         ::posix_spawn_file_actions_init (&actions);
@@ -220,9 +239,10 @@ namespace wfg::video
         words.push_back (nullptr);
 
         pid_t child = 0;
-        const auto made = ::posix_spawn (&child, command.front().c_str(), &actions, nullptr, words.data(), environ);
+        const auto made = ::posix_spawn (&child, command.front().c_str(), &actions, &attributes, words.data(), environ);
 
         ::posix_spawn_file_actions_destroy (&actions);
+        ::posix_spawnattr_destroy (&attributes);
         ::close (ends[1]);
 
         if (made != 0)

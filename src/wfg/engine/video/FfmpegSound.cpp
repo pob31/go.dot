@@ -21,6 +21,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -85,8 +87,41 @@ namespace wfg::video::ffmpeg
                                  "-of", "default=noprint_wrappers=1", source }))
                 return failed ("FFmpeg's ffprobe would not start");
 
-            taken = parseSoundProbe (asker.readAll (1u << 16));
-            asker.wait (15000);
+            /*  READ ON A THREAD OF ITS OWN, as ffmpeg::probe reads (audit
+                2026-12-02): a file ffprobe hangs on - a stalled network share -
+                held the import for good, and a closed window could not end it.
+                Fifteen seconds at most, asked five times a second whether to
+                go on. */
+            std::string answer;
+            juce::WaitableEvent done;
+            std::thread reader ([&asker, &answer, &done]
+                                {
+                                    answer = asker.readAll (1u << 16);
+                                    done.signal();
+                                });
+
+            auto stopped = false;
+            auto answered = false;
+
+            for (int waited = 0; waited < 75 && ! answered && ! stopped; ++waited)
+            {
+                answered = done.wait (200);
+                stopped = ! answered && stopping && stopping();
+            }
+
+            if (! answered)
+                asker.kill();
+
+            reader.join();
+            asker.wait (2000);
+
+            if (stopped)
+                return failed ("the window was closed before it finished");
+
+            if (! answered)
+                return failed ("ffprobe did not answer within 15 seconds");
+
+            taken = parseSoundProbe (answer);
         }
 
         if (! taken.ok)

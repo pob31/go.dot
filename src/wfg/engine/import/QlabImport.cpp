@@ -168,12 +168,16 @@ namespace wfg::import::qlab
                     continue;
 
                 //  The track header: its size, 16.16, after a header longer in version 1.
+                //  An empty tkhd at the end of the index has no version byte to read (audit 2026-12-02).
                 const auto [tkhdFrom, tkhdTo] = find (from, to, "tkhd");
-                const auto at = tkhdFrom + (moov[tkhdFrom] == 1 ? 88u : 76u);
-                if (tkhdTo >= at + 8)
+                if (tkhdTo > tkhdFrom)
                 {
-                    facts.width = static_cast<int> (big32 (moov.data() + at) >> 16);
-                    facts.height = static_cast<int> (big32 (moov.data() + at + 4) >> 16);
+                    const auto at = tkhdFrom + (moov[tkhdFrom] == 1 ? 88u : 76u);
+                    if (tkhdTo >= at + 8)
+                    {
+                        facts.width = static_cast<int> (big32 (moov.data() + at) >> 16);
+                        facts.height = static_cast<int> (big32 (moov.data() + at + 4) >> 16);
+                    }
                 }
 
                 //  The sample description's first entry: its four letters.
@@ -783,34 +787,7 @@ namespace wfg::import::qlab
 
     std::optional<std::set<int>> parseLists (const std::string& text)
     {
-        std::set<int> out;
-        juce::StringArray parts;
-        parts.addTokens (juce::String (text), ",", {});
-        parts.trim();
-        parts.removeEmptyStrings();
-
-        if (parts.isEmpty())
-            return std::nullopt;
-
-        for (const auto& part : parts)
-        {
-            const auto from = part.upToFirstOccurrenceOf ("-", false, false).trim();
-            const auto to = part.contains ("-") ? part.fromFirstOccurrenceOf ("-", false, false).trim() : from;
-
-            if (from.isEmpty() || to.isEmpty() || ! from.containsOnly ("0123456789") || ! to.containsOnly ("0123456789"))
-                return std::nullopt;
-
-            const auto low = from.getIntValue();
-            const auto high = to.getIntValue();
-
-            if (low < 1 || high < low)
-                return std::nullopt;
-
-            for (auto list = low; list <= high; ++list)
-                out.insert (list - 1);
-        }
-
-        return out;
+        return import::numberRanges (text);
     }
 
     juce::File findMedia (const FileRef& file, const juce::File& workspaceFolder)

@@ -80,7 +80,7 @@ namespace wfg::tree::watch
 
             Role role;
             role.path = path->asString();
-            role.index = static_cast<int> (numberOr (node, "INDEX", 0.0));
+            role.index = static_cast<int> (std::clamp (numberOr (node, "INDEX", 0.0), -1.0, 65535.0));  // no cast past an int (audit 2026-12-02)
             role.scale = numberOr (node, "SCALE", 1.0);
             role.offset = numberOr (node, "OFFSET", 0.0);
             role.max = numberOr (node, "MAX", 0.0);

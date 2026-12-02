@@ -143,6 +143,10 @@ TEST_CASE ("json: numbers are exact, and do not go through the locale")
     const auto big = document.find ("big")->asNumber();
     CHECK (osc::formatDouble (big) == "40595640456200454144");
 
+    //  As an int it is held at the largest one, not cast past it (audit 2026-12-02).
+    CHECK (document.find ("big")->asInt() == 2147483647);
+    CHECK (document.find ("exponent")->asInt() == 1500);
+
     /*  The smallest subnormal, which is also where the OSC reader once broke.
         Compared as bits rather than with ==, which the strict preset's
         -Wfloat-equal refuses and which would in any case be the wrong question:

@@ -1730,6 +1730,10 @@ TEST_CASE ("process editor: a save from Pd keeps the patch's own window place an
     CHECK (keepWindow ("#X obj 20 20 r /a;\n", before) == "#X obj 20 20 r /a;\n");
     CHECK (keepWindow ("#N canvas 9 9 99 99 10;\n", "") == "#N canvas 9 9 99 99 10;\n");
     CHECK (keepWindow ("#N canvas 9 9 99 99 10;\n", before) == "#N canvas 0 50 640 400 10;\n");
+
+    //  A first line still being written, no semicolon yet: nothing kept, and nothing thrown (audit 2026-12-02).
+    CHECK (keepWindow ("#N canvas 9 9 99 99 10", before).empty());
+    CHECK (keepWindow ("#N canvas 9 9 99 99 1", before).empty());
 }
 
 TEST_CASE ("process editor: process.help is taken even under the lock, and in a replay opens nothing")
