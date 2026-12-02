@@ -3707,6 +3707,10 @@ TEST_CASE ("client: an output's trim and DCA are read, and a DCA that counts twi
     CHECK (read[before.size()].trimWord() == "-4.5 dB");
     CHECK (read[before.size()].dca == music);
 
+    //  A trim the tree writes with an exponent ("1e-04") is read as itself, not as 1 dB (audit 2026-12-02).
+    applied (gesture::setNode ("/godot/bus/" + reverb + "/trim", "0.0001"));
+    CHECK (model::readOutputs (*rig.publish (tick))[before.size() + 1].trimDb == doctest::Approx (0.0001));
+
     //  Nothing routed there is marked yet: nothing to say.
     CHECK (model::dcaTwiceSentences (*snapshot, read, model::readDcas (*snapshot)).empty());
 

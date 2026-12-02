@@ -10078,12 +10078,31 @@ namespace
                 player = std::make_unique<wfg::audio::HostPlayer> (deviceDriver->host(), engine);
                 blockSource = &deviceDriver->host().clock();
             }
-            else if (! error.empty() && driver && driver->start())
+            else if (driver && [&]
+                     {
+                         /*  A `--HOSTED` SERVE GETS ITS HOSTED GRAPH BACK whenever
+                             Apply leaves it no interface (audit 2026-12-02), as
+                             the rebuild does - not only after an error, and
+                             opened again first: stop() took its engine down, so
+                             start() alone always failed, and the serve fell to a
+                             silent dummy clock with no player. */
+                         auto reopen = driver->openedWith();
+                         reopen.outputChannels = shape.outputs;
+
+                         if (! driver->open (reopen))
+                             return false;
+
+                         driver->host().setProxyServices (proxyServices);
+                         driver->host().setCardSound (cardSound.region());
+                         return driver->host().buildEdit (editSpecOf (shape, target, static_cast<std::int64_t> (proxyDeadlineUs)))
+                                  && driver->start();
+                     }())
             {
                 player = std::make_unique<wfg::audio::HostPlayer> (driver->host(), engine);
                 blockSource = &driver->clock();
                 rate = driver->host().settings().sampleRate;
                 buffer = driver->host().settings().blockSize;
+                outputs = driver->host().settings().outputChannels;
             }
             else
             {
@@ -10666,10 +10685,20 @@ namespace
                     /*  NOR `--show-settings`, which was about THIS show's
                         first moment: a show opened from here has its settings
                         already, and a new one is given the flag below. Nor
-                        `--yield-to-opened`, which was about this launch. */
+                        `--yield-to-opened`, which was about this launch. NOR
+                        what this process writes or holds alone (audit
+                        2026-12-02): its capture, its render, its MIDI render
+                        and play files, its agent port - two processes wrote
+                        over one take.wav, and the second could not bind the
+                        port; without it, the new window's agent goes through
+                        the hub. `--render=` and not `--render`, which would
+                        catch `--renderer`. */
                     if (text.startsWith ("--http-port") || text.startsWith ("--osc-port")
                           || text.startsWith ("--log") || text == "--recover"
-                          || text == "--show-settings" || text == "--yield-to-opened")
+                          || text == "--show-settings" || text == "--yield-to-opened"
+                          || text.startsWith ("--capture") || text.startsWith ("--render=") || text == "--render"
+                          || text.startsWith ("--midi-render") || text.startsWith ("--midi-play")
+                          || text.startsWith ("--mcp-port"))
                         continue;
 
                     command.add (text);

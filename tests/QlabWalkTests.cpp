@@ -587,6 +587,19 @@ TEST_CASE ("qlab walk: fades - absolute, relative on a group as its trim, relati
     CHECK (items[4].name.rfind ("[QLab] ", 0) == 0);
     CHECK (said (plan, "a relative fade on one cue"));
     CHECK (plan.placeholders == 1);
+
+    /*  AN ABSOLUTE FADE OF THE GROUP SETS THE TRIM a later relative one adds
+        to (audit 2026-12-02): -10, then -3 more, is -13 - not -3 from 0 dB. */
+    auto absolute = cue ("Fade");
+    absolute.id = "A1";
+    absolute.target = machinery.id;
+    absolute.absolute = true;
+    absolute.fadeLevels = { { 0, 0, 1.0, gain (-10.0) } };
+
+    const auto after = walk (workspaceOf ({ machinery, absolute, relative ("R4", -3.0, false) }));
+    const auto& afterItems = top (after);
+    CHECK (attribute (afterItems[1], "level") == "-10");
+    CHECK (attribute (afterItems[2], "level") == "-13");
 }
 
 TEST_CASE ("qlab walk: messages - atoms, devices, a #v# fade as a curve (ZW)")

@@ -262,7 +262,8 @@ namespace wfg::cue
         {
             return ! flag (fade, "fade", "rateOn")
                 && own (fade, "sends").empty() && own (fade, "eq").empty()
-                && own (fade, "dyn").empty() && own (fade, "fx").empty() && own (fade, "video").empty();
+                && own (fade, "dyn").empty() && own (fade, "fx").empty() && own (fade, "video").empty()
+                && own (fade, "places").empty();     // a send's pan, width or balance (§113; audit 2026-12-02)
         }
     }
 

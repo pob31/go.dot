@@ -2864,7 +2864,7 @@ namespace wfg::client
                     ui::AboutWindow::Facts facts;
                     facts.version = WFG_VERSION;
                     facts.builtWith = "Built with " + juce::SystemStats::getJUCEVersion().toStdString()
-                                        + " and Tracktion Engine " + juce::String (WFG_PIN_TE).substring (0, 7).toStdString()
+                                        + " and Tracktion Engine " + std::string (WFG_PIN_TE)
                                         + ".";
                     about = std::make_unique<ui::AboutWindow> (theme, std::move (facts), [this] { panic(); });
                 }

@@ -16,6 +16,7 @@
 
 #include <wfg/engine/tree/DiscoveryCommands.h>
 
+#include <wfg/engine/document/Schema.h>
 #include <wfg/engine/command/Command.h>
 #include <wfg/engine/tree/TreeCommands.h>
 
@@ -219,6 +220,20 @@ namespace wfg::tree
                             {
                                 say ("the show is locked");
                                 return Outcome::rejected (reason::locked);
+                            }
+
+                            /*  EVERY ROW CHECKED BEFORE THE DEVICE IS MADE (audit
+                                2026-12-02), so a refused row leaves no half-made device. */
+                            for (const auto& [row, text] : writes)
+                            {
+                                const auto* attribute = doc::Schema::instance().attribute ("Mount", row);
+                                doc::Value value;
+
+                                if (attribute == nullptr || ! doc::Schema::parseValue (*attribute, text, value).ok)
+                                {
+                                    say ("the device's " + row + " could not be written: " + std::string (reason::typeMismatch));
+                                    return Outcome::rejected (reason::typeMismatch);
+                                }
                             }
 
                             if (unheld)

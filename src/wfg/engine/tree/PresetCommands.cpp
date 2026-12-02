@@ -15,6 +15,7 @@
 #include <wfg/engine/tree/PresetCommands.h>
 
 #include <wfg/engine/command/Command.h>
+#include <wfg/engine/document/Schema.h>
 #include <wfg/engine/tree/TreeCommands.h>
 
 #include <algorithm>
@@ -77,6 +78,24 @@ namespace wfg::tree
                     return Outcome::rejected (edit.reason);
 
             return Outcome::ok ({});
+        }
+
+        /*  EVERY ROW CHECKED BEFORE ANYTHING IS MADE (audit 2026-12-02): a
+            port of 70000 or a transport of "foo" from the caller was refused
+            after the device existed, leaving a half-made device holding its
+            root that the client was told was never made. */
+        bool rowsWouldBeTaken (const std::vector<std::pair<std::string, std::string>>& writes)
+        {
+            for (const auto& [row, text] : writes)
+            {
+                const auto* attribute = doc::Schema::instance().attribute ("Mount", row);
+                doc::Value value;
+
+                if (attribute == nullptr || ! doc::Schema::parseValue (*attribute, text, value).ok)
+                    return false;
+            }
+
+            return true;
         }
     }
 
@@ -243,20 +262,6 @@ namespace wfg::tree
                                                                             : reason::badNamespace);
                             }
 
-                            if (! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
-                            {
-                                if (preset == nullptr)
-                                    return Outcome::rejected (reason::unknownPreset);
-
-                                if (! keepInBundle (bundleFolder, file, preset->text))
-                                    return Outcome::rejected (reason::writeFailed);
-                            }
-
-                            const auto made = document.createMount (prefixRow, file, wantedId);
-
-                            if (! made.ok)
-                                return Outcome::rejected (made.reason);
-
                             std::vector<std::pair<std::string, std::string>> writes {
                                 { "preset", slug + "@" + std::to_string (version) } };
 
@@ -283,6 +288,23 @@ namespace wfg::tree
                             //  And where it answers OSCQuery, for a preset saved from such a device (§76, ARY).
                             if (queryPort > 0)
                                 writes.push_back ({ "queryPort", std::to_string (queryPort) });
+
+                            if (! rowsWouldBeTaken (writes))
+                                return Outcome::rejected (reason::typeMismatch);
+
+                            if (! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
+                            {
+                                if (preset == nullptr)
+                                    return Outcome::rejected (reason::unknownPreset);
+
+                                if (! keepInBundle (bundleFolder, file, preset->text))
+                                    return Outcome::rejected (reason::writeFailed);
+                            }
+
+                            const auto made = document.createMount (prefixRow, file, wantedId);
+
+                            if (! made.ok)
+                                return Outcome::rejected (made.reason);
 
                             if (const auto written = writeRows (document, made.id, writes); ! written.applied)
                                 return written;
@@ -362,6 +384,9 @@ namespace wfg::tree
 
                             if (attributeOf (document, "/godot/mount/" + mountId + "/prefix") != prefixRow)
                                 writes.push_back ({ "prefix", prefixRow });
+
+                            if (! rowsWouldBeTaken (writes))
+                                return Outcome::rejected (reason::typeMismatch);
 
                             if (const auto written = writeRows (document, mountId, writes); ! written.applied)
                                 return written;

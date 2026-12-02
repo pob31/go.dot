@@ -2171,6 +2171,18 @@ add_test(NAME blackbox.aux-served.fr_FR
 set_tests_properties(blackbox.aux-served.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
 
+# Apply on a `--hosted` serve keeps its hosted graph (audit 2026-12-02): with the
+# show's interface off, the pump left a silent dummy clock and no player, so a GO
+# after it was never heard.
+add_test(NAME blackbox.hosted-apply.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/hosted_apply.py" --wfg-locale=C)
+set_tests_properties(blackbox.hosted-apply.C PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+add_test(NAME blackbox.hosted-apply.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/hosted_apply.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.hosted-apply.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+
 # An input keys a plugin (namespace draft 141, SC.1): one sound cue through the
 # test ducker with its key on a named input, the hosted interface fed silence
 # then a steady talkback. The cue at the ducker's gain alone, then ducked from

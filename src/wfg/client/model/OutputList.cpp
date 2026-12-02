@@ -18,6 +18,7 @@
 
 #include <wfg/client/model/Surfaces.h>
 #include <wfg/client/model/Text.h>
+#include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <algorithm>
@@ -37,31 +38,13 @@ namespace wfg::client::model
             below this one: GCC's -Wshadow reports a parameter shadowing a
             global declaration, and the repo's convention is to rename the
             parameter rather than the thing it hid. */
-        /*  A decimal the engine wrote: '.' always, whatever the locale -
-            read by hand, since `std::stod` would read "1.5" as 1 under
-            fr_FR. */
+        /*  A decimal the engine wrote, through osc::parseDouble as every
+            other model reads one: '.' always, whatever the locale, and an
+            exponent read (audit 2026-12-02) - formatDouble writes 0.0001 as
+            "1e-04", which the hand-written reader once took for 1. */
         double decimal (const std::string& reading, double fallback)
         {
-            if (reading.empty())
-                return fallback;
-
-            auto at = std::size_t { 0 };
-            auto sign = 1.0;
-
-            if (reading[at] == '-' || reading[at] == '+')
-                sign = reading[at++] == '-' ? -1.0 : 1.0;
-
-            auto value = 0.0;
-            auto digits = 0;
-
-            for (; at < reading.size() && reading[at] >= '0' && reading[at] <= '9'; ++at, ++digits)
-                value = value * 10.0 + static_cast<double> (reading[at] - '0');
-
-            if (at < reading.size() && reading[at] == '.')
-                for (auto scale = 0.1; ++at < reading.size() && reading[at] >= '0' && reading[at] <= '9'; scale *= 0.1, ++digits)
-                    value += scale * static_cast<double> (reading[at] - '0');
-
-            return digits > 0 ? sign * value : fallback;
+            return osc::parseDouble (reading).value_or (fallback);
         }
 
         int number (const std::string& reading, int fallback)

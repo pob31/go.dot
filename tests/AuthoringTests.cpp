@@ -1162,6 +1162,22 @@ TEST_CASE ("preset command: the record rebuilds the device with no preset instal
     REQUIRE (tree::loadMountFromBundle (again.document, mounts, folder, deviceId).ok);
     CHECK (mounts.isLoaded (deviceId));
 
+    /*  A ROW THE SCHEMA REFUSES - a port past 65535, a transport it does not
+        know - refuses the make before anything is made (audit 2026-12-02):
+        no half-made device holding /adm. */
+    for (const auto& [at, wrong] : { std::pair<std::size_t, osc::Value> { 4, osc::Value::int32 (70000) },
+                                     std::pair<std::size_t, osc::Value> { 5, osc::Value::string ("foo") } })
+    {
+        AuthoringRig refused;
+        tree::MountTable none;
+        tree::registerPresetCommands (refused.engine.commands(), refused.document, none, folder, nullptr);
+        auto bad = recorded;
+        bad[at] = wrong;
+        REQUIRE (refused.apply ("window", "mount.createFromPreset", bad).rejected == 1u);
+        CHECK (refused.lastRecord().reason == reason::typeMismatch);
+        CHECK_FALSE (refused.document.findById (deviceId).isValid());
+    }
+
     //  With no table and no file, there is nothing to make it from.
     folder.deleteRecursively();
     AuthoringRig bare;

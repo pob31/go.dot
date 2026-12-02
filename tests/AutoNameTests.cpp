@@ -107,6 +107,13 @@ TEST_CASE ("auto name: a cue that does something to another is called by it")
     show.set (fade, "rateOn", "true");
     CHECK (show.automatic (fade) == "Fade and stop Intro music");   // it moves more than the level
 
+    //  So does one that moves a send's pan, width or balance (§113; audit 2026-12-02).
+    show.set (fade, "rateOn", "false");
+    show.set (fade, "places", "mixA/pan:0.5");
+    CHECK (show.automatic (fade) == "Fade and stop Intro music");
+    show.set (fade, "places", "");
+    show.set (fade, "rateOn", "true");
+
     const auto stop = show.cue ("transport");
     show.set (stop, "target", music);
     CHECK (show.automatic (stop) == "Stop Intro music");

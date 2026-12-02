@@ -1479,6 +1479,42 @@ TEST_CASE ("document: timestretch on a cue with more than one range is named, an
     CHECK (document.validate().empty());
 }
 
+TEST_CASE ("document: an output inside an earlier, wider one is named, not only one inside its neighbour (audit 2026-12-02)")
+{
+    //  A eight wide from 0; B two wide at 2 and C two wide at 4, both inside A.
+    const std::string xml =
+        "<Show>\n"
+        "  <Lists/>\n"
+        "  <Mounts/>\n"
+        "  <Audio tracks=\"4\">\n"
+        "    <Bus id=\"BV000001\" name=\"A\" width=\"8\"/>\n"
+        "    <Bus id=\"BV000002\" firstChannel=\"2\" name=\"B\" width=\"2\"/>\n"
+        "    <Bus id=\"BV000003\" firstChannel=\"4\" name=\"C\" width=\"2\"/>\n"
+        "  </Audio>\n"
+        "</Show>\n";
+
+    ShowDocument document;
+    const auto result = CanonicalXml::read (xml, document);
+
+    for (const auto& problem : result.problems)
+        INFO (problem);
+
+    REQUIRE (result.ok);
+
+    const auto problems = document.warnings();
+    const auto inside = [&problems] (const std::string& bus)
+    {
+        return std::count_if (problems.begin(), problems.end(), [&bus] (const std::string& problem)
+                              {
+                                  return problem.find ("Bus[" + bus + "]/@firstChannel") != std::string::npos
+                                           && problem.find ("inside \"BV000001\", which runs to 7") != std::string::npos;
+                              });
+    };
+
+    CHECK (inside ("BV000002") == 1);
+    CHECK (inside ("BV000003") == 1);
+}
+
 TEST_CASE ("document: a write is checked before it lands")
 {
     ShowDocument document;
@@ -2637,8 +2673,16 @@ TEST_CASE ("edit lock: a locked channel.create leaves no rack behind and does no
     CHECK_FALSE (rackOf().isValid());
     CHECK (rig.document.revision() == revisionBefore);
 
-    // Lifted, the identical command makes both the rack and the channel.
+    // Lifted, a class, access or identifier the door would refuse still leaves no rack (audit 2026-12-02).
     REQUIRE (rig.setLocked (false).applied == 1);
+    const auto liftedRevision = rig.document.showRevision();
+    CHECK (rig.document.createRackChannel ("bogus").reason == std::string (reason::typeMismatch));
+    CHECK (rig.document.createRackChannel ("mono", {}, "nobody").reason == std::string (reason::typeMismatch));
+    CHECK (rig.document.createRackChannel ("mono", "not an id").reason == std::string (reason::unknownId));
+    CHECK_FALSE (rackOf().isValid());
+    CHECK (rig.document.showRevision() == liftedRevision);
+
+    // And the identical command makes both the rack and the channel.
     CHECK (rig.run ("channel.create", { osc::Value::string ("mono") }).applied == 1);
     CHECK (rackOf().isValid());
     CHECK (rackOf().getNumChildren() == 1);

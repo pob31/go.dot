@@ -2139,8 +2139,13 @@ namespace wfg::import::qlab
                         level = decibels (main->end, workspace.minVolume);
 
                         if (target == "group")
+                        {
                             note (Note::Kind::approximated, cue, "an absolute fade of a group, imported as the group's "
                                   "trim (decision O): a master over its members rather than each member's level");
+
+                            //  The trim a later relative fade of the group adds to (audit 2026-12-02).
+                            trims[cue.target] = level <= silence ? silence : std::clamp (level, silence, 12.0);
+                        }
                     }
                     else if (target == "group")
                     {

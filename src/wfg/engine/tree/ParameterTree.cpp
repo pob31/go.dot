@@ -4174,8 +4174,9 @@ namespace wfg::tree
         static const auto audioShape = describedAs ("The audio level, dBFS");
         static const auto packMuteShape = describedAs ("The pack muted by its own switch: the performer is not heard");
         static const auto rxMuteShape = describedAs ("The receiver's audio output muted for this channel");
-        static const auto rxMuteAddressShape = describedAs ("Where the receiver's output mute is: node.set it to F (a bool)"
-                                                            " to unmute (namespace draft 161)");
+        static const auto rxMuteAddressShape = describedAs ("Where the receiver's output mute is, on the device: the"
+                                                            " operator's UNMUTE Rx writes F (a bool) there; an agent may"
+                                                            " read it, never write it (namespace draft 161)");
         static const auto interferenceShape = describedAs ("The receiver reports interference");
 
         const auto real = [] (double v) { return osc::Value::float32 (static_cast<float> (v)); };

@@ -3177,6 +3177,30 @@ namespace wfg::doc
         if (! audio.isValid())
             return EditResult::failed (reason::unknownId);
 
+        /*  AND WHAT THE DOOR WOULD REFUSE, asked before the rack is made for
+            the same reason (audit 2026-12-02): a class or access the schema
+            does not know, or an identifier malformed or taken, refused after
+            the add and left an empty `<Rack/>` in a dirty show. The name is
+            free text. */
+        if (const auto* channel = Schema::instance().element ("Channel"); channel != nullptr)
+        {
+            for (const auto& [attributeName, text] : { std::pair<std::string_view, std::string> { "class", channelClass },
+                                                       std::pair<std::string_view, std::string> { "access", access } })
+            {
+                if (attributeName == "access" && text.empty())
+                    continue;
+
+                Value value;
+                const auto* attribute = channel->attribute (attributeName);
+
+                if (attribute == nullptr || ! Schema::parseValue (*attribute, text, value).ok)
+                    return EditResult::failed (reason::typeMismatch);
+            }
+        }
+
+        if (! id.empty() && (! Id::isValid (id) || registry.isTaken (id)))
+            return EditResult::failed (reason::unknownId);
+
         /*  THE RACK IS MADE ON DEMAND, the way a group's header is: there is at
             most one, it carries nothing itself, and a show with no rack should
             not have an empty one in the file for the sake of it. */
@@ -8660,32 +8684,41 @@ namespace wfg::doc
                 sequence, which is not a fault at all. */
             const auto outputs = busNodes();
 
-            for (std::size_t at = 1; at < outputs.size(); ++at)
+            const auto startOf = [this] (const std::string& busId)
             {
-                const auto previousId = outputs[at - 1][idProperty].toString().toStdString();
+                const auto text = getAttribute ("/godot/bus/" + busId + "/firstChannel");
+                return text.has_value() ? juce::String (*text).getIntValue() : 0;
+            };
+
+            const auto widthOf = [this] (const std::string& busId)
+            {
+                const auto text = getAttribute ("/godot/bus/" + busId + "/width");
+                return text.has_value() ? juce::String (*text).getIntValue() : 1;
+            };
+
+            /*  AGAINST THE FURTHEST ANY EARLIER OUTPUT REACHES, not only the
+                one before (audit 2026-12-02): two narrow outputs inside one
+                wide one were both inside it, and only the first was said. */
+            std::string widestId;
+            auto ends = 0;
+
+            for (std::size_t at = 0; at < outputs.size(); ++at)
+            {
                 const auto id = outputs[at][idProperty].toString().toStdString();
 
-                const auto startOf = [this] (const std::string& busId)
-                {
-                    const auto text = getAttribute ("/godot/bus/" + busId + "/firstChannel");
-                    return text.has_value() ? juce::String (*text).getIntValue() : 0;
-                };
-
-                const auto widthOf = [this] (const std::string& busId)
-                {
-                    const auto text = getAttribute ("/godot/bus/" + busId + "/width");
-                    return text.has_value() ? juce::String (*text).getIntValue() : 1;
-                };
-
-                const auto ends = startOf (previousId) + widthOf (previousId);
-
-                if (startOf (id) < ends)
+                if (at > 0 && startOf (id) < ends)
                     problems.push_back (
                         "/Show/Audio/Bus[" + id + "]/@firstChannel: starts at "
-                          + std::to_string (startOf (id)) + ", inside \"" + previousId
+                          + std::to_string (startOf (id)) + ", inside \"" + widestId
                           + "\", which runs to " + std::to_string (ends - 1)
                           + " - so both are summed onto the same interface channels. The output"
                             " list keeps outputs packed; this one was written by hand");
+
+                if (at == 0 || startOf (id) + widthOf (id) > ends)
+                {
+                    ends = startOf (id) + widthOf (id);
+                    widestId = id;
+                }
             }
         }
 
