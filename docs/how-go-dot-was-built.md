@@ -132,8 +132,8 @@ same prices. More than half of that is the model re-reading a large context on e
 turn, not writing new code.
 
 **What it actually cost:** a Claude Max subscription, one month at the Max 20 tier
-and one at Max 5, so **about $300** for the first two months, and one more month of
-the subscription for November.
+and one at Max 5, so **about $300** for the first two months. November was one more
+month at Max 5, which brings the total to **about $400**.
 
 **What it would have cost by hand:** at a tenth of the speed, this would be twenty
 months of a senior C++ audio engineer, €165,000 or more at French rates. Honestly,
