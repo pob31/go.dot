@@ -2603,14 +2603,13 @@ namespace wfg::client
 
                 if (! audioSettings)
                 {
-                    audioSettings = std::make_unique<ui::ShowSettingsWindow> (theme, *latest,
-                        [this] (Event event) { send (std::move (event)); }, [this] { panic(); });
-
                     /*  ABOVE THIS SHOW'S WINDOW ALONE (the author, 2026-11-23):
                         owned by it on Windows, a child of it on the Mac, transient
                         for it on Linux - and a question the show's window asks,
-                        closing, comes up above both. */
-                    audioSettings->setAssociatedComponent (window.get());
+                        closing, comes up above both. Associated as it is made,
+                        before it reaches the desktop (audit 2026-12-02). */
+                    audioSettings = std::make_unique<ui::ShowSettingsWindow> (theme, *latest,
+                        [this] (Event event) { send (std::move (event)); }, [this] { panic(); }, window.get());
                 }
 
                 audioSettings->showProblems (problemPages);
@@ -2619,6 +2618,9 @@ namespace wfg::client
                     audioSettings->showPage (page);
 
                 audioSettings->setVisible (true);
+
+                //  Its pages read now: hidden, it read none (audit 2026-12-02).
+                audioSettings->refresh (*latest);
                 audioSettings->toFront (true);
             }
 

@@ -20,8 +20,12 @@ namespace wfg::client::ui
     class ShowSettingsWindow final : public juce::DocumentWindow
     {
     public:
+        /*  `above`: the show's window it stays above, associated before it
+            first reaches the desktop - associated after, JUCE made its native
+            window twice, a flash and a taskbar button (audit 2026-12-02). */
         ShowSettingsWindow (const model::Theme&, const tree::TreeSnapshot&,
-                             std::function<void (Event)> send, std::function<void()> panic = {});
+                             std::function<void (Event)> send, std::function<void()> panic = {},
+                             juce::Component* above = nullptr);
         ~ShowSettingsWindow() override;
         void refresh (const tree::TreeSnapshot&);
 
@@ -32,6 +36,7 @@ namespace wfg::client::ui
         void showProblems (const std::vector<model::PageProblems>& pages);
         void closeButtonPressed() override;
         bool keyPressed (const juce::KeyPress&) override;
+        void visibilityChanged() override;
     private:
         void nameAfter (const tree::TreeSnapshot&);
         class Panel;
@@ -39,5 +44,6 @@ namespace wfg::client::ui
         std::function<void()> panic;
         std::string titledFor;
         bool titled = false;
+        bool closed = false;     ///< shut by the operator: its pages not read until it opens again
     };
 }

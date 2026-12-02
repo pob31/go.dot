@@ -11440,6 +11440,31 @@ TEST_CASE ("waveform: the top half selects time and the lower half a section; x 
     CHECK (curve == doctest::Approx (-0.1));
     CHECK (curvedAlone);
 
+    /*  A CURVE BENT AND ANOTHER CUE SHOWN before it settles is written, not
+        thrown away (audit 2026-12-02); and one bent as the panel closes. */
+    curvedId.clear();
+    wheel.deltaY = 0.5f;
+    editor.mouseWheelMove (mouse ({ xOf (10.15), topY }, false, {}), wheel);
+    REQUIRE (curvedId.empty());
+    auto another = reading;
+    another.subject = { model::Subject::Kind::waveform, "CUE00002" };
+    editor.show (another, nullptr);
+    CHECK (curvedId == "SEC00003");
+    CHECK (curvedIn);
+    editor.show (reading, nullptr);
+
+    {
+        ui::WaveformEditorComponent closing (model::Theme {}, actions);
+        closing.setRightColumn (360, 12);
+        closing.setSize (1000, 260);
+        closing.show (reading, nullptr);
+        curvedId.clear();
+        closing.mouseWheelMove (mouse ({ xOf (10.15), topY }, false, {}), wheel);
+        REQUIRE (curvedId.empty());
+    }
+
+    CHECK (curvedId == "SEC00003");
+
     //  Under the lock, the keys refuse in words and send nothing.
     reading.editable = false;
     reading.locked = true;

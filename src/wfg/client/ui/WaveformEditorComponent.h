@@ -127,6 +127,7 @@ namespace wfg::client::ui
         };
 
         WaveformEditorComponent (const model::Theme&, Actions);
+        ~WaveformEditorComponent() override;
 
         void applyTheme (const model::Theme&);
 
@@ -537,6 +538,7 @@ namespace wfg::client::ui
         std::vector<model::SectionRow> curvePreview;
         void timerCallback() override;
         void flushCurve();
+        void writeCurve();         ///< the bent curve sent, if it moved; nothing drawn
         const std::vector<model::SectionRow>& sectionsShown() const;
         void paintGrips (juce::Graphics&, juce::Rectangle<int> bar);
         void splitHere();

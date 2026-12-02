@@ -3769,6 +3769,17 @@ TEST_CASE ("show settings UI: the AI Agent page switches the server and the run 
     CHECK (rig.sent.back().args[0].getInt32() == 2);
     CHECK (rig.sent.back().origin == "window");
 
+    /*  CLOSED BY THE OPERATOR, ITS PAGES ARE NOT READ (audit 2026-12-02): it
+        re-read the whole show every pass for nobody. Opened again, they are. */
+    panel.closeButtonPressed();
+    rig.state.agent = "off";
+    panel.refresh (*rig.publish());
+    CHECK (labelSaying (*page, "Listening for an agent at http://127.0.0.1:7410/mcp.") != nullptr);
+    panel.setVisible (true);
+    panel.setVisible (false);       // opened and put back out of sight, as above: the pages read again
+    panel.refresh (*rig.publish());
+    CHECK (labelSaying (*page, "Off: no agent can connect.") != nullptr);
+
     //  A picture of the page for the author, with WFG_SNAPSHOT_DIR set.
     if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
     {

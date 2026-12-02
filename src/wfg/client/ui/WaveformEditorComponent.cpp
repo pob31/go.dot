@@ -790,6 +790,12 @@ namespace wfg::client::ui
         const auto wasFile = reading.file;
         const auto wasRanges = reading.ranges.size();
 
+        /*  A CURVE BENT BY THE WHEEL AND NOT YET WRITTEN is written against
+            the cue it was bent on before another is shown (audit 2026-12-02):
+            the operator saw it drawn, and it was thrown away unsent. */
+        if (curveTarget.has_value() && readingToUse.subject.objectId != sectionsCue)
+            flushCurve();
+
         reading = readingToUse;
         media = std::move (mediaToUse);
 
@@ -2373,10 +2379,15 @@ namespace wfg::client::ui
         flushCurve();
     }
 
-    void WaveformEditorComponent::flushCurve()
+    WaveformEditorComponent::~WaveformEditorComponent()
     {
+        //  And as the panel closes: the foot panel destroys it when another opens.
         stopTimer();
+        writeCurve();
+    }
 
+    void WaveformEditorComponent::writeCurve()
+    {
         if (curveTarget.has_value() && curveTarget->first < reading.sections.size() && actions.curveSection != nullptr)
         {
             const auto& section = reading.sections[curveTarget->first];
@@ -2385,7 +2396,12 @@ namespace wfg::client::ui
             if (std::abs (now - curveHeld) >= 0.005)
                 actions.curveSection (section.id, curveTarget->second, curveHeld, curveAlone);
         }
+    }
 
+    void WaveformEditorComponent::flushCurve()
+    {
+        stopTimer();
+        writeCurve();
         curveTarget.reset();
         curvePreview.clear();
         tell ({});

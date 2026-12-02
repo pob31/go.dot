@@ -10679,10 +10679,70 @@ namespace wfg::client::ui
                                 juce::dontSendNotification);
         }
 
-        void refresh (const tree::TreeSnapshot& snapshot)
+        void refresh (const tree::TreeSnapshot& snapshot, bool pages = true)
         {
             outputs->observeTest (juce::String (model::text (snapshot, "/godot/audio/testType")).getIntValue());
 
+            /*  THE PAGES ARE NOT READ WHILE THE WINDOW IS CLOSED (audit
+                2026-12-02): made on first open and only hidden when closed, it
+                re-read the whole show 25 times a second for nobody for the
+                rest of the session. What follows - an Apply or a save under
+                way, the status line - goes on while closed; the window reads
+                its pages again as it is opened. */
+            if (pages)
+                readPages (snapshot);
+
+            if (readCapabilities (snapshot)) capabilities();
+            const auto state = model::text (snapshot, "/godot/audio/settingsStatus");
+            const auto error = model::text (snapshot, "/godot/audio/settingsError");
+            const auto errors = model::text (snapshot, "/godot/engine/errorCount");
+            if (waiting && errors != errorCountAtApply
+                && model::text (snapshot, "/godot/engine/lastError").find ("audio.setup") != std::string::npos)
+            {
+                waiting = false; saveAfterApply = false; defaultsAfterApply = false;
+                status.setText (juce::String (model::text (snapshot, "/godot/engine/lastError")), juce::dontSendNotification);
+            }
+            if (waiting && state == "applying") sawApplying = true;
+            if (waiting && (sawApplying || model::text (snapshot, "/godot/audio/settingsRevision") != sequenceAtApply)
+                && state != "applying")
+            {
+                // Also require the submitted settings to be visible: a UI pass
+                // before the command landed must not announce a successful save.
+                const auto current = audio::readAudioSettings ([&] (const std::string& name)
+                { return model::text (snapshot, "/godot/audio/" + name); });
+                if (current == submitted)
+                {
+                    waiting = false;
+                    if (! error.empty()) { saveAfterApply = false; defaultsAfterApply = false; }
+                    if (error.empty())
+                    {
+                        outputs->applied(); inputs->applied();
+                        if (saveAfterApply) send ({ "window", "document.save", {} });
+                        if (defaultsAfterApply) send ({ "window", "audio.defaults", {} });
+                        status.setText (saveAfterApply ? "Audio settings applied. Saving show..." : "Audio settings applied. Save the show to keep them.", juce::dontSendNotification);
+                    }
+                }
+            }
+            errorCount = errors;
+            sequence = model::text (snapshot, "/godot/audio/settingsRevision");
+            if (! error.empty()) status.setText (juce::String (error), juce::dontSendNotification);
+            else if (state == "applying") status.setText ("Restarting audio...", juce::dontSendNotification);
+            const auto writeError = model::text (snapshot, "/godot/document/writeError");
+            if (! writeError.empty()) status.setText (juce::String (writeError), juce::dontSendNotification);
+            else if (error.empty() && ! waiting && saveAfterApply && model::text (snapshot, "/godot/document/dirty") == "false")
+            { status.setText ("Audio settings applied and show saved.", juce::dontSendNotification); saveAfterApply = false; }
+            rate.setText ("Current device: " + juce::String (model::text (snapshot, "/godot/audio/device"))
+                + "   " + juce::String (model::text (snapshot, "/godot/audio/actualSampleRate")) + " Hz / "
+                + juce::String (model::text (snapshot, "/godot/audio/actualBufferSize")) + " samples", juce::dontSendNotification);
+            const auto locked = model::isYes (model::flag (snapshot, "/godot/document/locked"));
+            apply.setEnabled (! waiting && state != "applying" && ! locked);
+            tabs.setEnabled (! waiting && state != "applying" && ! locked);
+            pageList->setEnabled (tabs.isEnabled());
+            if (locked) status.setText ("Unlock the show to change the show settings.", juce::dontSendNotification);
+        }
+
+        void readPages (const tree::TreeSnapshot& snapshot)
+        {
             /*  THE OUTPUT LIST IS THE DOCUMENT'S, so it is re-read every pass
                 rather than held as a draft: `bus.create` and the rest land at
                 once and are undoable, unlike the patch below them, which is
@@ -10890,54 +10950,6 @@ namespace wfg::client::ui
                             model::text (snapshot, "/godot/list/processStuckAfter"),
                             ! model::isYes (model::flag (snapshot, "/godot/document/locked")),
                             model::text (snapshot, "/godot/list/timeFormat"));
-
-            if (readCapabilities (snapshot)) capabilities();
-            const auto state = model::text (snapshot, "/godot/audio/settingsStatus");
-            const auto error = model::text (snapshot, "/godot/audio/settingsError");
-            const auto errors = model::text (snapshot, "/godot/engine/errorCount");
-            if (waiting && errors != errorCountAtApply
-                && model::text (snapshot, "/godot/engine/lastError").find ("audio.setup") != std::string::npos)
-            {
-                waiting = false; saveAfterApply = false; defaultsAfterApply = false;
-                status.setText (juce::String (model::text (snapshot, "/godot/engine/lastError")), juce::dontSendNotification);
-            }
-            if (waiting && state == "applying") sawApplying = true;
-            if (waiting && (sawApplying || model::text (snapshot, "/godot/audio/settingsRevision") != sequenceAtApply)
-                && state != "applying")
-            {
-                // Also require the submitted settings to be visible: a UI pass
-                // before the command landed must not announce a successful save.
-                const auto current = audio::readAudioSettings ([&] (const std::string& name)
-                { return model::text (snapshot, "/godot/audio/" + name); });
-                if (current == submitted)
-                {
-                    waiting = false;
-                    if (! error.empty()) { saveAfterApply = false; defaultsAfterApply = false; }
-                    if (error.empty())
-                    {
-                        outputs->applied(); inputs->applied();
-                        if (saveAfterApply) send ({ "window", "document.save", {} });
-                        if (defaultsAfterApply) send ({ "window", "audio.defaults", {} });
-                        status.setText (saveAfterApply ? "Audio settings applied. Saving show..." : "Audio settings applied. Save the show to keep them.", juce::dontSendNotification);
-                    }
-                }
-            }
-            errorCount = errors;
-            sequence = model::text (snapshot, "/godot/audio/settingsRevision");
-            if (! error.empty()) status.setText (juce::String (error), juce::dontSendNotification);
-            else if (state == "applying") status.setText ("Restarting audio...", juce::dontSendNotification);
-            const auto writeError = model::text (snapshot, "/godot/document/writeError");
-            if (! writeError.empty()) status.setText (juce::String (writeError), juce::dontSendNotification);
-            else if (error.empty() && ! waiting && saveAfterApply && model::text (snapshot, "/godot/document/dirty") == "false")
-            { status.setText ("Audio settings applied and show saved.", juce::dontSendNotification); saveAfterApply = false; }
-            rate.setText ("Current device: " + juce::String (model::text (snapshot, "/godot/audio/device"))
-                + "   " + juce::String (model::text (snapshot, "/godot/audio/actualSampleRate")) + " Hz / "
-                + juce::String (model::text (snapshot, "/godot/audio/actualBufferSize")) + " samples", juce::dontSendNotification);
-            const auto locked = model::isYes (model::flag (snapshot, "/godot/document/locked"));
-            apply.setEnabled (! waiting && state != "applying" && ! locked);
-            tabs.setEnabled (! waiting && state != "applying" && ! locked);
-            pageList->setEnabled (tabs.isEnabled());
-            if (locked) status.setText ("Unlock the show to change the show settings.", juce::dontSendNotification);
         }
 
         void stopTest() { outputs->stopTest(); }
@@ -11211,11 +11223,12 @@ namespace wfg::client::ui
     };
 
     ShowSettingsWindow::ShowSettingsWindow (const model::Theme& theme, const tree::TreeSnapshot& snapshot,
-                                             std::function<void (Event)> send, std::function<void()> onPanic)
+                                             std::function<void (Event)> send, std::function<void()> onPanic,
+                                             juce::Component* above)
         /*  NAMED AS THE MENU ITEM THAT OPENS IT (author, 2026-10-15: "The
             window is still called Audio Settings. We renamed the menu item to
             Show Settings. The window should say this too"). */
-        : DocumentWindow ("Show settings", Look::colour (theme, "ground"), juce::DocumentWindow::closeButton),
+        : DocumentWindow ("Show settings", Look::colour (theme, "ground"), juce::DocumentWindow::closeButton, false),
           panic (std::move (onPanic))
     {
         panel = std::make_unique<Panel> (theme, snapshot, std::move (send), [this] { closeButtonPressed(); });
@@ -11250,6 +11263,10 @@ namespace wfg::client::ui
             close asks, which then came up between the show and its settings.
             The client associates it with its show's window instead, and the
             system keeps it above that one alone. */
+        if (above != nullptr)
+            setAssociatedComponent (above);
+
+        addToDesktop();
         setVisible (true);
     }
     ShowSettingsWindow::~ShowSettingsWindow() { panel->stopTest(); clearContentComponent(); }
@@ -11273,11 +11290,19 @@ namespace wfg::client::ui
     void ShowSettingsWindow::refresh (const tree::TreeSnapshot& snapshot)
     {
         nameAfter (snapshot);
-        panel->refresh (snapshot);
+        panel->refresh (snapshot, ! closed);
+    }
+
+    void ShowSettingsWindow::visibilityChanged()
+    {
+        DocumentWindow::visibilityChanged();
+
+        if (isVisible())
+            closed = false;
     }
     void ShowSettingsWindow::showPage (const std::string& name) { panel->turnTo (juce::String (name)); }
     void ShowSettingsWindow::showProblems (const std::vector<model::PageProblems>& pages) { panel->showProblems (pages); }
-    void ShowSettingsWindow::closeButtonPressed() { panel->stopTest(); setVisible (false); }
+    void ShowSettingsWindow::closeButtonPressed() { panel->stopTest(); setVisible (false); closed = true; }
     bool ShowSettingsWindow::keyPressed (const juce::KeyPress& key)
     {
         if (key != juce::KeyPress (juce::KeyPress::escapeKey)) return false;
