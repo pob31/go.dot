@@ -1046,6 +1046,33 @@ TEST_CASE ("key trigger: Doh! takes a key's GO back, and a Stream Deck's key is 
     CHECK (rig.document.getAttribute ("/godot/list/" + rig.listId + "/standby") == rig.cueId);
 }
 
+TEST_CASE ("go.from: a GO from a cue by name, as a key's - Doh! takes it back; a cart's cue, or none, refused (§162)")
+{
+    /*  A user's request, the author, 2026-12-03: "go to cue # and go" from a
+        binding. The command a binding's button sends, and anybody else. */
+    FiringRig rig;
+    const auto third = rig.document.createCue (rig.listId, 2, "memo", "Interval").id;
+    REQUIRE (rig.document.setAttribute (standbyAddressOf (rig.listId), third).ok);
+
+    CHECK (rig.tick ("go.from", { osc::Value::string (rig.cueId) }).rejected == 0);
+    CHECK (! rig.runOf (rig.cueId).empty());
+    CHECK (rig.document.getAttribute ("/godot/list/" + rig.listId + "/standby") == rig.other);
+
+    //  A GO: Doh! takes it back to the cue it was from.
+    CHECK (rig.tick ("go.doh").rejected == 0);
+    CHECK (rig.document.getAttribute ("/godot/list/" + rig.listId + "/standby") == rig.cueId);
+
+    //  A cue of a cart has no standby to stand on; nothing by that name is nothing.
+    const auto cart = rig.document.createList ("Cart", {}, { { "kind", "cart" } }).id;
+    REQUIRE_FALSE (cart.empty());
+    const auto pad = rig.document.createCue (cart, 0, "memo", "Pad").id;
+
+    CHECK (rig.tick ("go.from", { osc::Value::string (pad) }).rejected == 1);
+    CHECK (rig.runOf (pad).empty());
+    CHECK (rig.tick ("go.from", { osc::Value::string ("NOTHERE1") }).rejected == 1);
+    CHECK (rig.document.getAttribute ("/godot/list/" + rig.listId + "/standby") == rig.cueId);
+}
+
 TEST_CASE ("key trigger: its own list moves and GO stays where it was; a cart's cue and an OSC trigger move no standby (§104)")
 {
     FiringRig rig;

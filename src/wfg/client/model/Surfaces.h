@@ -92,8 +92,9 @@ namespace wfg::client::model
         std::string id;
         std::string surface;
         int index = 0;
-        std::string role;        // sampler | dca
+        std::string role;        // sampler | dca | binding
         std::string dca;         // the DCA a dca strip rides
+        std::string binding;     // the binding a binding strip's fader drives (§162)
         std::string endpoint;    // absolute (a fader) | gate (a pad)
         std::string target;      // the node its fader rides now, or empty
         std::string word;        // free | dca | unassigned | armed | pending | playing | held | stopping | closing
@@ -259,17 +260,34 @@ namespace wfg::client::model
         role at all. */
     struct RoleChoice
     {
-        std::string role;        ///< sampler | dca; empty for the greyed "no DCA yet"
+        std::string role;        ///< sampler | dca | binding; empty for the greyed "no DCA yet"
         std::string dca;         ///< the DCA a dca choice rides, by identifier; empty for sampler
+        std::string binding;     ///< the binding a binding choice drives (§162)
+        bool makes = false;      ///< "New binding": one is made, then the strip given it
         std::string label;
         bool enabled = true;
         bool now = false;        ///< what the strip is now
     };
 
-    std::vector<RoleChoice> roleChoices (const StripRow& strip, const std::vector<DcaRow>& dcas);
+    /*  A BINDING A FADER MAY DRIVE (§162), as the role menu names it: its
+        identifier and "Binding: Console master". */
+    struct BindingChoice
+    {
+        std::string id;
+        std::string label;
+    };
+
+    std::vector<RoleChoice> roleChoices (const StripRow& strip, const std::vector<DcaRow>& dcas,
+                                         const std::vector<BindingChoice>& bindings = {});
 
     /** What the Role cell shows: the label of the `roleChoices` item that is `now`. */
-    std::string roleWords (const StripRow& strip, const std::vector<DcaRow>& dcas);
+    std::string roleWords (const StripRow& strip, const std::vector<DcaRow>& dcas,
+                           const std::vector<BindingChoice>& bindings = {});
+
+    /*  WHICH FADER A BINDING IS DRIVEN BY (§162): "Asparion D700 · fader 3",
+        as the strip menu names it, or empty when no strip names it. */
+    std::string stripDriving (const std::string& bindingId, const std::vector<StripRow>& strips,
+                              const std::vector<SurfaceRow>& surfaces);
 
     /*  THE WRITES ONE CHOICE MAKES, {address, value}, in the order they are
         sent: the role first, then the DCA. A DCA chosen is `role dca` and

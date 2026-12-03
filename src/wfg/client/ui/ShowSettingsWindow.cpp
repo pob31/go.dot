@@ -2567,7 +2567,8 @@ namespace wfg::client::ui
             room wired to a number - what moves it, what it moves, how, when it
             is live - and Learn. A click on "Moved by" listens for the next
             control that moves (ARD) and a click again stops; a click on "How"
-            goes round absolute, relative, rate; the switches are `node.set`s;
+            is a menu of absolute, relative, rate, button - and a button's "Moves"
+            is a menu of the show's transport (§162); the switches are `node.set`s;
             the cross deletes. What a binding moves is typed here as an address,
             or made from the number itself: a right-click on it in the inspector.
             One editor, moved to the cell clicked, as the Serial tab's is. */
@@ -2609,21 +2610,26 @@ namespace wfg::client::ui
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitText(); };
 
+                setUpScaling (themeToUse);
+
                 addAndMakeVisible (summary);
                 summary.setJustificationType (juce::Justification::centredLeft);
                 summary.setText ("A control in the room wired to a number in the show: a MIDI controller, note or pitch bend on"
                                  " a port, or an OSC address sent to this machine. Click Moved by, then move the control."
-                                 " A right-click on a number in the inspector binds one to it.",
+                                 " A right-click on a number in the inspector binds one to it. Set How to Button and a press"
+                                 " runs GO, Esc, Doh! or another of the show's own buttons: click Moves to choose.",
                                  juce::dontSendNotification);
             }
 
-            void show (std::vector<Shown> bindings, std::string learningNow, bool editable)
+            void show (std::vector<Shown> bindings, std::string learningNow, bool editable,
+                       std::vector<model::GoFromChoice> cuesToGoFrom = {})
             {
                 const auto same = bindings == rows && learningNow == learning && locked == ! editable;
 
                 rows = std::move (bindings);
                 learning = std::move (learningNow);
                 locked = ! editable;
+                goFrom = std::move (cuesToGoFrom);
 
                 addBinding.setVisible (editable);
 
@@ -2632,7 +2638,12 @@ namespace wfg::client::ui
                     list.updateContent();
                     list.repaint();
                 }
+
+                refreshScaling();
             }
+
+            //  For the UI suite: the binding whose row is open, or empty.
+            const std::string& openBinding() const noexcept { return open; }
 
             //  For the UI suite: the rows as last shown.
             const std::vector<Shown>& shownRows() const noexcept { return rows; }
@@ -2645,6 +2656,33 @@ namespace wfg::client::ui
                 addBinding.setBounds (bar.removeFromLeft (128).reduced (3, 0));
 
                 summary.setBounds (area.removeFromBottom (32));
+
+                /*  THE OPEN ROW (§162), under the table: its name, its curve and
+                    invert on the first line, its numbers on the second. */
+                if (! open.empty())
+                {
+                    auto panel = area.removeFromBottom (70);
+                    area.removeFromBottom (4);
+
+                    auto first = panel.removeFromTop (32).reduced (0, 3);
+                    scalingTitle.setBounds (first.removeFromLeft (220));
+                    first.removeFromLeft (6);
+                    curveBox.setBounds (first.removeFromLeft (260));
+                    first.removeFromLeft (10);
+                    invertButton.setBounds (first.removeFromLeft (90));
+
+                    auto second = panel.removeFromTop (34).reduced (0, 3);
+
+                    for (auto& field : fields)
+                    {
+                        if (! field.box.isVisible())
+                            continue;
+
+                        field.label.setBounds (second.removeFromLeft (field.row == std::string ("name") ? 44 : 78));
+                        field.box.setBounds (second.removeFromLeft (field.row == std::string ("name") ? 160 : 64));
+                        second.removeFromLeft (10);
+                    }
+                }
 
                 area.removeFromTop (6);
                 heading = area.removeFromTop (20);
@@ -2743,9 +2781,18 @@ namespace wfg::client::ui
                 g.drawText (juce::String::fromUTF8 (entry.live.c_str()), cells[4], juce::Justification::centredLeft, true);
 
                 const bool switches[] { binding.enabled, binding.pickup, binding.feedback };
+                const auto button = binding.control == "command";
 
                 for (auto at = 0; at < 3; ++at)
                 {
+                    //  A button picks nothing up and is sent nothing back (§162).
+                    if (button && at > 0)
+                    {
+                        g.setColour (Look::colour (theme, "ink-off"));
+                        g.drawText (dash, cells[static_cast<std::size_t> (5 + at)], juce::Justification::centredLeft);
+                        continue;
+                    }
+
                     g.setColour (Look::colour (theme, switches[at] ? "ink" : "ink-off"));
                     g.drawText (switches[at] ? "ON" : "OFF", cells[static_cast<std::size_t> (5 + at)],
                                 juce::Justification::centredLeft);
@@ -2772,14 +2819,127 @@ namespace wfg::client::ui
                 {
                     case Cell::cross:    send (gesture::deleteObject (binding.id)); return;
                     case Cell::movedBy:  send (gesture::learnBinding (learning == binding.id ? std::string {} : binding.id)); return;
-                    case Cell::how:      send (gesture::setNode (base + "control", model::nextControl (binding.control))); return;
+                    case Cell::how:      chooseHow (binding); return;
                     case Cell::on:       send (gesture::setNode (base + "enabled", flip (binding.enabled))); return;
-                    case Cell::pickup:   send (gesture::setNode (base + "pickup", flip (binding.pickup))); return;
-                    case Cell::feedback: send (gesture::setNode (base + "feedback", flip (binding.feedback))); return;
-                    case Cell::name:     editAt (row, width, Cell::name); return;
-                    case Cell::moves:    editAt (row, width, Cell::moves); return;
+                    case Cell::pickup:
+                        if (binding.control != "command")
+                            send (gesture::setNode (base + "pickup", flip (binding.pickup)));
+                        return;
+
+                    case Cell::feedback:
+                        if (binding.control != "command")
+                            send (gesture::setNode (base + "feedback", flip (binding.feedback)));
+                        return;
+                    //  The name opens the row below (§162): its name, curve and numbers.
+                    case Cell::name:
+                        open = open == binding.id ? std::string {} : binding.id;
+                        refreshScaling();
+                        resized();
+                        return;
+
                     case Cell::live:     return;
+
+                    case Cell::moves:
+                        if (binding.control == "command")
+                            chooseCommand (binding);
+                        else
+                            editAt (row, width, Cell::moves);
+                        return;
                 }
+            }
+
+            /*  HOW THE CONTROL MOVES, from a menu that says what each is for
+                (§162; the author, 2026-12-03: "so the user can see the choice
+                right away rather than have to cycle through them"). */
+            void chooseHow (const model::BindingRow& binding)
+            {
+                const auto address = "/godot/binding/" + binding.id + "/control";
+                const auto& choices = model::controlChoices();
+                juce::PopupMenu menu;
+
+                for (std::size_t at = 0; at < choices.size(); ++at)
+                    menu.addItem (static_cast<int> (at) + 1,
+                                  juce::String (choices[at].label) + juce::String::fromUTF8 (" \xe2\x80\x93 ") + choices[at].suits,
+                                  true, binding.control == choices[at].word);
+
+                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+                                    [this, address, current = binding.control,
+                                     alive = juce::Component::SafePointer<BindingsPage> (this)] (int chosen)
+                                    {
+                                        const auto& all = model::controlChoices();
+
+                                        if (alive == nullptr || chosen < 1 || static_cast<std::size_t> (chosen) > all.size())
+                                            return;
+
+                                        const std::string word = all[static_cast<std::size_t> (chosen - 1)].word;
+
+                                        if (word != current && send)
+                                            send (gesture::setNode (address, word));
+                                    });
+            }
+
+            /*  WHAT A BUTTON RUNS (§162): the show's transport, and a GO from a
+                cue picked list by list. One write each pick - a GO from a cue
+                writes its command and its cue as one step. */
+            void chooseCommand (const model::BindingRow& binding)
+            {
+                const auto base = "/godot/binding/" + binding.id + "/";
+                juce::PopupMenu menu;
+                auto item = 1;
+                std::vector<std::function<void()>> picks;
+
+                const auto add = [&] (juce::PopupMenu& into, const juce::String& text, bool ticked, std::function<void()> pick)
+                {
+                    into.addItem (item++, text, true, ticked);
+                    picks.push_back (std::move (pick));
+                };
+
+                for (const auto& choice : model::commandChoices())
+                {
+                    const std::string word = choice.word;
+
+                    if (word == "goFrom")
+                    {
+                        //  A list's cues together; one list is its cues, several a submenu each.
+                        std::vector<std::pair<std::string, juce::PopupMenu>> byList;
+
+                        for (const auto& cue : goFrom)
+                        {
+                            if (byList.empty() || byList.back().first != cue.list)
+                                byList.emplace_back (cue.list, juce::PopupMenu {});
+
+                            add (byList.back().second, juce::String::fromUTF8 (cue.words.c_str()),
+                                 binding.command == "goFrom" && binding.fromCue == cue.cue,
+                                 [this, base, id = cue.cue]
+                                 {
+                                     send (gesture::setNodes ({ { base + "command", "goFrom" }, { base + "fromCue", id } }));
+                                 });
+                        }
+
+                        juce::PopupMenu cues;
+
+                        if (byList.size() == 1)
+                            cues = byList.front().second;
+                        else
+                            for (auto& [name, sub] : byList)
+                                cues.addSubMenu (juce::String::fromUTF8 (name.c_str()), sub);
+
+                        menu.addSubMenu (choice.label, cues, ! goFrom.empty(), juce::Image(), binding.command == "goFrom");
+                        continue;
+                    }
+
+                    add (menu, choice.label, binding.command == word,
+                         [this, base, word] { send (gesture::setNode (base + "command", word)); });
+                }
+
+                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+                                    [picks = std::move (picks), alive = juce::Component::SafePointer<BindingsPage> (this)] (int chosen)
+                                    {
+                                        if (alive == nullptr || chosen < 1 || static_cast<std::size_t> (chosen) > picks.size())
+                                            return;
+
+                                        picks[static_cast<std::size_t> (chosen - 1)]();
+                                    });
             }
 
             void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override {}
@@ -2816,6 +2976,188 @@ namespace wfg::client::ui
                         send (gesture::setNode ("/godot/binding/" + id + "/" + editingRow, typed));
             }
 
+            //------------------------------------------------------------------
+            /*  THE OPEN ROW (§162; the author, 2026-12-03: "We can add the range
+                and curve with the binding. Some will take 0.f-1.f, some 0-127
+                some the actual value in a dB like a fader"). Each field writes
+                its row when it is left or Return is pressed; Esc puts it back. */
+            struct Field
+            {
+                const char* row;
+                const char* words;
+                juce::Label label {};
+                juce::TextEditor box {};
+            };
+
+            const model::BindingRow* openRow() const
+            {
+                for (const auto& entry : rows)
+                    if (entry.row.id == open)
+                        return &entry.row;
+
+                return nullptr;
+            }
+
+            static const std::string& valueOf (const model::BindingRow& binding, const std::string& row)
+            {
+                if (row == "name")      return binding.name;
+                if (row == "inLow")     return binding.inLow;
+                if (row == "inHigh")    return binding.inHigh;
+                if (row == "outLow")    return binding.outLow;
+                if (row == "outHigh")   return binding.outHigh;
+                if (row == "speed")     return binding.speed;
+                return binding.deadZone;
+            }
+
+            void setUpScaling (const model::Theme& themeToUse)
+            {
+                addChildComponent (scalingTitle);
+                scalingTitle.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
+
+                addChildComponent (curveBox);
+                for (std::size_t at = 0; at < model::curveChoices().size(); ++at)
+                    curveBox.addItem (model::curveChoices()[at].label, static_cast<int> (at) + 1);
+                curveBox.onChange = [this] { commitCurve(); };
+
+                addChildComponent (invertButton);
+                invertButton.onClick = [this]
+                {
+                    if (const auto* binding = openRow(); binding != nullptr && send && ! locked)
+                        send (gesture::setNode ("/godot/binding/" + binding->id + "/invert",
+                                                invertButton.getToggleState() ? "true" : "false"));
+                };
+
+                for (auto& field : fields)
+                {
+                    addChildComponent (field.label);
+                    field.label.setText (field.words, juce::dontSendNotification);
+                    field.label.setJustificationType (juce::Justification::centredRight);
+                    field.label.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink-dim"));
+
+                    addChildComponent (field.box);
+                    field.box.setColour (juce::TextEditor::backgroundColourId, Look::colour (themeToUse, "panel-in"));
+                    field.box.setColour (juce::TextEditor::textColourId, Look::colour (themeToUse, "ink"));
+                    field.box.onReturnKey = [this, &field] { commitField (field); };
+                    field.box.onFocusLost = [this, &field] { commitField (field); };
+                    field.box.onEscapeKey = [this, &field]
+                    {
+                        if (const auto* binding = openRow())
+                            field.box.setText (juce::String::fromUTF8 (valueOf (*binding, field.row).c_str()),
+                                               juce::dontSendNotification);
+                        unfocusAllComponents();
+                    };
+                }
+            }
+
+            //  What the open row shows, from the binding as last read; a field being typed in is left alone.
+            void refreshScaling()
+            {
+                const auto* binding = openRow();
+
+                if (binding == nullptr)
+                    open.clear();
+
+                const auto shown = binding != nullptr;
+                const auto which = shown ? model::scaleFieldsFor (*binding) : model::ScaleFields {};
+
+                scalingTitle.setVisible (shown);
+                curveBox.setVisible (which.curve);
+                invertButton.setVisible (which.invert);
+
+                if (shown)
+                {
+                    scalingTitle.setText (juce::String::fromUTF8 (("Binding " + (binding->name.empty() ? binding->id : binding->name)).c_str()),
+                                          juce::dontSendNotification);
+
+                    for (std::size_t at = 0; at < model::curveChoices().size(); ++at)
+                        if (binding->curve == model::curveChoices()[at].word)
+                            curveBox.setSelectedId (static_cast<int> (at) + 1, juce::dontSendNotification);
+
+                    invertButton.setToggleState (binding->invert, juce::dontSendNotification);
+                }
+
+                for (auto& field : fields)
+                {
+                    const std::string row = field.row;
+                    const auto visible = shown && (row == "name"
+                                                   || ((row == "inLow" || row == "inHigh") && which.in)
+                                                   || ((row == "outLow" || row == "outHigh") && which.out)
+                                                   || ((row == "speed" || row == "deadZone") && which.rate));
+
+                    field.label.setVisible (visible);
+                    field.box.setVisible (visible);
+                    field.box.setReadOnly (locked);
+
+                    if (visible && ! field.box.hasKeyboardFocus (true))
+                        field.box.setText (juce::String::fromUTF8 (valueOf (*binding, row).c_str()), juce::dontSendNotification);
+                }
+
+                curveBox.setEnabled (! locked);
+                invertButton.setEnabled (! locked);
+                resized();
+            }
+
+            void commitField (Field& field)
+            {
+                const auto* binding = openRow();
+
+                if (binding == nullptr || ! send || locked)
+                    return;
+
+                const std::string row = field.row;
+                auto typed = field.box.getText().trim().toStdString();
+
+                //  A number typed the French way is the same number (fr_FR).
+                if (row != "name")
+                    std::replace (typed.begin(), typed.end(), ',', '.');
+
+                if (typed != valueOf (*binding, row))
+                    send (gesture::setNode ("/godot/binding/" + binding->id + "/" + row, typed));
+            }
+
+            /*  A CURVE PICKED: the row, and ownRange with it, as one step. A fader
+                in dB from the plain 0 to 1 starts at silence up to +10 dB, a
+                console master's usual top. */
+            void commitCurve()
+            {
+                const auto* binding = openRow();
+                const auto at = curveBox.getSelectedId() - 1;
+
+                if (binding == nullptr || ! send || locked || at < 0
+                      || static_cast<std::size_t> (at) >= model::curveChoices().size())
+                    return;
+
+                const std::string word = model::curveChoices()[static_cast<std::size_t> (at)].word;
+
+                if (word == binding->curve)
+                    return;
+
+                const auto base = "/godot/binding/" + binding->id + "/";
+                std::vector<std::pair<std::string, std::string>> writes {
+                    { base + "curve", word }, { base + "ownRange", word == "own" ? "true" : "false" } };
+
+                const auto plain = [] (const std::string& text, double value)
+                {
+                    return text.empty() || std::abs (juce::String (text).getDoubleValue() - value) < 1.0e-9;
+                };
+
+                if (word == "faderDb" && plain (binding->outLow, 0.0) && plain (binding->outHigh, 1.0))
+                {
+                    writes.push_back ({ base + "outLow", "-120" });
+                    writes.push_back ({ base + "outHigh", "10" });
+                }
+
+                send (gesture::setNodes (writes));
+            }
+
+            juce::Label scalingTitle;
+            juce::ComboBox curveBox;
+            juce::ToggleButton invertButton { "Invert" };
+            std::array<Field, 7> fields { { { "name", "Name" }, { "inLow", "Travel from" }, { "inHigh", "to" },
+                                            { "outLow", "Low" }, { "outHigh", "High" },
+                                            { "speed", "Speed" }, { "deadZone", "Dead zone" } } };
+            std::string open;
+
             const model::Theme& theme;
             std::function<void (Event)> send;
 
@@ -2830,6 +3172,7 @@ namespace wfg::client::ui
             std::vector<Shown> rows;
             std::string learning;
             bool locked = false;
+            std::vector<model::GoFromChoice> goFrom;
         };
 
         /*  THE BOXES THIS SHOW TALKS TO.
@@ -5314,7 +5657,7 @@ namespace wfg::client::ui
 
                 g.setFont (Look::font (theme, 13.0f));
                 g.setColour (Look::colour (theme, colour));
-                g.drawText (juce::String (model::roleWords (entry, dcas)), cells[1],
+                g.drawText (juce::String::fromUTF8 (model::roleWords (entry, dcas, bindingMenu).c_str()), cells[1],
                             juce::Justification::centredLeft, true);
 
                 //  What it is doing, in the engine's word (§4.8).
@@ -5510,7 +5853,7 @@ namespace wfg::client::ui
                 one. */
             void chooseRole (juce::Rectangle<int> cell, const model::StripRow& entry)
             {
-                roleMenu = model::roleChoices (entry, dcas);
+                roleMenu = model::roleChoices (entry, dcas, bindingMenu);
 
                 std::vector<std::pair<std::string, std::string>> items;
                 std::string current;
@@ -5767,6 +6110,21 @@ namespace wfg::client::ui
                         if (entry == nullptr || chosen >= roleMenu.size())
                             return;
 
+                        /*  "BINDING: A NEW ONE" (§162): one is made, its control
+                            this fader, and the strip given it as it arrives. */
+                        if (roleMenu[chosen].makes)
+                        {
+                            std::vector<std::string> known;
+                            for (const auto& binding : bindingMenu)
+                                known.push_back (binding.id);
+
+                            stripAwaiting = AwaitedBinding { id, std::move (known), juce::Time::getMillisecondCounter() };
+                            send ({ origin::window, "binding.create",
+                                    { osc::Value::string (""), osc::Value::string (""),
+                                      osc::Value::string ("source"), osc::Value::string ("strip") } });
+                            return;
+                        }
+
                         const auto writes = model::roleWrites (*entry, roleMenu[chosen]);
 
                         if (! writes.empty())
@@ -5974,6 +6332,57 @@ namespace wfg::client::ui
             std::string choosingId;
             std::vector<std::string> choiceValues;
             std::vector<model::RoleChoice> roleMenu;   // what the role chooser offers, by item
+
+            /*  THE SHOW'S BINDINGS, as a fader's role menu offers them (§162),
+                and a strip waiting for the binding "a new one" made. */
+            std::vector<model::BindingChoice> bindingMenu;
+
+            struct AwaitedBinding
+            {
+                std::string strip;
+                std::vector<std::string> known;
+                juce::uint32 at = 0;
+            };
+
+            std::optional<AwaitedBinding> stripAwaiting;
+
+        public:
+            /*  The bindings, read every pass (§162): what the role menu offers,
+                and the strip waiting for a new one given it as it arrives - or
+                nothing after three seconds, the show having refused it. */
+            void showBindings (const std::vector<model::BindingRow>& rows)
+            {
+                bindingMenu.clear();
+
+                for (const auto& row : rows)
+                    bindingMenu.push_back ({ row.id, "Binding: " + (row.name.empty() ? row.id : row.name) });
+
+                if (! stripAwaiting.has_value())
+                    return;
+
+                for (const auto& row : rows)
+                    if (std::find (stripAwaiting->known.begin(), stripAwaiting->known.end(), row.id)
+                          == stripAwaiting->known.end())
+                    {
+                        if (const auto* entry = stripOf (stripAwaiting->strip); entry != nullptr && send)
+                        {
+                            model::RoleChoice choice;
+                            choice.role = "binding";
+                            choice.binding = row.id;
+
+                            if (const auto writes = model::roleWrites (*entry, choice); ! writes.empty())
+                                send (gesture::setNodes (writes));
+                        }
+
+                        stripAwaiting.reset();
+                        return;
+                    }
+
+                if (juce::Time::getMillisecondCounter() - stripAwaiting->at > 3000u)
+                    stripAwaiting.reset();
+            }
+
+        private:
             bool popupPending = false;
             int popupTicket = 0;
 
@@ -10846,25 +11255,40 @@ namespace wfg::client::ui
                 show's name, read just above - and the one Learn listens for. */
             {
                 std::vector<BindingsPage::Shown> shown;
+                auto anyButton = false;
+
+                const auto stripsNow = model::readStrips (snapshot);
+                const auto surfacesNow = model::readSurfaces (snapshot);
 
                 for (auto& row : model::readBindings (snapshot))
                 {
                     BindingsPage::Shown each;
                     each.movedBy = model::movedByWords (row, ports);
+
+                    //  A surface's fader (§162), as the strip menu names it.
+                    if (row.source == "strip")
+                    {
+                        const auto fader = model::stripDriving (row.id, stripsNow, surfacesNow);
+                        each.movedBy = fader.empty() ? std::string ("a fader - none chosen yet") : fader;
+                    }
                     each.moves = model::movesWords (row, snapshot);
                     each.live = model::liveWords (row, snapshot);
+                    anyButton = anyButton || row.control == "command";
                     each.row = std::move (row);
                     shown.push_back (std::move (each));
                 }
 
+                //  The cues a button's GO may be from (§162), read only when a button would offer them.
                 bindingsPage->show (std::move (shown), model::bindingLearning (snapshot),
-                                    ! model::isYes (model::flag (snapshot, "/godot/document/locked")));
+                                    ! model::isYes (model::flag (snapshot, "/godot/document/locked")),
+                                    anyButton ? model::goFromChoices (snapshot) : std::vector<model::GoFromChoice> {});
             }
 
             /*  THE SURFACES, THEIR STRIPS AND THE DCAs are the document's and
                 re-read every pass for the ports' reason; the strips' words are
                 the engine's and move at run rate. The ports are the ones read
                 just above - a surface names them, and its menus offer them. */
+            surfaces->showBindings (model::readBindings (snapshot));
             surfaces->show (model::readSurfaces (snapshot), model::readStrips (snapshot),
                             model::readDcas (snapshot), ports,
                             ! model::isYes (model::flag (snapshot, "/godot/document/locked")));

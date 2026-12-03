@@ -78,6 +78,21 @@ namespace wfg::tree
 
 namespace wfg::surface
 {
+    /*  A PAD TAKEN FROM A PAD SURFACE (namespace draft §162; the author,
+        2026-12-03): a note that a binding or a MIDI trigger listens for, on a
+        port (empty is any) and a channel (nought is any). On a midiPads surface
+        whose port it names, that note is not the surface's: it reaches the
+        binding, the trigger and the patches, and the strips fill the pads left,
+        as the cart fills the keys a Stream Deck's cue keys leave. */
+    struct PadClaim
+    {
+        std::string port;
+        int channel = 0;
+        int note = 0;
+
+        bool operator== (const PadClaim&) const = default;
+    };
+
     /*  What the show declares about one surface, read off the document by the
         caller once per show revision. */
     struct SurfaceSpec
@@ -89,7 +104,18 @@ namespace wfg::surface
         int channel = 0;                  // midiPads: 0 for any, else 1..16
         int firstNote = 36;               // midiPads: the first pad's note
         std::vector<std::string> strips;  // strip ids, in index order
+        std::vector<PadClaim> claims;     // midiPads: the show's notes taken by bindings and triggers, any port
     };
+
+    /*  THE PADS A PAD SURFACE PLAYS, in strip order (§162): from `firstNote` up,
+        `count` of them, past every note a claim on one of its ports takes - a
+        claim's channel counted when both it and the surface name one. Pure. */
+    std::vector<int> padNotes (int firstNote, int channel, const std::vector<std::string>& ports,
+                               const std::vector<PadClaim>& claims, std::size_t count);
+
+    /*  Whether a claim takes this message off a pad surface's port: a note-on,
+        a note-off or a key's pressure on a claimed note and channel. Pure. */
+    bool claimTakes (const std::vector<PadClaim>& claims, const std::string& port, const midi::Bytes& message);
 
     /*  What the machine knows about one declared port tonight. */
     struct PortState
@@ -222,6 +248,26 @@ namespace wfg::surface
             six the D700 is known to survive - and nought is the only right
             answer. */
         std::size_t refusedSysEx() const noexcept;
+
+        /*  A FADER THAT IS A BINDING'S CONTROL (namespace draft §162): a strip
+            whose role is binding hands its hand's place to `moved`, and its
+            motor stands where `travel` says; while `learning` names a binding,
+            the next fader a hand moves becomes that binding's - the strip's
+            role and binding written, and the binding's source, as one step.
+            Set before the ticks start; all three on the tick thread. */
+        struct BindingHooks
+        {
+            std::function<void (const std::string& binding, double travel)> moved;
+            std::function<std::optional<double> (const std::string& binding)> travel;
+            std::function<std::string()> learning;
+        };
+
+        void bindTo (BindingHooks hooks);
+
+        /*  MIDI callback thread: whether this port carries a surface whose own
+            faders Learn should be taught through (§162) - a Mackie or a D700 -
+            rather than its raw messages. Takes the inbox mutex. */
+        bool learnsThroughStrips (const std::string& portId) const;
 
     private:
         struct State;

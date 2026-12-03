@@ -53,11 +53,21 @@ namespace wfg::binding
         - the master dial's `DialRange` and the same reading. */
     using TargetRange = surface::DialRange;
 
-    /*  THE SCALING A BINDING CARRIES, its rows as numbers. */
+    /*  THE CURVE BETWEEN THE CONTROL AND THE NUMBER (§162; the author,
+        2026-12-03: "Some will take 0.f-1.f, some 0-127 some the actual value
+        in a dB like a fader"): the number's own range by its own law; a
+        straight line from outLow to outHigh; or a fader's dB law whose top is
+        outHigh, down to outLow - a console's master over OSC, which says no
+        range of its own. */
+    enum class Curve { own, linear, faderDb };
+
+    /*  THE SCALING A BINDING CARRIES, its rows as numbers. `ownRange` is the
+        curve being `own`, kept for what reads it. */
     struct Scale
     {
         double inLow = 0.0;
         double inHigh = 1.0;
+        Curve curve = Curve::own;
         bool ownRange = true;
         double outLow = 0.0;
         double outHigh = 1.0;

@@ -2251,6 +2251,14 @@ namespace wfg::client::model
                 nameTheNumbers (decided);
             }
 
+            /*  A PROCESS OR SCRIPT CUE'S MIDI IN AND OUT are the same menu of the
+                show's ports (2026-12-03: only a MIDI cue was given it, so on a
+                process cue the row was a text box, and a port typed by its name -
+                "port 3" - was kept as a word no port answers to; the patch heard
+                nothing). */
+            if (out.kind == "process" || out.kind == "script")
+                aimAtAPort (snapshot, decided);
+
             if (out.kind == "osc" || out.kind == "midi")
                 wordTheDoh (snapshot, out.kind, decided);
 

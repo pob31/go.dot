@@ -10998,7 +10998,7 @@ namespace wfg::cue
     bool Runner::refusedWhilePaused (const std::string& command)
     {
         static const std::set<std::string> refused {
-            "go", "go.doh", "cue.fire", "cue.fireNumber", "cue.press", "trigger.fire", "strip.press",
+            "go", "go.from", "go.doh", "cue.fire", "cue.fireNumber", "cue.press", "trigger.fire", "strip.press",
             "take.pad", "take.record", "take.loop", "take.overdub", "list.loadToTime", "run.seek",
             "run.advance", "run.fire", "standby.jump", "lane.record", "curve.record", "audio.apply", "audio.setup"
         };
@@ -28589,6 +28589,46 @@ namespace wfg::cue
                             return answer;
                           };
 
+        /*  A GO FROM A CUE (namespace draft §104, AZA, AZB; §162): its own
+            list's standby put on the cue - where a park would land, as a jump
+            cue's does - and GO done there, Doh! and the debounce with it. A
+            key's trigger and `go.from` alike. `args[0]` is what names the cue
+            and comes back first on the record; the identifiers after it are
+            the runs a replay supplies. Nothing when the cue is in no show list
+            - a cart's has no standby - for the caller to answer. */
+        const auto goFromCue = [&document, &runner, goOn]
+                               (CommandContext& context, const std::string& cueId,
+                                const std::vector<osc::Value>& args) -> std::optional<Outcome>
+                               {
+                                   const auto listId = runner.listOfCue (cueId);
+                                   juce::ValueTree list;
+
+                                   for (const auto& candidate : document.root().getChildWithName (juce::Identifier ("Lists")))
+                                       if (candidate[idProperty].toString().toStdString() == listId)
+                                           list = candidate;
+
+                                   if (! list.isValid() || list[juce::Identifier ("kind")].toString() == "cart")
+                                       return std::nullopt;
+
+                                   const auto landed = nearestStop (list, cueId);
+
+                                   if (landed.empty())
+                                       return Outcome::rejected (reason::notAStop);
+
+                                   std::vector<osc::Value> supplied (args.begin() + 1, args.end());
+                                   const auto answer = goOn (context, list, landed, supplied);
+
+                                   if (! answer.refusal.empty())
+                                       return Outcome::rejected (answer.refusal);
+
+                                   std::vector<osc::Value> applied { args[0] };
+
+                                   for (const auto& id : answer.made)
+                                       applied.push_back (osc::Value::string (id));
+
+                                   return Outcome::ok (applied);
+                               };
+
         registry.add ({ "go",
                         "Fires the focused list's standby cue and moves standby to the next one.",
                         /*  AS MANY IDENTIFIERS AS THE PRESS CREATED. A member
@@ -28622,6 +28662,31 @@ namespace wfg::cue
                                 applied.push_back (osc::Value::string (id));
 
                             return Outcome::ok (applied);
+                        } });
+
+        /*  GO FROM A CUE (§162; a user's request, the author, 2026-12-03: "go to
+            cue # and go" from a binding). What a key on the cue does, as a
+            command of the `go` family, so a binding, an OSC sender and a patch
+            reach it by name (PRD §4.11). Refused `not-in-list` for a cue of a
+            cart, which has no standby to stand on. */
+        registry.add ({ "go.from",
+                        "A GO from a cue: its list's standby put on the cue and GO done there, Doh! and"
+                        " the debounce with it - what a key given to the cue does.",
+                        { { "cue", 's', false }, { "run", 's', true, true } },
+                        true,
+                        [&document, goFromCue]
+                        (CommandContext& context, const std::vector<osc::Value>& args)
+                        {
+                            const auto cueId = args[0].getString();
+                            const auto cue = document.findById (cueId);
+
+                            if (! cue.isValid() || cue.getType().toString() == "List")
+                                return Outcome::rejected (reason::unknownId);
+
+                            if (auto outcome = goFromCue (context, cueId, args); outcome.has_value())
+                                return *outcome;
+
+                            return Outcome::rejected (reason::notInList);
                         } });
 
         //----------------------------------------------------------------------
@@ -29244,7 +29309,7 @@ namespace wfg::cue
                         " fired as GO fires it, and that list's standby moved past it.",
                         { { "trigger", 's', false }, { "run", 's', true, true } },
                         true,
-                        [&engine, &runner, &document, withRun, goOn]
+                        [&engine, &runner, &document, withRun, goFromCue]
                         (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto trigger = document.findById (args[0].getString());
@@ -29342,35 +29407,8 @@ namespace wfg::cue
                                                   .value_or (std::string {});
 
                             if (kind == "key" || kind == "deck")
-                            {
-                                const auto listId = runner.listOfCue (cueId);
-                                juce::ValueTree list;
-
-                                for (const auto& candidate : document.root().getChildWithName (juce::Identifier ("Lists")))
-                                    if (candidate[idProperty].toString().toStdString() == listId)
-                                        list = candidate;
-
-                                if (list.isValid() && list[juce::Identifier ("kind")].toString() != "cart")
-                                {
-                                    const auto landed = nearestStop (list, cueId);
-
-                                    if (landed.empty())
-                                        return Outcome::rejected (reason::notAStop);
-
-                                    std::vector<osc::Value> supplied (args.begin() + 1, args.end());
-                                    const auto answer = goOn (context, list, landed, supplied);
-
-                                    if (! answer.refusal.empty())
-                                        return Outcome::rejected (answer.refusal);
-
-                                    std::vector<osc::Value> applied { args[0] };
-
-                                    for (const auto& id : answer.made)
-                                        applied.push_back (osc::Value::string (id));
-
-                                    return Outcome::ok (applied);
-                                }
-                            }
+                                if (auto outcome = goFromCue (context, cueId, args); outcome.has_value())
+                                    return *outcome;
 
                             /*  A TRIGGER ON THE LAST GO'S LIST, AFTER IT, makes
                                 Doh! refuse (the author, 2026-09-30), and fires

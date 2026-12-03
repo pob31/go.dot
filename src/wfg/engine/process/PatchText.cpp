@@ -390,8 +390,17 @@ namespace wfg::process
                     {
                         if (cls != gui.name)
                             continue;
+
+                        /*  A GUI BOX'S OWN SEND NAME IS FOLLOWED WHATEVER ITS
+                            SPELLING (2026-12-03, the author: "I'm not seeing the
+                            values change"): the box is there to be looked at, and
+                            the canvas at the foot draws its value from what its
+                            name carried. A [s name] keeps the rule above - a
+                            patch's own wiring stays out of the readout - and only
+                            an address is sent anywhere (Runner::applyProcessSends). */
                         if (words.size() > gui.send + 1 && unescaped (words[gui.send + 1]) != "empty")
-                            send (words[gui.send + 1]);
+                            if (auto name = unescaped (words[gui.send + 1]); ! name.empty())
+                                add (names.sends, std::move (name));
                         if (words.size() > gui.receive + 1 && unescaped (words[gui.receive + 1]) != "empty")
                             receive (words[gui.receive + 1]);
                         break;

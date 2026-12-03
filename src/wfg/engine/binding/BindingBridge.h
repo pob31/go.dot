@@ -61,6 +61,16 @@
     fader being pushed is not pushed back. Absolute and relative bindings; a
     rate control has no place to show.
 
+    A BUTTON (§162; a user's request, the author, 2026-12-03): a binding whose
+    control is `command` moves no value; a press runs one of the show's own
+    buttons as the deck's keys do - GO, a GO from a cue (`go.from`), Esc, Esc
+    Esc, Doh!, Pause / Play, the standby - by `binding:<id>`, so the GO
+    debounce, Doh!'s window and the backup's gate are what they are for any
+    press. A note presses as it starts, a controller as it rises past its
+    middle, an OSC message with no argument or one not nought; Esc again inside
+    the double-stop window, or held there on a control that says when it is
+    let go, is the immediate stop, as the key is.
+
     LEARN (ARD): asked for one binding, the next control that moves - any MIDI
     message on any port a surface has not claimed, any datagram over UDP not
     addressed to the tree - becomes its endpoint, written as one `node.setMany`
@@ -77,6 +87,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -112,6 +123,23 @@ namespace wfg::binding
             when a binding took it. It is never consumed: a trigger on the same
             controller fires as it always did. */
         bool midiArrived (const std::string& portId, const midi::Bytes& message);
+
+        /*  MIDI callback thread, before a surface takes its port's traffic:
+            while Learn listens, the message is Learn's - a pad on a pad
+            surface, or any control on a surface's port, can be learned
+            (§162). True when it was taken; false, and nothing done, when
+            nobody listens. */
+        bool learnFrom (const std::string& portId, const midi::Bytes& message);
+
+        /*  Tick thread: a surface's fader on a binding strip moved by a hand,
+            to this place on its travel, nought to one (§162). Read at the
+            next beforeTick as an absolute control's place. */
+        void stripMoved (const std::string& bindingId, double travel);
+
+        /*  Tick thread: where that fader's motor should stand, nought to one -
+            the binding's target read back through its curve and range. Nothing
+            when the binding moves nothing it can read. */
+        std::optional<double> stripTravel (const std::string& bindingId) const;
 
         /*  OSC socket thread: a datagram's message on Go.dot's own port. True
             when a binding took it - and then the caller writes it to no node,

@@ -151,7 +151,11 @@ has stood in front of the thing.
   address to any number in the show, scaled into its range, for the whole
   show or while one cue runs: absolute, relative or rate, picked up before it
   moves a value, its value sent back to a motor fader, learned by moving the
-  control. The mouse wheel turns any number under it in the inspector.
+  control. A binding can also be a button that runs GO, a GO from a chosen
+  cue, Esc, Esc Esc, Doh!, Pause / Play or the standby arrows, its curve own,
+  linear or a fader in dB, and its control may be one fader of a surface
+  (§162). The
+  mouse wheel turns any number under it in the inspector.
 - **Control surfaces.** Mackie Control, and the Asparion D700 in full: sampler
   groups on the strips with fader-start, DCAs, EQ, Send and plugin pages on the
   rotaries, a master dial, standby on the arrows, and the faders flipped onto
@@ -374,7 +378,7 @@ and says afterwards what was built against what was drawn.
 | Your presets and devices found | Presets of your own beside the shipped ones, a device saved as one; OSCQuery devices found on the network and Go.dot announced | §76 |
 | Redundancy | A main and a backup playing one show, measured over Dante | §58 |
 | The operator's window | Show settings in sections; flags; what is missing, said where it is used | §39.14, §63, §64 |
-| Carts, keys and bindings | A list GO never meets, fired by triggers, keys and the remote's Cart tab; a MIDI control or an OSC address bound to any number, learned by moving it; the wheel over a number | §74 |
+| Carts, keys and bindings | A list GO never meets, fired by triggers, keys and the remote's Cart tab; a MIDI control or an OSC address bound to any number, learned by moving it; a binding as a button for GO, Esc, Doh! and a GO from a cue; the wheel over a number | §74, §162 |
 | The web console by touch | The Android remote's gestures on the page: PANIC and Doh!, swipe to kill, a run's sheet, pills, the playhead, a cue's sheet, Pick several, numbers dragged and held | §75 |
 | The web console tidied | Laid out as the desktop: GO and the standby's name left, the stops right, the rest behind ⋯ and *details*; the pointer column, heads and colours of the desktop's list | §144 |
 | Pause / Play | Everything Go.dot runs held where it stands and let go - the graph not run, the tick standing - on the desktop, the console, a Stream Deck and the remote; F8 | §120 |

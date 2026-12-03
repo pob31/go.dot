@@ -932,6 +932,7 @@ namespace wfg::tree
             std::string id;
             std::string role;
             std::string dca;
+            std::string binding;        ///< a binding strip's binding (§162)
 
             /*  Where it is on its surface, from nought, and whether that
                 surface is pads - what a flip reads (namespace draft §34, UN):

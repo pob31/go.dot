@@ -8863,7 +8863,10 @@ TEST_CASE ("client: a strip's Role is one menu, Sampler then each DCA, and a cho
     const auto sampler = *stripIn (strips, desk.mcuStrips[0]);
     auto choices = model::roleChoices (sampler, dcas);
 
-    REQUIRE (choices.size() == 3u);
+    //  And last on a fader, "Binding: a new one" (§162).
+    REQUIRE (choices.size() == 4u);
+    CHECK (choices[3].makes);
+    CHECK (choices[3].label == "Binding: a new one");
     CHECK (choices[0].role == "sampler");
     CHECK (choices[0].dca.empty());
     CHECK (choices[0].label == "Sampler");
@@ -8884,7 +8887,7 @@ TEST_CASE ("client: a strip's Role is one menu, Sampler then each DCA, and a cho
     const auto riding = *stripIn (strips, desk.panelStrips[1]);
     choices = model::roleChoices (riding, dcas);
 
-    REQUIRE (choices.size() == 3u);
+    REQUIRE (choices.size() == 4u);
     CHECK_FALSE (choices[0].now);
     CHECK (choices[2].now);
     CHECK (model::roleWords (riding, dcas) == "DCA: Band");
@@ -8895,7 +8898,7 @@ TEST_CASE ("client: a strip's Role is one menu, Sampler then each DCA, and a cho
     const auto unassigned = *stripIn (strips, desk.panelStrips[2]);
     choices = model::roleChoices (unassigned, dcas);
 
-    REQUIRE (choices.size() == 4u);
+    REQUIRE (choices.size() == 5u);
     CHECK (choices[3].now);
     CHECK (choices[3].role == "dca");
     CHECK (choices[3].dca.empty());
@@ -8906,16 +8909,16 @@ TEST_CASE ("client: a strip's Role is one menu, Sampler then each DCA, and a cho
     stale.dca = "DQQQ0001";
     choices = model::roleChoices (stale, dcas);
 
-    REQUIRE (choices.size() == 4u);
-    CHECK (choices.back().now);
-    CHECK (choices.back().dca == "DQQQ0001");
-    CHECK (choices.back().label == "DCA: DQQQ0001  (not declared)");
+    REQUIRE (choices.size() == 5u);
+    CHECK (choices[3].now);
+    CHECK (choices[3].dca == "DQQQ0001");
+    CHECK (choices[3].label == "DCA: DQQQ0001  (not declared)");
 
     /*  A SHOW WITH NO DCA: one greyed item, which says where a DCA comes from
         and writes nothing. */
     choices = model::roleChoices (sampler, {});
 
-    REQUIRE (choices.size() == 2u);
+    REQUIRE (choices.size() == 3u);
     CHECK (choices[0].now);
     CHECK_FALSE (choices[1].enabled);
     CHECK (choices[1].role.empty());
@@ -13945,6 +13948,39 @@ TEST_CASE ("client: a process cue is inspected by its two MIDI ports, its patch 
     CHECK (order == std::vector<std::string> { "midiIn", "midiOut" });
 }
 
+TEST_CASE ("client: a process or script cue's MIDI in and out are menus of the show's ports, by name")
+{
+    /*  2026-12-03: only a MIDI cue was given the menu, so on a process cue the
+        row was a text box, and "port 3" typed in it was a word no port answers
+        to. Nobody can guess a port's identifier. */
+    Rig rig;
+    const auto port = rig.document.createPort ("Lightpad").id;
+    REQUIRE_FALSE (port.empty());
+
+    for (const auto* kind : { "process", "script" })
+    {
+        INFO (kind);
+        const auto cue = rig.document.createCue ("7K2QM9X4", 0, kind, "Listens");
+        REQUIRE (cue.ok);
+
+        rig.parameters.markStale();
+        const auto panel = model::inspect (*rig.publish (2), cue.id);
+
+        for (const auto* name : { "midiIn", "midiOut" })
+        {
+            INFO (name);
+            const auto* row = rowIn (panel, name);
+            REQUIRE (row != nullptr);
+            CHECK (row->control == model::Control::portRef);
+
+            const auto byName = std::find_if (row->choices.begin(), row->choices.end(),
+                                              [&port] (const auto& choice) { return choice.first == port; });
+            REQUIRE (byName != row->choices.end());
+            CHECK (byName->second.find ("Lightpad") != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE ("client: a process run says what its patch is doing, beside its name")
 {
     Rig rig;
@@ -18454,4 +18490,41 @@ TEST_CASE ("client: the cue list's times follow the show's format, and nought st
 
     //  Saved with the show: a word the row does not take is refused.
     CHECK_FALSE (rig.document.setAttribute ("/godot/list/timeFormat", "minutes").ok);
+}
+
+TEST_CASE ("client: a fader's role menu offers the show's bindings and a new one, and the writes tell the binding (§162)")
+{
+    Rig rig;
+    const auto desk = declareADesk (rig);
+    const auto strips = model::readStrips (*rig.publish (1));
+    const auto dcas = model::readDcas (*rig.publish (1));
+    const auto sampler = *stripIn (strips, desk.mcuStrips[0]);
+    const std::vector<model::BindingChoice> bindings { { "BNDSTR01", "Binding: Console master" } };
+
+    auto choices = model::roleChoices (sampler, dcas, bindings);
+    REQUIRE (choices.size() == 5u);
+    CHECK (choices[3].role == "binding");
+    CHECK (choices[3].binding == "BNDSTR01");
+    CHECK (choices[3].label == "Binding: Console master");
+    CHECK (choices[4].makes);
+
+    //  Chosen: the role, the binding, and the binding told its control is a fader - one step.
+    const auto slot = "/godot/slot/" + sampler.id + "/";
+    CHECK (model::roleWrites (sampler, choices[3])
+           == Writes { { slot + "role", "binding" }, { slot + "binding", "BNDSTR01" },
+                       { "/godot/binding/BNDSTR01/source", "strip" } });
+    CHECK (model::roleWrites (sampler, choices[4]).empty());
+
+    //  Bound: that item is now, and the cell says it; a pad is offered no binding.
+    auto bound = sampler;
+    bound.role = "binding";
+    bound.binding = "BNDSTR01";
+    CHECK (model::roleWords (bound, dcas, bindings) == "Binding: Console master");
+    CHECK (model::roleWrites (bound, model::roleChoices (bound, dcas, bindings)[0])
+           == Writes { { slot + "role", "sampler" }, { slot + "binding", "" } });
+
+    auto pad = sampler;
+    pad.endpoint = "gate";
+    for (const auto& choice : model::roleChoices (pad, dcas, bindings))
+        CHECK (choice.role != "binding");
 }

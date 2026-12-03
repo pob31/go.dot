@@ -123,6 +123,7 @@ namespace wfg
 
             //  What runs, and the standby: behind the operator's switch.
             { "go", C::run },
+            { "go.from", C::run },
             { "go.doh", C::run },
             { "go.flag", C::run },
             { "standby.set", C::run },

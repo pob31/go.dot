@@ -1436,6 +1436,7 @@ Operator commands, write-only method nodes as in §2.6:
 | Command | Node | Params | Notes |
 |---|---|---|---|
 | `go` | `/godot/cmd/go` | — | acts on the focused list's standby and **advances it** (§3.5); the run ID it created is the record's last argument |
+| `go.from` | `/godot/cmd/go/from` | `s` cue `[s run…]` | *(2026-12-03, §162)* a GO from that cue: its own list's standby put on it, where a park would land, and GO done there - what a key given to the cue does (§104); refused `not-in-list` for a cart's cue, `unknown-id` for nothing by that name |
 | `cue.fire` | `/godot/cmd/cue/fire` | `s` cue id | fires a named cue and **does not touch standby** — only GO moves it. *(2026-10-01, D1: `[s run]` `[h cause]` - the cause, read only from the engine's own fires, is the GO whose start cue fired it; a cause Doh! took back fires nothing - §24.4)* |
 | `run.kill` | `/godot/cmd/run/kill` | `s` run id | hard stop; the primitive Phase 10's stop levels will use |
 | `audio.arm` | `/godot/cmd/audio/arm` | `s` cue id | explicit arm; standby arms implicitly |
@@ -38533,3 +38534,107 @@ Out of this round: a mic cue carrying its radio's mark (BEW, WR.7 - the same `ra
 rack channel to a receiver channel), deck keys (WR.8), Spectera's level recording. To confirm on a real receiver:
 Spectera's field for a pack present, ULX-D's RF offset, SLX-D's one RSSI, EW-DX's pack present, the Digital 6000's
 battery words.
+
+## 162. A binding that is a button: GO, a GO from a cue, Esc, Doh! from a control in the room
+
+### 162.1 What it is, before its names
+
+A binding (§74) wires a control in the room - a MIDI fader, a note, an OSC address - to a number in the show. This
+section lets a binding be a button instead: pressed, it does what one of the show's own buttons does - GO, Esc, Doh!,
+Pause / Play, the standby up or down - or a GO from one chosen cue, as a key given to that cue does (§104). A foot
+switch, a pad of a Lightpad, a button on TouchOSC becomes a GO with no patch between it and the show.
+
+### 162.2 The request and the answers
+
+The author, 2026-12-03, relaying a user's request: *"Is it possible to have the option to do it from the binding page?
+So internal commands like Go, go to cue # and go, panic, Doh are also accessible there?"* The route until then was a
+process cue's patch (`[notein]` into `[s /godot/cmd/go]`), which he found too much. It reverses **AQO** ("keys fire
+cues only, for now"), where the gate binding running a command had been offered and held back. Asked how, he took the
+four recommendations:
+
+- the show's transport only, not every named command;
+- a GO from a cue picked in the binding's row, not a cue number read from the note;
+- Esc exactly as the key: again quickly, or held, is the immediate stop; the immediate stop also on its own;
+- a press is a note starting, a controller rising past its middle, an OSC message with no argument or one not nought.
+
+### 162.3 Decisions
+
+- **BPA** (the author) **A binding's `control` may be `command`**, with two rows of its own: `command` (`go`,
+  `goFrom`, `esc`, `escEsc`, `doh`, `pausePlay`, `standbyPrevious`, `standbyNext`) and `fromCue`. It moves no value:
+  no target, no pickup, no feedback. Live as every binding is (AQY): all show, or while its cue runs.
+- **BPB** (the author) **A press.** A note pressed as it starts, let go as it ends (a note-off, or a note-on of velocity
+  nought, which a value binding still never hears); a controller, pitch bend or pressure pressed as it rises past its
+  middle, once however often it repeats its top; an OSC message with no argument at the binding's `argument`, or one
+  that is not nought - each one, since a sender that says only "pressed" says it every time - and a nought is let go.
+- **BPC** (the author) **Esc is the key's.** A second press inside the double-stop window (`surface::doubleStopTicks`,
+  750 ms) is `run.killAll`; so is a press held through the window on a control that says when it is let go - a MIDI
+  note or controller, an OSC sender once it has sent a nought - as the keyboard's held Esc is (the author's ruling of
+  2026-12-02). Once a hold. An OSC sender that never says it let go is never held.
+- **BPD** (mine) **`go.from <cue>`**, a command of the `go` family: what a key's trigger does (§104, AZA, AZB) - the
+  cue's own list's standby put where a park would land, and GO done there, Doh! and the debounce with it - by name, so
+  a binding, an OSC sender and a patch reach it (PRD §4.11). Refused `not-in-list` for a cart's cue, which has no
+  standby; `unknown-id` for nothing by that name. Behind the agent's run switch, refused while the show is paused, and
+  counted as a GO for "nothing has run yet", as `go` is. The key's trigger and `go.from` share one function.
+- **BPE** (mine) **By `binding:<id>`**, so the log says which binding pressed, and a backup following its main ignores
+  it as it ignores every `binding:` write (AGD): the main heard the same control and its GO arrives in the stream.
+- **BPF** (mine; the menu the author's, 2026-12-03: "so the user can see the choice right away rather than have to
+  cycle through them") **On the page**: a click on *How* is a menu of Absolute, Relative, Rate and Button, each with
+  the control it suits, the current one ticked; a button's *Moves* is a
+  menu of the commands, *GO from a cue* a submenu of the show lists' top-level cues, a list's own submenu when there are
+  several - a pick of a cue writes `command` and `fromCue` as one step. *Pick up* and *Feedback* read a dash on a
+  button and a click on them does nothing.
+
+- **BPG** (the author, 2026-12-03: "Could we do the same as on StreamDeck and remove the pads that can't drive a
+  sample because they are already assigned to something?") **A pad a binding or a MIDI trigger takes is not the pad
+  surface's.** A note a switched-on binding (`noteVelocity`) or MIDI trigger (`noteOn`, `noteOff`) listens for, on a
+  midiPads surface's port (or any port) and its channel (or any), reaches the binding, the trigger and the patches -
+  its note-on, note-off and key pressure; and the strips fill the pads left, from `firstNote` up, as the cart fills the
+  keys a Stream Deck's cue keys leave (`surface::padNotes`, `claimTakes`). Everything else on the port stays the
+  surface's (the author's pick, over letting a Lightpad's slides through).
+- **BPH** (mine) **Learn hears first.** While a binding listens, the next control on any port is Learn's, a surface's
+  included (`BindingBridge::learnFrom`, before the surface in the MIDI consumer), so a pad of a pad surface can be
+  learned at all; with nobody listening the surface has its port as before.
+
+- **BPI** (the author, 2026-12-03: "We can add the range and curve with the binding. Some will take 0.f-1.f, some
+  0-127 some the actual value in a dB like a fader") **A binding's curve**: `curve` = `own` (the number's own range by
+  its own law, as before), `linear` (a straight line from outLow to outHigh, whole numbers when the number is) or
+  `faderDb` (the fader's own dB law moved so its loudest is outHigh, nothing below outLow, silence at the bottom of the
+  travel - a console's master over OSC, which declares no range). `ownRange` off with `own` still reads as a line, so a
+  show written before the row means what it meant. Picking a curve writes `curve` and `ownRange` as one step; a fader in
+  dB picked over the plain 0 to 1 starts at -120 to +10 (mine).
+- **BPJ** (the author: "Row opens below") **The open row**: a click on a binding's name opens, under the table, its name,
+  curve, invert, the travel's two ends (absolute), Low and High (unless the curve is the number's own), speed and dead
+  zone (rate). A field writes on Return or when it is left, Esc puts it back; a French comma is a point. Under the table
+  rather than between the rows: JUCE's list has one row height (mine).
+- **BPK** (the author: "Either we do it on the Surface page or in the bindings ... or we make it work both ways" - both
+  ways, one binding) **A surface's fader as a binding's control.** A strip's role may be `binding`, its `binding` row
+  naming one, as a DCA strip names its DCA: its hand's place goes to the binding (`BindingBridge::stripMoved`), through
+  the binding's curve and range, and its motor stands where the binding's value puts it (`stripTravel`); it rides no
+  node of its own, its word is `binding`, the sampler never fills it and the faders' flip passes it by. The binding's
+  `source` is `strip`, and a strip binding picks nothing up - the motor shows the value. Made either way: on the
+  Surfaces page, the role menu offers each binding and "Binding: a new one" (made, then given to the strip as it
+  arrives); on the Bindings page, Learn and move the fader - while a binding listens, the next fader a hand moves on a
+  Mackie or a D700 becomes its, the strip's role and binding and the binding's source as one step, and the surface
+  teaches Learn through its strips rather than its raw messages. A pad surface's pads stay BPG's.
+
+Words mine, owed: Button; the four lines of the *How* menu; the three curves' words; "Travel from", "to", "Low",
+"High"; "Binding: a new one"; "a fader - none chosen yet"; the scribble strip's BIND; GO from a cue; Standby up, Standby down; "GO from - no cue yet"; the summary line's new
+sentence; the guides' row.
+
+### 162.4 Stages
+
+| Stage | What | Commit |
+|---|---|---|
+| CB.1 | `go.from`; the rows; the bridge's buttons; the page; tests; this section and the guides | (this commit) |
+
+Also found the same day: a process cue's `[midiin]` hears nothing until the cue's *MIDI in* names a port - a port
+declared in Show settings is not enough. And that row was a fault: the inspector gave the menu of the show's ports to
+a MIDI cue only (`aimAtAPort`), so on a process or a script cue *MIDI in* and *MIDI out* were text boxes, and "port 3"
+typed there was kept as a word no port answers to (the author: "The user can't guess the UID for the port"). Both are
+menus of the ports by name now, as on a MIDI cue. And the canvas at the foot showed nothing a Pd GUI box carried
+unless its send name was an address: `namesIn` followed only `/` names (and `out`), so a number box sending to
+`cc-value` was never bound in libpd and never reached the run's `ports`, which is all the canvas draws from - libpd
+has no GUI of its own. A GUI box's own send name is followed whatever its spelling now; a `[s name]` keeps the rule,
+and only an address is sent anywhere. A box with no send name at all still shows nothing live (the author's to say
+whether Go.dot should follow those too). Whether an empty *MIDI in* on a patch that listens for MIDI, or one
+naming no port of the show, should be a problem mark (§64) is the author's to say.

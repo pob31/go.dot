@@ -55,8 +55,53 @@ namespace wfg::client::model
         bool pickup = true;
         bool feedback = false;
 
+        std::string command = "go";         ///< control command (§162): what a press runs
+        std::string fromCue;                ///< command goFrom: the cue the GO is from
+
+        //  The scaling (§162), as the show spells each number, for the row that opens below.
+        std::string curve = "own";          ///< own | linear | faderDb
+        std::string inLow, inHigh, outLow, outHigh, speed, deadZone;
+        bool invert = false;
+
         bool operator== (const BindingRow&) const = default;
     };
+
+    /*  A COMMAND A BUTTON MAY RUN (namespace draft §162), as the menu offers
+        it: the row's word and what the window calls it. The show's transport,
+        in the order its buttons stand. */
+    struct CommandChoice
+    {
+        const char* word;
+        const char* label;
+    };
+
+    const std::vector<CommandChoice>& commandChoices();
+
+    /*  THE CURVES (§162), as the open row's menu offers them: the row's word
+        and its words for a person. */
+    const std::vector<CommandChoice>& curveChoices();
+
+    /*  WHICH NUMBERS THE OPEN ROW SHOWS for a binding, by how its control moves
+        and its curve: the travel's two ends for absolute and rate, the two
+        output numbers unless the curve is the number's own, speed and dead zone
+        for rate, invert for all three; a button shows none of them. */
+    struct ScaleFields
+    {
+        bool in = false, out = false, curve = false, invert = false, rate = false;
+    };
+
+    ScaleFields scaleFieldsFor (const BindingRow& row);
+
+    /*  A CUE A GO MAY BE FROM: every top-level cue of a show list - a cart's
+        have no standby - by list, as "12 Door". */
+    struct GoFromChoice
+    {
+        std::string list;           ///< the list's name
+        std::string cue;
+        std::string words;
+    };
+
+    std::vector<GoFromChoice> goFromChoices (const tree::TreeSnapshot& snapshot);
 
     /** Every binding of the show, in its order. */
     std::vector<BindingRow> readBindings (const tree::TreeSnapshot& snapshot);
@@ -66,16 +111,28 @@ namespace wfg::client::model
         "nothing yet" when it names no control. */
     std::string movedByWords (const BindingRow& row, const std::vector<PortRow>& ports);
 
-    /** How its control moves, as one word for the row: Absolute, Relative, Rate. */
+    /** How its control moves, as one word for the row: Absolute, Relative, Rate, Button. */
     std::string howWords (const std::string& control);
 
-    /** The next way round, for a click on that word. */
+    /** The next way round. */
     std::string nextControl (const std::string& control);
+
+    /*  HOW A CONTROL MAY MOVE, as the menu on "How" offers it: the row's word,
+        its one word, and what kind of control it suits - so somebody who does
+        not know the words sees which is theirs. */
+    struct ControlChoice
+    {
+        const char* word;
+        const char* label;
+        const char* suits;
+    };
+
+    const std::vector<ControlChoice>& controlChoices();
 
     /*  WHAT IT MOVES: a cue's row as the cue's number and name and the row
         ("12 Door · level"); on a binding of a cue, a row of its own by name
         ("its level"); a device's node as its address; "nothing yet" when it
-        names nothing. */
+        names nothing. A button's command: "GO", "GO from 12 Door", "Esc". */
     std::string movesWords (const BindingRow& row, const tree::TreeSnapshot& snapshot);
 
     /** When it is live: "all show", or "while 12 Door runs". */

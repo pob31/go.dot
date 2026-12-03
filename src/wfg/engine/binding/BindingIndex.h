@@ -45,9 +45,15 @@ namespace wfg::doc { class ShowDocument; }
 
 namespace wfg::binding
 {
-    enum class Source { midi, osc };
+    /*  What moves a binding: a MIDI control, an OSC address, or a fader of a
+        control surface whose strip names the binding (§162). */
+    enum class Source { midi, osc, strip };
     enum class MidiType { controlChange, controlChange14, noteVelocity, pitchBend, channelPressure };
-    enum class Control { absolute, relative, rate };
+    enum class Control { absolute, relative, rate, command };
+
+    /*  WHAT A COMMAND BINDING'S PRESS RUNS (namespace draft §162): the show's
+        transport and nothing else. */
+    enum class Command { go, goFrom, esc, escEsc, doh, pausePlay, standbyPrevious, standbyNext };
 
     struct Binding
     {
@@ -71,6 +77,9 @@ namespace wfg::binding
         bool pickup = true;
         bool feedback = false;
 
+        Command command = Command::go;  ///< control command: what a press runs
+        std::string fromCue;            ///< command goFrom: the cue the GO is from
+
         /*  THE ADDRESS IT WRITES: `target` as written when it is an address, or
             `/godot/cue/<cue>/<target>` when it names a row of its cue. Empty
             when it names nothing it could write. */
@@ -91,10 +100,10 @@ namespace wfg::binding
     /*  A MIDI MESSAGE, AS A BINDING READS IT. `value` is the controller's
         value, the velocity, the pressure, or the whole of a pitch bend (nought
         to 16383). A note-on of velocity nought is a note-off, which moves
-        nothing. */
+        nothing: only a command binding hears it, as a button let go. */
     struct MidiArrival
     {
-        enum class Kind { controlChange, noteOn, pitchBend, channelPressure };
+        enum class Kind { controlChange, noteOn, noteOff, pitchBend, channelPressure };
 
         Kind kind = Kind::controlChange;
         int channel = 1;
@@ -106,7 +115,8 @@ namespace wfg::binding
 
     /*  THE BINDINGS A MIDI MESSAGE ON `port` MOVES, switched on, in document
         order: its port (or any), its channel (or any), its kind and number - a
-        14-bit pair on either of its two controllers. */
+        14-bit pair on either of its two controllers. A note-off only for a
+        command binding on that note. */
     std::vector<const Binding*> matchMidi (const BindingIndex& index, const std::string& port,
                                            const MidiArrival& arrival);
 

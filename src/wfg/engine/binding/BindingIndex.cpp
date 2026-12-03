@@ -66,7 +66,20 @@ namespace wfg::binding
         {
             if (word == "relative") return Control::relative;
             if (word == "rate")     return Control::rate;
+            if (word == "command")  return Control::command;
             return Control::absolute;
+        }
+
+        Command commandOf (const std::string& word) noexcept
+        {
+            if (word == "goFrom")           return Command::goFrom;
+            if (word == "esc")              return Command::esc;
+            if (word == "escEsc")           return Command::escEsc;
+            if (word == "doh")              return Command::doh;
+            if (word == "pausePlay")        return Command::pausePlay;
+            if (word == "standbyPrevious")  return Command::standbyPrevious;
+            if (word == "standbyNext")      return Command::standbyNext;
+            return Command::go;
         }
     }
 
@@ -107,7 +120,8 @@ namespace wfg::binding
             binding.name = rowOf (document, id, "name");
             binding.cue = rowOf (document, id, "cue");
             binding.enabled = flagOf (document, id, "enabled", true);
-            binding.source = rowOf (document, id, "source") == "osc" ? Source::osc : Source::midi;
+            const auto source = rowOf (document, id, "source");
+            binding.source = source == "osc" ? Source::osc : source == "strip" ? Source::strip : Source::midi;
             binding.port = rowOf (document, id, "port");
             binding.channel = integerOf (document, id, "channel", 0);
             binding.type = typeOf (rowOf (document, id, "type"));
@@ -119,13 +133,30 @@ namespace wfg::binding
             binding.scale.inLow = numberOf (document, id, "inLow", 0.0);
             binding.scale.inHigh = numberOf (document, id, "inHigh", 1.0);
             binding.scale.ownRange = flagOf (document, id, "ownRange", true);
+
+            /*  THE CURVE (§162): own, a line, a fader's dB. A show written before
+                the row said a line by ownRange off, which still means one. */
+            if (const auto curve = rowOf (document, id, "curve"); curve == "linear")
+                binding.scale.curve = Curve::linear;
+            else if (curve == "faderDb")
+                binding.scale.curve = Curve::faderDb;
+            else
+                binding.scale.curve = binding.scale.ownRange ? Curve::own : Curve::linear;
+
+            binding.scale.ownRange = binding.scale.curve == Curve::own;
             binding.scale.outLow = numberOf (document, id, "outLow", 0.0);
             binding.scale.outHigh = numberOf (document, id, "outHigh", 1.0);
             binding.scale.invert = flagOf (document, id, "invert", false);
             binding.scale.speed = numberOf (document, id, "speed", 0.5);
             binding.scale.deadZone = numberOf (document, id, "deadZone", 0.1);
             binding.pickup = flagOf (document, id, "pickup", true);
+
+            //  A surface's fader has a motor: it is sent the value, and picks nothing up (§162).
+            if (binding.source == Source::strip)
+                binding.pickup = false;
             binding.feedback = flagOf (document, id, "feedback", false);
+            binding.command = commandOf (rowOf (document, id, "command"));
+            binding.fromCue = rowOf (document, id, "fromCue");
 
             index->bindings.push_back (std::move (binding));
         }
@@ -154,12 +185,22 @@ namespace wfg::binding
         switch (status)
         {
             case 0x90:
-                if (size < 3 || bytes[2] == 0)
-                    return std::nullopt;     //  a note-on of velocity nought is a note-off
+                if (size < 3)
+                    return std::nullopt;
 
-                arrival.kind = MidiArrival::Kind::noteOn;
+                //  A note-on of velocity nought is a note-off.
+                arrival.kind = bytes[2] == 0 ? MidiArrival::Kind::noteOff : MidiArrival::Kind::noteOn;
                 arrival.number = bytes[1] & 0x7F;
                 arrival.value = bytes[2] & 0x7F;
+                return arrival;
+
+            case 0x80:
+                if (size < 3)
+                    return std::nullopt;
+
+                arrival.kind = MidiArrival::Kind::noteOff;
+                arrival.number = bytes[1] & 0x7F;
+                arrival.value = 0;
                 return arrival;
 
             case 0xB0:
@@ -219,7 +260,9 @@ namespace wfg::binding
                     break;
 
                 case MidiType::noteVelocity:
-                    fits = arrival.kind == MidiArrival::Kind::noteOn && arrival.number == binding.number;
+                    fits = arrival.number == binding.number
+                             && (arrival.kind == MidiArrival::Kind::noteOn
+                                   || (arrival.kind == MidiArrival::Kind::noteOff && binding.control == Control::command));
                     break;
 
                 case MidiType::pitchBend:

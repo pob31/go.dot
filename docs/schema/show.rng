@@ -5959,6 +5959,12 @@
         <ref name="identifier"/>
       </attribute>
       <optional>
+        <attribute name="binding">
+          <a:documentation>The binding a binding strip&apos;s fader drives, by identifier (namespace draft 162; the author, 2026-12-03: one fader of a whole controller sending a console&apos;s master without sacrificing the surface). Read only when the role is binding: the fader is the binding&apos;s control - its target, range and curve are the binding&apos;s - its motor follows the target, and no sampler member or DCA is put on it. A binding strip naming nothing says unassigned and moves nothing.</a:documentation>
+          <data type="string"/>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="dca">
           <a:documentation>The DCA a dca strip rides, by identifier. Read only when the role is dca; a dca strip naming nothing says unassigned and moves nothing.</a:documentation>
           <data type="string"/>
@@ -5976,6 +5982,7 @@
           <choice>
             <value>sampler</value>
             <value>dca</value>
+            <value>binding</value>
           </choice>
         </attribute>
       </optional>
@@ -6054,12 +6061,28 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="command">
+          <a:documentation>command: what a press runs (namespace draft 162; a user&apos;s request, the author, 2026-12-03) - GO; a GO from the cue fromCue names, as a key given to it; Esc, which pressed again inside the double-stop window, or held there on a control that says when it is let go, is the immediate stop, as the key is; the immediate stop alone; Doh!; Pause or Play, whichever the show is not; the standby up or down. The show&apos;s transport, and nothing else.</a:documentation>
+          <choice>
+            <value>go</value>
+            <value>goFrom</value>
+            <value>esc</value>
+            <value>escEsc</value>
+            <value>doh</value>
+            <value>pausePlay</value>
+            <value>standbyPrevious</value>
+            <value>standbyNext</value>
+          </choice>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="control">
-          <a:documentation>How the control moves (PRD 3.16): absolute, where it is is the value - a fader, a knob; relative, it sends steps - an endless encoder, each step turning the value as the master dial turns it, a MIDI value 1 to 63 up and 65 to 127 down; rate, how far it is pushed is how fast the value moves - a pedal, a joystick - and let go in the middle it holds where it is.</a:documentation>
+          <a:documentation>How the control moves (PRD 3.16): absolute, where it is is the value - a fader, a knob; relative, it sends steps - an endless encoder, each step turning the value as the master dial turns it, a MIDI value 1 to 63 up and 65 to 127 down; rate, how far it is pushed is how fast the value moves - a pedal, a joystick - and let go in the middle it holds where it is; command, it is a button, and a press runs the binding&apos;s command and moves no value (namespace draft 162): a note with any velocity, a controller rising past 64, an OSC message with no argument or one that is not nought.</a:documentation>
           <choice>
             <value>absolute</value>
             <value>relative</value>
             <value>rate</value>
+            <value>command</value>
           </choice>
         </attribute>
       </optional>
@@ -6067,6 +6090,16 @@
         <attribute name="cue">
           <a:documentation>Empty for a binding live while the show is open; a cue for one live for each run of that cue - armed as the run starts and let go as it ends, Esc&apos;s graceful ending included (namespace draft 74, AQY). Named here rather than held under the cue, so a cue&apos;s own children stay its sends, ranges and triggers.</a:documentation>
           <data type="string"/>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="curve">
+          <a:documentation>absolute and rate: the curve between the control&apos;s travel and the number (namespace draft 162; the author, 2026-12-03: some take 0 to 1, some 0 to 127, some the value in dB like a fader) - own, the number&apos;s own range by its own law; linear, a straight line from outLow to outHigh, whole numbers when the number is; faderDb, a fader&apos;s dB law whose top is outHigh, down to outLow, silence at the bottom of the travel. Own on a number that says no range is the straight line. ownRange off with own here reads as linear, as a show written before this row meant.</a:documentation>
+          <choice>
+            <value>own</value>
+            <value>linear</value>
+            <value>faderDb</value>
+          </choice>
         </attribute>
       </optional>
       <optional>
@@ -6094,6 +6127,12 @@
             <value>true</value>
             <value>false</value>
           </choice>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="fromCue">
+          <a:documentation>command goFrom: the cue the GO is from - its list&apos;s standby put on it, where a park would land, and GO done there. A cue of a show list; empty runs nothing.</a:documentation>
+          <data type="string"/>
         </attribute>
       </optional>
       <optional>
@@ -6170,10 +6209,11 @@
       </optional>
       <optional>
         <attribute name="source">
-          <a:documentation>What moves it: a control on a declared MIDI port, or a message on Go.dot&apos;s own OSC port over UDP.</a:documentation>
+          <a:documentation>What moves it: a control on a declared MIDI port, a message on Go.dot&apos;s own OSC port over UDP, or a fader of a control surface - the strip whose role is binding and whose binding row names this one (namespace draft 162), its motor following the target.</a:documentation>
           <choice>
             <value>midi</value>
             <value>osc</value>
+            <value>strip</value>
           </choice>
         </attribute>
       </optional>

@@ -546,7 +546,7 @@ namespace wfg::surface
             std::string id;
 
             //  Where the tree says what the strip is doing: fixed by its id.
-            std::string targetAt, wordAt, roleAt, cueAt, dcaAt, holderAt;
+            std::string targetAt, wordAt, roleAt, cueAt, dcaAt, holderAt, bindingAt;
 
             //  Addresses that follow what is on the strip, made again only when
             //  that changes - at a handover, or when the show edits the strip.
@@ -732,6 +732,7 @@ namespace wfg::surface
             bool enabled = true;
             int channel = 0;
             int firstNote = 36;
+            std::vector<int> padNotes;      // midiPads: strip n's note, past the claimed ones (§162)
             std::vector<Bank> banks;
             std::vector<Strip> strips;
 
@@ -821,6 +822,8 @@ namespace wfg::surface
             std::size_t surface = 0;
             std::size_t bank = 0;
             bool hears = false;
+            bool pads = false;              // a midiPads surface's: Learn hears its raw notes (§162)
+            std::vector<PadClaim> claims;   // midiPads: what is not the surface's on this port (§162)
         };
 
         struct Inbound
@@ -856,6 +859,7 @@ namespace wfg::surface
             strip.cueAt = base + "cue";
             strip.dcaAt = base + "dca";
             strip.holderAt = base + "holder";
+            strip.bindingAt = base + "binding";
             return strip;
         }
 
@@ -1602,14 +1606,17 @@ namespace wfg::surface
             return index < box.strips.size() ? &box.strips[index] : nullptr;
         }
 
+        /*  The strip a pad plays: the strips fill the pads, from the first
+            note up, past the ones a binding or a trigger has taken (§162). */
         static Strip* padFor (Surface& box, int note)
         {
-            const auto index = note - box.firstNote;
+            const auto found = std::find (box.padNotes.begin(), box.padNotes.end(), note);
 
-            if (index < 0 || static_cast<std::size_t> (index) >= box.strips.size())
+            if (found == box.padNotes.end())
                 return nullptr;
 
-            return &box.strips[static_cast<std::size_t> (index)];
+            const auto index = static_cast<std::size_t> (found - box.padNotes.begin());
+            return index < box.strips.size() ? &box.strips[index] : nullptr;
         }
 
         /*  The pad pressed most recently and still down, which is where a
@@ -1752,6 +1759,34 @@ namespace wfg::surface
                             if (strip->motor < 0 || std::abs (event.value - strip->motor) > motorSlack)
                                 strip->motor = event.value;
 
+                            break;
+                        }
+
+                        /*  A BINDING'S FADER (§162): the hand's place is the
+                            binding's, through its curve and range - not a
+                            level here. And while Learn listens, the fader a
+                            hand moves becomes the listening binding's. */
+                        if (textAt (published.get(), strip->roleAt) == "binding")
+                        {
+                            strip->motor = event.value;
+
+                            if (const auto& binding = textAt (published.get(), strip->bindingAt);
+                                ! binding.empty() && hooks.moved)
+                                hooks.moved (binding, static_cast<double> (event.value) / static_cast<double> (faderTop));
+
+                            break;
+                        }
+
+                        if (const auto learner = hooks.learning ? hooks.learning() : std::string {}; ! learner.empty())
+                        {
+                            strip->motor = event.value;
+                            const auto stripBase = "/godot/slot/" + strip->id + "/";
+                            submit (commandFrom (box.origin, "node.setMany",
+                                                 { osc::Value::string (stripBase + "role"), osc::Value::string ("binding"),
+                                                   osc::Value::string (stripBase + "binding"), osc::Value::string (learner),
+                                                   osc::Value::string ("/godot/binding/" + learner + "/source"),
+                                                   osc::Value::string ("strip") }));
+                            submit (commandFrom (box.origin, "binding.learn", {}));
                             break;
                         }
 
@@ -3539,9 +3574,18 @@ namespace wfg::surface
                 strip.reassertsLeft = 0;
 
             if (! heldNow)
-                moveMotor (port, element, strip,
-                           level.has_value() ? fourteenBitForDb (*level, box.topology.faderLaw) : 0,
-                           letGo || again);
+            {
+                auto desired = level.has_value() ? fourteenBitForDb (*level, box.topology.faderLaw) : 0;
+
+                //  A binding's fader stands where its binding's value puts it (§162).
+                if (textAt (at, strip.roleAt) == "binding" && hooks.travel)
+                    if (const auto& binding = textAt (at, strip.bindingAt); ! binding.empty())
+                        if (const auto travel = hooks.travel (binding); travel.has_value())
+                            desired = static_cast<int> (std::lround (std::clamp (*travel, 0.0, 1.0)
+                                                                     * static_cast<double> (faderTop)));
+
+                moveMotor (port, element, strip, desired, letGo || again);
+            }
 
             /*  PICKED: the rotaries are aimed at this strip's cue (author,
                 2026-09-25: "while a sample is selected (select button)"). */
@@ -4456,6 +4500,7 @@ namespace wfg::surface
         //======================================================================
         midi::MidiSink& sink;
         SurfaceTable& table;
+        SurfaceBridge::BindingHooks hooks;
 
         std::vector<Surface> surfaces;
 
@@ -4606,6 +4651,7 @@ namespace wfg::surface
             box.enabled = spec.enabled;
             box.channel = spec.channel;
             box.firstNote = spec.firstNote;
+            box.padNotes = padNotes (spec.firstNote, spec.channel, spec.ports, spec.claims, spec.strips.size());
 
             box.strips.reserve (spec.strips.size());
 
@@ -4661,6 +4707,15 @@ namespace wfg::surface
                         claim.port = port;
                         claim.surface = next.size();
                         claim.bank = bank;
+
+                        claim.pads = box.profile == Profile::midiPads;
+
+                        //  A pad surface's notes a binding or a trigger has taken, on this port (§162).
+                        if (box.profile == Profile::midiPads)
+                            for (const auto& taken : spec.claims)
+                                if (taken.port.empty() || taken.port == port)
+                                    claim.claims.push_back (taken);
+
                         claimed.push_back (std::move (claim));
 
                         if (! found.bound)
@@ -4761,6 +4816,49 @@ namespace wfg::surface
         return moved;
     }
 
+    //==========================================================================
+    std::vector<int> padNotes (int firstNote, int channel, const std::vector<std::string>& ports,
+                               const std::vector<PadClaim>& claims, std::size_t count)
+    {
+        const auto taken = [&] (int note)
+        {
+            return std::any_of (claims.begin(), claims.end(), [&] (const PadClaim& claim)
+            {
+                return claim.note == note
+                         && (claim.channel == 0 || channel == 0 || claim.channel == channel)
+                         && (claim.port.empty() || std::find (ports.begin(), ports.end(), claim.port) != ports.end());
+            });
+        };
+
+        std::vector<int> notes;
+
+        for (auto note = std::max (firstNote, 0); note <= 127 && notes.size() < count; ++note)
+            if (! taken (note))
+                notes.push_back (note);
+
+        return notes;
+    }
+
+    bool claimTakes (const std::vector<PadClaim>& claims, const std::string& port, const midi::Bytes& message)
+    {
+        if (message.size() < 2)
+            return false;
+
+        const auto status = message[0] & 0xF0;
+
+        if (status != 0x80 && status != 0x90 && status != 0xA0)
+            return false;
+
+        const auto channel = (message[0] & 0x0F) + 1;
+        const auto note = message[1] & 0x7F;
+
+        return std::any_of (claims.begin(), claims.end(), [&] (const PadClaim& claim)
+        {
+            return claim.note == note && (claim.channel == 0 || claim.channel == channel)
+                     && (claim.port.empty() || claim.port == port);
+        });
+    }
+
     bool SurfaceBridge::arrived (const std::string& portId, const midi::Bytes& message)
     {
         auto& s = *impl;
@@ -4770,6 +4868,11 @@ namespace wfg::surface
         {
             if (owner.port != portId)
                 continue;
+
+            /*  A PAD A BINDING OR A TRIGGER HAS TAKEN (§162) is not the
+                surface's: the binding, the trigger and the patches hear it. */
+            if (! owner.claims.empty() && claimTakes (owner.claims, portId, message))
+                return false;
 
             /*  OWNED EITHER WAY, so no trigger fires on a surface's traffic;
                 queued only when the surface is heard, and never a real-time
@@ -4837,5 +4940,18 @@ namespace wfg::surface
     std::size_t SurfaceBridge::refusedSysEx() const noexcept
     {
         return impl->refused.load (std::memory_order_relaxed);
+    }
+
+    void SurfaceBridge::bindTo (BindingHooks hooks)
+    {
+        impl->hooks = std::move (hooks);
+    }
+
+    bool SurfaceBridge::learnsThroughStrips (const std::string& portId) const
+    {
+        const std::lock_guard<std::mutex> lock { impl->inboxLock };
+
+        return std::any_of (impl->owners.begin(), impl->owners.end(),
+                            [&portId] (const State::Owned& owner) { return owner.port == portId && ! owner.pads; });
     }
 }

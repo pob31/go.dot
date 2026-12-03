@@ -212,6 +212,10 @@ namespace wfg::client::model
             return dca.empty() ? "—" : dca;
         }
 
+        //  A binding's fader (§162): "BIND" until the window names its binding.
+        if (role == "binding")
+            return binding.empty() ? "—" : "BIND";
+
         if (cue.empty())
             return "—";
 
@@ -652,6 +656,7 @@ namespace wfg::client::model
             else if (name == "index")        row.index = integerOf (node, 0);
             else if (name == "role")         row.role = text (node);
             else if (name == "dca")          row.dca = text (node);
+            else if (name == "binding")      row.binding = text (node);
             else if (name == "endpoint")     row.endpoint = text (node);
             else if (name == "target")       row.target = text (node);
             else if (name == "word")         row.word = text (node);
@@ -876,12 +881,14 @@ namespace wfg::client::model
         return choices;
     }
 
-    std::vector<RoleChoice> roleChoices (const StripRow& strip, const std::vector<DcaRow>& dcas)
+    std::vector<RoleChoice> roleChoices (const StripRow& strip, const std::vector<DcaRow>& dcas,
+                                         const std::vector<BindingChoice>& bindings)
     {
-        /*  THE ROLE DECIDES, as it does for the engine: anything but a dca
-            strip is a sampler strip, whatever `dca` it may still carry from
-            before - the engine reads `dca` on a dca strip only. */
+        /*  THE ROLE DECIDES, as it does for the engine: anything but a dca or
+            a binding strip is a sampler strip, whatever `dca` it may still
+            carry from before - the engine reads `dca` on a dca strip only. */
         const auto riding = strip.role == "dca";
+        const auto bound = strip.role == "binding" && strip.endpoint != "gate";
 
         std::vector<RoleChoice> choices;
         choices.reserve (dcas.size() + 2);
@@ -889,10 +896,10 @@ namespace wfg::client::model
         RoleChoice sampler;
         sampler.role = "sampler";
         sampler.label = "Sampler";
-        sampler.now = ! riding;
+        sampler.now = ! riding && ! bound;
         choices.push_back (sampler);
 
-        auto found = ! riding;
+        auto found = ! riding && ! bound;
 
         /*  EACH DCA BY ITS WHOLE NAME, as `dcaChoices` names it: a menu has
             the room a scribble strip does not, and the key is the identifier,
@@ -923,7 +930,7 @@ namespace wfg::client::model
         /*  WHAT IT IS NOW, WHEN NO ITEM ABOVE IS: a DCA strip riding none, or
             one naming a DCA the show no longer declares - shown in the words
             the cell draws, so choosing anything else reads as a change. */
-        if (! found)
+        if (! found && ! bound)
         {
             RoleChoice current;
             current.role = "dca";
@@ -934,12 +941,50 @@ namespace wfg::client::model
             choices.push_back (current);
         }
 
+        /*  A FADER AS A BINDING'S CONTROL (§162), after the DCAs: each binding
+            of the show, then a new one, then - a binding strip naming none, or
+            one the show no longer declares - what it is now. A pad is a
+            sampler's or a DCA's; its notes are taken by a binding's Learn on
+            the Bindings page instead. */
+        if (strip.endpoint != "gate")
+        {
+            for (const auto& binding : bindings)
+            {
+                RoleChoice choice;
+                choice.role = "binding";
+                choice.binding = binding.id;
+                choice.label = binding.label;
+                choice.now = bound && strip.binding == binding.id;
+
+                found = found || choice.now;
+                choices.push_back (choice);
+            }
+
+            RoleChoice fresh;
+            fresh.role = "binding";
+            fresh.makes = true;
+            fresh.label = "Binding: a new one";
+            choices.push_back (fresh);
+        }
+
+        if (! found && bound)
+        {
+            RoleChoice current;
+            current.role = "binding";
+            current.binding = strip.binding;
+            current.label = strip.binding.empty() ? std::string ("Binding: none chosen")
+                                                  : "Binding: " + strip.binding + "  (not declared)";
+            current.now = true;
+            choices.push_back (current);
+        }
+
         return choices;
     }
 
-    std::string roleWords (const StripRow& strip, const std::vector<DcaRow>& dcas)
+    std::string roleWords (const StripRow& strip, const std::vector<DcaRow>& dcas,
+                           const std::vector<BindingChoice>& bindings)
     {
-        for (const auto& choice : roleChoices (strip, dcas))
+        for (const auto& choice : roleChoices (strip, dcas, bindings))
             if (choice.now)
                 return choice.label;
 
@@ -951,7 +996,7 @@ namespace wfg::client::model
     {
         std::vector<std::pair<std::string, std::string>> writes;
 
-        if (! choice.enabled || choice.role.empty() || strip.id.empty())
+        if (! choice.enabled || choice.role.empty() || strip.id.empty() || choice.makes)
             return writes;
 
         const auto base = std::string (slotPrefix) + strip.id + "/";
@@ -968,7 +1013,35 @@ namespace wfg::client::model
         if (strip.dca != choice.dca)
             writes.push_back ({ base + "dca", choice.dca });
 
+        /*  AND THE BINDING (§162): named on a binding strip, cleared on any
+            other; the binding is told its control is a fader, in the same step. */
+        if (strip.binding != choice.binding)
+            writes.push_back ({ base + "binding", choice.binding });
+
+        if (choice.role == "binding" && ! choice.binding.empty())
+            writes.push_back ({ "/godot/binding/" + choice.binding + "/source", "strip" });
+
         return writes;
+    }
+
+    std::string stripDriving (const std::string& bindingId, const std::vector<StripRow>& strips,
+                              const std::vector<SurfaceRow>& surfaces)
+    {
+        for (const auto& strip : strips)
+        {
+            if (bindingId.empty() || strip.role != "binding" || strip.binding != bindingId)
+                continue;
+
+            std::string surface = strip.surface;
+
+            for (const auto& row : surfaces)
+                if (row.id == strip.surface)
+                    surface = row.label();
+
+            return surface + " \xc2\xb7 " + (strip.endpoint == "gate" ? "pad " : "fader ") + std::to_string (strip.index + 1);
+        }
+
+        return {};
     }
 
     std::string fadersRiding (const std::string& dcaId, const std::vector<StripRow>& strips,

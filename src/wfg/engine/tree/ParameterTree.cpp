@@ -3042,6 +3042,8 @@ namespace wfg::tree
                                                         .value_or (std::string {}),
                                                     document.getAttribute (stripBase + "dca")
                                                         .value_or (std::string {}),
+                                                    document.getAttribute (stripBase + "binding")
+                                                        .value_or (std::string {}),
                                                     position - 1,
                                                     profile == "midiPads" });
                         }
@@ -5594,7 +5596,14 @@ namespace wfg::tree
                 faders flip back. A strip past the last lane is dark. Its word
                 says whether its REC is armed, and whether it is being written:
                 armed and touched in a pass. A send switched off says so (US). */
-            if (flipped && ! strip.pad)
+            /*  A BINDING STRIP (§162) is its binding's control, flipped or not:
+                it rides no node of its own - the binding writes - so its target
+                is empty and its word says so. */
+            if (strip.role == "binding")
+            {
+                word = strip.binding.empty() ? "unassigned" : "binding";
+            }
+            else if (flipped && ! strip.pad)
             {
                 word = "free";
 

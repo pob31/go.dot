@@ -56,7 +56,7 @@ namespace wfg::client::model
             binding.name = row ("name");
             binding.cue = row ("cue");
             binding.enabled = row ("enabled") != "false";
-            binding.source = row ("source") == "osc" ? "osc" : "midi";
+            binding.source = row ("source") == "osc" || row ("source") == "strip" ? row ("source") : std::string ("midi");
             binding.port = row ("port");
             binding.channel = integerAt (snapshot, base + "channel", 0);
             binding.type = row ("type").empty() ? std::string ("controlChange") : row ("type");
@@ -67,6 +67,20 @@ namespace wfg::client::model
             binding.target = row ("target");
             binding.pickup = row ("pickup") != "false";
             binding.feedback = row ("feedback") == "true";
+            binding.command = row ("command").empty() ? std::string ("go") : row ("command");
+            binding.fromCue = row ("fromCue");
+
+            //  The curve as the engine reads it: own with ownRange off is a line (§162).
+            const auto curve = row ("curve");
+            binding.curve = curve == "linear" || curve == "faderDb" ? curve
+                          : (row ("ownRange") == "false" ? std::string ("linear") : std::string ("own"));
+            binding.inLow = row ("inLow");
+            binding.inHigh = row ("inHigh");
+            binding.outLow = row ("outLow");
+            binding.outHigh = row ("outHigh");
+            binding.speed = row ("speed");
+            binding.deadZone = row ("deadZone");
+            binding.invert = row ("invert") == "true";
             rows.push_back (std::move (binding));
         }
 
@@ -116,6 +130,7 @@ namespace wfg::client::model
     {
         if (control == "relative") return "Relative";
         if (control == "rate")     return "Rate";
+        if (control == "command")  return "Button";
         return "Absolute";
     }
 
@@ -123,7 +138,86 @@ namespace wfg::client::model
     {
         if (control == "absolute") return "relative";
         if (control == "relative") return "rate";
+        if (control == "rate")     return "command";
         return "absolute";
+    }
+
+    const std::vector<ControlChoice>& controlChoices()
+    {
+        static const std::vector<ControlChoice> choices {
+            { "absolute", "Absolute", "a fader or a knob - where it is sets the value" },
+            { "relative", "Relative", "an endless encoder - each turn steps the value" },
+            { "rate",     "Rate",     "a pedal or a joystick - how far it is pushed sets how fast" },
+            { "command",  "Button",   "a pad, a key or a switch - a press runs GO, Esc, Doh!..." },
+        };
+
+        return choices;
+    }
+
+    const std::vector<CommandChoice>& curveChoices()
+    {
+        static const std::vector<CommandChoice> choices {
+            { "own",     "Its own range and law" },
+            { "linear",  "A straight line from Low to High" },
+            { "faderDb", "A fader in dB, High at the top" },
+        };
+
+        return choices;
+    }
+
+    ScaleFields scaleFieldsFor (const BindingRow& row)
+    {
+        ScaleFields fields;
+
+        if (row.control == "command")
+            return fields;
+
+        fields.invert = true;
+
+        if (row.control == "relative")
+            return fields;
+
+        fields.curve = true;
+        fields.out = row.curve != "own";
+        fields.in = row.control == "absolute";
+        fields.rate = row.control == "rate";
+        return fields;
+    }
+
+    const std::vector<CommandChoice>& commandChoices()
+    {
+        static const std::vector<CommandChoice> choices {
+            { "go",              "GO" },
+            { "goFrom",          "GO from a cue" },
+            { "esc",             "Esc" },
+            { "escEsc",          "Esc Esc" },
+            { "doh",             "Doh!" },
+            { "pausePlay",       "Pause / Play" },
+            { "standbyPrevious", "Standby up" },
+            { "standbyNext",     "Standby down" },
+        };
+
+        return choices;
+    }
+
+    std::vector<GoFromChoice> goFromChoices (const tree::TreeSnapshot& snapshot)
+    {
+        std::vector<GoFromChoice> out;
+
+        for (const auto& list : words (text (snapshot, "/godot/list/order")))
+        {
+            const auto base = "/godot/list/" + list + "/";
+
+            if (text (snapshot, base + "kind") == "cart")
+                continue;
+
+            const auto name = text (snapshot, base + "name");
+
+            for (const auto& cue : words (text (snapshot, base + "order")))
+                out.push_back ({ name.empty() ? list : name, cue, cueWords (snapshot, cue) });
+        }
+
+        return out;
     }
 
     std::string targetAddressOf (const BindingRow& row)
@@ -142,6 +236,20 @@ namespace wfg::client::model
 
     std::string movesWords (const BindingRow& row, const tree::TreeSnapshot& snapshot)
     {
+        //  A BUTTON (§162): the command it runs, and the cue a GO is from.
+        if (row.control == "command")
+        {
+            if (row.command == "goFrom")
+                return row.fromCue.empty() ? std::string ("GO from - no cue yet")
+                                           : "GO from " + cueWords (snapshot, row.fromCue);
+
+            for (const auto& choice : commandChoices())
+                if (row.command == choice.word)
+                    return choice.label;
+
+            return "GO";
+        }
+
         if (row.target.empty())
             return "nothing yet";
 

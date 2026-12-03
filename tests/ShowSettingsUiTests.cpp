@@ -2344,16 +2344,17 @@ TEST_CASE ("show settings UI: a strip's Role is one menu of Sampler and the DCAs
     REQUIRE (strips.getListBoxModel()->getNumRows() == 8);
 
     /*  ONE MENU IN THE ROLE CELL: Sampler - what the strip is now - then a
-        DCA for each the show declares. */
+        DCA for each the show declares, then a binding to make (§162). */
     clickAt (strips, stripRoleAt (strips));
 
     auto* chooser = component<juce::ComboBox> (*page);
     REQUIRE (chooser != nullptr);
     CHECK (chooser->isVisible());
-    REQUIRE (chooser->getNumItems() == 3);
+    REQUIRE (chooser->getNumItems() == 4);
     CHECK (chooser->getItemText (0) == "Sampler");
     CHECK (chooser->getItemText (1) == "DCA: Band");
     CHECK (chooser->getItemText (2) == "DCA: Keys");
+    CHECK (chooser->getItemText (3) == "Binding: a new one");
     CHECK (chooser->getSelectedId() == itemReading (*chooser, "Sampler"));
     CHECK (rig.sent.empty());
 
@@ -2447,9 +2448,10 @@ TEST_CASE ("show settings UI: a strip's Role is one menu of Sampler and the DCAs
     panel.refresh (*rig.publish());
 
     clickAt (strips, stripRoleAt (strips));
-    REQUIRE (chooser->getNumItems() == 2);
+    REQUIRE (chooser->getNumItems() == 3);
     CHECK (chooser->getItemText (0) == "Sampler");
     CHECK (chooser->getItemText (1) == "No DCA yet: ADD DCA below makes one");
+    CHECK (chooser->getItemText (2) == "Binding: a new one");
     CHECK (chooser->isItemEnabled (chooser->getItemId (0)));
     CHECK_FALSE (chooser->isItemEnabled (chooser->getItemId (1)));
 
@@ -3658,11 +3660,41 @@ TEST_CASE ("show settings: the Bindings tab learns a binding, and edits it in pl
     CHECK (last().command == "binding.learn");
     CHECK (last().args[0].getString().empty());
 
-    //  How goes round; the switches flip; the cross deletes.
+    /*  How is a menu (§162; the author, 2026-12-03): a click opens it and
+        writes nothing until a pick. The switches flip; the cross deletes. */
+    const auto sentBefore = rig.sent.size();
     clickAt (*rows, bindingHowAt (*rows));
-    CHECK (last().command == "node.set");
-    CHECK (last().args[0].getString() == "/godot/binding/BND00001/control");
-    CHECK (last().args[1].getString() == "relative");
+    CHECK (rig.sent.size() == sentBefore);
+    juce::PopupMenu::dismissAllActiveMenus();
+
+    /*  The name opens the row below (§162): the name and the numbers to type,
+        the curve to pick; a click again shuts it. Own range: no Low or High. */
+    const auto shownEditors = [page]
+    {
+        std::vector<juce::TextEditor*> shown;
+        for (auto* child : page->getChildren())
+            if (auto* box = dynamic_cast<juce::TextEditor*> (child); box != nullptr && box->isVisible())
+                shown.push_back (box);
+        return shown;
+    };
+
+    CHECK (shownEditors().empty());
+    clickAt (*rows, 8 + 40);
+    const auto opened = shownEditors();
+    CHECK (opened.size() == 3u);                     // name, travel from, to
+    REQUIRE_FALSE (opened.empty());
+    CHECK (opened.front()->getText() == "");         // no name yet
+
+    //  A name typed and Return: written to the binding.
+    rig.sent.clear();
+    opened.front()->setText ("Console master");
+    opened.front()->onReturnKey();
+    REQUIRE_FALSE (rig.sent.empty());
+    CHECK (last().args[0].getString() == "/godot/binding/BND00001/name");
+    CHECK (last().args[1].getString() == "Console master");
+
+    clickAt (*rows, 8 + 40);
+    CHECK (shownEditors().empty());
 
     clickAt (*rows, bindingOnAt (*rows));
     CHECK (last().args[0].getString() == "/godot/binding/BND00001/enabled");

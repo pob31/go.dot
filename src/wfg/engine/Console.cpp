@@ -5905,6 +5905,14 @@ namespace
             refers to has to outlive it. */
         const auto surfaceBridge = std::make_shared<wfg::surface::SurfaceBridge> (midiOut, surfaceTable);
 
+        /*  A SURFACE'S FADER AS A BINDING'S CONTROL (§162): its hand to the
+            binding, its motor from the binding's value, and Learn through it. */
+        surfaceBridge->bindTo ({ [&bindingBridge] (const std::string& binding, double travel)
+                                 { bindingBridge.stripMoved (binding, travel); },
+                                 [&bindingBridge] (const std::string& binding)
+                                 { return bindingBridge.stripTravel (binding); },
+                                 [&bindingBridge] { return bindingBridge.learning(); } });
+
         /*  AND THE STREAM DECKS' (namespace draft §95): surfaces of the show,
             driven over USB by a bridge of their own on the tick thread. */
         const auto deckBridge = std::make_shared<wfg::surface::DeckBridge> (streamDecks, surfaceTable);
@@ -6331,6 +6339,21 @@ namespace
             std::vector<wfg::surface::SurfaceSpec> declared;
             std::vector<wfg::surface::DeckSurfaceSpec> decks;
 
+            /*  THE NOTES A BINDING OR A MIDI TRIGGER LISTENS FOR (§162; the
+                author, 2026-12-03): taken from a pad surface on their port,
+                whose strips fill the pads left. Switched-off ones take none. */
+            std::vector<wfg::surface::PadClaim> padClaims;
+
+            for (const auto& binding : wfg::binding::BindingIndex::build (document)->bindings)
+                if (binding.enabled && binding.source == wfg::binding::Source::midi
+                      && binding.type == wfg::binding::MidiType::noteVelocity)
+                    padClaims.push_back ({ binding.port, binding.channel, binding.number });
+
+            for (const auto& trigger : wfg::cue::TriggerIndex::build (document)->triggers)
+                if (trigger.enabled && trigger.kind == wfg::cue::triggerKind::midi
+                      && (trigger.type == wfg::cue::triggerType::noteOn || trigger.type == wfg::cue::triggerType::noteOff))
+                    padClaims.push_back ({ trigger.port, trigger.channel, trigger.number });
+
             for (const auto& surfaceNode : document.root().getChildWithName ("Surfaces"))
             {
                 if (surfaceNode.getType().toString() != "Surface")
@@ -6377,6 +6400,9 @@ namespace
                     if (stripNode.getType().toString() == "Strip")
                         surfaceSpec.strips.push_back (stripNode[juce::Identifier ("id")].toString().toStdString());
 
+                if (surfaceSpec.profile == "midiPads")
+                    surfaceSpec.claims = padClaims;
+
                 declared.push_back (std::move (surfaceSpec));
             }
 
@@ -6422,6 +6448,12 @@ namespace
                              &bindingBridge]
                             (const std::string& portId, const wfg::midi::Bytes& message)
                             {
+                                /*  LEARN FIRST (§162): while a binding listens, the
+                                    next control is its, a surface's pad included. */
+                                if (! bridge->learnsThroughStrips (portId)
+                                      && bindingBridge.learnFrom (portId, message))
+                                    return true;
+
                                 if (bridge->arrived (portId, message))
                                     return true;
 
@@ -6894,7 +6926,7 @@ namespace
                                    if (written.kind != wfg::LogRecord::Kind::applied)
                                        return;
 
-                                   if (ranNothing && written.command == "go")
+                                   if (ranNothing && (written.command == "go" || written.command == "go.from"))
                                        ranNothing = false;
 
                                    if (pairing.seated.seat == wfg::pair::Seat::waiting && writtenBy != nullptr

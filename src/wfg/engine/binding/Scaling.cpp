@@ -83,9 +83,34 @@ namespace wfg::binding
         return scale.inLow + t * (scale.inHigh - scale.inLow);
     }
 
+    /*  A FADER'S dB LAW WITH ITS TOP AT outHigh (§162): the law's own shape,
+        moved so its loudest is the binding's top, and nothing below outLow -
+        its bottom, silence when outLow is the law's silence or lower. */
+    static double faderDbOf (const Scale& scale, double travel) noexcept
+    {
+        const auto t = std::clamp (travel, 0.0, 1.0);
+        const auto low = std::min (scale.outLow, scale.outHigh);
+
+        if (t <= 0.0)
+            return low;
+
+        return std::max (low, surface::dbForFraction (t) - surface::faderLoudestDb + scale.outHigh);
+    }
+
+    static double faderTravelOf (const Scale& scale, double value) noexcept
+    {
+        if (value <= std::min (scale.outLow, scale.outHigh))
+            return 0.0;
+
+        return std::clamp (surface::fractionForDb (value - scale.outHigh + surface::faderLoudestDb), 0.0, 1.0);
+    }
+
     double absoluteValue (const Scale& scale, double travel, const TargetRange& range) noexcept
     {
         const auto t = std::clamp (travel, 0.0, 1.0);
+
+        if (scale.curve == Curve::faderDb)
+            return clampedTo (faderDbOf (scale, t), range);
 
         if (! scale.ownRange || ! hasBothEnds (range))
             return clampedTo (rounded (scale.outLow + t * (scale.outHigh - scale.outLow), range), range);
@@ -110,6 +135,9 @@ namespace wfg::binding
 
     double travelFor (const Scale& scale, double value, const TargetRange& range) noexcept
     {
+        if (scale.curve == Curve::faderDb)
+            return faderTravelOf (scale, value);
+
         if (! scale.ownRange || ! hasBothEnds (range))
         {
             const auto span = scale.outHigh - scale.outLow;

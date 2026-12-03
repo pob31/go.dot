@@ -854,6 +854,67 @@ TEST_CASE ("surface bridge: a fader's positions in one tick are one write, the l
     CHECK (motorMoves (desk.sink, "PORTMCU1", 0).empty());
 }
 
+TEST_CASE ("surface bridge: a binding's fader hands its place to the binding, follows its value, and Learn takes a fader (§162)")
+{
+    /*  The author, 2026-12-03: "how can I use one fader out of a whole DAW
+        controler to send the Master level of a sound or light console without
+        sacrificing the whole surface?" */
+    Desk desk;
+    const auto mcu = desk.makeSurface ("mcu", "Desk");
+    const auto& strips = desk.strips[mcu];
+    REQUIRE (desk.document.createBinding ("", "BNDSTR01", { { "source", "strip" } }).ok);
+    REQUIRE (desk.document.createBinding ("", "BNDSTR02", {}).ok);
+    desk.set ("/godot/slot/" + strips[0] + "/role", "binding");
+    desk.set ("/godot/slot/" + strips[0] + "/binding", "BNDSTR01");
+
+    std::vector<std::pair<std::string, double>> moved;
+    std::string learning;
+    desk.bridge.bindTo ({ [&moved] (const std::string& binding, double travel) { moved.push_back ({ binding, travel }); },
+                          [] (const std::string& binding) -> std::optional<double>
+                          { return binding == "BNDSTR01" ? std::optional<double> (0.25) : std::nullopt; },
+                          [&learning] { return learning; } });
+
+    desk.declare ({ desk.spec (mcu, "mcu", { "PORTMCU1" }) }, { { "PORTMCU1", plugged ("Desk port") } });
+    desk.ticks (3);
+    CHECK (desk.published ("/godot/slot/" + strips[0] + "/word") == "binding");
+    CHECK (desk.published ("/godot/slot/" + strips[0] + "/target").empty());
+
+    //  The motor stands where the binding's value puts it: a quarter of the travel.
+    desk.ticks (30);
+    const auto moves = motorMoves (desk.sink, "PORTMCU1", 0);
+    REQUIRE_FALSE (moves.empty());
+    CHECK (moves.back() == static_cast<int> (std::lround (0.25 * surface::faderTop)));
+
+    //  A hand on it: the place is the binding's, and nothing is written here.
+    desk.clear();
+    desk.arrive ("PORTMCU1", { 0x90, 0x68, 0x7f });
+    desk.arrive ("PORTMCU1", { 0xe0, 0x7f, 0x5f });
+    desk.tickOnce();
+    REQUIRE (moved.size() == 1u);
+    CHECK (moved.front().first == "BNDSTR01");
+    CHECK (std::abs (moved.front().second - static_cast<double> ((0x5f << 7) | 0x7f) / surface::faderTop) < 1.0e-9);
+    CHECK (named (desk.submitted, "node.set").empty());
+    desk.arrive ("PORTMCU1", { 0x90, 0x68, 0x00 });
+    desk.tickOnce();
+
+    //  Learn: while a binding listens, the next fader a hand moves becomes its, in one step.
+    learning = "BNDSTR02";
+    desk.clear();
+    desk.arrive ("PORTMCU1", { 0x90, 0x69, 0x7f });     // a finger on fader two
+    desk.arrive ("PORTMCU1", { 0xe1, 0x00, 0x40 });
+    desk.tickOnce();
+
+    const auto setMany = named (desk.submitted, "node.setMany");
+    REQUIRE (setMany.size() == 1u);
+    REQUIRE (setMany.front().args.size() == 6u);
+    CHECK (setMany.front().args[0].getString() == "/godot/slot/" + strips[1] + "/role");
+    CHECK (setMany.front().args[1].getString() == "binding");
+    CHECK (setMany.front().args[3].getString() == "BNDSTR02");
+    CHECK (setMany.front().args[4].getString() == "/godot/binding/BNDSTR02/source");
+    CHECK (named (desk.submitted, "binding.learn").size() == 1u);
+    CHECK (desk.published ("/godot/slot/" + strips[1] + "/role") == "binding");
+}
+
 TEST_CASE ("surface bridge: a touch holds the strip's target, and reaches the queue before that tick's write")
 {
     Desk desk;
@@ -1408,6 +1469,56 @@ TEST_CASE ("surface bridge: a pad is a press with its velocity and a release, on
 
     //  And a pad controller is shown nothing.
     CHECK (desk.sink.sent.empty());
+}
+
+TEST_CASE ("surface bridge: a pad a binding or a trigger takes is not the surface's, and the strips fill the pads left (§162)")
+{
+    /*  The author, 2026-12-03: "Could we do the same as on StreamDeck and remove
+        the pads that can't drive a sample because they are already assigned to
+        something?" Two pads taken: notes 37 (any channel) and 40 (channel 10). */
+    Desk desk;
+    const auto pads = desk.makeSurface ("midiPads", "Pads");
+    const auto& strips = desk.strips[pads];
+    REQUIRE (strips.size() == 16u);
+
+    auto spec = desk.spec (pads, "midiPads", { "PORTPADS" });
+    spec.channel = 10;
+    spec.firstNote = 36;
+    spec.claims = { { "PORTPADS", 0, 37 }, { "", 10, 40 }, { "PORTXXXX", 0, 38 } };
+
+    desk.declare ({ spec }, { { "PORTPADS", plugged ("Pads") } });
+    desk.ticks (2);
+    desk.forward = false;
+    desk.clear();
+
+    //  The taken pads reach the binding: the surface does not own them, on or off, nor their pressure.
+    CHECK_FALSE (desk.bridge.arrived ("PORTPADS", { 0x99, 37, 90 }));
+    CHECK_FALSE (desk.bridge.arrived ("PORTPADS", { 0x89, 37, 0 }));
+    CHECK_FALSE (desk.bridge.arrived ("PORTPADS", { 0xa9, 40, 50 }));
+    desk.tickOnce();
+    CHECK (desk.submitted.empty());
+
+    //  A claim on another port takes nothing here: note 38 is the surface's second pad.
+    desk.arrive ("PORTPADS", { 0x99, 38, 90 });
+    desk.tickOnce();
+    REQUIRE (desk.submitted.size() == 1u);
+    CHECK (desk.submitted[0].args[0].getString() == strips[1]);
+
+    //  The strips fill the pads left: 36, 38, 39, 41 ... - note 41 is the fourth strip.
+    desk.clear();
+    desk.arrive ("PORTPADS", { 0x99, 41, 90 });
+    desk.tickOnce();
+    REQUIRE (desk.submitted.size() == 1u);
+    CHECK (desk.submitted[0].args[0].getString() == strips[3]);
+
+    //  And the layout itself, pure.
+    CHECK (surface::padNotes (36, 10, { "PORTPADS" }, spec.claims, 4u) == std::vector<int> { 36, 38, 39, 41 });
+    CHECK (surface::padNotes (36, 0, { "PORTPADS" }, {}, 3u) == std::vector<int> { 36, 37, 38 });
+
+    //  A claim on another channel than the message's takes nothing.
+    CHECK_FALSE (surface::claimTakes (spec.claims, "PORTPADS", { 0x93, 40, 90 }));
+    CHECK (surface::claimTakes (spec.claims, "PORTPADS", { 0x99, 40, 90 }));
+    CHECK_FALSE (surface::claimTakes (spec.claims, "PORTPADS", { 0xB9, 37, 90 }));
 }
 
 TEST_CASE ("surface bridge: pressure rides the trim of a pad that is down, when its clip asks for it")

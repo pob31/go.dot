@@ -304,18 +304,19 @@ bindings,order,"The identifiers of the show's bindings (controls that move value
 binding,name,What this binding is called in Show settings. Empty shows a name made from what moves it and what it moves.
 binding,enabled,"Whether this binding is active. Switching it off keeps it in the show, unlike deleting it."
 binding,cue,"Empty for a binding active whenever the show is open; or a cue, so the binding is active only while that cue plays."
-binding,source,What moves this binding: midi (a control on a MIDI port) or osc (a message on Go.dot's OSC port).
+binding,source,"What moves this binding: midi (a control on a MIDI port), osc (a message on Go.dot's OSC port) or strip (a fader of a control surface whose strip is set to this binding)."
 binding,port,"For a MIDI binding: the show's named MIDI port the control is on, by identifier. Empty accepts any input."
 binding,channel,"For a MIDI binding: the MIDI channel, 1 to 16. 0 means any channel."
 binding,type,"For a MIDI binding: what the control sends: controlChange (a controller), controlChange14 (a fine 14-bit pair), noteVelocity, pitchBend or channelPressure."
 binding,number,For a MIDI binding: the controller or note number.
 binding,address,"For an OSC binding: the OSC address, received on Go.dot's OSC port, that moves it. Addresses under /godot are not allowed."
 binding,argument,"For an OSC binding: which argument of the message carries the value, counting from 0."
-binding,control,"How the control moves the value: absolute (a fader or knob, its position is the value), relative (an endless encoder sending steps) or rate (a pedal or joystick, how far pushed sets how fast it moves)."
+binding,control,"How the control moves the value: absolute (a fader or knob, its position is the value), relative (an endless encoder sending steps), rate (a pedal or joystick, how far pushed sets how fast it moves) or command (a button: a press runs the binding's command and moves no value)."
 binding,target,"What this binding moves: the address of a value, such as /godot/cue/<id>/level, a send or an EQ gain. On a cue's binding, a value's name alone (such as level) means that cue's own."
 binding,inLow,"For an absolute binding: the point on the control's travel where the value is at its lowest (0 to 1 for MIDI, the raw argument for OSC)."
 binding,inHigh,For an absolute binding: the point on the control's travel where the value is at its highest.
 binding,ownRange,"For an absolute binding: on, the value moves over its own natural range and scale, like a fader; off, it moves in a straight line from outLow to outHigh."
+binding,curve,"For an absolute or rate binding: how the control's travel maps to the value: own (the value's own range and scale), linear (a straight line from outLow to outHigh, such as 0 to 1 or 0 to 127) or faderDb (a fader's decibel scale with outHigh at the top, down to outLow)."
 binding,outLow,For an absolute binding with ownRange off: the value at the bottom of the control's travel.
 binding,outHigh,For an absolute binding with ownRange off: the value at the top of the control's travel.
 binding,invert,"Whether the control works upside down: its top gives the lowest value, and a step or push up turns it down."
@@ -323,6 +324,8 @@ binding,pickup,"For an absolute binding: whether a control with no motor only ta
 binding,speed,For a rate binding: how much of the value's range a full push moves in one second.
 binding,deadZone,"For a rate binding: how far, as a fraction of its travel, the control must be pushed from rest before anything moves. 0 is none."
 binding,feedback,"For a MIDI binding: whether Go.dot sends the value back to the control as it changes, for motor faders or LED rings."
+binding,command,"For a command binding: what a press runs: go, goFrom (GO from the cue in fromCue), esc (pressed again quickly or held, the immediate stop), escEsc (the immediate stop), doh, pausePlay, standbyPrevious or standbyNext."
+binding,fromCue,"For a command binding running goFrom: the cue to GO from. The standby goes to it and GO runs there, as a key given to that cue does."
 fade,target,The cue this fade acts on. It moves whatever that cue is playing when the fade fires.
 fade,levelOn,"Whether this fade changes its target's level. Off, it leaves the level alone and changes only the speed if rateOn is set."
 fade,level,"The level the fade ends at, in dB. The default -120 is silence. Not used when points holds a drawn curve."
@@ -766,11 +769,12 @@ surface,edited,"The address of the value this surface's page last changed, or em
 surface,moves,How many times a hand on this surface has changed or turned something on its page since it was connected. Go.dot counts this; the window follows the surface that moved last.
 strip,surface,The control surface this strip belongs to. Go.dot works this out.
 strip,index,"Where this strip sits on its surface, counting from 0: fader one is 0. Go.dot works this out."
-strip,role,What this strip is for: sampler (filled by whichever sampler group is armed) or dca (always controls one DCA). Both kinds can share a surface.
+strip,role,"What this strip is for: sampler (filled by whichever sampler group is armed), dca (always controls one DCA) or binding (its fader drives one binding, such as a console master). All kinds can share a surface."
 strip,dca,"The DCA a dca strip controls, by identifier. Only used when the role is dca; empty leaves the strip unassigned."
+strip,binding,"The binding a binding strip's fader drives, by identifier: the binding says what it moves, its range and curve. Only used when the role is binding; empty leaves the strip unassigned."
 strip,endpoint,"Whether the strip is a fader (absolute) or a pad (gate, a press and release). Go.dot works this out from the surface's profile."
 strip,target,"The address of the level this strip is controlling right now, or empty when nothing is on it. Changes as sounds come and go on the strip."
-strip,word,"What the strip is doing, in one word: free, dca, unassigned, armed, pending, playing, held, stopping, closing, lane, rec, off or recording. Shown on displays so colour is not the only clue."
+strip,word,"What the strip is doing, in one word: free, dca, binding, unassigned, armed, pending, playing, held, stopping, closing, lane, rec, off or recording. Shown on displays so colour is not the only clue."
 strip,cue,"The cue on this strip now, by identifier, so a display can show its name and number. Empty on a dca strip or a free one."
 dcas,order,"The identifiers of the show's DCAs, in order, separated by spaces."
 dca,name,"What the DCA is called, such as 'Band' or 'Everything'. Shown in the window and on wide displays."

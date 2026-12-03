@@ -36,6 +36,7 @@
 #include <wfg/engine/osc/UdpEndpoint.h>
 #include <wfg/engine/oscquery/EngineNamespace.h>
 #include <wfg/engine/surface/FaderCurve.h>
+#include <wfg/engine/surface/SurfaceProfile.h>
 #include <wfg/engine/tree/Mount.h>
 #include <wfg/engine/tree/ParameterTree.h>
 #include <wfg/engine/tree/TreeCommands.h>
@@ -362,8 +363,11 @@ TEST_CASE ("binding index: read from the show, and matched by port, channel, kin
     CHECK (pressed->kind == binding::MidiArrival::Kind::channelPressure);
     CHECK (pressed->value == 90);
 
-    //  A note-on of velocity nought is a release, and moves nothing.
-    CHECK_FALSE (binding::decodeMidi (noteOff, 3).has_value());
+    //  A note-on of velocity nought is a release, which moves nothing: only a button hears it (§162).
+    const auto released = binding::decodeMidi (noteOff, 3);
+    REQUIRE (released.has_value());
+    CHECK (released->kind == binding::MidiArrival::Kind::noteOff);
+    CHECK (binding::matchMidi (*index, "PORT0001", *released).empty());
 
     //  A port named: only that one.
     REQUIRE (rig.document.setAttribute ("/godot/binding/BNDCC007/port", "PORT0002").ok);
@@ -651,6 +655,164 @@ TEST_CASE ("binding bridge: an OSC address moves a number by its argument, and i
     CHECK (rig.step().empty());
 }
 
+//==============================================================================
+/*  §162: A BUTTON. A user's request, the author, 2026-12-03 - "internal commands
+    like Go, go to cue # and go, panic, Doh" from the Bindings page. A press runs
+    one of the show's own buttons, by the binding; it moves no value. */
+namespace
+{
+    std::vector<std::string> commandsOf (const std::vector<Event>& sent)
+    {
+        std::vector<std::string> out;
+
+        for (const auto& event : sent)
+            out.push_back (event.command);
+
+        return out;
+    }
+
+    bool note (BridgeRig& rig, int number, int velocity)
+    {
+        return rig.bridge.midiArrived ("PORT0001", { std::uint8_t { 0x90 }, static_cast<std::uint8_t> (number),
+                                                     static_cast<std::uint8_t> (velocity) });
+    }
+
+    using Commands = std::vector<std::string>;
+}
+
+TEST_CASE ("binding bridge: a button runs the show's own buttons - a note, a switch, an OSC message - by the binding (§162)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    BridgeRig rig;
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDG0001"), s ("type"), s ("noteVelocity"), s ("number"), s ("60"),
+                                            s ("control"), s ("command") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDD0H01"), s ("number"), s ("64"),
+                                            s ("control"), s ("command"), s ("command"), s ("doh") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDSTB01"), s ("source"), s ("osc"), s ("address"), s ("/show/next"),
+                                            s ("control"), s ("command"), s ("command"), s ("standbyNext") }).rejected == 0);
+    rig.settle();
+
+    //  A note: GO as it starts, by the binding, and nothing as it ends.
+    CHECK (note (rig, 60, 100));
+    auto sent = rig.step();
+    REQUIRE (sent.size() == 1u);
+    CHECK (sent.front().command == "go");
+    CHECK (sent.front().origin == "binding:BNDG0001");
+    CHECK (sent.front().args.empty());
+
+    CHECK (note (rig, 60, 0));
+    CHECK (rig.bridge.midiArrived ("PORT0001", { std::uint8_t { 0x80 }, std::uint8_t { 60 }, std::uint8_t { 64 } }));
+    CHECK (rig.step().empty());
+
+    //  A switch on a controller: one press as it rises past its middle, however often it says so.
+    rig.cc (64, 127);
+    rig.cc (64, 127);
+    CHECK (commandsOf (rig.step()) == Commands { "go.doh" });
+    rig.cc (64, 30);
+    CHECK (rig.step().empty());
+    rig.cc (64, 100);
+    CHECK (commandsOf (rig.step()) == Commands { "go.doh" });
+
+    //  OSC: each message with no argument is a press; a nought lets go.
+    CHECK (rig.bridge.oscArrived ("/show/next", {}));
+    CHECK (rig.bridge.oscArrived ("/show/next", { osc::Value::int32 (1) }));
+    CHECK (rig.bridge.oscArrived ("/show/next", { osc::Value::int32 (0) }));
+    CHECK (commandsOf (rig.step()) == Commands { "standby.next", "standby.next" });
+
+    //  A GO from a cue says which; with no cue picked, a press runs nothing.
+    REQUIRE (rig.document.setAttribute ("/godot/binding/BNDG0001/command", "goFrom").ok);
+    rig.settle();
+    note (rig, 60, 90);
+    CHECK (rig.step().empty());
+
+    REQUIRE (rig.document.setAttribute ("/godot/binding/BNDG0001/fromCue", rig.cueId).ok);
+    rig.settle();
+    note (rig, 60, 90);
+    sent = rig.step();
+    REQUIRE (sent.size() == 1u);
+    CHECK (sent.front().command == "go.from");
+    REQUIRE (sent.front().args.size() == 1u);
+    CHECK (sent.front().args.front().getString() == rig.cueId);
+
+    //  Pause / Play is what the show is not: here, playing.
+    REQUIRE (rig.document.setAttribute ("/godot/binding/BNDG0001/command", "pausePlay").ok);
+    rig.settle();
+    note (rig, 60, 90);
+    CHECK (commandsOf (rig.step()) == Commands { "run.pauseAll" });
+
+    //  And a button writes no value, and is sent nothing back.
+    CHECK (rig.feedback.sent.empty());
+
+    //  Switched off, it hears nothing.
+    REQUIRE (rig.document.setAttribute ("/godot/binding/BNDD0H01/enabled", "false").ok);
+    rig.settle();
+    CHECK_FALSE (rig.cc (64, 0));
+    CHECK_FALSE (rig.cc (64, 127));
+    CHECK (rig.step().empty());
+}
+
+TEST_CASE ("binding bridge: a button's Esc is the key's - again inside the window, or held there, is the immediate stop (§162)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    BridgeRig rig;
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDESC01"), s ("type"), s ("noteVelocity"), s ("number"), s ("10"),
+                                            s ("control"), s ("command"), s ("command"), s ("esc") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDESC02"), s ("source"), s ("osc"), s ("address"), s ("/show/esc"),
+                                            s ("control"), s ("command"), s ("command"), s ("esc") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDK1101"), s ("type"), s ("noteVelocity"), s ("number"), s ("11"),
+                                            s ("control"), s ("command"), s ("command"), s ("escEsc") }).rejected == 0);
+    rig.settle();
+
+    const auto window = static_cast<int> (surface::doubleStopTicks);
+    const auto quiet = [&rig] (int ticks)
+    {
+        for (auto n = 0; n < ticks; ++n)
+            REQUIRE (rig.step().empty());
+    };
+
+    //  Pressed and let go, then again inside the window: the graceful stop, then the immediate one.
+    note (rig, 10, 100);
+    note (rig, 10, 0);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    note (rig, 10, 100);
+    note (rig, 10, 0);
+    CHECK (commandsOf (rig.step()) == Commands { "run.killAll" });
+
+    //  Past the window, a press is the graceful one again.
+    quiet (window + 1);
+    note (rig, 10, 100);
+    note (rig, 10, 0);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    quiet (window + 1);
+
+    //  Held: the graceful stop, then once the window has passed with it down, the immediate stop - once.
+    note (rig, 10, 100);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    quiet (window - 1);
+    CHECK (commandsOf (rig.step()) == Commands { "run.killAll" });
+    quiet (window + 1);
+    note (rig, 10, 0);
+    CHECK (rig.step().empty());
+
+    //  Let go inside the window, it stays graceful.
+    quiet (window + 1);
+    note (rig, 10, 100);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    note (rig, 10, 0);
+    quiet (window + 1);
+
+    //  An OSC sender that never says it let go is never held.
+    rig.bridge.oscArrived ("/show/esc", {});
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    quiet (window + 2);
+
+    //  The immediate stop on a button of its own.
+    note (rig, 11, 100);
+    CHECK (commandsOf (rig.step()) == Commands { "run.killAll" });
+}
+
 TEST_CASE ("binding bridge: feedback sends a control where its value is, when it moved, and never back what it sent")
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
@@ -824,6 +986,188 @@ TEST_CASE ("binding words: what moves it, what it moves and when, as the window 
     CHECK (model::howWords ("rate") == "Rate");
     CHECK (model::nextControl ("absolute") == "relative");
     CHECK (model::nextControl ("relative") == "rate");
-    CHECK (model::nextControl ("rate") == "absolute");
+    CHECK (model::nextControl ("rate") == "command");
+    CHECK (model::nextControl ("command") == "absolute");
+    CHECK (model::howWords ("command") == "Button");
     CHECK (model::bindingLearning (snapshot).empty());
+}
+
+TEST_CASE ("binding words: a button says what it runs, and offers every cue of a show list to GO from (§162)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    Rig rig;
+    namespace model = client::model;
+
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.cueId + "/number", "12").ok);
+    const auto cart = rig.document.createList ("Cart", {}, { { "kind", "cart" } }).id;
+    REQUIRE_FALSE (rig.document.createCue (cart, 0, "memo", "Pad").id.empty());
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00001"), s ("control"), s ("command") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00002"), s ("control"), s ("command"),
+                                            s ("command"), s ("goFrom") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00003"), s ("control"), s ("command"),
+                                            s ("command"), s ("goFrom"), s ("fromCue"), s (rig.cueId) }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00004"), s ("control"), s ("command"),
+                                            s ("command"), s ("escEsc") }).rejected == 0);
+
+    rig.published ("/godot/binding/order");
+    const auto& snapshot = *rig.snapshot;
+    const auto rows = model::readBindings (snapshot);
+
+    REQUIRE (rows.size() == 4u);
+    CHECK (rows[0].command == "go");
+    CHECK (model::movesWords (rows[0], snapshot) == "GO");
+    CHECK (model::movesWords (rows[1], snapshot) == "GO from - no cue yet");
+    CHECK (model::movesWords (rows[2], snapshot) == "GO from 12 Door");
+    CHECK (model::movesWords (rows[3], snapshot) == "Esc Esc");
+    CHECK (model::howWords (rows[0].control) == "Button");
+
+    //  How, as a menu: the four ways, each saying what it suits.
+    REQUIRE (model::controlChoices().size() == 4u);
+    CHECK (std::string (model::controlChoices().back().word) == "command");
+    CHECK (std::string (model::controlChoices().back().label) == "Button");
+
+    //  Every command the engine knows, offered once.
+    CHECK (model::commandChoices().size() == 8u);
+
+    //  The show list's cue, and not the cart's.
+    const auto cues = model::goFromChoices (snapshot);
+    REQUIRE (cues.size() == 1u);
+    CHECK (cues.front().cue == rig.cueId);
+    CHECK (cues.front().list == "Main");
+    CHECK (cues.front().words == "12 Door");
+}
+
+TEST_CASE ("binding bridge: Learn hears a control before a surface takes its port, and only while it listens (§162)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    BridgeRig rig;
+    const auto pads = rig.document.createPort ("Pads").id;
+    REQUIRE_FALSE (pads.empty());
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00001"), s ("control"), s ("command") }).rejected == 0);
+    rig.settle();
+
+    //  Nobody listening: nothing taken, so the surface has it.
+    CHECK_FALSE (rig.bridge.learnFrom (pads, { std::uint8_t { 0x99 }, std::uint8_t { 40 }, std::uint8_t { 90 } }));
+
+    //  Listening: the pad is Learn's, written as the binding's endpoint.
+    rig.bridge.learnFor ("BND00001");
+    CHECK (rig.bridge.learnFrom (pads, { std::uint8_t { 0x99 }, std::uint8_t { 40 }, std::uint8_t { 90 } }));
+    const auto sent = rig.step();
+    REQUIRE (sent.size() == 1u);
+    CHECK (sent.front().command == "node.setMany");
+    CHECK (rig.published ("/godot/binding/BND00001/port") == pads);
+    CHECK (rig.published ("/godot/binding/BND00001/number") == "40");
+    CHECK (rig.published ("/godot/binding/BND00001/type") == "noteVelocity");
+
+    //  And then no longer.
+    CHECK_FALSE (rig.bridge.learnFrom (pads, { std::uint8_t { 0x99 }, std::uint8_t { 41 }, std::uint8_t { 90 } }));
+}
+
+TEST_CASE ("binding scaling: a fader in dB with its top where the binding says, and silence at the bottom (§162)")
+{
+    /*  The author, 2026-12-03: "Some will take 0.f-1.f, some 0-127 some the
+        actual value in a dB like a fader" - a console's master over OSC, which
+        declares no range: -120 to +10 here. */
+    binding::Scale scale;
+    scale.curve = binding::Curve::faderDb;
+    scale.ownRange = false;
+    scale.outLow = -120.0;
+    scale.outHigh = 10.0;
+
+    const binding::TargetRange none {};
+
+    CHECK (binding::absoluteValue (scale, 1.0, none) == doctest::Approx (10.0));
+    CHECK (binding::absoluteValue (scale, 0.0, none) == doctest::Approx (-120.0));
+
+    //  The fader's own shape, moved: where the law puts +12 - 10 = +2 below its top, unity is 10 dB down.
+    const auto unityHere = surface::fractionForDb (surface::faderLoudestDb - 10.0);
+    CHECK (binding::absoluteValue (scale, unityHere, none) == doctest::Approx (0.0).epsilon (1.0e-6));
+
+    //  And back, for a motor or a pickup.
+    CHECK (binding::travelFor (scale, 0.0, none) == doctest::Approx (unityHere).epsilon (1.0e-6));
+    CHECK (binding::travelFor (scale, -120.0, none) == doctest::Approx (0.0));
+    CHECK (binding::travelFor (scale, 10.0, none) == doctest::Approx (1.0));
+
+    //  A line: 0 to 127, whole numbers when the number is.
+    binding::Scale line;
+    line.curve = binding::Curve::linear;
+    line.ownRange = false;
+    line.outLow = 0.0;
+    line.outHigh = 127.0;
+    binding::TargetRange whole;
+    whole.integer = true;
+    CHECK (binding::absoluteValue (line, 0.5, whole) == doctest::Approx (64.0));
+}
+
+TEST_CASE ("binding index: the curve, and a show written before it whose ownRange off still means a line (§162)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    Rig rig;
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00001") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00002"), s ("ownRange"), s ("false") }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00003"), s ("curve"), s ("faderDb"), s ("ownRange"), s ("false"),
+                                            s ("outLow"), s ("-120"), s ("outHigh"), s ("10") }).rejected == 0);
+
+    const auto index = binding::BindingIndex::build (rig.document);
+    CHECK (index->find ("BND00001")->scale.curve == binding::Curve::own);
+    CHECK (index->find ("BND00002")->scale.curve == binding::Curve::linear);
+    CHECK (index->find ("BND00003")->scale.curve == binding::Curve::faderDb);
+    CHECK_FALSE (index->find ("BND00003")->scale.ownRange);
+
+    //  The window reads the same, and shows the fields each needs.
+    rig.published ("/godot/binding/order");
+    const auto rows = client::model::readBindings (*rig.snapshot);
+    REQUIRE (rows.size() == 3u);
+    CHECK (rows[0].curve == "own");
+    CHECK (rows[1].curve == "linear");
+    CHECK (rows[2].curve == "faderDb");
+    CHECK (rows[2].outHigh == "10");
+
+    const auto own = client::model::scaleFieldsFor (rows[0]);
+    CHECK (own.curve);
+    CHECK (own.in);
+    CHECK_FALSE (own.out);
+    CHECK (client::model::scaleFieldsFor (rows[2]).out);
+
+    auto button = rows[0];
+    button.control = "command";
+    CHECK_FALSE (client::model::scaleFieldsFor (button).curve);
+    CHECK_FALSE (client::model::scaleFieldsFor (button).invert);
+}
+
+TEST_CASE ("binding bridge: a surface's fader moves its binding by the binding's curve, and is told where the value stands (§162)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    BridgeRig rig;
+    const auto level = "/godot/cue/" + rig.cueId + "/level";
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDSTR01"), s ("source"), s ("strip"), s ("target"), s (level) }).rejected == 0);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDMD001"), s ("target"), s (level) }).rejected == 0);
+    rig.settle();
+
+    const auto index = binding::BindingIndex::build (rig.document);
+    REQUIRE (index->find ("BNDSTR01") != nullptr);
+    CHECK (index->find ("BNDSTR01")->source == binding::Source::strip);
+    CHECK_FALSE (index->find ("BNDSTR01")->pickup);
+    CHECK (rig.published ("/godot/binding/BNDSTR01/source") == "strip");
+
+    //  A motor fader picks nothing up: the top of its travel is the top of the level at once.
+    rig.bridge.stripMoved ("BNDSTR01", 1.0);
+    auto sent = rig.step();
+    REQUIRE (sent.size() == 1u);
+    CHECK (sent.front().origin == "binding:BNDSTR01");
+    CHECK (std::abs (rig.number (level) - 12.0) < 1.0e-9);
+
+    //  And its motor is told where the value stands, through the same curve.
+    const auto travel = rig.bridge.stripTravel ("BNDSTR01");
+    REQUIRE (travel.has_value());
+    CHECK (std::abs (*travel - 1.0) < 1.0e-9);
+
+    //  A binding moved by MIDI is not a fader's: neither moved nor told.
+    rig.bridge.stripMoved ("BNDMD001", 0.0);
+    CHECK (rig.step().empty());
+    CHECK_FALSE (rig.bridge.stripTravel ("BNDMD001").has_value());
 }

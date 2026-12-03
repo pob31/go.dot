@@ -65,9 +65,11 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_trigger_kind[] = { "osc"sv, "midi"sv, "clock"sv, "key"sv, "deck"sv };
     inline constexpr std::string_view enum_trigger_type[] = { "noteOn"sv, "noteOff"sv, "programChange"sv, "controlChange"sv };
     inline constexpr std::string_view enum_trigger_compare[] = { "equal"sv, "atLeast"sv, "atMost"sv };
-    inline constexpr std::string_view enum_binding_source[] = { "midi"sv, "osc"sv };
+    inline constexpr std::string_view enum_binding_source[] = { "midi"sv, "osc"sv, "strip"sv };
     inline constexpr std::string_view enum_binding_type[] = { "controlChange"sv, "controlChange14"sv, "noteVelocity"sv, "pitchBend"sv, "channelPressure"sv };
-    inline constexpr std::string_view enum_binding_control[] = { "absolute"sv, "relative"sv, "rate"sv };
+    inline constexpr std::string_view enum_binding_control[] = { "absolute"sv, "relative"sv, "rate"sv, "command"sv };
+    inline constexpr std::string_view enum_binding_curve[] = { "own"sv, "linear"sv, "faderDb"sv };
+    inline constexpr std::string_view enum_binding_command[] = { "go"sv, "goFrom"sv, "esc"sv, "escEsc"sv, "doh"sv, "pausePlay"sv, "standbyPrevious"sv, "standbyNext"sv };
     inline constexpr std::string_view enum_fade_curve[] = { "linear"sv, "sCurve"sv, "parametric"sv, "custom"sv };
     inline constexpr std::string_view enum_fade_fallCurve[] = { "same"sv, "linear"sv, "sCurve"sv, "parametric"sv, "custom"sv };
     inline constexpr std::string_view enum_fade_law[] = { "dB"sv, "slider"sv, "gain"sv };
@@ -124,9 +126,9 @@ namespace wfg::doc::generated
     inline constexpr std::string_view enum_send_placement[] = { "none"sv, "pan"sv, "stereo"sv, "fold"sv };
     inline constexpr std::string_view enum_surface_profile[] = { "virtual"sv, "mcu"sv, "d700"sv, "midiPads"sv, "streamDeck"sv };
     inline constexpr std::string_view enum_surface_page[] = { "show"sv, "eq"sv, "send"sv, "fx"sv, "loop"sv, "pan"sv, "width"sv, "dyn"sv };
-    inline constexpr std::string_view enum_strip_role[] = { "sampler"sv, "dca"sv };
+    inline constexpr std::string_view enum_strip_role[] = { "sampler"sv, "dca"sv, "binding"sv };
     inline constexpr std::string_view enum_strip_endpoint[] = { "absolute"sv, "gate"sv };
-    inline constexpr std::string_view enum_strip_word[] = { "free"sv, "dca"sv, "unassigned"sv, "armed"sv, "pending"sv, "playing"sv, "held"sv, "stopping"sv, "closing"sv, "lane"sv, "rec"sv, "off"sv, "recording"sv };
+    inline constexpr std::string_view enum_strip_word[] = { "free"sv, "dca"sv, "binding"sv, "unassigned"sv, "armed"sv, "pending"sv, "playing"sv, "held"sv, "stopping"sv, "closing"sv, "lane"sv, "rec"sv, "off"sv, "recording"sv };
     inline constexpr std::string_view enum_plugins_chains[] = { "set"sv, "own"sv };
     inline constexpr std::string_view enum_plugin_format[] = { "VST3"sv, "AU"sv, "LV2"sv };
     inline constexpr std::string_view enum_plugin_side[] = { "before"sv, "after"sv };
@@ -2898,11 +2900,11 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           true, "midi"sv,
           false, 0.0, false, 0.0,
-          enum_binding_source, 2,
+          enum_binding_source, 3,
           ""sv, 50.0, false, "park"sv,
           ""sv,
-          "What moves it: a control on a declared MIDI port, or a message on Go.dot's own OSC port over UDP."sv,
-          "What moves this binding: midi (a control on a MIDI port) or osc (a message on Go.dot's OSC port)."sv },
+          "What moves it: a control on a declared MIDI port, a message on Go.dot's own OSC port over UDP, or a fader of a control surface - the strip whose role is binding and whose binding row names this one (namespace draft 162), its motor following the target."sv,
+          "What moves this binding: midi (a control on a MIDI port), osc (a message on Go.dot's OSC port) or strip (a fader of a control surface whose strip is set to this binding)."sv },
         { "binding"sv, "port"sv,
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, ""sv,
@@ -2961,11 +2963,11 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           true, "absolute"sv,
           false, 0.0, false, 0.0,
-          enum_binding_control, 3,
+          enum_binding_control, 4,
           ""sv, 50.0, false, "park"sv,
           ""sv,
-          "How the control moves (PRD 3.16): absolute, where it is is the value - a fader, a knob; relative, it sends steps - an endless encoder, each step turning the value as the master dial turns it, a MIDI value 1 to 63 up and 65 to 127 down; rate, how far it is pushed is how fast the value moves - a pedal, a joystick - and let go in the middle it holds where it is."sv,
-          "How the control moves the value: absolute (a fader or knob, its position is the value), relative (an endless encoder sending steps) or rate (a pedal or joystick, how far pushed sets how fast it moves)."sv },
+          "How the control moves (PRD 3.16): absolute, where it is is the value - a fader, a knob; relative, it sends steps - an endless encoder, each step turning the value as the master dial turns it, a MIDI value 1 to 63 up and 65 to 127 down; rate, how far it is pushed is how fast the value moves - a pedal, a joystick - and let go in the middle it holds where it is; command, it is a button, and a press runs the binding's command and moves no value (namespace draft 162): a note with any velocity, a controller rising past 64, an OSC message with no argument or one that is not nought."sv,
+          "How the control moves the value: absolute (a fader or knob, its position is the value), relative (an endless encoder sending steps), rate (a pedal or joystick, how far pushed sets how fast it moves) or command (a button: a press runs the binding's command and moves no value)."sv },
         { "binding"sv, "target"sv,
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, ""sv,
@@ -3002,6 +3004,15 @@ namespace wfg::doc::generated
           ""sv,
           "absolute: whether the target moves over its own range by its own law - a level along a fader's travel, a frequency in ratios, as the master dial turns it - or in a straight line from outLow to outHigh."sv,
           "For an absolute binding: on, the value moves over its own natural range and scale, like a fader; off, it moves in a straight line from outLow to outHigh."sv },
+        { "binding"sv, "curve"sv,
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "own"sv,
+          false, 0.0, false, 0.0,
+          enum_binding_curve, 3,
+          ""sv, 50.0, false, "park"sv,
+          ""sv,
+          "absolute and rate: the curve between the control's travel and the number (namespace draft 162; the author, 2026-12-03: some take 0 to 1, some 0 to 127, some the value in dB like a fader) - own, the number's own range by its own law; linear, a straight line from outLow to outHigh, whole numbers when the number is; faderDb, a fader's dB law whose top is outHigh, down to outLow, silence at the bottom of the travel. Own on a number that says no range is the straight line. ownRange off with own here reads as linear, as a show written before this row meant."sv,
+          "For an absolute or rate binding: how the control's travel maps to the value: own (the value's own range and scale), linear (a straight line from outLow to outHigh, such as 0 to 1 or 0 to 127) or faderDb (a fader's decibel scale with outHigh at the top, down to outLow)."sv },
         { "binding"sv, "outLow"sv,
           ValueType::number, 'd', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           true, "0"sv,
@@ -3065,6 +3076,24 @@ namespace wfg::doc::generated
           ""sv,
           "midi: whether the value is sent back to the control as it changes - a motor fader, a knob's ring - paced as a surface is, and never the value the control has just sent itself (namespace draft 74, ARC)."sv,
           "For a MIDI binding: whether Go.dot sends the value back to the control as it changes, for motor faders or LED rings."sv },
+        { "binding"sv, "command"sv,
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          true, "go"sv,
+          false, 0.0, false, 0.0,
+          enum_binding_command, 8,
+          ""sv, 50.0, false, "park"sv,
+          ""sv,
+          "command: what a press runs (namespace draft 162; a user's request, the author, 2026-12-03) - GO; a GO from the cue fromCue names, as a key given to it; Esc, which pressed again inside the double-stop window, or held there on a control that says when it is let go, is the immediate stop, as the key is; the immediate stop alone; Doh!; Pause or Play, whichever the show is not; the standby up or down. The show's transport, and nothing else."sv,
+          "For a command binding: what a press runs: go, goFrom (GO from the cue in fromCue), esc (pressed again quickly or held, the immediate stop), escEsc (the immediate stop), doh, pausePlay, standbyPrevious or standbyNext."sv },
+        { "binding"sv, "fromCue"sv,
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          false, ""sv,
+          false, 0.0, false, 0.0,
+          nullptr, 0,
+          ""sv, 50.0, false, "park"sv,
+          "cue"sv,
+          "command goFrom: the cue the GO is from - its list's standby put on it, where a park would land, and GO done there. A cue of a show list; empty runs nothing."sv,
+          "For a command binding running goFrom: the cue to GO from. The standby goes to it and GO runs there, as a key given to that cue does."sv },
         { "fade"sv, "target"sv,
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, ""sv,
@@ -7056,11 +7085,11 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           true, "sampler"sv,
           false, 0.0, false, 0.0,
-          enum_strip_role, 2,
+          enum_strip_role, 3,
           ""sv, 50.0, false, "park"sv,
           ""sv,
           "What this strip is for (PRD 3.9a, 3.27): a sampler strip is filled by whichever sampler group is armed - by the member whose strip row names it, or else automatically in member order across the sampler strips of every surface; a dca strip is pinned to one DCA and never reassigned. The two may be mixed on one surface."sv,
-          "What this strip is for: sampler (filled by whichever sampler group is armed) or dca (always controls one DCA). Both kinds can share a surface."sv },
+          "What this strip is for: sampler (filled by whichever sampler group is armed), dca (always controls one DCA) or binding (its fader drives one binding, such as a console master). All kinds can share a surface."sv },
         { "strip"sv, "dca"sv,
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
           false, ""sv,
@@ -7070,6 +7099,15 @@ namespace wfg::doc::generated
           "dca"sv,
           "The DCA a dca strip rides, by identifier. Read only when the role is dca; a dca strip naming nothing says unassigned and moves nothing."sv,
           "The DCA a dca strip controls, by identifier. Only used when the role is dca; empty leaves the strip unassigned."sv },
+        { "strip"sv, "binding"sv,
+          ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,
+          false, ""sv,
+          false, 0.0, false, 0.0,
+          nullptr, 0,
+          ""sv, 50.0, false, "park"sv,
+          "binding"sv,
+          "The binding a binding strip's fader drives, by identifier (namespace draft 162; the author, 2026-12-03: one fader of a whole controller sending a console's master without sacrificing the surface). Read only when the role is binding: the fader is the binding's control - its target, range and curve are the binding's - its motor follows the target, and no sampler member or DCA is put on it. A binding strip naming nothing says unassigned and moves nothing."sv,
+          "The binding a binding strip's fader drives, by identifier: the binding says what it moves, its range and curve. Only used when the role is binding; empty leaves the strip unassigned."sv },
         { "strip"sv, "endpoint"sv,
           ValueType::string, 's', false, Access::read, Kind::state, Persist::none, Scope::show,
           true, "absolute"sv,
@@ -7092,11 +7130,11 @@ namespace wfg::doc::generated
           ValueType::string, 's', false, Access::read, Kind::state, Persist::none, Scope::show,
           true, "free"sv,
           false, 0.0, false, 0.0,
-          enum_strip_word, 13,
+          enum_strip_word, 14,
           ""sv, 50.0, false, "park"sv,
           ""sv,
           "What the strip is doing, in a word for the display and never colour alone (PRD 4.8): free with nothing on it; dca, or unassigned for a dca strip naming no DCA; armed when the member on it is ready and not yet launched; pending while the member waits for the strip or for a voice; playing; held while a pad is down on it; stopping; closing when the group holding it has been taken over and its clip is finishing; lane while the faders are flipped to a cue and its lane is not armed, rec when it is, off for a send switched off, and recording while it is written in a pass (namespace draft 34)."sv,
-          "What the strip is doing, in one word: free, dca, unassigned, armed, pending, playing, held, stopping, closing, lane, rec, off or recording. Shown on displays so colour is not the only clue."sv },
+          "What the strip is doing, in one word: free, dca, binding, unassigned, armed, pending, playing, held, stopping, closing, lane, rec, off or recording. Shown on displays so colour is not the only clue."sv },
         { "strip"sv, "cue"sv,
           ValueType::string, 's', false, Access::read, Kind::state, Persist::none, Scope::show,
           false, ""sv,

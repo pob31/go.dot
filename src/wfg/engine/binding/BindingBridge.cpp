@@ -19,6 +19,7 @@
 #include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/command/Command.h>
 #include <wfg/engine/command/CommandRegistry.h>
+#include <wfg/engine/surface/SurfaceProfile.h>
 #include <wfg/engine/tree/Node.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
@@ -54,6 +55,13 @@ namespace wfg::binding
             double low = 0.0;
             double high = 0.0;
             int steps = 0;
+
+            /*  A COMMAND BINDING'S BUTTON (§162): how many presses, and whether
+                it was down after the last thing heard - known only from a
+                control that says when it is let go. */
+            int presses = 0;
+            std::optional<bool> down;
+            bool saysRelease = false;
 
             void take (double place) noexcept
             {
@@ -245,9 +253,36 @@ namespace wfg::binding
             something else, or to move it another way, starts again. */
         std::string shapeOf (const Binding& binding)
         {
+            if (binding.control == Control::command)
+                return "command " + std::to_string (static_cast<int> (binding.command)) + " " + binding.fromCue
+                         + " " + binding.cue;
+
             const char* control = binding.control == Control::absolute ? "absolute"
                                 : binding.control == Control::relative ? "relative" : "rate";
             return binding.targetAddress() + " " + control + " " + binding.cue;
+        }
+
+        bool flagAt (const tree::TreeSnapshot* snapshot, const std::string& address)
+        {
+            if (snapshot == nullptr)
+                return false;
+
+            const auto* node = snapshot->find (address);
+
+            if (node == nullptr)
+                return false;
+
+            const auto value = node->soleValue();
+            return value.has_value() && value->isBool() && value->getBool();
+        }
+
+        Event commandOf (const Binding& binding, const char* command, std::vector<osc::Value> args = {})
+        {
+            Event event;
+            event.origin = "binding:" + binding.id;
+            event.command = command;
+            event.args = std::move (args);
+            return event;
         }
     }
 
@@ -259,6 +294,8 @@ namespace wfg::binding
         std::shared_ptr<const BindingIndex> heardIndex;
         std::map<std::string, Heard> inbox;
         std::map<std::string, Pair> pairs;
+        std::map<std::string, bool> gateDown;   ///< command: a controller's last side of its middle
+        std::set<std::string> saidRelease;      ///< command: OSC bindings whose sender has sent a nought
         std::string listeningFor;
         std::optional<Learned> learned;
 
@@ -272,6 +309,13 @@ namespace wfg::binding
             bool live = false;
             std::string shape;
             std::optional<int> sent;        ///< feedback: what the control last sent or was sent
+
+            //  command (§162): the button, as the tick last knew it.
+            bool down = false;
+            bool saysRelease = false;
+            std::int64_t pressedAt = 0;
+            bool escalated = false;         ///< esc: held into the immediate stop already
+            std::optional<std::int64_t> lastEsc;
         };
 
         std::shared_ptr<const BindingIndex> index;
@@ -279,6 +323,7 @@ namespace wfg::binding
         std::map<std::string, Held> held;
         midi::MidiSink* sink = nullptr;
         std::string listening;
+        std::int64_t tick = 0;
 
         static void arm (Held& held) noexcept
         {
@@ -287,6 +332,90 @@ namespace wfg::binding
             held.heldOver = false;
             held.written.reset();
             held.sent.reset();
+            held.down = false;
+            held.escalated = false;
+            held.lastEsc.reset();
+        }
+
+        /*  A PRESS (§162), as the show's own key or button makes it, by the
+            binding. Esc is the key's reading of it (PRD §4.4): a second press
+            inside the double-stop window is the immediate stop. Pause / Play is
+            two commands, as the deck's key is, never a toggle: what the show
+            is not. */
+        void press (const Binding& binding, Held& state, const Submit& submit)
+        {
+            switch (binding.command)
+            {
+                case Command::go:
+                    submit (commandOf (binding, "go"));
+                    break;
+
+                case Command::goFrom:
+                    if (! binding.fromCue.empty())
+                        submit (commandOf (binding, "go.from", { osc::Value::string (binding.fromCue) }));
+                    break;
+
+                case Command::esc:
+                {
+                    const auto again = state.lastEsc.has_value() && tick >= *state.lastEsc
+                                         && tick - *state.lastEsc <= surface::doubleStopTicks;
+                    state.lastEsc = tick;
+                    submit (commandOf (binding, again ? "run.killAll" : "run.stopAll"));
+                    break;
+                }
+
+                case Command::escEsc:
+                    submit (commandOf (binding, "run.killAll"));
+                    break;
+
+                case Command::doh:
+                    submit (commandOf (binding, "go.doh"));
+                    break;
+
+                case Command::pausePlay:
+                    submit (commandOf (binding, flagAt (snapshot.get(), "/godot/engine/paused") ? "run.playAll"
+                                                                                                  : "run.pauseAll"));
+                    break;
+
+                case Command::standbyPrevious:
+                    submit (commandOf (binding, "standby.previous"));
+                    break;
+
+                case Command::standbyNext:
+                    submit (commandOf (binding, "standby.next"));
+                    break;
+            }
+        }
+
+        /*  A COMMAND BINDING'S TICK: each press heard, then where the button
+            was left. An Esc held through the double-stop window on a control
+            that says when it is let go is the immediate stop, once a hold - as
+            the keyboard's held Esc is (the author, 2026-12-02). */
+        void command (const Binding& binding, Held& state, const Heard* heard, const Submit& submit)
+        {
+            if (heard != nullptr)
+            {
+                for (int n = 0; n < heard->presses; ++n)
+                {
+                    press (binding, state, submit);
+                    state.pressedAt = tick;
+                    state.escalated = false;
+                    state.down = true;
+                }
+
+                if (heard->down.has_value())
+                    state.down = *heard->down;
+
+                state.saysRelease = heard->saysRelease;
+            }
+
+            if (binding.command == Command::esc && state.down && state.saysRelease && ! state.escalated
+                  && tick - state.pressedAt >= surface::doubleStopTicks)
+            {
+                state.escalated = true;
+                state.lastEsc.reset();
+                submit (commandOf (binding, "run.killAll"));
+            }
         }
 
         /*  ABSOLUTE: the value for where the control is, once it has picked
@@ -384,7 +513,7 @@ namespace wfg::binding
             for (const auto& binding : index->bindings)
             {
                 if (! binding.feedback || binding.source != Source::midi || binding.port.empty()
-                      || binding.control == Control::rate)
+                      || binding.control == Control::rate || binding.control == Control::command)
                     continue;
 
                 auto& state = held[binding.id];
@@ -428,6 +557,8 @@ namespace wfg::binding
 
             std::erase_if (impl->inbox, [&gone] (const auto& entry) { return gone (entry.first); });
             std::erase_if (impl->pairs, [&gone] (const auto& entry) { return gone (entry.first); });
+            std::erase_if (impl->gateDown, [&gone] (const auto& entry) { return gone (entry.first); });
+            std::erase_if (impl->saidRelease, gone);
         }
 
         std::erase_if (impl->held, [&gone] (const auto& entry) { return gone (entry.first); });
@@ -449,6 +580,18 @@ namespace wfg::binding
         impl->refreshLiveness();
     }
 
+    bool BindingBridge::learnFrom (const std::string& portId, const midi::Bytes& message)
+    {
+        {
+            const std::lock_guard<std::mutex> lock { impl->inboxGuard };
+
+            if (impl->listeningFor.empty())
+                return false;
+        }
+
+        return midiArrived (portId, message);
+    }
+
     bool BindingBridge::midiArrived (const std::string& portId, const midi::Bytes& message)
     {
         const auto arrival = decodeMidi (message.data(), message.size());
@@ -458,8 +601,9 @@ namespace wfg::binding
 
         const std::lock_guard<std::mutex> lock { impl->inboxGuard };
 
-        /*  LISTENING (ARD): this is the control, and it moves nothing else. */
-        if (! impl->listeningFor.empty())
+        /*  LISTENING (ARD): this is the control, and it moves nothing else. A
+            note let go is not a control moving: the key pressed is. */
+        if (! impl->listeningFor.empty() && arrival->kind != MidiArrival::Kind::noteOff)
         {
             Learned learned;
             learned.binding = std::exchange (impl->listeningFor, {});
@@ -470,7 +614,8 @@ namespace wfg::binding
             switch (arrival->kind)
             {
                 case MidiArrival::Kind::controlChange:   learned.type = MidiType::controlChange; break;
-                case MidiArrival::Kind::noteOn:          learned.type = MidiType::noteVelocity; break;
+                case MidiArrival::Kind::noteOn:
+                case MidiArrival::Kind::noteOff:         learned.type = MidiType::noteVelocity; break;
                 case MidiArrival::Kind::pitchBend:       learned.type = MidiType::pitchBend; break;
                 case MidiArrival::Kind::channelPressure: learned.type = MidiType::channelPressure; break;
             }
@@ -486,6 +631,42 @@ namespace wfg::binding
 
         for (const auto* binding : matched)
         {
+            /*  A BUTTON (§162): a note is pressed when it starts and let go when
+                it ends; anything else is pressed as it rises past its middle and
+                let go as it falls below it, so a switch sending 127 and 0 is
+                one press, however often it repeats the 127. */
+            if (binding->control == Control::command)
+            {
+                auto& heard = impl->inbox[binding->id];
+                heard.saysRelease = true;
+
+                auto nowDown = false;
+
+                if (arrival->kind == MidiArrival::Kind::noteOn || arrival->kind == MidiArrival::Kind::noteOff)
+                {
+                    nowDown = arrival->kind == MidiArrival::Kind::noteOn;
+
+                    if (nowDown)
+                        ++heard.presses;
+                }
+                else
+                {
+                    //  Each message alone: a 14-bit pair's halves are seven bits each.
+                    nowDown = midiFraction (arrival->kind == MidiArrival::Kind::pitchBend ? MidiType::pitchBend
+                                                                                          : MidiType::controlChange,
+                                            arrival->value) >= 0.5;
+                    auto& was = impl->gateDown[binding->id];
+
+                    if (nowDown && ! was)
+                        ++heard.presses;
+
+                    was = nowDown;
+                }
+
+                heard.down = nowDown;
+                continue;
+            }
+
             auto value = arrival->value;
             auto coarseHalf = true;
 
@@ -559,6 +740,34 @@ namespace wfg::binding
         {
             const auto at = static_cast<std::size_t> (std::max (binding->argument, 0));
 
+            /*  A BUTTON (§162): a message with no argument there, or one that is
+                not nought, is a press - every one, since a sender that only
+                says "pressed" says it each time. A nought is let go, and from
+                the first one this binding's sender is known to say so. */
+            if (binding->control == Control::command)
+            {
+                auto& heard = impl->inbox[binding->id];
+                auto pressed = true;
+
+                if (at < args.size())
+                {
+                    if (args[at].isBool())
+                        pressed = args[at].getBool();
+                    else if (args[at].isNumber() && ! args[at].isNonFinite())
+                        pressed = std::abs (args[at].asDouble()) > nothing;
+                }
+
+                if (! pressed)
+                    impl->saidRelease.insert (binding->id);
+
+                if (pressed)
+                    ++heard.presses;
+
+                heard.down = pressed;
+                heard.saysRelease = impl->saidRelease.count (binding->id) > 0;
+                continue;
+            }
+
             if (at >= args.size())
                 continue;
 
@@ -584,10 +793,47 @@ namespace wfg::binding
         return ! matched.empty();
     }
 
+    void BindingBridge::stripMoved (const std::string& bindingId, double travel)
+    {
+        const std::lock_guard<std::mutex> lock { impl->inboxGuard };
+
+        if (impl->heardIndex == nullptr)
+            return;
+
+        const auto* binding = impl->heardIndex->find (bindingId);
+
+        if (binding == nullptr || ! binding->enabled || binding->source != Source::strip
+              || binding->control != Control::absolute)
+            return;
+
+        impl->inbox[bindingId].take (std::clamp (travel, 0.0, 1.0));
+    }
+
+    std::optional<double> BindingBridge::stripTravel (const std::string& bindingId) const
+    {
+        if (impl->index == nullptr || impl->snapshot == nullptr)
+            return std::nullopt;
+
+        const auto* binding = impl->index->find (bindingId);
+
+        if (binding == nullptr || binding->source != Source::strip || binding->control != Control::absolute)
+            return std::nullopt;
+
+        const auto target = targetOf (*impl->snapshot, binding->targetAddress());
+
+        if (! target.has_value() || ! target->current.has_value())
+            return std::nullopt;
+
+        return std::clamp (inputFor (binding->scale, travelFor (binding->scale, *target->current, target->range)),
+                           0.0, 1.0);
+    }
+
     void BindingBridge::beforeTick (const Submit& submit)
     {
         std::map<std::string, Heard> heard;
         std::optional<Learned> learned;
+
+        ++impl->tick;
 
         {
             const std::lock_guard<std::mutex> lock { impl->inboxGuard };
@@ -604,7 +850,26 @@ namespace wfg::binding
                 submit (learnedRows (*learned));
         }
 
-        if (impl->index == nullptr || impl->snapshot == nullptr)
+        if (impl->index == nullptr)
+            return;
+
+        /*  THE BUTTONS FIRST (§162), which read nothing off the tree they must
+            have - a GO pressed before the first snapshot is still a GO. */
+        for (const auto& binding : impl->index->bindings)
+        {
+            if (binding.control != Control::command)
+                continue;
+
+            auto& state = impl->held[binding.id];
+
+            if (! state.live)
+                continue;
+
+            const auto found = heard.find (binding.id);
+            impl->command (binding, state, found != heard.end() ? &found->second : nullptr, submit);
+        }
+
+        if (impl->snapshot == nullptr)
             return;
 
         for (const auto& binding : impl->index->bindings)
@@ -613,7 +878,7 @@ namespace wfg::binding
             const auto* now = found != heard.end() ? &found->second : nullptr;
             auto& state = impl->held[binding.id];
 
-            if (! state.live)
+            if (! state.live || binding.control == Control::command)
                 continue;
 
             /*  WHERE THE CONTROL IS, as feedback counts it: what it sent is
@@ -652,6 +917,9 @@ namespace wfg::binding
 
                 case Control::rate:
                     next = impl->rate (binding, state, now, *target);
+                    break;
+
+                case Control::command:
                     break;
             }
 

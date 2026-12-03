@@ -1080,6 +1080,40 @@ TEST_CASE ("process cue: a note on the port its cue listens on reaches [notein]"
     CHECK (rig.listener.packets().size() == 1u);
 }
 
+TEST_CASE ("process cue: a controller and a note reach number boxes named to send, and the run's ports say their values")
+{
+    /*  2026-12-03: the author's Lightpad patch showed nothing on the canvas at
+        the foot. The canvas draws a box's value from the run's ports, which
+        hold what its send name carried - this patch, as it stood. */
+    ProcessRig rig ("pc3-nbx");
+    const auto cue = rig.makeProcess ("#N canvas 0 50 640 400 12;\n"
+                                      "#X obj 30 70 ctlin;\n"
+                                      "#X obj 30 120 nbx 5 14 -1e+37 1e+37 0 0 cc-value empty value 0 -8 0 10 -262144 -1 -1 0 256;\n"
+                                      "#X obj 100 120 nbx 5 14 -1e+37 1e+37 0 0 cc-number empty cc 0 -8 0 10 -262144 -1 -1 0 256;\n"
+                                      "#X obj 320 70 notein;\n"
+                                      "#X obj 320 120 nbx 5 14 -1e+37 1e+37 0 0 note-pitch empty note 0 -8 0 10 -262144 -1 -1 0 256;\n"
+                                      "#X obj 30 170 hsl 128 15 0 127 0 0 cc-slider empty empty -2 -8 0 10 -262144 -1 -1 0 1;\n"
+                                      "#X connect 0 0 1 0;\n"
+                                      "#X connect 0 1 2 0;\n"
+                                      "#X connect 3 0 4 0;\n"
+                                      "#X connect 0 0 5 0;\n");
+    rig.document.setAttribute ("/godot/cue/" + cue + "/midiIn", "PORTA001");
+    rig.fire (cue);
+    REQUIRE (rig.running (cue));
+
+    rig.midiInbox.push ("PORTA001", { 0xB0, 74, 90 });
+    rig.midiInbox.push ("PORTA001", { 0x91, 60, 100 });
+    rig.tickOnce();
+
+    const auto* run = rig.runOf (cue);
+    REQUIRE (run != nullptr);
+    INFO (run->processPorts);
+    CHECK (run->processPorts.find ("cc-value 90\n") != std::string::npos);
+    CHECK (run->processPorts.find ("cc-number 74\n") != std::string::npos);
+    CHECK (run->processPorts.find ("note-pitch 60\n") != std::string::npos);
+    CHECK (run->processPorts.find ("cc-slider 90\n") != std::string::npos);
+}
+
 TEST_CASE ("process cue: [noteout] sends on the port its cue names, as a cue's message")
 {
     ProcessRig rig ("pc3-noteout");
