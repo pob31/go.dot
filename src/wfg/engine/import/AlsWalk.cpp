@@ -2429,6 +2429,21 @@ namespace wfg::import::als
                 const auto firstBeat = startBeatOf (clip);
                 const auto lastBeat = clip.loopEnd;
 
+                /*  A CLIP THAT IS NOTHING BUT ITS NAME (namespace draft §163, BPX;
+                    the author, 2026-12-04, of a track of 224 such clips, each
+                    named with the line the GO waits for: "They could become
+                    notes at best so this information doesn't disappear"): no
+                    notes and no curves, so it plays nothing in Live and was
+                    nothing here. Its name is kept, under its track's, in the
+                    notes of the GO its scene becomes. */
+                if (clip.notes == 0 && clip.envelopes.empty())
+                {
+                    if (! clip.name.empty())
+                        step.labels.push_back (track.name + ": " + clip.name);
+
+                    return;
+                }
+
                 /*  ITS NOTES (2026-12-04): on a track that sends to a port, a
                     note-on cue each at the second it sounds and a note-off where
                     it ends - Go.dot has had MIDI note cues since §100, and these
@@ -2864,7 +2879,19 @@ namespace wfg::import::als
                     }
 
                     if (step.empty() && step.tempo <= 0.0 && step.beatsPerBar <= 0)
+                    {
+                        /*  A scene that holds only a name makes no GO: the name
+                            is kept in the report, where nothing is lost. */
+                        for (const auto& label : step.labels)
+                            out.notes.push_back ({ Note::Kind::info, index, {}, "the scene holds nothing but the name of a "
+                                                   "clip - \"" + label + "\" - and makes no GO: the name is kept here" });
+
                         continue;
+                    }
+
+                    //  And where it makes one, its clips' names are the last lines of the GO's notes (BPX).
+                    for (const auto& label : step.labels)
+                        step.notes += (step.notes.empty() ? "" : "\n") + label;
 
                     step.number = ++number;
 

@@ -38725,6 +38725,14 @@ His answers, 2026-12-04:
 - **The 20 Hz tone restarted in scene after scene would sit well as a persistent cue (§3.29)**, *"but this is
   impossible to guess for the script"*: it comes over as it is in the set, a cue a scene and a stop of the one before.
 
+- **BPX - A clip that is nothing but its name becomes a line of its GO's notes.** Of the "Tops / Actions" track -
+  224 MIDI clips with no notes, each named with the line or the gesture the GO waits for - *"We can't really cover for
+  everyone's idiosyncrasies. They could become notes at best so this information doesn't disappear. But this is
+  basically a column with nothing else but names in it."* So nothing is made of that track as such, and one rule
+  holds for any set: a MIDI clip with no notes and no curves plays nothing in Live, and its name is kept as the last
+  lines of the notes of the GO its scene becomes, under the scene's own annotation, as "<track>: <name>". It names no
+  GO and makes none: a scene that holds only such a clip is still no GO, and the name is a line of the report.
+
 What was put to him:
 
 - The set's "Tops / Actions" track: 224 MIDI clips with no notes, on a track that sends nowhere, each named with the

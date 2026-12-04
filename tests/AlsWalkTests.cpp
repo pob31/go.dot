@@ -1147,6 +1147,57 @@ TEST_CASE ("walk: a carrier over a sound that loops is a fade fired with it, not
     }
 }
 
+TEST_CASE ("walk: a clip that is nothing but its name is a line of its GO's notes, and of the report where its scene makes no GO (namespace draft 163, BPX)")
+{
+    /*  The author, 2026-12-04, of a track of 224 MIDI clips with no notes, each
+        named with the line the GO waits for: "They could become notes at best
+        so this information doesn't disappear." Under the scene's own
+        annotation, its track named; alone in a scene it makes no GO. */
+    auto set = setOf (3);
+    set.scenes[0].annotation = "MISE";
+
+    auto source = trackOf ("1", "1", 3, 2);
+    source.sends[0] = 1.0;
+    source.slots[0].clip = clipOf ("one", 0.0, 16.0);
+    source.slots[2].clip = clipOf ("three", 0.0, 16.0);
+
+    auto tops = midiTrackOf ("50", 3);
+    tops.name = "Tops / Actions";
+    tops.midiOut = {};
+
+    const auto named = [] (const std::string& name)
+    {
+        Clip clip;
+        clip.name = name;
+        clip.midi = true;
+        clip.loopEnd = 4.0;
+        return clip;
+    };
+
+    tops.slots[0].clip = named ("7 sec avant noir");
+    tops.slots[1].clip = named ("LUM");
+    tops.slots[2].clip = named ("fin NAR");
+
+    set.tracks.push_back (source);
+    set.tracks.push_back (tops);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+
+    CHECK (walked.steps[0].notes == "MISE\nTops / Actions: 7 sec avant noir");
+    CHECK (walked.steps[0].labels == std::vector<std::string> { "Tops / Actions: 7 sec avant noir" });
+    CHECK (walked.steps[1].scene == 2);
+    CHECK (walked.steps[1].notes == "Tops / Actions: fin NAR");
+    CHECK (walked.steps[0].midi.empty());
+
+    CHECK (std::count_if (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+                          {
+                              return note.scene == 1 && note.kind == Note::Kind::info
+                                       && note.text.find ("Tops / Actions: LUM") != std::string::npos
+                                       && note.text.find ("makes no GO") != std::string::npos;
+                          }) == 1);
+}
+
 TEST_CASE ("walk: a Max for Live device on a sound's way is said on its cue, which is flagged, and once for the set with how many cues (namespace draft 163)")
 {
     /*  The author, 2026-12-04: "we can't copy all the Max4Live devices there

@@ -337,6 +337,12 @@ namespace wfg::import::als
         std::vector<StopOut> stops;
         std::vector<MidiOut> midi;
 
+        /*  THE NAMES OF ITS CLIPS THAT ARE NOTHING BUT A NAME (namespace draft
+            §163, BPX) - a MIDI clip with no notes and no curves - each
+            "<track>: <name>", already the last lines of `notes`. They do not
+            make a scene a GO. */
+        std::vector<std::string> labels;
+
         /*  THE TEMPO THE SCENE SETS (BDR, §122): a transport cue's tempo verb
             first in the GO, when it differs from the tempo running. Nought
             for none. And its bar, in whole beats, when its time signature
