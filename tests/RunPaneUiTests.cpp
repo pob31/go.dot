@@ -9254,7 +9254,66 @@ TEST_CASE ("import window: the named scenes that do something are ticked, and Im
     CHECK (into == parent.getChildFile ("Lazzi"));
 }
 
-TEST_CASE ("import window: a QLab workspace's files counted, the missing listed, a folder offered; a Live set's window has none of it (§100)")
+TEST_CASE ("import window: Select all ticks every line that does something, Select none unticks them")
+{
+    /*  The author, 2026-12-04, with a set most of whose scenes have no name:
+        "Can we add a 'select all' button on the import list?" All is every
+        line that does something - the greyed one stays out - and the outputs
+        are asked for once, not once a line. */
+    wfg::ImportScenes scenes;
+    scenes.scenes = { { 0, "mise", "", true, true },
+                      { 1, "", "", true, false },
+                      { 2, "", "", true, false },
+                      { 3, "rien", "", false, false } };
+
+    std::vector<int> handed;
+    auto asked = 0;
+
+    ui::ImportWindow::Actions actions;
+    actions.import = [&] (const std::vector<int>& ticked, const juce::File&, const std::vector<std::string>&,
+                          const std::vector<wfg::ImportOutput>&) { handed = ticked; };
+    actions.findOutputs = [&] (const std::vector<int>&, const std::vector<std::string>&,
+                               std::function<void (const wfg::ImportOutputs&)> answer)
+    {
+        ++asked;
+        answer ({});
+    };
+
+    const model::Theme theme {};        // the window keeps it by reference, and reads it again when the outputs come back
+    ui::ImportWindow window (theme, juce::StringArray { "2PF" }, scenes,
+                             juce::File::getSpecialLocation (juce::File::tempDirectory), "2PF", actions);
+
+    std::map<juce::String, juce::TextButton*> buttons;
+
+    std::function<void (juce::Component&)> find = [&] (juce::Component& component)
+    {
+        for (auto* child : component.getChildren())
+        {
+            if (auto* button = dynamic_cast<juce::TextButton*> (child))
+                buttons[button->getButtonText()] = button;
+
+            find (*child);
+        }
+    };
+
+    find (window);
+
+    REQUIRE (buttons.count ("Select all") == 1u);
+    REQUIRE (buttons.count ("Select none") == 1u);
+    REQUIRE (buttons.count ("Import") == 1u);
+
+    const auto before = asked;
+    buttons["Select all"]->onClick();
+    CHECK (asked == before + 1);
+    buttons["Import"]->onClick();
+    CHECK (handed == std::vector<int> { 0, 1, 2 });
+
+    buttons["Select none"]->onClick();
+    buttons["Import"]->onClick();
+    CHECK (handed.empty());
+}
+
+TEST_CASE ("import window: a QLab workspace's files counted, the missing listed, a folder offered; a window given no file search has none of it (§100)")
 {
     /*  The author, 2026-10-20: "Could we have a stage where we can point to a
         folder if there are missing files?" The window asks for the files as
@@ -9341,6 +9400,67 @@ TEST_CASE ("import window: a QLab workspace's files counted, the missing listed,
     addFolder = nullptr;
     find (liveWindow);
     CHECK ((addFolder == nullptr || ! addFolder->isVisible()));
+}
+
+TEST_CASE ("import window: a Live set's files are counted and the missing listed too, in a set's words (namespace draft 163)")
+{
+    /*  The author, 2026-12-04, with a set that plays files of two other
+        projects: "This other one is missing some files". The Files part a
+        workspace's window has, given a set's search: the sentence says "set",
+        the missing are listed, and Import hands back the folders added. */
+    wfg::ImportScenes scenes;
+    scenes.scenes = { { 0, "ELECTRIC", "", true, true } };
+
+    std::vector<std::vector<std::string>> asked;
+
+    ui::ImportWindow::Actions actions;
+    actions.import = [] (const std::vector<int>&, const juce::File&, const std::vector<std::string>&,
+                         const std::vector<wfg::ImportOutput>&) {};
+    actions.findFiles = [&] (const std::vector<std::string>& folders, std::function<void (const wfg::ImportFiles&)> answer)
+    {
+        asked.push_back (folders);
+        wfg::ImportFiles files;
+        files.total = 3;
+        files.missing = { "3 Court Circuit.wav" };
+        answer (files);
+    };
+
+    const model::Theme theme {};
+    ui::ImportWindow window (theme, juce::StringArray { "Sturbzep Angers" }, scenes,
+                             juce::File::getSpecialLocation (juce::File::tempDirectory), "Sturbzep", actions);
+
+    REQUIRE (asked.size() == 1u);
+    CHECK (asked[0].empty());
+
+    std::vector<juce::String> said;
+    juce::TextEditor* list = nullptr;
+    bool offered = false;
+
+    std::function<void (juce::Component&)> find = [&] (juce::Component& component)
+    {
+        for (auto* child : component.getChildren())
+        {
+            if (auto* label = dynamic_cast<juce::Label*> (child))
+                said.push_back (label->getText());
+
+            if (auto* editor = dynamic_cast<juce::TextEditor*> (child); editor != nullptr && editor->isReadOnly())
+                list = editor;
+
+            if (auto* button = dynamic_cast<juce::TextButton*> (child))
+                offered = offered || button->getButtonText() == "Add a folder to search...";
+
+            find (*child);
+        }
+    };
+
+    find (window);
+
+    CHECK (offered);
+    CHECK (std::find (said.begin(), said.end(), juce::String ("1 of its 3 files was not found - imported, they play nothing:"))
+             != said.end());
+    REQUIRE (list != nullptr);
+    CHECK (list->isVisible());
+    CHECK (list->getText().contains ("3 Court Circuit.wav"));
 }
 
 TEST_CASE ("import window: a QLab workspace's outputs listed with what each becomes and why, changed by hand, handed back (namespace draft 157)")

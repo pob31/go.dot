@@ -42,8 +42,10 @@ namespace wfg::audio
                      .getFileExtension().toLowerCase();
         }
 
-        //  A block between two looks at `stopping`: a second and a half at 44.1 kHz.
-        constexpr int block = 1 << 16;
+        /*  A step between two looks at `stopping`, and no longer than the
+            writer's own buffer, so a step that fails has written nothing of
+            itself: a third of a second at 44.1 kHz. */
+        constexpr int step = 1 << 14;
 
         std::string tail (const juce::String& said)
         {
@@ -128,15 +130,45 @@ namespace wfg::audio
             if (writer == nullptr)
                 return failed ("a WAV of it could not be started");
 
-            for (juce::int64 at = 0; at < reader->lengthInSamples; at += block)
+            for (juce::int64 at = 0; at < reader->lengthInSamples; at += step)
             {
                 if (stopping && stopping())
                     return failed ("the window was closed before it finished");
 
-                const auto count = static_cast<int> (std::min<juce::int64> (block, reader->lengthInSamples - at));
+                const auto count = static_cast<int> (std::min<juce::int64> (step, reader->lengthInSamples - at));
 
-                if (! writer->writeFromAudioReader (*reader, at, count))
-                    return failed ("writing it stopped part of the way");
+                if (writer->writeFromAudioReader (*reader, at, count))
+                    continue;
+
+                /*  A COMPRESSED FILE'S LENGTH IS A GUESS UNTIL IT IS READ
+                    (2026-12-04): an MP3 with no table of its frames is given
+                    one from its bit rate, and the reader then refuses the last
+                    of what it promised. The author's "foret cerfs 2.mp3" was
+                    refused whole for it, and its cue played nothing. The step
+                    is read again in small pieces up to the one refused; ending
+                    within two seconds, or a fiftieth, of the length promised is
+                    the file's end, and anything earlier is still a failure,
+                    said with where it stopped. */
+                constexpr int piece = 1024;
+                auto reached = at;
+
+                while (reached < at + count
+                         && writer->writeFromAudioReader (*reader, reached,
+                                                          static_cast<int> (std::min<juce::int64> (piece, at + count - reached))))
+                    reached += piece;
+
+                reached = std::min (reached, at + count);
+
+                const auto short_ = reader->lengthInSamples - reached;
+                const auto allowed = std::max (static_cast<juce::int64> (reader->sampleRate * 2.0), reader->lengthInSamples / 50);
+
+                if (reached > 0 && short_ <= allowed)
+                    break;
+
+                return failed ("reading it stopped at "
+                               + juce::String (static_cast<double> (reached) / reader->sampleRate, 1).toStdString() + " s of "
+                               + juce::String (static_cast<double> (reader->lengthInSamples) / reader->sampleRate, 1).toStdString()
+                               + " s");
             }
 
             if (! writer->flush())

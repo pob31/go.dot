@@ -5645,11 +5645,30 @@ namespace wfg::client
 
                 ui::ImportWindow::Actions actions;
                 actions.import = [this, sets] (const std::vector<int>& ticked, const juce::File& into,
-                                               const std::vector<std::string>&, const std::vector<wfg::ImportOutput>&)
+                                               const std::vector<std::string>& folders, const std::vector<wfg::ImportOutput>&)
                 {
-                    startImport (sets, ticked, into, {}, host.importSets);
+                    startImport (sets, ticked, into, folders, host.importSets);
                 };
                 actions.cancel = [this] { closeImportWindow(); };
+
+                /*  ITS FILES LOOKED FOR, as a workspace's are (2026-12-04; the
+                    author, with a set that plays files of two other projects:
+                    "This other one is missing some files"): counted, the ones
+                    not found listed, a folder to look in offered - off the
+                    message thread, the answer posted back to a window that may
+                    have gone. */
+                if (host.findAlsFiles)
+                    actions.findFiles = [find = host.findAlsFiles, sets]
+                                        (const std::vector<std::string>& folders,
+                                         std::function<void (const wfg::ImportFiles&)> answer)
+                    {
+                        //  `counted`, not `files`: the chooser's files are a local here (GCC -Wshadow).
+                        std::thread ([find, sets, folders, reply = std::move (answer)]
+                        {
+                            auto counted = find (sets, folders);
+                            juce::MessageManager::callAsync ([reply, found = std::move (counted)] { reply (found); });
+                        }).detach();
+                    };
 
                 importWindow = std::make_unique<ui::ImportWindow> (theme, names, scenes, showsFolder(), name,
                                                                    std::move (actions));

@@ -1820,6 +1820,46 @@ namespace
         return out;
     }
 
+    /*  A SET'S FILES LOOKED FOR (2026-12-04), as a QLab workspace's are (namespace
+        draft §100, AXX): where the set says, then in each folder given, walked
+        once. The newest of the sets picked, whose scenes the window lists; every
+        scene's clips, so the count does not move as scenes are ticked. */
+    wfg::ImportFiles findAlsFiles (const std::vector<std::string>& sets, const std::vector<std::string>& folders)
+    {
+        wfg::ImportFiles out;
+
+        if (sets.empty())
+        {
+            out.error = "no set";
+            return out;
+        }
+
+        auto newest = juce::File (juce::String::fromUTF8 (sets.front().c_str()));
+
+        for (const auto& path : sets)
+            if (const juce::File file { juce::String::fromUTF8 (path.c_str()) };
+                  file.getLastModificationTime() > newest.getLastModificationTime())
+                newest = file;
+
+        const auto read = wfg::import::als::readSet (newest);
+
+        if (! read.set.has_value())
+        {
+            out.error = newest.getFileName().toStdString() + ": " + read.error;
+            return out;
+        }
+
+        std::vector<wfg::import::FolderIndex> indexes;
+
+        for (const auto& folder : folders)
+            indexes.emplace_back (juce::File (juce::String::fromUTF8 (folder.c_str())));
+
+        const auto scan = wfg::import::als::scanMedia (*read.set, newest.getParentDirectory(), indexes);
+        out.total = scan.total;
+        out.missing = scan.missing;
+        return out;
+    }
+
     wfg::ImportResult importSets (const wfg::ImportRequest& request,
                                   const std::function<void (const std::string&)>& progress)
     {
@@ -1832,6 +1872,9 @@ namespace
         options.knownPlugins = wfg::plugin::knownPlugins (engineCacheFolder().getFullPathName().toStdString());
         options.scenes = std::set<int> (request.scenes.begin(), request.scenes.end());
         options.progress = progress;
+
+        for (const auto& folder : request.searchFolders)
+            options.searchFolders.push_back (juce::File (juce::String::fromUTF8 (folder.c_str())));
 
         /*  NO SCENE TICKED IS NO SHOW, said rather than made: an empty
             selection would otherwise mean "the defaults" to the importer. */
@@ -2052,13 +2095,19 @@ namespace
         if (sets.empty() || ! args.containsOption ("--into"))
         {
             std::cerr << "wfg import-als: <set.als>... --into=<folder> [--template=<set.als>] [--scenes=1-14,16]"
-                         " [--no-media]" << std::endl;
+                         " [--no-media] [--search=<folder>]..." << std::endl;
             return 2;
         }
 
         wfg::import::als::ImportOptions options;
         options.into = cwd.getChildFile (args.getValueForOption ("--into"));
         options.copyMedia = ! args.containsOption ("--no-media");
+
+        /*  EACH FOLDER TO LOOK IN for a file not where the set says (2026-12-04),
+            as a workspace's are: as many as given, in their order. */
+        for (int at = 1; at < args.size(); ++at)
+            if (const auto& text = args.arguments[at].text; text.startsWith ("--search="))
+                options.searchFolders.push_back (cwd.getChildFile (text.fromFirstOccurrenceOf ("=", false, false).unquoted()));
         options.knownPlugins = wfg::plugin::knownPlugins (engineCacheFolder().getFullPathName().toStdString());
         options.progress = [] (const std::string& sentence) { std::cout << "wfg import-als: " << sentence << std::endl; };
 
@@ -10939,6 +10988,19 @@ namespace
 
                 //  An Ableton Live set, imported into a new show (§29).
                 clientHost.readImportScenes = [] (const std::vector<std::string>& sets) { return readImportScenes (sets); };
+                clientHost.findAlsFiles = [] (const std::vector<std::string>& sets, const std::vector<std::string>& folders)
+                {
+                    try
+                    {
+                        return findAlsFiles (sets, folders);
+                    }
+                    catch (const std::exception& problem)
+                    {
+                        wfg::ImportFiles out;
+                        out.error = std::string ("the set could not be read: ") + problem.what();
+                        return out;
+                    }
+                };
                 clientHost.importSets = [] (const wfg::ImportRequest& request,
                                             const std::function<void (const std::string&)>& progress)
                 {
@@ -11344,7 +11406,7 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
                       } });
 
     app.addCommand ({ "import-als",
-                      "import-als <set.als>... --into=<folder> [--template=<set.als>] [--scenes=1-14,16] [--no-media]",
+                      "import-als <set.als>... --into=<folder> [--template=<set.als>] [--scenes=1-14,16] [--no-media] [--search=<folder>]...",
                       "Ableton Live sets imported into a new show: one GO per scene, its sounds copied into media/;"
                       " several sets are a tour, a performance each",
                       {},

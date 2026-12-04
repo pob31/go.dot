@@ -72,7 +72,15 @@ namespace wfg::import::als
         }
 
         /*  AN ENVELOPE'S OWN NUMBER at a beat of its clip, straight between its
-            points and held beyond its ends - a pan's -1..1 (namespace draft 152). */
+            points and held beyond its ends - a pan's -1..1 (namespace draft 152).
+
+            AT A STEP - two points at one beat - IT IS THE SECOND (2026-12-04):
+            what Live plays from that beat on. A step at the very start of a clip
+            was read as the value before it, and a carrier drawn "+6 dB, then
+            straight down to the floor" at its first beat opened its sound at
+            +6 dB and took seventeen seconds to bring it down to the silence it
+            starts in. `sampleBeats` asks a hair either side of every point, so a
+            step anywhere else is still the short ramp it was. */
         double envelopeValue (const Envelope& envelope, double beats)
         {
             const auto& points = envelope.points;
@@ -88,7 +96,7 @@ namespace wfg::import::als
                 const auto& a = points[at - 1];
                 const auto& b = points[at];
 
-                if (beats > b.beats)
+                if (beats >= b.beats)
                     continue;
 
                 const auto span = b.beats - a.beats;
@@ -116,7 +124,7 @@ namespace wfg::import::als
                 const auto& a = points[at - 1];
                 const auto& b = points[at];
 
-                if (beats > b.beats)
+                if (beats >= b.beats)
                     continue;
 
                 const auto span = b.beats - a.beats;
@@ -172,6 +180,13 @@ namespace wfg::import::als
             std::string mix;
             std::vector<Term> terms;
             std::optional<double> pan;  ///< a direct out sent into an owner: its side (BDT)
+
+            /*  IT REACHES THE MIX'S CHANNELS WITHOUT ITS FADER (2026-12-04): a
+                track wired straight to interface outputs a return also holds is
+                sent into that return's mix (BDT), and the return's fader was
+                never on its way - a mic at 0 dB on output 33 came over 9 dB
+                down, the level of the return that shares the output. */
+            bool straight = false;
         };
 
         /*  WHAT A PARAMETER STANDS AT, held between the clips that move it
@@ -593,7 +608,7 @@ namespace wfg::import::als
                         if (const auto* direct = mixOf ("direct:" + trackId); direct != nullptr)
                         {
                             if (! direct->into.empty())
-                                out.push_back ({ direct->into, withVolume(), direct->pan });
+                                out.push_back ({ direct->into, withVolume(), direct->pan, true });
                             else if (direct->pair >= 0)
                                 out.push_back ({ direct->key, withVolume(), {} });
                         }
@@ -658,6 +673,23 @@ namespace wfg::import::als
                                                           [] (const CurvePoint& a, const CurvePoint& b)
                                                           { return a.db < b.db; });
             return high->db - low->db <= tolerance;
+        }
+
+        /*  A FADE'S DRAWING STARTS AT NOUGHT AND ENDS AT ONE, and a point a hair
+            from either end is that end's: written to four places it would be
+            the end, and the true last point - the silence a fade out arrives
+            at - the one left out. */
+        void fromNoughtToOne (std::vector<CurvePoint>& points)
+        {
+            if (points.empty())
+                return;
+
+            points.front().seconds = 0.0;
+            points.back().seconds = 1.0;
+
+            for (std::size_t at = points.size() - 1; at-- > 1;)
+                if (points[at].seconds >= 1.0 - 5.0e-5 || points[at].seconds <= 5.0e-5)
+                    points.erase (points.begin() + static_cast<std::ptrdiff_t> (at));
         }
 
         bool silentThroughout (const std::vector<CurvePoint>& points, const Laws& laws)
@@ -743,6 +775,27 @@ namespace wfg::import::als
             std::map<std::string, const Clip*> soundClip;   ///< a sound's key to its clip
             std::map<std::string, Held> held;               ///< track Id to where its mixer stands
             std::map<std::string, double> rate;             ///< a sound's key to the speed it plays at now (BDR)
+
+            /*  WHAT A SOUND'S LEVEL STANDS ON (2026-12-04): the faders every path
+                it is heard by crosses, and the cue's level with their decibels
+                summing to `sumDb`. A clip that moves one of them later is then a
+                fade to `baseDb + (their sum now - sumDb)` - where the sound IS,
+                whatever fades came before. The fades used to be reckoned from
+                the cue's first level each time, so a second one started by
+                jumping back to it: a drone taken 5 dB down by one scene leapt
+                5 dB up as the next began its fade out. `buried`: its lane ends
+                in silence, which no level lifts. */
+            struct Standing
+            {
+                std::vector<Term> common;
+                double baseDb = 0.0;
+                double sumDb = 0.0;
+                bool buried = false;
+            };
+
+            std::map<std::string, Standing> standing;                           ///< by the sound's key
+            std::map<std::string, double> fadedLevel;                           ///< where its last fade left its level
+            std::map<std::string, std::map<std::string, double>> fadedSends;    ///< and each send a fade moved
         };
 
         struct Walker
@@ -1090,7 +1143,12 @@ namespace wfg::import::als
                 const Envelope* envelope = nullptr;
                 double beatOffset = 0.0;    ///< added to the sound's beat to give the envelope's clip's
                 double heldDb = 0.0;
+                bool own = true;            ///< the sound's own clip's, or a held value: not another track's clip
             };
+
+            /*  A fade a sound's own launch made (a carrier's curve over a loop):
+                `walkScenes` moves them into the step with the sound. */
+            std::vector<FadeOut> shaped;
 
             Source sourceOf (const Term& term, const Clip& clip, const std::string& soundTrack, double soundStart,
                              const std::map<std::string, std::pair<const Clip*, double>>& launchedHere) const
@@ -1112,6 +1170,7 @@ namespace wfg::import::als
                 {
                     source.envelope = envelopeOn (*found->second.first, term.trackId, term.what, term.send);
                     source.beatOffset = found->second.second - soundStart;
+                    source.own = source.envelope == nullptr;
                 }
 
                 return source;
@@ -1163,7 +1222,8 @@ namespace wfg::import::als
                     {
                         const auto at = point.beats - source.beatOffset;
 
-                        if (at > from && at < to)
+                        //  The ends too: a step at the clip's last beat stays a hair wide, not a slope up to it.
+                        if (at >= from && at <= to)
                         {
                             beats.push_back (std::max (from, at - hair));
                             beats.push_back (at);
@@ -1450,10 +1510,32 @@ namespace wfg::import::als
                 }
 
                 //  --- The level: the clip's gain, its modulation, the shared faders --
-                std::vector<Source> levelSources;
+                /*  A LOOP HEARS ITS CARRIER ONCE (2026-12-04). A lane is on the
+                    FILE's seconds and plays again with every pass of a range that
+                    loops, which is right for the clip's own envelopes - Live
+                    loops those with it - and wrong for another track's clip,
+                    which runs on past the loop and never comes back: a drone
+                    faded in over ten seconds by its carrier faded in again from
+                    silence at every pass. So while this clip loops, a shared
+                    fader another track's clip moves is left out of the lane and
+                    becomes a fade, fired with the sound, on the room's clock. */
+                std::vector<Term> carried;
+                std::vector<Source> levelSources, carriedSources;
 
                 for (const auto& term : common)
-                    levelSources.push_back (sourceOf (term, clip, track.id, startBeat, launchedHere));
+                {
+                    auto source = sourceOf (term, clip, track.id, startBeat, launchedHere);
+
+                    if (clip.loopOn && ! source.own && moves (*source.envelope))
+                    {
+                        carried.push_back (term);
+                        carriedSources.push_back (source);
+                    }
+                    else
+                    {
+                        levelSources.push_back (source);
+                    }
+                }
 
                 Source modulation;
                 for (const auto& envelope : clip.envelopes)
@@ -1492,6 +1574,104 @@ namespace wfg::import::als
                 {
                     sound.levelDb = clampDb (gainDb, laws.silenceDb);
                     sound.levelLane = std::move (levelLane);
+                }
+
+                /*  WHAT ITS LEVEL STANDS ON, for the clips that move it later:
+                    a level that holds still is those faders where they stand; a
+                    lane is them where its last point leaves them. */
+                {
+                    State::Standing stand;
+                    stand.common = common;
+                    stand.baseDb = sound.levelDb;
+                    stand.sumDb = sumDb (levelSources, sound.levelLane.empty() ? from : to);
+
+                    if (stand.sumDb <= laws.floorDb + 0.01)
+                    {
+                        /*  Launched under a fader at the bottom: silent, and the
+                            level a fade lifts it to is the clip's gain and the
+                            faders, with nothing to take off. */
+                        stand.buried = ! sound.levelLane.empty();
+                        stand.baseDb = gainDb;
+                        stand.sumDb = 0.0;
+                    }
+
+                    if (! carried.empty())
+                    {
+                        /*  The carrier's curve, from the GO to its last point
+                            that moves anything, over what the lane and the
+                            level already say. */
+                        const auto base = sound.levelDb;
+                        double spanBeats = 0.0;
+                        std::string named;
+
+                        for (std::size_t at = 0; at < carried.size(); ++at)
+                        {
+                            const auto& launched = launchedHere.at (carried[at].trackId);
+                            const auto end = clipBeats (*launched.first, launched.first->loopEnd);
+
+                            /*  To the point it arrives at where it stays: a tail
+                                of points at one value is not part of the move. */
+                            const auto& curve = carriedSources[at].envelope->points;
+                            auto arrives = curve.size();
+
+                            while (arrives > 1 && same (curve[arrives - 2].value, curve.back().value, 1.0e-7))
+                                --arrives;
+
+                            for (std::size_t index = 0; index < arrives; ++index)
+                                if (curve[index].beats > launched.second && curve[index].beats <= end)
+                                    spanBeats = std::max (spanBeats, curve[index].beats - launched.second);
+
+                            if (named.empty())
+                                named = (launched.first->name.empty() ? std::string ("Fade") : launched.first->name)
+                                          + " - " + nameOf (carried[at].trackId);
+                        }
+
+                        FadeOut fade;
+                        fade.key = "fade:" + scene.id + ":" + track.id + ":in";
+                        fade.scene = sceneIndex;
+                        fade.target = sound.key;
+                        fade.name = named;
+                        fade.duration = std::max (spanBeats / beatsPerRealSecond, laws.sampleSeconds);
+
+                        std::vector<CurvePoint> points;
+
+                        for (const auto beat : sampleBeats (carriedSources, startBeat, startBeat + std::max (spanBeats, 1.0e-3),
+                                                            laws.volume != Laws::Volume::straightInDb))
+                        {
+                            const auto db = sumDb (carriedSources, beat);
+                            points.push_back ({ std::clamp ((beat - startBeat) / beatsPerRealSecond / fade.duration, 0.0, 1.0),
+                                                db <= laws.floorDb + 0.01 ? laws.floorDb : base + db });
+                        }
+
+                        points = thin (withSilence (points), laws.thinningDb);
+
+                        fromNoughtToOne (points);
+
+                        if (! points.empty())
+                        {
+                            sound.levelDb = clampDb (points.front().db, laws.silenceDb);
+                            fade.levelDb = clampDb (points.back().db, laws.silenceDb);
+                        }
+
+                        fade.points = std::move (points);
+                        state.fadedLevel[sound.key] = fade.levelDb;
+                        shaped.push_back (std::move (fade));
+
+                        stand.common = carried;
+                        stand.baseDb = base;
+                        stand.sumDb = 0.0;
+                        stand.buried = false;
+
+                        note (Note::Kind::info, "it loops, and \"" + nameOf (carried.front().trackId) + "\" shapes its level "
+                                                "over the first of the loop: that curve is a fade fired with it, on the "
+                                                "room's clock, where a lane would play it again at every pass");
+                    }
+
+                    state.standing[sound.key] = std::move (stand);
+                    state.fadedSends.erase (sound.key);
+
+                    if (carried.empty())
+                        state.fadedLevel.erase (sound.key);
                 }
 
                 //  --- The sends: what reaches each mix, past the shared faders -----
@@ -1540,13 +1720,14 @@ namespace wfg::import::als
                     {
                         double gain = 0.0;
 
-                        for (const auto& sources : pathSources)
-                            if (const auto db = sumDb (sources, beat); db > laws.floorDb + 0.01)
-                                gain += gainOfDb (db);
+                        /*  AN AUX'S FADER IS ITS OWN LEVEL (§93), not folded in - and
+                            a path that reaches the mix's channels straight from its
+                            track never crossed the mix's fader. */
+                        for (std::size_t at = 0; at < pathSources.size(); ++at)
+                            if (const auto db = sumDb (pathSources[at], beat); db > laws.floorDb + 0.01)
+                                gain += gainOfDb (db + (mix->aux || mixPaths[at]->straight ? 0.0 : mix->levelDb));
 
-                        /*  AN AUX'S FADER IS ITS OWN LEVEL (§93), not folded in. */
-                        sendByBeat.emplace_back (beat, gain > 0.0 ? decibels (gain, laws) + (mix->aux ? 0.0 : mix->levelDb)
-                                                                  : laws.floorDb);
+                        sendByBeat.emplace_back (beat, gain > 0.0 ? decibels (gain, laws) : laws.floorDb);
                     }
 
                     auto lane = onFile (clip, sendByBeat);
@@ -1599,9 +1780,24 @@ namespace wfg::import::als
                     lane = finished (lane);
 
                     if (flat (lane))
+                    {
                         send.levelDb = clampDb (lane.front().db, laws.silenceDb);
+                    }
                     else
+                    {
                         send.lane = std::move (lane);
+
+                        /*  A SEND ANOTHER TRACK'S CLIP MOVES, OVER A LOOP: the level
+                            has its fade for that; a send's curve is still a lane,
+                            and said to be - it was said only when the carrier ran
+                            past the first pass, and for every clip launched in the
+                            scene, on the sound's way or not. */
+                        if (clip.loopOn && std::any_of (everySource.begin(), everySource.end(), [] (const Source& source)
+                                                        { return ! source.own && moves (*source.envelope); }))
+                            note (Note::Kind::approximated, "its send to \"" + mix->name + "\" is moved by another track's "
+                                                            "clip while it loops: a send lane is on the file's seconds, so "
+                                                            "every pass of the loop hears that move again");
+                    }
 
                     sound.sends.push_back (std::move (send));
                 }
@@ -1747,10 +1943,10 @@ namespace wfg::import::als
                         continue;
 
                     const auto* device = &track.devices[index];
-                    const auto carried = (! sound.eqs.empty() && sound.eqs.front() == device)
-                                           || sound.dyn.compressor == device || sound.dyn.gate == device;
+                    const auto onTheCue = (! sound.eqs.empty() && sound.eqs.front() == device)
+                                            || sound.dyn.compressor == device || sound.dyn.gate == device;
 
-                    if (! carried)
+                    if (! onTheCue)
                         continue;
 
                     Source source;
@@ -1776,20 +1972,6 @@ namespace wfg::import::als
                                                     + " in Live: its sends carry it as a pan (a mono file) or a balance "
                                                       "(a stereo one), full at the centre where Live's is 3 dB down");
 
-                //  --- A carrier's movement past a loop's first pass ---------------
-                if (clip.loopOn)
-                    for (const auto& [carrierTrack, launched] : launchedHere)
-                        if (carrierTrack != track.id)
-                            for (const auto& envelope : launched.first->envelopes)
-                                if (moves (envelope)
-                                      && envelope.points.back().beats - launched.second > (endBeat - startBeat))
-                                {
-                                    note (Note::Kind::approximated,
-                                          "a carrier on \"" + nameOf (carrierTrack) + "\" keeps moving past the "
-                                          "loop's first pass; its first pass is what every pass now hears");
-                                    break;
-                                }
-
                 return sound;
             }
 
@@ -1812,6 +1994,12 @@ namespace wfg::import::als
                 silent.loopEnd = 1.0;
 
                 auto sound = soundFor (sceneIndex, scene, track, clip != nullptr ? *clip : silent, launchedHere);
+
+                /*  A mic has no loop for a carrier to be a fade over, and its
+                    level is settled below: a clip that moves it later is reckoned
+                    from where it stands, as it always was. */
+                state.standing.erase (sound.key);
+                shaped.clear();
                 sound.key = "live:" + track.id;
                 sound.name = track.name;
                 sound.live = true;
@@ -1981,6 +2169,39 @@ namespace wfg::import::als
                 const auto heldDb = decibels (held.volume, laws);
                 double endDb = heldDb;
 
+                /*  WHERE THE SOUND IS (2026-12-04): where its last fade left it,
+                    or its cue's level - and, when the carrier's fader is one its
+                    level stands on, the level that fader's value makes, from
+                    every fader it stands on as they are now. */
+                const auto faded = state.fadedLevel.find (sound->key);
+                const auto nowDb = faded != state.fadedLevel.end() ? faded->second : sound->levelDb;
+                const auto stood = state.standing.find (sound->key);
+                const auto stands = stood != state.standing.end()
+                                      && std::any_of (stood->second.common.begin(), stood->second.common.end(),
+                                                      [&carrier] (const Term& term)
+                                                      { return term.trackId == carrier.id && term.what == Parameter::volume; });
+
+                const auto levelAt = [&] (double carrierDb)
+                {
+                    if (! stands)
+                        return carrierDb <= laws.floorDb + 0.01 ? laws.floorDb : nowDb + (carrierDb - heldDb);
+
+                    double sum = 0.0;
+
+                    for (const auto& term : stood->second.common)
+                    {
+                        const auto db = term.trackId == carrier.id ? carrierDb
+                                                                   : decibels (state.held.at (term.trackId).volume, laws);
+
+                        if (db <= laws.floorDb + 0.01)
+                            return laws.floorDb;
+
+                        sum += db;
+                    }
+
+                    return stood->second.baseDb + (sum - stood->second.sumDb);
+                };
+
                 if (volume != nullptr)
                 {
                     std::vector<CurvePoint> points;
@@ -1992,30 +2213,41 @@ namespace wfg::import::als
 
                     endDb = points.empty() ? heldDb : points.back().db;
 
+                    double wanted = laws.silenceDb;
+
                     for (auto& point : points)
                     {
                         point.seconds = fade.duration > 0.0 ? std::clamp (point.seconds / fade.duration, 0.0, 1.0) : 1.0;
-                        point.db = sound->levelDb + (point.db - heldDb);
+                        point.db = levelAt (point.db);
+                        wanted = std::max (wanted, point.db);
                     }
+
+                    /*  WHAT THE CUE CANNOT GIVE IS SAID, not hidden by the clamp. */
+                    if (wanted > 12.05)
+                        note (Note::Kind::approximated, "the fade would take \"" + sound->name + "\" to "
+                                                        + osc::formatDouble (std::round (wanted * 10.0) / 10.0)
+                                                        + " dB, and a cue's level stops at +12: it is quieter here than in Live");
+
+                    if (stands && stood->second.buried && wanted > laws.floorDb + 0.01)
+                        note (Note::Kind::approximated, "\"" + sound->name + "\"'s lane ends in silence and this clip brings "
+                                                        "it back in Live: a level cannot lift a lane's silence, so it stays "
+                                                        "silent until the lane's end is redrawn");
 
                     points = thin (withSilence (points), laws.thinningDb);
 
-                    /*  A fade's drawing starts at nought and ends at one. */
-                    if (! points.empty())
-                    {
-                        points.front().seconds = 0.0;
-                        points.back().seconds = 1.0;
-                    }
+                    fromNoughtToOne (points);
 
                     if (points.size() > 2 || (points.size() == 2 && ! same (points.front().db, points.back().db, 0.05)))
                         fade.points = points;
 
-                    fade.levelDb = points.empty() ? sound->levelDb : points.back().db;
+                    fade.levelDb = points.empty() ? nowDb : points.back().db;
                 }
                 else
                 {
-                    fade.levelDb = sound->levelDb;
+                    fade.levelDb = nowDb;   // a fade of its sends, or its EQ: the level stays where it is
                 }
+
+                bool muted = false;
 
                 if (endDb <= laws.floorDb + 0.01)
                 {
@@ -2041,6 +2273,7 @@ namespace wfg::import::als
                         fade.points.clear();
                         fade.levelDb = laws.silenceDb;
                         fade.stopWhenDone = false;
+                        muted = true;           // where it was is kept, for the clip that switches it back on
                         note (Note::Kind::info, "switched off by the clip: \"" + sound->name + "\" is faded to silence and "
                                                 "kept running, as Live's mute keeps the track live (BDV)");
                     }
@@ -2049,7 +2282,7 @@ namespace wfg::import::als
                         fade.name = "Unmute - " + sound->name;
 
                         if (fade.points.empty())
-                            fade.levelDb = sound->levelDb;
+                            fade.levelDb = nowDb;
 
                         fade.stopWhenDone = false;
                         note (Note::Kind::info, "switched on by the clip: \"" + sound->name + "\" is faded back to its level (BDV)");
@@ -2073,10 +2306,16 @@ namespace wfg::import::als
 
                     const auto existing = std::find_if (sound->sends.begin(), sound->sends.end(),
                                                         [&key] (const SendOut& one) { return one.mix == key; });
-                    const auto base = existing != sound->sends.end() ? existing->levelDb : from;
+
+                    //  From where the last fade left that send, as the level is.
+                    auto& sendsNow = state.fadedSends[sound->key];
+                    const auto left = sendsNow.find (key);
+                    const auto base = left != sendsNow.end() && left->second > laws.silenceDb + 0.01 ? left->second
+                                    : existing != sound->sends.end() ? existing->levelDb : from;
 
                     fade.sends[key] = clampDb (to <= laws.floorDb + 0.01 ? laws.silenceDb : base + (to - from),
                                                laws.silenceDb);
+                    sendsNow[key] = fade.sends[key];
 
                     if (moves (*moved) && moved->points.size() > 3)
                         note (Note::Kind::approximated, "the carrier's send to \"" + mixNameOf (key)
@@ -2116,8 +2355,11 @@ namespace wfg::import::als
                 }
 
                 if (const auto* pan = envelopeOn (clip, carrier.id, Parameter::pan); pan != nullptr && moves (*pan))
-                    note (Note::Kind::dropped, "the pan of \"" + carrier.name + "\" moves in this fade; Go.dot has no "
-                                               "pan lane, and the fade leaves it");
+                    note (Note::Kind::dropped, "the pan of \"" + carrier.name + "\" moves in this fade, which the "
+                                               "import does not carry: it stays where the sound has it");
+
+                if (! muted)
+                    state.fadedLevel[sound->key] = fade.levelDb;
 
                 return fade;
             }
@@ -2161,9 +2403,64 @@ namespace wfg::import::als
                     out.notes.push_back ({ kind, sceneIndex, track.name, text });
                 };
 
-                if (clip.notes > 0)
+                const auto firstBeat = startBeatOf (clip);
+                const auto lastBeat = clip.loopEnd;
+
+                /*  ITS NOTES (2026-12-04): on a track that sends to a port, a
+                    note-on cue each at the second it sounds and a note-off where
+                    it ends - Go.dot has had MIDI note cues since §100, and these
+                    were still left out as "a later thing" while the controllers
+                    beside them came over. On a track that sends to no port they
+                    play an instrument or a device of Live's, and stay out. */
+                if (clip.notes > 0 && track.midiOut.channel <= 0)
                     note (Note::Kind::dropped, "\"" + clip.name + "\" holds " + std::to_string (clip.notes)
-                                               + " note(s), which are not imported: a MIDI note cue is a later thing");
+                                               + " note(s) on a track that sends to no MIDI port: they play an instrument "
+                                                 "or a device of Live's, and are not imported");
+
+                if (track.midiOut.channel > 0)
+                {
+                    int sounding = 0;
+
+                    for (const auto& one : clip.noteEvents)
+                    {
+                        if (one.beats < firstBeat - 1.0e-9 || one.beats >= lastBeat)
+                            continue;
+
+                        const auto base = "midi:" + scene.id + ":" + track.id + ":note:" + std::to_string (sounding++);
+
+                        MidiOut on;
+                        on.key = base;
+                        on.scene = sceneIndex;
+                        on.type = "noteOn";
+                        on.name = (clip.name.empty() ? std::string ("MIDI") : clip.name) + " note " + std::to_string (one.key);
+                        on.port = track.midiOut.port;
+                        on.channel = track.midiOut.channel;
+                        on.controller = one.key;
+                        on.from = on.to = one.velocity;
+                        on.wait = std::max (0.0, (one.beats - firstBeat) / beatsPerRealSecond);
+
+                        auto off = on;
+                        off.key = base + ":off";
+                        off.type = "noteOff";
+                        off.name += " off";
+                        off.from = off.to = 0;
+                        off.wait = on.wait + std::max (0.0, std::min (one.duration, lastBeat - one.beats) / beatsPerRealSecond);
+
+                        step.midi.push_back (std::move (on));
+                        step.midi.push_back (std::move (off));
+                    }
+
+                    if (sounding > 0)
+                        note (Note::Kind::info, "\"" + clip.name + "\" plays " + std::to_string (sounding) + " note(s) on \""
+                                                + track.midiOut.port + "\": a note-on cue each at the second it sounds, and "
+                                                  "its note-off" + (clip.loopOn ? " - the clip loops in Live, and its first "
+                                                                                  "pass is what is sent" : ""));
+
+                    if (sounding < clip.notes)
+                        note (Note::Kind::dropped, "\"" + clip.name + "\" holds " + std::to_string (clip.notes - sounding)
+                                                   + " note(s) outside the part of the clip that plays, or switched off: "
+                                                     "not sent, as Live does not send them");
+                }
 
                 if (track.midiOut.channel <= 0)
                 {
@@ -2174,7 +2471,7 @@ namespace wfg::import::als
                 }
 
                 std::map<std::string, Clip> movesByTrack;   // the target track's Id to the clip of moves on it
-                const auto startBeat = startBeatOf (clip);
+                const auto startBeat = firstBeat;
 
                 for (const auto& envelope : clip.envelopes)
                 {
@@ -2231,29 +2528,79 @@ namespace wfg::import::als
                     if (landed)
                         continue;
 
-                    /*  SENT OUT, in case something outside listens (BDV). */
-                    MidiOut sent;
-                    sent.key = "midi:" + scene.id + ":" + track.id + ":" + std::to_string (cc);
-                    sent.scene = sceneIndex;
-                    sent.name = (clip.name.empty() ? std::string ("MIDI") : clip.name) + " CC " + std::to_string (cc);
-                    sent.port = track.midiOut.port;
-                    sent.channel = track.midiOut.channel;
-                    sent.controller = cc;
+                    /*  SENT OUT, in case something outside listens (BDV) - AS THE
+                        CURVE IS DRAWN (2026-12-04): its value as the clip starts,
+                        then each change where it happens. A step is a value sent
+                        at its second, a slope a fade from where it starts. The
+                        whole curve used to be one fade from its first value to
+                        its last over the clip, so a switch drawn "nought, then
+                        127 at fourteen seconds" - a desk's mute - crept up from
+                        the GO and crossed the desk's threshold seven seconds
+                        early. */
+                    const auto valueOf7 = [] (double value)
+                    {
+                        return static_cast<int> (std::clamp (std::round (value), 0.0, 127.0));
+                    };
 
                     const auto& points = envelope.points;
-                    const auto first = points.size() > 1 ? points[1] : points.empty() ? EnvelopePoint {} : points[0];
-                    const auto last = points.empty() ? EnvelopePoint {} : points.back();
-                    sent.from = static_cast<int> (std::clamp (std::round (first.value), 0.0, 127.0));
-                    sent.to = static_cast<int> (std::clamp (std::round (last.value), 0.0, 127.0));
-                    sent.seconds = std::max (0.0, (last.beats - startBeat) / beatsPerRealSecond);
+                    int pieces = 0;
 
-                    if (! std::isfinite (sent.seconds))
-                        sent.seconds = 0.0;
+                    const auto send = [&] (double beat, int from, int to, double beats)
+                    {
+                        MidiOut sent;
+                        sent.key = "midi:" + scene.id + ":" + track.id + ":" + std::to_string (cc)
+                                     + (pieces == 0 ? std::string() : ":" + std::to_string (pieces));
+                        sent.scene = sceneIndex;
+                        sent.name = (clip.name.empty() ? std::string ("MIDI") : clip.name) + " CC " + std::to_string (cc);
+                        sent.port = track.midiOut.port;
+                        sent.channel = track.midiOut.channel;
+                        sent.controller = cc;
+                        sent.from = from;
+                        sent.to = to;
+                        sent.seconds = std::max (0.0, beats / beatsPerRealSecond);
+                        sent.wait = std::max (0.0, (beat - startBeat) / beatsPerRealSecond);
+
+                        if (! std::isfinite (sent.seconds))
+                            sent.seconds = 0.0;
+
+                        if (! std::isfinite (sent.wait))
+                            sent.wait = 0.0;
+
+                        ++pieces;
+                        step.midi.push_back (std::move (sent));
+                    };
+
+                    auto now = valueOf7 (envelopeValue (envelope, startBeat));
+                    send (startBeat, now, now, 0.0);
+
+                    for (std::size_t at = 1; at < points.size(); ++at)
+                    {
+                        const auto& a = points[at - 1];
+                        const auto& b = points[at];
+
+                        if (b.beats <= startBeat || b.beats > lastBeat)
+                            continue;
+
+                        const auto to = valueOf7 (b.value);
+
+                        if (to == now)
+                            continue;
+
+                        const auto from = std::max (a.beats, startBeat);
+
+                        if (b.beats - from < 1.0e-6)
+                            send (b.beats, to, to, 0.0);
+                        else
+                            send (from, now, to, b.beats - from);
+
+                        now = to;
+                    }
 
                     note (Note::Kind::info, "\"" + clip.name + "\" sends controller " + std::to_string (cc) + " on channel "
-                                            + std::to_string (sent.channel) + " to nothing the set maps: sent out as a "
-                                              "MIDI cue on \"" + sent.port + "\", in case something outside listens (BDV)");
-                    step.midi.push_back (std::move (sent));
+                                            + std::to_string (track.midiOut.channel) + " to nothing the set maps: sent out as "
+                                            + (pieces == 1 ? std::string ("a MIDI cue") : std::to_string (pieces) + " MIDI cues, "
+                                                                                          "one a change, each at its second,")
+                                            + " on \"" + track.midiOut.port + "\", in case something outside listens (BDV)");
                 }
 
                 if (! movesByTrack.empty() && loopbackSaid.insert (track.id).second)
@@ -2429,6 +2776,12 @@ namespace wfg::import::als
                         const auto& clip = *launched->second.first;
                         step.sounds.push_back (soundFor (index, scene, track, clip, launchedHere));
 
+                        //  And the fade its launch made, when it loops under a carrier.
+                        for (auto& fade : shaped)
+                            step.fades.push_back (std::move (fade));
+
+                        shaped.clear();
+
                         for (const auto& other : set.tracks)
                             if (isCarrier (other) && feeds (track, other) && launchedHere.count (other.id) != 0)
                                 carriersFolded.insert (other.id);
@@ -2474,7 +2827,7 @@ namespace wfg::import::als
                             fade.target = key;
                             fade.name = "Tempo " + osc::formatDouble (scene.tempo) + " - " + sound->name;
                             fade.duration = laws.sampleSeconds;
-                            fade.levelDb = sound->levelDb;
+                            fade.levelDb = state.fadedLevel.count (key) != 0 ? state.fadedLevel.at (key) : sound->levelDb;
                             fade.rate = rate;
                             step.fades.push_back (std::move (fade));
                             state.rate[key] = rate;

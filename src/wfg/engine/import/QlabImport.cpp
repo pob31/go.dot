@@ -1013,7 +1013,8 @@ namespace wfg::import::qlab
 
             if (placed.copyFailed)
             {
-                notes.push_back ({ Note::Kind::dropped, -1, placed.name, "the file could not be copied into media/" });
+                notes.push_back ({ Note::Kind::dropped, -1, placed.name, "the file could not be copied into media/"
+                                   + (placed.copyWhy.empty() ? std::string() : ": " + placed.copyWhy) });
                 outcome.missingMedia.push_back (placed.name);
             }
 

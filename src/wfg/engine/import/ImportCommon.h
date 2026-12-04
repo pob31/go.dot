@@ -172,6 +172,7 @@ namespace wfg::import
         std::string name;           ///< its name in `media/`
         int channels = 0;
         bool copyFailed = false;
+        std::string copyWhy;        ///< with `copyFailed`: what the converter said, when it said anything
     };
 
     /*  ONE FILE PLACED: copied into `mediaFolder` under its own name - or

@@ -49,6 +49,7 @@
 */
 
 #include <wfg/engine/import/AlsReader.h>
+#include <wfg/engine/import/FileSearch.h>
 #include <wfg/engine/import/AlsWalk.h>
 #include <wfg/engine/plugin/PluginScan.h>
 
@@ -82,14 +83,35 @@ namespace wfg::import::als
     /*  WHERE A CLIP'S FILE IS ON THIS DISK (QR): its relative path from the
         set's folder, its absolute path, then a search of the folder by name and
         size - a `:` in a Mac name tried as the characters a copy turns it into.
-        An empty File when none of those is there. */
-    juce::File findMedia (const FileReference&, const juce::File& setFolder);
+        An empty File when none of those is there.
+
+        THEN IN THE FOLDERS SOMEBODY POINTED AT (2026-12-04), by its name, each
+        walked once: a set that plays files of another project keeps their paths
+        on the machine it was made on, and on this one they are wherever the
+        disk was copied to. */
+    juce::File findMedia (const FileReference&, const juce::File& setFolder, const std::vector<FolderIndex>& also = {});
+
+    /*  EVERY FILE A SET'S CLIPS PLAY, looked for as the import looks - each
+        counted once, the ones not found by name - for the window to say before
+        the import, as a QLab workspace's are (namespace draft 100, AXX). */
+    struct MediaScan
+    {
+        int total = 0;
+        std::vector<std::string> missing;
+    };
+
+    MediaScan scanMedia (const LiveSet&, const juce::File& setFolder, const std::vector<FolderIndex>& also = {});
 
     struct ImportOptions
     {
         juce::File into;                ///< the show folder to write; made when it is not there
         std::set<int> scenes;           ///< empty: `defaultScenes`
         bool copyMedia = true;
+
+        /*  FOLDERS TO LOOK IN for a file the set's own paths do not lead to
+            (2026-12-04), every folder inside each: the window's "Add a folder
+            to search...", `--search=` on the command line. */
+        std::vector<juce::File> searchFolders;
         Laws laws;
 
         /*  WHAT THIS MACHINE'S SCAN FOUND (namespace draft §93, AVX), which a

@@ -46,6 +46,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 using namespace wfg;
 using namespace wfg::import::als;
@@ -1028,4 +1029,54 @@ TEST_CASE ("als import: a report line about a track in a scene goes into that tr
         CHECK (at (document, "/godot/cue/" + *id + "/notes").find ("about the set") == std::string::npos);
 
     CHECK (document.validate().empty());
+}
+
+TEST_CASE ("als import: a set's files are counted once each, and one not where the set says is found in a folder pointed at (namespace draft 163)")
+{
+    /*  The author's Sturbzep set plays files of two other projects, by paths
+        of the machine it was made on. Looked for where the set says, they are
+        missing - each once, however many clips play it; a folder pointed at,
+        walked once, finds them by name. */
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                        .getChildFile ("wfg-als-scan-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
+    const auto project = root.getChildFile ("Project");
+    const auto elsewhere = root.getChildFile ("Disk").getChildFile ("Old show").getChildFile ("Samples");
+    REQUIRE (project.getChildFile ("Samples").createDirectory());
+    REQUIRE (elsewhere.createDirectory());
+    REQUIRE (project.getChildFile ("Samples").getChildFile ("here.wav").replaceWithText ("here"));
+    REQUIRE (elsewhere.getChildFile ("Court Circuit.wav").replaceWithText ("elsewhere"));
+
+    const auto clip = [] (const std::string& name, const std::string& relative)
+    {
+        Clip one;
+        one.name = name;
+        one.file.name = name + ".wav";
+        one.file.relativePath = relative;
+        return one;
+    };
+
+    Track track;
+    track.id = "1";
+    track.slots.resize (4);
+    track.slots[0].clip = clip ("here", "Samples/here.wav");
+    track.slots[1].clip = clip ("Court Circuit", "../../Pjpp/Derniere/Court Circuit.wav");
+    track.slots[2].clip = clip ("Court Circuit", "../../Pjpp/Derniere/Court Circuit.wav");
+    track.slots[3].clip = clip ("gone", "../../Pjpp/Derniere/gone.wav");
+
+    LiveSet set;
+    set.tracks.push_back (track);
+
+    const auto alone = scanMedia (set, project);
+    CHECK (alone.total == 3);
+    CHECK (alone.missing == std::vector<std::string> { "Court Circuit.wav", "gone.wav" });
+
+    std::vector<wfg::import::FolderIndex> also;
+    also.emplace_back (root.getChildFile ("Disk"));
+
+    const auto pointed = scanMedia (set, project, also);
+    CHECK (pointed.total == 3);
+    CHECK (pointed.missing == std::vector<std::string> { "gone.wav" });
+    CHECK (findMedia (track.slots[1].clip->file, project, also) == elsewhere.getChildFile ("Court Circuit.wav"));
+
+    root.deleteRecursively();
 }

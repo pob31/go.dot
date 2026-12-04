@@ -241,6 +241,12 @@ namespace wfg
             message thread. */
         std::function<ImportScenes (const std::string& workspace)> readQlabLists {};
 
+        /*  A LIVE SET'S FILES LOOKED FOR (2026-12-04), as a workspace's below:
+            the newest of the sets picked, every scene's clips, where the set
+            says and then in the folders given - asked off the message thread. */
+        std::function<ImportFiles (const std::vector<std::string>& sets, const std::vector<std::string>& folders)>
+            findAlsFiles {};
+
         /*  ITS FILES LOOKED FOR (namespace draft §100, AXX), in the folders given
             too: each folder walked once, so asked off the message thread. */
         std::function<ImportFiles (const std::string& workspace, const std::vector<std::string>& folders)>

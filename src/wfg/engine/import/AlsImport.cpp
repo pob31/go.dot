@@ -527,7 +527,7 @@ namespace wfg::import::als
                                       : std::string())
                 << ".\n";
 
-            int fades = 0, speedFades = 0, stops = 0, lanes = 0, sendLanes = 0, midi = 0;
+            int fades = 0, speedFades = 0, stops = 0, lanes = 0, sendLanes = 0, midi = 0, noteCues = 0;
 
             for (const auto& step : walked.steps)
             {
@@ -535,7 +535,9 @@ namespace wfg::import::als
                     (fade.rate.has_value() ? speedFades : fades) += 1;
 
                 stops += static_cast<int> (step.stops.size());
-                midi += static_cast<int> (step.midi.size());
+
+                for (const auto& sent : step.midi)
+                    (sent.type == "controlChange" ? midi : noteCues) += 1;
 
                 for (const auto& sound : step.sounds)
                 {
@@ -548,7 +550,8 @@ namespace wfg::import::als
 
             out << "- " << fades << " fade(s) from carrier and MIDI clips, " << speedFades
                 << " speed fade(s) at tempo changes, " << stops << " stop(s), " << midi
-                << " MIDI cue(s) for controllers the set maps nowhere.\n";
+                << " MIDI cue(s) for controllers the set maps nowhere"
+                << (noteCues > 0 ? ", " + std::to_string (noteCues) + " for notes, on and off" : std::string()) << ".\n";
             out << "- " << lanes << " level lane(s), " << sendLanes << " send lane(s).\n\n";
 
             out << "| GO | Scene | Sounds | Fades | Stops |\n|---|---|---|---|---|\n";
@@ -675,10 +678,42 @@ namespace wfg::import::als
         return import::numberRanges (text);
     }
 
-    juce::File findMedia (const FileReference& reference, const juce::File& setFolder)
+    juce::File findMedia (const FileReference& reference, const juce::File& setFolder, const std::vector<FolderIndex>& also)
     {
-        return import::findFile ({ reference.relativePath, reference.absolutePath, reference.name, reference.size },
-                                 { setFolder });
+        const auto found = import::findFile ({ reference.relativePath, reference.absolutePath, reference.name, reference.size },
+                                             { setFolder });
+
+        if (found != juce::File() || also.empty() || reference.name.empty())
+            return found;
+
+        return findInFolders (also, reference.name, reference.relativePath, reference.size);
+    }
+
+    MediaScan scanMedia (const LiveSet& set, const juce::File& setFolder, const std::vector<FolderIndex>& also)
+    {
+        MediaScan scan;
+        std::set<std::string> seen;
+
+        for (const auto& track : set.tracks)
+        {
+            for (const auto& slot : track.slots)
+            {
+                if (! slot.clip.has_value() || slot.clip->midi || slot.clip->file.name.empty())
+                    continue;
+
+                const auto& file = slot.clip->file;
+
+                if (! seen.insert (file.relativePath.empty() ? file.name : file.relativePath).second)
+                    continue;
+
+                ++scan.total;
+
+                if (findMedia (file, setFolder, also) == juce::File())
+                    scan.missing.push_back (file.name);
+            }
+        }
+
+        return scan;
     }
 
     //==========================================================================
@@ -1601,10 +1636,14 @@ namespace wfg::import::als
                 }
 
                 doc::ShowDocument::Attributes attributes { { "port", port->second },
-                                                           { "type", "controlChange" },
+                                                           { "type", sent.type },
                                                            { "channel", std::to_string (sent.channel) },
                                                            { "data1", std::to_string (sent.controller) },
                                                            { "data2", std::to_string (sent.from) } };
+
+                //  Where in the GO it leaves: a note's second, a switch's (2026-12-04).
+                if (sent.wait > 0.0005)
+                    attributes.push_back ({ "preWait", number (std::clamp (sent.wait, 0.0, 86400.0), 4) });
 
                 if (sent.to != sent.from)
                 {
@@ -1685,9 +1724,17 @@ namespace wfg::import::als
         /*  EACH SOUND'S FILE FOUND ON THIS DISK, copied into `mediaFolder`
             unless it is there already, and read for its channels (QR). */
         Placed placeMedia (const Walk& walked, const juce::File& setFolder, const juce::File& mediaFolder,
-                           bool copy, MediaBook& book, const std::function<void (const std::string&)>& say)
+                           bool copy, MediaBook& book, const std::function<void (const std::string&)>& say,
+                           const std::vector<FolderIndex>& also)
         {
             Placed placed;
+
+            //  A file not found is listed once, however many cues play it.
+            const auto missing = [&placed] (const std::string& name)
+            {
+                if (std::find (placed.missing.begin(), placed.missing.end(), name) == placed.missing.end())
+                    placed.missing.push_back (name);
+            };
 
             if (copy && ! mediaFolder.createDirectory())
             {
@@ -1703,12 +1750,11 @@ namespace wfg::import::als
                     if (sound.live)     // a mic cue has no file to find (§121, BDU)
                         continue;
 
-                    const auto source = findMedia (sound.file, setFolder);
+                    const auto source = findMedia (sound.file, setFolder, also);
 
                     if (source == juce::File())
                     {
-                        placed.missing.push_back (sound.file.relativePath.empty() ? sound.file.name
-                                                                                 : sound.file.relativePath);
+                        missing (sound.file.relativePath.empty() ? sound.file.name : sound.file.relativePath);
                         placed.notes.push_back ({ Note::Kind::dropped, sound.scene, sound.trackName,
                                                   "the file \"" + sound.file.name + "\" was not found: the cue names "
                                                   "it and plays nothing until it is in the show's media/" });
@@ -1721,8 +1767,9 @@ namespace wfg::import::als
                     if (file.copyFailed)
                     {
                         placed.notes.push_back ({ Note::Kind::dropped, sound.scene, sound.trackName,
-                                                  "the file \"" + file.name + "\" could not be copied into media/" });
-                        placed.missing.push_back (file.name);
+                                                  "the file \"" + file.name + "\" could not be copied into media/"
+                                                  + (file.copyWhy.empty() ? std::string() : ": " + file.copyWhy) });
+                        missing (file.name);
                     }
 
                     placed.media[sound.key] = { file.name, file.channels };
@@ -1872,8 +1919,13 @@ namespace wfg::import::als
         const auto walked = walk (set, walkOptions);
 
         MediaBook book;
+        std::vector<FolderIndex> also;
+
+        for (const auto& folder : options.searchFolders)
+            also.emplace_back (folder);
+
         const auto placed = placeMedia (walked, setFile.getParentDirectory(), options.into.getChildFile ("media"),
-                                        options.copyMedia, book, say);
+                                        options.copyMedia, book, say, also);
 
         if (! placed.ok)
         {
@@ -1997,6 +2049,10 @@ namespace wfg::import::als
         const auto showName = options.into.getFileName().toStdString();
 
         MediaBook book;
+        std::vector<FolderIndex> also;      // walked once, for every venue
+
+        for (const auto& folder : options.searchFolders)
+            also.emplace_back (folder);
         const auto mediaFolder = options.into.getChildFile ("media");
 
         /*  ONE SET'S SHOW: its scenes found by identifier, its notes borrowed
@@ -2019,7 +2075,7 @@ namespace wfg::import::als
                                                              "are the template's, scene by scene (namespace draft §29, QT)" });
 
             const auto placed = placeMedia (walked, sets[index].getParentDirectory(), mediaFolder, options.copyMedia,
-                                            book, say);
+                                            book, say, also);
 
             if (! placed.ok)
             {

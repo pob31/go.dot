@@ -60,7 +60,8 @@ namespace wfg::client::ui
 
             /*  THE FILES LOOKED FOR (namespace draft §100, AXX), in the folders
                 given too - asked off the message thread, `answer` called back on
-                it. Unset, the window has no Files part: a Live set's. */
+                it. Unset, the window has no Files part. A Live set's window has
+                it too since 2026-12-04 (namespace draft §163). */
             std::function<void (const std::vector<std::string>& folders,
                                 std::function<void (const ImportFiles&)> answer)> findFiles;
 

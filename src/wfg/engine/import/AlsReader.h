@@ -129,6 +129,19 @@ namespace wfg::import::als
         bool midi = false;
         int notes = 0;
 
+        /*  AND ITS NOTES THEMSELVES (namespace draft §29, 2026-12-04): the key,
+            where in the clip's beats, how long and how hard - the ones Live
+            would play, a note switched off in the clip left out. */
+        struct MidiNote
+        {
+            int key = 60;
+            double beats = 0.0;
+            double duration = 0.0;
+            int velocity = 100;
+        };
+
+        std::vector<MidiNote> noteEvents;
+
         /*  THE MARKERS as Live keeps them: with the loop off, the clip plays
             from `loopStart` to `loopEnd`; with it on, from `loopStart +
             startRelative` to `loopEnd` and then round the loop. In BEATS for a

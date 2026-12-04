@@ -18939,7 +18939,10 @@ The implementer's, the author's to overrule:
   by name and size under the project folder (a `:` in a Mac name tried as `/`, `_` and a space). A
   file not found keeps its cue and is listed.
 - **QS - The window asks which scenes**: a list with a tick box each, named scenes ticked, unnamed
-  ones not - a rehearsal stash stays out unless somebody wants it.
+  ones not - a rehearsal stash stays out unless somebody wants it. **Select all** and **Select
+  none** sit over the list *(the author, 2026-12-04, with a set most of whose scenes have no name:
+  "Can we add a 'select all' button on the import list?"; "Select none" is mine)*: all is every
+  line that does something, and a scene that does nothing stays greyed and unticked.
 - **QT - A set with no annotations takes its notes from the template**, matched by scene, so an
   older venue does not read as "notes removed".
 - **QU - The laws are measured before they are trusted.** How Live interpolates a volume envelope,
@@ -38638,3 +38641,83 @@ has no GUI of its own. A GUI box's own send name is followed whatever its spelli
 and only an address is sent anywhere. A box with no send name at all still shows nothing live (the author's to say
 whether Go.dot should follow those too). Whether an empty *MIDI in* on a patch that listens for MIDI, or one
 naming no port of the show, should be a problem mark (§64) is the author's to say.
+
+## 163. A Live set read against its import: the 2PF round
+
+### 163.1 What it is, before its names
+
+The author imported a Live 12 set of his - 252 scenes, eight pairs of tracks where a "Slave" plays the sound and a
+"Master" listening to it carries the fades (Lazzi's pattern, §29), a MIDI track to a mixing desk, one to a lighting
+desk through a Max device - and asked, 2026-12-04: *"Do you want to inspect this show and see if the Live import
+script is correct?"* The set's scenes were read clip by clip against the cues the import had made. Six things were
+wrong and are mended here; five more are his to decide and are listed in 163.3.
+
+### 163.2 What was wrong, and what it is now
+
+- **BPN - A step at a clip's first beat is the value after it.** Two points of an envelope at one beat are a step,
+  and Live plays the second from that beat on. At a clip's very start the first was read: a carrier drawn "+6 dB, then
+  straight down to the floor" opened its sound at +6 dB and sloped down for seventeen seconds to the silence it starts
+  in. An envelope is now read as the second point at a step, and a hair either side of a point at either end of the
+  clip, as it was for the points between.
+- **BPO - A fade starts where the sound is.** A carrier launched without its sound is a fade on the sound its track is
+  hearing (QI). Each was reckoned from the cue's first level, so the second fade on a sound began by jumping back to
+  it: a drone taken 5 dB down in one scene leapt 5 dB up as the next scene began its fade out. The walk now keeps what
+  each sound's level stands on - the faders every path it is heard by crosses, and the level they made - and a fade is
+  to the level those faders make as the carrier moves its own. A send a fade moved is where the next starts, too. A
+  fade that would pass +12 dB says so, and so does one that tries to lift a sound whose lane ends in silence.
+- **BPP - A loop hears its carrier once.** A level lane is on the file's seconds (§20, DA) and plays again at every
+  pass of a range that loops. That is right for the clip's own envelopes, which Live loops with it, and wrong for
+  another track's clip, which runs on past the loop: a drone faded in over ten seconds by its carrier faded in again,
+  from silence, at every pass - 54 of this set's 416 sounds, every scene imported. While a clip loops, a shared fader another track's clip
+  moves is left out of the lane and is a fade fired with the sound, in the same GO, on the room's clock; the cue's
+  level is where that curve starts. A send moved that way is still a send lane, and is said to play again each pass.
+  The old line - "a carrier keeps moving past the loop's first pass" - was written for every clip launched in the
+  scene, on the sound's way or not, and is gone.
+- **BPQ - A track wired straight to outputs a return holds does not cross that return's fader.** Such a track is sent
+  into the return's mix (BDT), and the mix's own fader, folded into every send (QH), was folded into this one: a mic
+  at 0 dB on output 33 came over 9 dB down, the level of the return beside it.
+- **BPR - A MIDI clip's notes are MIDI cues.** On a track that sends to a port, each note that sounds is a `noteOn`
+  cue at its second - a pre-wait in the GO - and a `noteOff` where it ends. They were left out as "a later thing"
+  written before §100 gave Go.dot note cues. Notes on a track that sends to no port play an instrument or a device of
+  Live's and stay out, said.
+- **BPS - A controller's curve is sent as it is drawn.** A curve on a controller the set maps nowhere (BDV) was one
+  MIDI cue fading from its first value to its last over the clip, so a switch drawn "nought, then 127 at fourteen
+  seconds" - a desk's mute - crept up from the GO and crossed the desk's threshold seven seconds early. It is the
+  value as the clip starts, then a cue a change: a step is a value sent at its second, a slope a fade from where it
+  starts.
+
+The import window's list has **Select all** and **Select none** (QS): 218 of the set's scenes have no name, and were
+ticked one at a time.
+
+And a second set, the same day - *"This other one is missing some files"*: Sturbzep, which plays files of two other
+projects by the paths of the machine it was made on.
+
+- **BPT - A Live set's window looks for its files, as a QLab workspace's does** (§100, AXX): how many of the set's
+  files were found, the ones that were not by name, and **Add a folder to search...** - as many folders as it takes,
+  each walked once, a file found there by its name. The set looked at is the newest of those picked, every scene's
+  clips, so the count does not move as scenes are ticked. `wfg import-als` takes `--search=<folder>`, as many times as
+  it takes. Until now the window said nothing of files before the import, and a file outside the project was found
+  only where the set's own path led.
+- **BPU - A file not found is listed once.** The report's *Sounds not found* named a file once for every cue that
+  plays it - Sturbzep's four missing files read as eleven.
+- **BPV - A compressed file's length is a guess until it is read.** One MP3 of the 2PF set was "not copied into
+  media/" and its cue played nothing: its length is reckoned from its bit rate, and the reader refused the last of
+  what it had promised, which the converter (§118) took for a failure of the whole. The step that fails is read again
+  in small pieces; ending within two seconds, or a fiftieth, of the length promised is the file's end. Anything
+  earlier is still a failure, and the report's line now carries the converter's reason, which it used to leave out.
+  No fixture holds such an MP3: the proof is that file, converted whole (256 s, as its size and bit rate say).
+
+### 163.3 Left to the author
+
+- The set's "Tops / Actions" track: 224 MIDI clips with no notes, on a track that sends nowhere, each named with the
+  line or the gesture the GO waits for. They are the cue sheet, and come over as nothing. Proposed: the clip's name is
+  the GO's notes, and its name where the scene has none.
+- Its "EOS" track: a note on a clip named "1-56" has a Max device (Pixel Stereo's Eos Cue Trigger) send
+  `/eos/cue/1/56/fire` to the lighting desk. Proposed: an OSC cue at the note's second, on a device named after the
+  desk, its address left for the author to give.
+- Monolake's Distance on each "Master": one number that takes the level down, the width in and the top off. Go.dot has
+  all three on a cue; the device's own curves would have to be measured.
+- A clip of a file that is silence, launched to stop what its track was playing: a cue that plays silence, and the stop
+  it implies. The stop alone would do.
+- How Live joins two points of a fader's envelope (QU) is still the provisional straight line in decibels: the probe
+  set of §29.6 is still owed, and every fade and lane above is drawn by that law.

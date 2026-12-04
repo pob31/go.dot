@@ -304,17 +304,24 @@ namespace wfg::import::als
     /*  A CONTROLLER SENT OUT (namespace draft §121, BDV): a MIDI clip's curve on
         a controller the set maps nowhere, which something outside may listen
         to - a MIDI cue on a Port named after Live's, from one value to another
-        over its seconds. */
+        over its seconds. A curve that changes is a cue a change, each `wait`
+        seconds after the GO: a step a value sent there, a slope a fade from
+        there (2026-12-04).
+
+        OR A NOTE (2026-12-04): `type` noteOn or noteOff, `controller` the key,
+        `from` the velocity, `wait` the second it sounds or ends. */
     struct MidiOut
     {
-        std::string key;            ///< "midi:<scene id>:<track id>:<controller>"
+        std::string key;            ///< "midi:<scene id>:<track id>:<controller>", ":<n>" for a later change; "...:note:<n>", ":off"
         int scene = -1;
         std::string name;
+        std::string type { "controlChange" };   ///< Go.dot's own word for the message
         std::string port;           ///< Live's port, by name
         int channel = 1;            ///< one-based
-        int controller = 0;
+        int controller = 0;         ///< the controller, or a note's key
         int from = 0, to = 0;       ///< 0..127
         double seconds = 0.0;       ///< nought sends `to` at once
+        double wait = 0.0;          ///< seconds after the GO: the cue's pre-wait
     };
 
     /*  ONE GO: a scene that does something, numbered in the order it is

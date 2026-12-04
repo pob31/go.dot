@@ -69,7 +69,8 @@ namespace wfg::client::ui
                  std::function<void (const std::vector<int>&, const std::vector<std::string>&,
                                      std::function<void (const ImportOutputs&)>)> findOutputsToUse)
             : theme (themeToUse), parent (parentToUse), findFiles (std::move (findFilesToUse)),
-              findOutputs (std::move (findOutputsToUse))
+              findOutputs (std::move (findOutputsToUse)),
+              source (scenes.title.empty() ? "set" : "workspace")     // a Live set's window has no title of its own
         {
             const auto what = sets.size() == 1
                                 ? "One set becomes one show: " + sets[0] + "."
@@ -118,6 +119,21 @@ namespace wfg::client::ui
             }
 
             rows.setSize (rows.getWidth(), static_cast<int> (boxes.size()) * rowHeight + 8);
+
+            /*  ALL OF THEM, OR NONE (the author, 2026-12-04, with a set of 252
+                scenes of which most have no name and so start unticked: "Can we
+                add a 'select all' button on the import list?"). All is every
+                line that does something: one that does nothing stays greyed
+                and unticked, as it is by hand. */
+            allButton.setButtonText ("Select all");
+            allButton.setTooltip ("Tick every line of the list that does something");
+            allButton.onClick = [this] { tickAll (true); };
+            addAndMakeVisible (allButton);
+
+            noneButton.setButtonText ("Select none");
+            noneButton.setTooltip ("Untick every line of the list");
+            noneButton.onClick = [this] { tickAll (false); };
+            addAndMakeVisible (noneButton);
 
             where.setText ("Into", juce::dontSendNotification);
             where.setFont (Look::font (theme, 14.0f));
@@ -262,6 +278,12 @@ namespace wfg::client::ui
                 area.removeFromBottom (10);
             }
 
+            auto ticks = area.removeFromTop (26);
+            allButton.setBounds (ticks.removeFromLeft (110));
+            ticks.removeFromLeft (8);
+            noneButton.setBounds (ticks.removeFromLeft (110));
+            area.removeFromTop (6);
+
             viewport.setBounds (area);
             rows.setSize (viewport.getMaximumVisibleWidth(), rows.getHeight());
 
@@ -275,6 +297,17 @@ namespace wfg::client::ui
         }
 
     private:
+        /*  EVERY LINE TICKED, OR NONE: the boxes are set without their clicks,
+            so the outputs are asked for once and not once a line (§157). */
+        void tickAll (bool on)
+        {
+            for (auto& entry : boxes)
+                entry.box->setToggleState (on && entry.box->isEnabled(), juce::dontSendNotification);
+
+            if (findOutputs)
+                askOutputs();
+        }
+
         /*  THE OUTPUTS ASKED FOR AGAIN (§157), for the lists ticked now and with
             every folder added: a list or a file found may bring an output. What
             somebody changed is kept for any output still there. */
@@ -410,7 +443,7 @@ namespace wfg::client::ui
             said meanwhile, and the answer when it comes. */
         void lookAgain()
         {
-            filesSaid.setText (searchFolders.empty() ? "Looking for the workspace's sounds and pictures..."
+            filesSaid.setText (searchFolders.empty() ? "Looking for the " + source + (source == "set" ? "'s sounds..." : "'s sounds and pictures...")
                                                      : "Looking in " + juce::String (searchFolders.size())
                                                        + (searchFolders.size() == 1 ? " folder..." : " folders..."),
                                juce::dontSendNotification);
@@ -436,7 +469,7 @@ namespace wfg::client::ui
             const auto missing = static_cast<int> (files.missing.size());
 
             if (files.total == 0)
-                filesSaid.setText ("The workspace plays no file.", juce::dontSendNotification);
+                filesSaid.setText ("The " + source + " plays no file.", juce::dontSendNotification);
             else if (missing == 0)
                 filesSaid.setText (files.total == 1 ? "Its one file was found." : "All " + juce::String (files.total)
                                                                                     + " of its files were found.",
@@ -516,7 +549,7 @@ namespace wfg::client::ui
         std::vector<Entry> boxes;
         juce::Label where, folderLabel;
         juce::TextEditor nameBox;
-        juce::TextButton chooseButton, importButton, cancelButton;
+        juce::TextButton allButton, noneButton, chooseButton, importButton, cancelButton;
         std::unique_ptr<juce::FileChooser> chooser;
 
         std::function<void (const std::vector<std::string>&, std::function<void (const ImportFiles&)>)> findFiles;
@@ -537,6 +570,7 @@ namespace wfg::client::ui
 
         std::function<void (const std::vector<int>&, const std::vector<std::string>&,
                             std::function<void (const ImportOutputs&)>)> findOutputs;
+        const juce::String source;      ///< what is being imported, for the Files part's sentences: "set" or "workspace"
         juce::Label outputsSaid;
         juce::Viewport outputsView;
         juce::Component outputRows;

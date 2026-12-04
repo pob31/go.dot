@@ -770,6 +770,40 @@ namespace wfg::import::als
                         out.clip = readClip (*midi);
                         out.clip->midi = true;
                         out.clip->notes = countNamed (*midi, "MidiNoteEvent");
+
+                        /*  ITS NOTES (namespace draft §29, 2026-12-04): a key track a
+                            pitch, each event a note of it - in the order they sound. */
+                        if (const auto* keyTracks = at (midi, "Notes/KeyTracks"))
+                        {
+                            for (auto* keyTrack : keyTracks->getChildIterator())
+                            {
+                                const auto key = static_cast<int> (osc::parseDouble (text (keyTrack, "MidiKey")).value_or (-1.0));
+                                const auto* events = at (keyTrack, "Notes");
+
+                                if (events == nullptr || key < 0 || key > 127)
+                                    continue;
+
+                                for (auto* event : events->getChildIterator())
+                                {
+                                    if (event->getTagName() != "MidiNoteEvent"
+                                          || event->getStringAttribute ("IsEnabled", "true") == "false")
+                                        continue;
+
+                                    Clip::MidiNote note;
+                                    note.key = key;
+                                    note.beats = numberAttribute (*event, "Time");
+                                    note.duration = numberAttribute (*event, "Duration");
+                                    note.velocity = static_cast<int> (std::clamp (std::round (numberAttribute (*event, "Velocity")),
+                                                                                  1.0, 127.0));
+
+                                    if (std::isfinite (note.beats) && std::isfinite (note.duration))
+                                        out.clip->noteEvents.push_back (note);
+                                }
+                            }
+
+                            std::stable_sort (out.clip->noteEvents.begin(), out.clip->noteEvents.end(),
+                                              [] (const Clip::MidiNote& a, const Clip::MidiNote& b) { return a.beats < b.beats; });
+                        }
                     }
 
                     track.slots.push_back (std::move (out));

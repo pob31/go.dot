@@ -40,8 +40,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace wfg;
@@ -558,7 +560,9 @@ TEST_CASE ("walk: a MIDI clip on a group's fader reaches every sound under it, a
     CHECK (down[0].duration == doctest::Approx (2.0));
 
     /*  THE BRASS SWITCHED OFF: faded to silence and kept running; on again:
-        faded back to its level. */
+        faded back to where it was - which, the group's fader left at the bottom
+        by the scene before, is silence, as it is in Live (2026-12-04: it went
+        back to the cue's first level, whatever had moved it since). */
     REQUIRE (walked.steps[2].fades.size() == 1u);
     const auto& mute = walked.steps[2].fades[0];
     CHECK (mute.target == brassKey);
@@ -570,7 +574,8 @@ TEST_CASE ("walk: a MIDI clip on a group's fader reaches every sound under it, a
     REQUIRE (walked.steps[3].fades.size() == 1u);
     const auto& unmute = walked.steps[3].fades[0];
     CHECK (unmute.target == brassKey);
-    CHECK (unmute.levelDb == doctest::Approx (brassLevel));
+    CHECK (brassLevel > -60.0);
+    CHECK (unmute.levelDb == doctest::Approx (-120.0));
     CHECK (unmute.name.rfind ("Unmute", 0) == 0u);
 
     /*  CONTROLLER 99 LANDS ON NOTHING: sent out as a MIDI cue, once, at 64. */
@@ -983,6 +988,278 @@ TEST_CASE ("walk: a carrier launched with its sound folds into it, and one launc
     CHECK (fade.points.front().seconds == doctest::Approx (0.0));
     CHECK (fade.points.front().db == doctest::Approx (-1.0).epsilon (0.01));
     CHECK (fade.points.back().seconds == doctest::Approx (1.0));
+}
+
+namespace
+{
+    constexpr double minus6 = 0.5011872336;
+    constexpr double minus12 = 0.2511886432;
+
+    /*  LAZZI'S PAIR over `scenes` scenes: "5" plays and goes into "5 track in",
+        which listens with its monitoring In and sends to the face. */
+    std::pair<Track, Track> pairOf (std::size_t scenes)
+    {
+        auto source = trackOf ("5", "5", scenes, 2);
+        source.output.kind = Routing::Kind::track;
+        source.output.trackId = "6";
+
+        auto carrier = trackOf ("6", "5 track in", scenes, 2);
+        carrier.monitoring = Track::Monitoring::in;
+        carrier.input.kind = Routing::Kind::track;
+        carrier.input.trackId = "5";
+        carrier.sends[0] = 1.0;
+        return { source, carrier };
+    }
+}
+
+TEST_CASE ("walk: a step at a clip's first beat is the value after it, and a second fade starts where the first left the sound (2PF, 2026-12-04)")
+{
+    /*  The author's 2PF set, scene 5: a carrier drawn "+6 dB, then straight down
+        to the floor" at its first beat, silent for a while, then up. Live plays
+        the floor from that beat on; the lane opened at +6 dB and sloped down to
+        it. And scenes 5 and 6 on the drone of scene 4: one carrier takes it 6 dB
+        down, the next 6 more - the second fade began back at the cue's level. */
+    auto set = setOf (4);
+    auto [source, carrier] = pairOf (4);
+
+    source.slots[0].clip = clipOf ("song", 0.0, 16.0);
+
+    auto with = clipOf ("IN", 0.0, 16.0);
+    with.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, 1.99526238 }, { 0.0, floorGain },
+                                                                    { 4.0, floorGain }, { 8.0, 1.0 } }));
+    carrier.slots[0].clip = with;
+
+    auto down = clipOf ("-6", 0.0, 20.0);
+    down.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, 1.0 }, { 10.0, minus6 } }));
+    carrier.slots[1].clip = down;
+
+    auto further = clipOf ("-12", 0.0, 20.0);
+    further.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, minus6 }, { 10.0, minus12 } }));
+    carrier.slots[2].clip = further;
+
+    auto out = clipOf ("OUT", 0.0, 20.0);
+    out.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, minus12 }, { 10.0, floorGain } }));
+    carrier.slots[3].clip = out;
+
+    set.tracks.push_back (source);
+    set.tracks.push_back (carrier);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 4u);
+    REQUIRE (walked.steps[0].sounds.size() == 1u);
+
+    /*  THE STEP: silence from the first beat, never the +6 dB before it. */
+    const auto& sound = walked.steps[0].sounds[0];
+    REQUIRE (sound.levelLane.size() >= 3u);
+    CHECK (sound.levelLane.front().seconds == doctest::Approx (0.0));
+    CHECK (sound.levelLane.front().db < -60.0);
+    CHECK (std::all_of (sound.levelLane.begin(), sound.levelLane.end(),
+                        [] (const CurvePoint& point) { return point.db < 0.5; }));
+    CHECK (sound.levelLane.back().db == doctest::Approx (0.0).epsilon (0.01));
+
+    /*  THE FADES: each from where the one before left it. */
+    REQUIRE (walked.steps[1].fades.size() == 1u);
+    REQUIRE (walked.steps[2].fades.size() == 1u);
+    REQUIRE (walked.steps[3].fades.size() == 1u);
+
+    const auto& first = walked.steps[1].fades[0];
+    REQUIRE (first.points.size() >= 2u);
+    CHECK (first.points.front().db == doctest::Approx (0.0).epsilon (0.01));
+    CHECK (first.levelDb == doctest::Approx (-6.0).epsilon (0.01));
+
+    const auto& second = walked.steps[2].fades[0];
+    REQUIRE (second.points.size() >= 2u);
+    CHECK (second.points.front().db == doctest::Approx (-6.0).epsilon (0.01));
+    CHECK (second.levelDb == doctest::Approx (-12.0).epsilon (0.01));
+
+    const auto& last = walked.steps[3].fades[0];
+    REQUIRE (last.points.size() >= 2u);
+    CHECK (last.points.front().db == doctest::Approx (-12.0).epsilon (0.01));
+    CHECK (last.stopWhenDone);
+    CHECK (last.levelDb == doctest::Approx (-120.0));
+}
+
+TEST_CASE ("walk: a carrier over a sound that loops is a fade fired with it, not a lane the loop plays again (2PF, 2026-12-04)")
+{
+    /*  A drone that loops, faded in over four seconds by its carrier. A lane is
+        on the file's seconds and plays again at every pass; the carrier in Live
+        runs on and never comes back. So the curve is a fade in the same GO, and
+        the fade of the next scene starts from where it ends. The same clip with
+        its loop off keeps the lane it always had. */
+    for (const auto loops : { true, false })
+    {
+        CAPTURE (loops);
+        auto set = setOf (2);
+        auto [source, carrier] = pairOf (2);
+
+        auto drone = clipOf ("drone", 0.0, 16.0);
+        drone.loopOn = loops;
+        source.slots[0].clip = drone;
+
+        auto with = clipOf ("IN", 0.0, 40.0);
+        with.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, floorGain }, { 8.0, 1.0 }, { 40.0, 1.0 } }));
+        carrier.slots[0].clip = with;
+
+        auto down = clipOf ("-6", 0.0, 20.0);
+        down.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, 1.0 }, { 10.0, minus6 } }));
+        carrier.slots[1].clip = down;
+
+        set.tracks.push_back (source);
+        set.tracks.push_back (carrier);
+
+        const auto walked = walk (set);
+        REQUIRE (walked.steps.size() == 2u);
+        REQUIRE (walked.steps[0].sounds.size() == 1u);
+        const auto& sound = walked.steps[0].sounds[0];
+        CHECK (sound.loops == loops);
+
+        if (! loops)
+        {
+            CHECK (walked.steps[0].fades.empty());
+            CHECK (sound.levelLane.size() >= 2u);
+        }
+        else
+        {
+            //  From the bottom of the fader, on a slope: the -70 it is joined at, as a lane's is.
+            CHECK (sound.levelLane.empty());
+            CHECK (sound.levelDb == doctest::Approx (-70.0));
+            REQUIRE (walked.steps[0].fades.size() == 1u);
+
+            const auto& in = walked.steps[0].fades[0];
+            CHECK (in.target == sound.key);
+            CHECK (in.name == "IN - 5 track in");
+            CHECK (in.duration == doctest::Approx (4.0));
+            CHECK_FALSE (in.stopWhenDone);
+            REQUIRE (in.points.size() >= 2u);
+            CHECK (in.points.front().db == doctest::Approx (-70.0));
+            CHECK (in.points.back().seconds == doctest::Approx (1.0));
+            CHECK (in.levelDb == doctest::Approx (0.0).epsilon (0.01));
+
+            CHECK (std::any_of (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+                                { return note.text.find ("a fade fired with it") != std::string::npos; }));
+        }
+
+        REQUIRE (walked.steps[1].fades.size() == 1u);
+        const auto& next = walked.steps[1].fades[0];
+        REQUIRE (next.points.size() >= 2u);
+        CHECK (next.points.front().db == doctest::Approx (0.0).epsilon (0.01));
+        CHECK (next.levelDb == doctest::Approx (-6.0).epsilon (0.01));
+    }
+}
+
+TEST_CASE ("walk: a track wired straight to outputs a return holds is sent into that mix at its own level, not under the return's fader (2PF, 2026-12-04)")
+{
+    /*  2PF's "MASTER 58 COUR": a track on interface output 33, where the return
+        "Boite -9" also is, its fader 9 dB down. The track never crosses that
+        fader. A second track that does send to the return keeps the -9. */
+    auto set = setOf (1);
+    set.returns[0].volume = 0.3548133892;   // -9 dB
+
+    auto straight = trackOf ("1", "straight", 1, 2);
+    straight.output.kind = Routing::Kind::external;
+    straight.output.stereo = true;
+    straight.output.channel = 0;            // Face's pair
+    straight.slots[0].clip = clipOf ("one", 0.0, 16.0);
+
+    auto sent = trackOf ("2", "sent", 1, 2);
+    sent.sends[0] = 1.0;
+    sent.slots[0].clip = clipOf ("two", 0.0, 16.0);
+
+    set.tracks.push_back (straight);
+    set.tracks.push_back (sent);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 1u);
+    REQUIRE (walked.steps[0].sounds.size() == 2u);
+
+    const auto* direct = sendTo (walked.steps[0].sounds[0], "return:0");
+    REQUIRE (direct != nullptr);
+    CHECK (direct->levelDb == doctest::Approx (0.0).epsilon (0.01));
+
+    const auto* through = sendTo (walked.steps[0].sounds[1], "return:0");
+    REQUIRE (through != nullptr);
+    CHECK (through->levelDb == doctest::Approx (-9.0).epsilon (0.01));
+}
+
+TEST_CASE ("walk: a MIDI clip's notes are note-on and note-off cues at their seconds, and a controller's step a value sent where it is drawn (2PF, 2026-12-04)")
+{
+    /*  2PF's "20-MIDI", to a desk: a note at the GO, another later, and a mute
+        drawn "nought, then 127 at 27.75 beats". The notes were left out as "a
+        later thing"; the switch was one fade from nought to 127 over the clip. */
+    auto set = setOf (1);
+    auto source = trackOf ("1", "1", 1, 2);
+    source.sends[0] = 1.0;
+    source.slots[0].clip = clipOf ("one", 0.0, 16.0);
+
+    auto desk = midiTrackOf ("50", 1);
+    auto clip = midiClipOf ("ON", "50", 64, { { 0.0, 0.0 }, { 27.75, 0.0 }, { 27.75, 127.0 } }, 32.0);
+
+    Envelope slope;
+    slope.target.trackId = "50";
+    slope.target.what = Parameter::controller;
+    slope.target.path = "66";
+    slope.points = { { -63072000.0, 0.0 }, { 11.0, 0.0 }, { 12.0, 127.0 } };
+    clip.envelopes.push_back (slope);
+
+    clip.notes = 3;
+    clip.noteEvents = { { 69, 0.0, 0.25, 100 }, { 70, 28.0, 0.5, 90 }, { 60, 40.0, 1.0, 100 } };   // the last past the clip's end
+    desk.slots[0].clip = clip;
+
+    set.tracks.push_back (source);
+    set.tracks.push_back (desk);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 1u);
+    const auto& midi = walked.steps[0].midi;
+
+    const auto find = [&midi] (const std::string& type, int number, double wait) -> const MidiOut*
+    {
+        for (const auto& one : midi)
+            if (one.type == type && one.controller == number && std::abs (one.wait - wait) < 1.0e-6)
+                return &one;
+
+        return nullptr;
+    };
+
+    /*  THE NOTES: two that sound, each with its off; the one past the end not sent. */
+    const auto* on = find ("noteOn", 69, 0.0);
+    REQUIRE (on != nullptr);
+    CHECK (on->from == 100);
+    CHECK (on->channel == 7);
+    CHECK (find ("noteOff", 69, 0.125) != nullptr);
+
+    const auto* later = find ("noteOn", 70, 14.0);
+    REQUIRE (later != nullptr);
+    CHECK (later->from == 90);
+    CHECK (find ("noteOff", 70, 14.25) != nullptr);
+    CHECK (std::none_of (midi.begin(), midi.end(), [] (const MidiOut& one) { return one.controller == 60; }));
+
+    /*  THE SWITCH: nought at the GO, 127 at 13.875 s, neither a fade. */
+    const auto* off = find ("controlChange", 64, 0.0);
+    REQUIRE (off != nullptr);
+    CHECK (off->from == 0);
+    CHECK (off->to == 0);
+
+    const auto* opened = find ("controlChange", 64, 13.875);
+    REQUIRE (opened != nullptr);
+    CHECK (opened->from == 127);
+    CHECK (opened->to == 127);
+    CHECK (opened->seconds == doctest::Approx (0.0));
+
+    /*  THE SLOPE: a fade from where it starts, half a second long. */
+    const auto* glide = find ("controlChange", 66, 5.5);
+    REQUIRE (glide != nullptr);
+    CHECK (glide->from == 0);
+    CHECK (glide->to == 127);
+    CHECK (glide->seconds == doctest::Approx (0.5));
+
+    //  Every key its own: the cues' ids come from them.
+    std::set<std::string> keys;
+
+    for (const auto& one : midi)
+        keys.insert (one.key);
+
+    CHECK (keys.size() == midi.size());
 }
 
 TEST_CASE ("walk: a track listening with its monitoring In is a carrier whatever its input says, fed by an output")

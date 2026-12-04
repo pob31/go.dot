@@ -296,8 +296,10 @@ namespace wfg::import
                 say ("converting " + source.getFileName().toStdString() + " to " + name);
 
             //  By JUCE's readers, or FFmpeg where they cannot (namespace draft 156, MC.6).
-            placed.copyFailed = ! video::ffmpeg::bringInAsWav (source.getFullPathName().toStdString(),
-                                                              destination.getFullPathName().toStdString()).ok;
+            const auto brought = video::ffmpeg::bringInAsWav (source.getFullPathName().toStdString(),
+                                                             destination.getFullPathName().toStdString());
+            placed.copyFailed = ! brought.ok;
+            placed.copyWhy = brought.ok ? std::string() : brought.why;
         }
         else if (copy && ! (destination.existsAsFile() && destination.getSize() == source.getSize()))
         {
