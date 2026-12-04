@@ -38646,7 +38646,7 @@ naming no port of the show, should be a problem mark (§64) is the author's to s
 
 ### 163.1 What it is, before its names
 
-The author imported a Live 12 set of his - 252 scenes, eight pairs of tracks where a "Slave" plays the sound and a
+The author imported a Live 12 set a colleague lent him - 252 scenes, eight pairs of tracks where a "Slave" plays the sound and a
 "Master" listening to it carries the fades (Lazzi's pattern, §29), a MIDI track to a mixing desk, one to a lighting
 desk through a Max device - and asked, 2026-12-04: *"Do you want to inspect this show and see if the Live import
 script is correct?"* The set's scenes were read clip by clip against the cues the import had made. Six things were
@@ -38707,7 +38707,25 @@ projects by the paths of the machine it was made on.
   earlier is still a failure, and the report's line now carries the converter's reason, which it used to leave out.
   No fixture holds such an MP3: the proof is that file, converted whole (256 s, as its size and bit rate say).
 
-### 163.3 Left to the author
+### 163.3 The author's answers, and what is still his
+
+His answers, 2026-12-04:
+
+- **BPW - Max for Live devices are not copied one by one; the cues are to be checked.** *"We can't copy all the
+  Max4Live devices there exists one by one. In the case there are some M4L devices we would let the user know it
+  wasn't imported and they should check out the cues."* So Monolake's Distance, proposed below, is not built, and the
+  Eos trigger falls under the same answer. A device that is on, on a sound's way, is named in that cue's own notes -
+  "check this cue: what it did to the sound is not here" - and the cue is flagged (§157). The report keeps its one
+  line a device for the set (BEA), which now says how many cues played through it, and no line a cue: this set has
+  one on each of eight tracks. And a device is named again: Live 12 writes its patch as `MxPatchRef` where Live 11
+  wrote `MxDPatchRef`, so the set's were all "MxDeviceAudioEffect"; the name is the file the device was first dropped
+  in from.
+- **The clips of silence in the first scene stay as they are**: *"specific to [the colleague's] way of working to
+  mute everything."*
+- **The 20 Hz tone restarted in scene after scene would sit well as a persistent cue (§3.29)**, *"but this is
+  impossible to guess for the script"*: it comes over as it is in the set, a cue a scene and a stop of the one before.
+
+What was put to him:
 
 - The set's "Tops / Actions" track: 224 MIDI clips with no notes, on a track that sends nowhere, each named with the
   line or the gesture the GO waits for. They are the cue sheet, and come over as nothing. Proposed: the clip's name is

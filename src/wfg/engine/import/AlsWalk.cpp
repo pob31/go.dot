@@ -822,6 +822,7 @@ namespace wfg::import::als
                 by the set, not by a hand. */
             std::set<std::pair<int, int>> midiFed;
             std::set<std::string> loopbackSaid;
+            std::map<const Device*, int> maxDeviceCues;     ///< a Max for Live device to the cues that played through it (§163)
 
             /*  THE SIDECHAINS (namespace draft §141, BIC): what each keyed device
                 listens to, and each track some sidechain listens to - the key
@@ -1843,11 +1844,33 @@ namespace wfg::import::als
                             continue;
                         }
 
-                        if (device.kind.rfind ("MxDevice", 0) == 0)   // said once for the set (BEA)
+                        const auto switched = deviceSwitchedOn (clip, launchedHere, *crossed, static_cast<int> (at));
+
+                        /*  A MAX FOR LIVE DEVICE ON ITS WAY (namespace draft §163; the
+                            author, 2026-12-04: "we can't copy all the Max4Live devices
+                            there exists one by one. In the case there are some M4L
+                            devices we would let the user know it wasn't imported and
+                            they should check out the cues"). Said once for the set
+                            (BEA), and on every cue that played through it: in the
+                            cue's own notes, the cue flagged - and not a line a cue
+                            in the report, which a set with one on each of eight
+                            tracks would fill. */
+                        if (device.kind.rfind ("MxDevice", 0) == 0)
+                        {
+                            if (device.on || switched)
+                            {
+                                sound.effects.push_back (shownName (device) + ", a Max for Live device, on \"" + crossed->name
+                                                         + "\" (check this cue: what it did to the sound is not here)");
+                                note (Note::Kind::dropped, "a Max for Live device on its way is not imported");
+                                out.notes.back().told = true;
+                                out.notes.back().quiet = true;
+                                ++maxDeviceCues[&device];
+                            }
+
                             continue;
+                        }
 
                         const auto named = shownName (device) + " on \"" + crossed->name + "\"";
-                        const auto switched = deviceSwitchedOn (clip, launchedHere, *crossed, static_cast<int> (at));
 
                         /*  LIVE'S OWN DYNAMICS ARE THE CUE'S STAGE (namespace draft
                             §141, BIC): the first compressor and the first gate on
@@ -3089,18 +3112,32 @@ namespace wfg::import::als
                     out.notes.push_back ({ Note::Kind::dropped, -1, {}, std::to_string (set.arrangementClips)
                                            + " clip(s) in Arrangement view are not imported: Session view only" });
 
+                for (const auto& problem : set.problems)
+                    out.notes.push_back ({ Note::Kind::dropped, -1, {}, problem });
+            }
+
+            /*  Once the scenes are walked, so the line can say how many cues
+                played through each (namespace draft §163). */
+            void noteMaxDevices()
+            {
                 /*  A MAX FOR LIVE DEVICE, wherever it sits (§121, BEA): said once
                     for the set, since the group it is on may be on no path a
                     sound takes - Sturbzep's sits on a group whose output is None. */
                 for (const auto& track : set.tracks)
                     for (const auto& device : track.devices)
                         if (device.kind.rfind ("MxDevice", 0) == 0)
+                        {
+                            const auto played = maxDeviceCues.find (&device);
+                            const auto cues = played != maxDeviceCues.end() ? played->second : 0;
+
                             out.notes.push_back ({ Note::Kind::dropped, -1, track.name, "a Max for Live device, "
                                                    + (device.name.empty() ? device.kind : device.name)
-                                                   + ", is not imported: Go.dot has no Max" });
-
-                for (const auto& problem : set.problems)
-                    out.notes.push_back ({ Note::Kind::dropped, -1, {}, problem });
+                                                   + ", is not imported: Go.dot has no Max"
+                                                   + (cues > 0 ? " - " + std::to_string (cues) + " cue(s) played through it: each "
+                                                                 "is flagged and says so in its notes, and is to be checked "
+                                                                 "against what the device did"
+                                                               : std::string()) });
+                        }
             }
         };
     }
@@ -3111,6 +3148,7 @@ namespace wfg::import::als
         Walker walker (set, options);
         walker.noteTheSet();
         walker.walkScenes();
+        walker.noteMaxDevices();
         walker.readHands();
         walker.flagResting();
         walker.noteLivesNeverFired();

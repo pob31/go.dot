@@ -143,7 +143,7 @@ namespace wfg::audio
                 /*  A COMPRESSED FILE'S LENGTH IS A GUESS UNTIL IT IS READ
                     (2026-12-04): an MP3 with no table of its frames is given
                     one from its bit rate, and the reader then refuses the last
-                    of what it promised. The author's "foret cerfs 2.mp3" was
+                    of what it promised. One such MP3 of a set lent to the author was
                     refused whole for it, and its cue played nothing. The step
                     is read again in small pieces up to the one refused; ending
                     within two seconds, or a fiftieth, of the length promised is

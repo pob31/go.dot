@@ -467,7 +467,19 @@ namespace wfg::import::als
                         (§121, BEA), which is what its author called it. */
                     if (device.name.empty() && device.kind.rfind ("MxDevice", 0) == 0)
                     {
-                        const auto patch = text (element, "PatchSlot/Value/MxDPatchRef/FileRef/RelativePath");
+                        /*  Live 11 writes the patch as `MxDPatchRef`, Live 12 as
+                            `MxPatchRef` - under which a set of 2026 named none
+                            of its devices - and both keep the file it was first
+                            dropped in from, which is the name its author gave
+                            it where the project's copy is "name-1". */
+                        auto patch = text (element, "SourceContext/Value/BranchSourceContext/OriginalFileRef/FileRef/RelativePath");
+
+                        if (patch.empty())
+                            patch = text (element, "PatchSlot/Value/MxDPatchRef/FileRef/RelativePath");
+
+                        if (patch.empty())
+                            patch = text (element, "PatchSlot/Value/MxPatchRef/FileRef/RelativePath");
+
                         device.name = patch.substr (patch.find_last_of ('/') + 1);
                     }
 

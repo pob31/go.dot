@@ -628,7 +628,7 @@ namespace wfg::import::als
                 std::vector<const Note*> these;
 
                 for (const auto& note : notes)
-                    if (note.kind == kind && ! (kind == Note::Kind::info && note.scene < 0 && note.track.empty()))
+                    if (note.kind == kind && ! note.quiet && ! (kind == Note::Kind::info && note.scene < 0 && note.track.empty()))
                         these.push_back (&note);
 
                 if (these.empty())

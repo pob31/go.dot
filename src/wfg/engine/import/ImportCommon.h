@@ -79,6 +79,12 @@ namespace wfg::import
             cue says why in its notes - so not written there twice, though it
             still flags the cue. */
         bool told = false;
+
+        /*  AND NOT A LINE OF ITS OWN IN THE REPORT (namespace draft §163): it
+            flags its cue and is counted, and one line for the source says
+            what it is about and how many cues - a Max for Live device on
+            every cue of a set. */
+        bool quiet = false;
     };
 
     /*  THE REPORT ON THE CUES THEMSELVES (namespace draft §157; the author,

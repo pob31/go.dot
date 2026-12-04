@@ -1014,7 +1014,7 @@ namespace
 
 TEST_CASE ("walk: a step at a clip's first beat is the value after it, and a second fade starts where the first left the sound (2PF, 2026-12-04)")
 {
-    /*  The author's 2PF set, scene 5: a carrier drawn "+6 dB, then straight down
+    /*  A set lent to the author (2PF), scene 5: a carrier drawn "+6 dB, then straight down
         to the floor" at its first beat, silent for a while, then up. Live plays
         the floor from that beat on; the lane opened at +6 dB and sloped down to
         it. And scenes 5 and 6 on the drone of scene 4: one carrier takes it 6 dB
@@ -1145,6 +1145,61 @@ TEST_CASE ("walk: a carrier over a sound that loops is a fade fired with it, not
         CHECK (next.points.front().db == doctest::Approx (0.0).epsilon (0.01));
         CHECK (next.levelDb == doctest::Approx (-6.0).epsilon (0.01));
     }
+}
+
+TEST_CASE ("walk: a Max for Live device on a sound's way is said on its cue, which is flagged, and once for the set with how many cues (namespace draft 163)")
+{
+    /*  The author, 2026-12-04: "we can't copy all the Max4Live devices there
+        exists one by one. In the case there are some M4L devices we would let
+        the user know it wasn't imported and they should check out the cues."
+        The cue's own notes name the device; a note flags the cue without a
+        line of its own in the report; the set's one line counts the cues. A
+        device switched off is on no cue. */
+    auto set = setOf (2);
+    auto [source, carrier] = pairOf (2);
+
+    Device distance;
+    distance.kind = "MxDeviceAudioEffect";
+    distance.name = "ml.distance.amxd";
+    distance.on = true;
+
+    Device off = distance;
+    off.name = "unused.amxd";
+    off.on = false;
+    carrier.devices = { distance, off };
+
+    source.slots[0].clip = clipOf ("one", 0.0, 16.0);
+    source.slots[1].clip = clipOf ("two", 0.0, 16.0);
+    set.tracks.push_back (source);
+    set.tracks.push_back (carrier);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+
+    for (const auto& step : walked.steps)
+    {
+        REQUIRE (step.sounds.size() == 1u);
+        REQUIRE (step.sounds[0].effects.size() == 1u);
+        CHECK (step.sounds[0].effects[0].find ("ml.distance.amxd, a Max for Live device, on \"5 track in\"") == 0u);
+        CHECK (step.sounds[0].effects[0].find ("check this cue") != std::string::npos);
+    }
+
+    const auto flags = std::count_if (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+    {
+        return note.kind == Note::Kind::dropped && note.quiet && note.told && note.scene >= 0 && note.track == "5";
+    });
+    CHECK (flags == 2);
+
+    CHECK (std::count_if (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+                          {
+                              return note.scene < 0 && ! note.quiet && note.text.find ("ml.distance.amxd") != std::string::npos
+                                       && note.text.find ("2 cue(s) played through it") != std::string::npos;
+                          }) == 1);
+    CHECK (std::count_if (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+                          {
+                              return note.text.find ("unused.amxd") != std::string::npos
+                                       && note.text.find ("played through it") == std::string::npos;
+                          }) == 1);
 }
 
 TEST_CASE ("walk: a track wired straight to outputs a return holds is sent into that mix at its own level, not under the return's fader (2PF, 2026-12-04)")
