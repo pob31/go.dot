@@ -1196,7 +1196,9 @@ TEST_CASE ("video host: a renderer with no window blurs the edge on its canvas's
 
         /*  SAID BEFORE THE WAIT, so a run that never sees the grey says what it
             saw instead: the colour last read, how many probes came, and the
-            renderer's state (macOS CI missed it once in C, 2026-10-14). */
+            renderer's state (macOS CI missed it once in C, 2026-10-14 - and
+            one run in five on the Mac farm, until the probe was drawn before
+            its write and not inside it: namespace draft 164, BPY). */
         INFO ("the middle last read " << colour << " over " << probes << " probe(s); the renderer "
                                       << host.readouts().renderer);
         CHECK (tickUntil (host, clock, [&]

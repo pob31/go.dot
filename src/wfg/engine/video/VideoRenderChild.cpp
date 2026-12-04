@@ -4472,7 +4472,14 @@ namespace wfg::video
 
                 const auto count = std::min<std::size_t> (config.canvases.size(), region::maxCanvases);
 
-                region::beginWrite (r.probeSeq);
+                /*  DRAWN FIRST, WRITTEN AFTER: the count is odd only for the
+                    stores. A canvas with a blur cue on it is drawn whole, which
+                    a Debug build takes many ticks over, and with the drawing
+                    inside the write the count was odd nearly all the time - a
+                    reader found it even by luck (the Mac farm, 2026-12-04: the
+                    blur test red one run in three since October, its reader
+                    refused for twenty seconds on end). */
+                std::uint32_t colours[region::maxCanvases] {};
 
                 for (std::size_t n = 0; n < count; ++n)
                 {
@@ -4489,17 +4496,20 @@ namespace wfg::video
                         constexpr int across = 129;
                         const auto down = std::max (1, static_cast<int> (std::lround (across * canvasHeight / canvasWidth / 2.0)) * 2 + 1);
                         compositeInto (stack, now, canvasWidth, canvasHeight, across, down, &sampler, wholeScratch);
-                        r.probe[n].store (colourIn (wholeScratch, across / 2, down / 2, across, level), std::memory_order_relaxed);
+                        colours[n] = colourIn (wholeScratch, across / 2, down / 2, across, level);
                         continue;
                     }
 
-                    r.probe[n].store (scaledColour (colourAt (stack, now, canvasWidth, canvasHeight, 0.0, 0.0, &sampler), level),
-                                      std::memory_order_relaxed);
+                    colours[n] = scaledColour (colourAt (stack, now, canvasWidth, canvasHeight, 0.0, 0.0, &sampler), level);
                 }
+
+                region::beginWrite (r.probeSeq);
+
+                for (std::size_t n = 0; n < count; ++n)
+                    r.probe[n].store (colours[n], std::memory_order_relaxed);
 
                 r.probeSample.store (now, std::memory_order_relaxed);
                 region::endWrite (r.probeSeq);
-
             }
 
             /*  WHAT IS HELD OF WHAT THE ENGINE NAMED (namespace draft §48), told

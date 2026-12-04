@@ -38747,3 +38747,30 @@ What was put to him:
   it implies. The stop alone would do.
 - How Live joins two points of a fader's envelope (QU) is still the provisional straight line in decibels: the probe
   set of §29.6 is still owed, and every fade and lane above is drawn by that law.
+
+## 164. The probe of a renderer with no window: drawn first, written after
+
+### 164.1 What it is, before its names
+
+A renderer started with no window says, a hundred times a second, the colour at the middle of each canvas: what a
+test asks instead of looking at a screen. Nothing an operator sees is in this section.
+
+### 164.2 What was wrong, and what it is now
+
+The author, 2026-12-04, of a test red on the Mac farm: *"I don't remember this Mac issue. Is this something new in
+the tests?"* It was not new. The blur cue's test (§61, AKN) had failed now and then on the Mac since 2026-10-14, in
+CI and on the farm, and was each time set aside as a known intermittent without being traced.
+
+- **BPY - The probe is drawn first and written after.** The colours were worked out inside the write: the region's
+  count was odd from before the drawing to after it. A canvas with a blur cue on it is drawn whole for its probe
+  (129 points across), which a Debug build on the Mac takes many ticks over, one drawing started as the last ended.
+  So the count was odd nearly all the time, and a reader, which gives up on an odd count, got a reading by luck
+  alone. Now each canvas's colour is worked out first, and the count is odd only for the stores.
+
+Measured on the Mac mini, the test alone, thirty runs each: before, 6 red and every run longer than six seconds, the
+renderer at 95 % of a core inside the drawing; after, none red, the thirty in twenty-five seconds. The reds all said
+the same: one reading, then none for twenty seconds, the renderer running. Windows passed in under a second before
+and after.
+
+What is not changed: a renderer with no window still draws a blurred canvas whole at each tick for its probe. That
+is a test's cost and a headless serve's (`--no-video-window`), never a show's with its windows up.
