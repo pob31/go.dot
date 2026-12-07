@@ -2633,6 +2633,48 @@ namespace wfg::client
             bool openedSettingsAtStart = false;
             juce::Time firstPass;
 
+            /*  FFMPEG OFFERED BY A FIRST LAUNCH (namespace draft §166, BQD;
+                model/Video.h says when). Asking leaves a note in Go.dot's own
+                folder, `ffmpeg-offered.txt` beside `last-show.txt`, whatever
+                the answer: a launch asks once on a machine. Never over another
+                question - the next pass, then. */
+            model::LaunchOffer launchOffer = model::LaunchOffer::wait;
+            juce::Time launchOfferFrom;
+
+            model::LaunchOffer offerFfmpegAtLaunch (const tree::TreeSnapshot& snapshot)
+            {
+                if (launchOfferFrom == juce::Time())
+                    launchOfferFrom = juce::Time::getCurrentTime();
+
+                model::LaunchState launch;
+                launch.remembers = ! host.rememberIn.empty();
+
+                const auto folder = launch.remembers ? juce::File (juce::String::fromUTF8 (host.rememberIn.c_str()))
+                                                     : juce::File();
+                const auto note = launch.remembers ? folder.getChildFile ("ffmpeg-offered.txt") : juce::File();
+
+                launch.askedBefore = launch.remembers && note.existsAsFile();
+                launch.showRemembered = launch.remembers && folder.getChildFile ("last-show.txt").existsAsFile();
+                launch.canDownload = video::ffmpeg::canDownload();
+                launch.ffmpegHere = ! model::ffmpegPath (snapshot).empty();
+                launch.installing = model::readFfmpegInstall (snapshot).running();
+                launch.secondsUp = (juce::Time::getCurrentTime() - launchOfferFrom).inSeconds();
+
+                const auto offer = model::ffmpegOfferAtLaunch (launch);
+
+                if (offer != model::LaunchOffer::ask)
+                    return offer;
+
+                if (juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0)
+                    return model::LaunchOffer::wait;
+
+                note.replaceWithText ("Go.dot offered to download FFmpeg at its first launch here. It does not ask at"
+                                      " launch again; a movie that needs FFmpeg still asks, and so does Show > Convert"
+                                      " the movie to HAP > Download FFmpeg...\n", false, false, "\n");
+                askToDownloadFfmpeg ({}, false, true);
+                return model::LaunchOffer::ask;
+            }
+
             /*  THE NETWORK MONITOR, made once and kept like the settings: shut,
                 it keeps its lines and the engine records nothing; opened, it
                 switches the listening back on. */
@@ -3376,7 +3418,12 @@ namespace wfg::client
                     opens, starts on its settings (`--show-settings`,
                     Console.h) - once, on the first pass with a reading to
                     build them from. */
-                if (host.openSettingsAtStart && ! openedSettingsAtStart)
+                /*  FFMPEG OFFERED BY A FIRST LAUNCH, before the settings below:
+                    they open once it is answered, not under it. */
+                if (launchOffer == model::LaunchOffer::wait)
+                    launchOffer = offerFfmpegAtLaunch (*snapshot);
+
+                if (host.openSettingsAtStart && ! openedSettingsAtStart && launchOffer == model::LaunchOffer::never)
                 {
                     /*  BUT THE LAUNCHER'S EMPTY SHOW ONLY WHEN THERE IS
                         SOMETHING TO SET (namespace draft §39, the author's
@@ -4854,9 +4901,12 @@ namespace wfg::client
 
             /*  FFMPEG DOWNLOADED ON FIRST USE (namespace draft 37.5, WN): what it
                 is for, how large, where from, and that it is free software. */
-            void askToDownloadFfmpeg (const std::string& forMovie, bool forSound = false)
+            void askToDownloadFfmpeg (const std::string& forMovie, bool forSound = false, bool atLaunch = false)
             {
-                ffmpegOffered = true;
+                /*  A FIRST LAUNCH'S QUESTION (§166, BQD) is not the session's
+                    one: said not now to, a movie that needs FFmpeg still asks. */
+                if (! atLaunch)
+                    ffmpegOffered = true;
 
                 if (! video::ffmpeg::canDownload())
                 {
@@ -4873,14 +4923,24 @@ namespace wfg::client
                              + " - about 90 MB, from " + juce::String (video::ffmpeg::downloadSource())
                              + " - and keep it in its own folder. FFmpeg is free software, under the GPL.";
 
+                if (atLaunch)
+                    message << "\n\nIf not now, Go.dot asks again when a movie needs it, and Show > Convert the movie"
+                               " to HAP > Download FFmpeg... is always there.";
+
                 auto* box = new juce::AlertWindow ("Download FFmpeg?", message, juce::MessageBoxIconType::QuestionIcon, window.get());
                 box->addButton ("Download", 1, juce::KeyPress (juce::KeyPress::returnKey));
                 box->addButton ("Not now", 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
                 box->enterModalState (true, juce::ModalCallbackFunction::create (
-                    [this, safe = juce::Component::SafePointer<ui::MainWindow> (window.get())] (int answer)
+                    [this, atLaunch, safe = juce::Component::SafePointer<ui::MainWindow> (window.get())] (int answer)
                     {
-                        if (safe != nullptr && answer == 1)
+                        if (safe == nullptr)
+                            return;
+
+                        if (atLaunch)
+                            launchOffer = model::LaunchOffer::never;
+
+                        if (answer == 1)
                             send (gesture::installFfmpeg());
                     }), true);
             }

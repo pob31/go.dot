@@ -605,6 +605,15 @@ namespace wfg::client::model
         return {};
     }
 
+    LaunchOffer ffmpegOfferAtLaunch (const LaunchState& launch)
+    {
+        if (! launch.remembers || launch.askedBefore || launch.showRemembered || ! launch.canDownload
+              || launch.ffmpegHere || launch.installing)
+            return LaunchOffer::never;
+
+        return launch.secondsUp < 2.0 ? LaunchOffer::wait : LaunchOffer::ask;
+    }
+
     std::string conversionNews (const ConversionRow* before, const ConversionRow& now)
     {
         const auto named = now.file;

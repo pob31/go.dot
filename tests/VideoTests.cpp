@@ -3508,6 +3508,47 @@ TEST_CASE ("video: + media's chooser offers pictures and movies beside the sound
     CHECK (client::model::newCueWildcard ({}) == client::model::pictureWildcard());
 }
 
+TEST_CASE ("video: a first launch offers FFmpeg once, a first install only, and not before the engine has looked (§166)")
+{
+    namespace model = client::model;
+    using model::LaunchOffer;
+
+    model::LaunchState first;
+    first.remembers = true;
+    first.canDownload = true;
+
+    /*  A FIRST INSTALL WITH NO FFMPEG: not on the first pass - an empty answer
+        there is no answer - and then asked. */
+    CHECK (model::ffmpegOfferAtLaunch (first) == LaunchOffer::wait);
+    first.secondsUp = 1.9;
+    CHECK (model::ffmpegOfferAtLaunch (first) == LaunchOffer::wait);
+    first.secondsUp = 2.0;
+    CHECK (model::ffmpegOfferAtLaunch (first) == LaunchOffer::ask);
+
+    /*  AND NEVER: a launch with nowhere to remember that it asked - a test's,
+        a driver's - one that asked here before, somebody already at work,
+        a machine with no build to download, FFmpeg here or on its way. */
+    const auto never = [&first] (void (*change) (model::LaunchState&))
+    {
+        auto launch = first;
+        change (launch);
+        return model::ffmpegOfferAtLaunch (launch) == LaunchOffer::never;
+    };
+
+    CHECK (never ([] (model::LaunchState& launch) { launch.remembers = false; }));
+    CHECK (never ([] (model::LaunchState& launch) { launch.askedBefore = true; }));
+    CHECK (never ([] (model::LaunchState& launch) { launch.showRemembered = true; }));
+    CHECK (never ([] (model::LaunchState& launch) { launch.canDownload = false; }));
+    CHECK (never ([] (model::LaunchState& launch) { launch.ffmpegHere = true; }));
+    CHECK (never ([] (model::LaunchState& launch) { launch.installing = true; }));
+
+    //  Found while it waited: nothing to ask.
+    auto found = first;
+    found.secondsUp = 0.5;
+    found.ffmpegHere = true;
+    CHECK (model::ffmpegOfferAtLaunch (found) == LaunchOffer::never);
+}
+
 TEST_CASE ("video: the window reads the conversions, and a sound's lock as a menu of movies")
 {
     CHECK (client::model::isMovieFile ("clip.MP4"));

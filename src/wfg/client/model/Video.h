@@ -389,6 +389,38 @@ namespace wfg::client::model
     /*  The sentence its change is worth: each tenth of the way, done, failed. */
     std::string installNews (const FfmpegInstallRow& before, const FfmpegInstallRow& now);
 
+    /*  FFMPEG OFFERED BY A FIRST LAUNCH (namespace draft §166, BQD; the author,
+        2026-12-07: "a new user would have to dig in the menus to find the
+        download item. Can we make it popup after a first install?"). Until
+        then it was offered when a movie first needed it - which may be at the
+        venue, minutes before a show, with no network worth the name.
+
+        ASKED ONCE, of a first install: a launch that has a folder to remember
+        in, that has never asked there, where no show has been remembered yet -
+        somebody who has been using Go.dot is not met by a new question at the
+        door - where FFmpeg was not found, is not on its way, and there is a
+        build to download. Not before the engine has had two seconds to say
+        where FFmpeg is: an empty answer on the first pass is no answer. */
+    struct LaunchState
+    {
+        bool remembers = false;         ///< the launch has a folder to remember in
+        bool askedBefore = false;       ///< its note is there: asked on this machine already
+        bool showRemembered = false;    ///< a last show is: not a first install
+        bool canDownload = false;
+        bool ffmpegHere = false;
+        bool installing = false;
+        double secondsUp = 0.0;         ///< since the window's first pass with a reading
+    };
+
+    enum class LaunchOffer
+    {
+        wait,       ///< too soon to know
+        ask,
+        never       ///< not this launch
+    };
+
+    LaunchOffer ffmpegOfferAtLaunch (const LaunchState&);
+
     /*  THE ONE SENTENCE A CONVERSION'S CHANGE IS WORTH, for the transport's
         line: started, how far (in tens of %), done, failed and why, or
         cancelled. Empty when nothing worth saying changed. */

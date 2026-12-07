@@ -38856,3 +38856,36 @@ as the desktop client is: through every one of the four, it ran 2.7 ms late at w
 
 What is not changed: a conversion is still one file at a time, in the order asked; the preview still plays while it
 runs; and the HAP still replaces the preview only when it is whole.
+
+## 166. FFmpeg offered by a first launch
+
+### 166.1 What it is, before its names
+
+Go.dot needs FFmpeg to convert movies to HAP and to preview them, and downloads it on first use (§37.5, WN): until
+now, when a movie that is not HAP - or a sound only FFmpeg reads (§156) - was first brought in, or from Show >
+Convert the movie to HAP > Download FFmpeg... The first need may come at the venue, minutes before a show (§165),
+where ninety megabytes are a long wait or no network at all.
+
+The author, 2026-12-07: *"I realise a new user would have to dig in the menus to find the download item. Can we
+make it popup after a first install?"*
+
+### 166.2 Decisions
+
+- **BQD - A first launch asks** (author, as above). The same question the first movie asks - what FFmpeg is for, how
+  large, where from, that it is free software, Download or Not now - is put once, by the first launch of a first
+  install. (proposed) Which is: a launch the launchers made, the one with a folder to remember in (§78, ASS), so no
+  test and no driver is ever asked; where Go.dot has not asked before; where no show has been remembered yet, so
+  somebody already at work with Go.dot is not met by a new question at the door - they keep the question at the
+  first movie; where FFmpeg was not found, is not on its way, and there is a build to download for the machine. It
+  waits two seconds for the engine to say where FFmpeg is - an empty answer on the first pass is no answer - and
+  never opens over another question.
+- **BQE - Once, whatever the answer** (proposed): asking leaves `ffmpeg-offered.txt` in Go.dot's own folder, beside
+  `last-show.txt`. Said *Not now* to, the launch does not ask again; a movie that needs FFmpeg still does - the
+  launch's question is not the session's one - and the menu's item is where it was. The question says so, in a
+  sentence only the launch's has (the words mine): *"If not now, Go.dot asks again when a movie needs it, and Show >
+  Convert the movie to HAP > Download FFmpeg... is always there."*
+- **BQF - Before Getting started, not under it** (proposed): a first launch also opens Show settings, on Getting
+  started or for want of an interface (§39). They open once the question is answered.
+
+What is not changed: FFmpeg downloaded this way is Go.dot's own, in its own folder, found by Go.dot alone - nothing
+is installed for the rest of the machine.
