@@ -38854,6 +38854,12 @@ Those are Go.dot's own `convertMovie` in a Release build (`video: bench - a conv
 stay quick`, run with `WFG_CONVERT_BENCH` naming the movie), a thread standing in for the window in the same process,
 as the desktop client is: through every one of the four, it ran 2.7 ms late at worst - as it does alone.
 
+The Mac mini (M4 Pro, twelve cores, Homebrew's FFmpeg 9.1), the same bench and the same two files: Hap 139 frames a
+second at 1080p and 40 at 4K; Hap, fast, 279 and 78. The thread standing in for the window is 4.1 ms late on the
+median alone there and 6.8 at worst - macOS's own slack on a timer - and beside a conversion 4.3 on the median and
+8.0 to 8.9 at worst: the utility quality of service (BQC) costs the window two milliseconds at the very most. The
+conversion's own cases pass there in both locales.
+
 What is not changed: a conversion is still one file at a time, in the order asked; the preview still plays while it
 runs; and the HAP still replaces the preview only when it is whole.
 
