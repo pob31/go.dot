@@ -2102,16 +2102,28 @@ set_tests_properties(blackbox.lineup.fr_FR PROPERTIES
 # later and not silenced, its entry says how much, the log notes it, the machine keeps
 # what it needed, and a second session starts it that late. The one plugin driver that
 # fixes no limit: a limit fixed by hand has no queue.
+#
+# ALONE ON THE MACHINE (RUN_SERIAL, 2026-12-07). Its plugin's thread spins and needs a
+# processor of its own, and its plugin answers in four fifths of a buffer, so it can
+# never make up time it was kept from. Where nothing gives those threads real-time
+# rights - CI's Linux runner - three neighbours on four processors are enough to keep it
+# from them: the plugin is failed as "stopped answering", which is the watchdog working
+# and not the queue failing. Red on Linux in every run from 2026-12-02, when the unit
+# shards beside it grew. Measured on the NUC with no real-time rights, on four of its
+# processors, three runs each: alone 3 passed (and alone on two processors, 3); beside
+# one or two busy threads 3; beside three, 1; beside four, none - with CI's very notes
+# (a millisecond's work taking four to six, waits of twenty). The realtime lock below
+# holds back the other drivers that judge time; this holds back everything.
 add_test(NAME blackbox.later.C
          COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/later.py"
                  --wfg-locale=C)
 set_tests_properties(blackbox.later.C PROPERTIES
-                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300 RUN_SERIAL TRUE)
 add_test(NAME blackbox.later.fr_FR
          COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/later.py"
                  --wfg-locale=${WFG_LOCALE_FR})
 set_tests_properties(blackbox.later.fr_FR PROPERTIES
-                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300 RUN_SERIAL TRUE)
 
 # Finishing plugin hosting, stage 3 (the author's decision of 2026-09-26: a Scan
 # button in the app): `plugin.scan lv2 <folder>` runs the command line's own scan
