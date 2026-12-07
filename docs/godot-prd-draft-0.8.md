@@ -2027,8 +2027,8 @@ detached, and either cue removed without the other (WJ). **A DCA reaches a pictu
 fader's travel.
 
 *Amended 2026-12-07, at the author's direction* (namespace draft §165): **a fast conversion, and the
-show left alone while one runs.** Beside Hap and Hap Q, a third choice makes Hap about three times
-sooner and a little coarser - *"They get what they wait for."* A conversion gives way to everything
+show left alone while one runs.** Beside Hap and Hap Q, a third choice makes Hap in about half
+the time and a little coarser - *"They get what they wait for."* A conversion gives way to everything
 else Go.dot runs, so the cue list, the window and the preview stay quick while it works.
 *And (namespace draft §166):* **a first install offers the FFmpeg download at its first launch**, once,
 so it is not first asked for at the venue.

@@ -38782,7 +38782,7 @@ is a test's cost and a headless serve's (`--no-video-window`), never a show's wi
 A movie in a codec that is not HAP plays as a preview and is converted to HAP in the background (§37.5, WF-WK).
 People who get their files minutes before a show found the conversion slow and the cue list sluggish while it ran.
 This section makes every conversion quicker without changing what it writes, adds a third choice that writes
-coarser HAP about three times sooner, and puts the work below the show, so the window, the cue list and the preview
+coarser HAP in about half the time, and puts the work below the show, so the window, the cue list and the preview
 keep their turn on the machine.
 
 The author, 2026-12-07: *"I got a few complaints about the HAP conversion from people who get their video files
@@ -38817,7 +38817,9 @@ words and the same encoder:
   same either way. **No Hap Q fast** (author, 2026-12-07: *"No need for the fast HAP-Q"*): it would be a fourth
   choice. The search runs on Hap Q's colour half all the same, losing 0.25 dB there, and is simply not offered.
 - **BQA - Where it is offered** (the words mine; the author, 2026-12-07: *"Wording is fine"*): in the import question's format menu, *"Hap, fast - ready
-  about three times sooner, a little coarser"*, after Hap and Hap Q, Hap still the first; and in Show > Convert the
+  in about half the time, a little coarser"*, after Hap and Hap Q, Hap still the first (first written "about three
+  times sooner", which is the scratch bench's figure and the old conversion's: against the Hap beside it, in Go.dot
+  itself, fast is 2.0 to 2.4 times as quick - corrected before the release, the author told); and in Show > Convert the
   movie to HAP, *"The part the cues use, as Hap, fast"* and *"The whole file, as Hap, fast"*, after the Hap Q pair.
   Hap, not fast, stays what Return chooses.
 - **BQB - Three steps at once, the same bytes** (proposed): FFmpeg's frames are read on a thread of their own, three

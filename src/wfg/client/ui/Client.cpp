@@ -4824,7 +4824,7 @@ namespace wfg::client
                     format = std::make_shared<juce::ComboBox>();
                     format->addItem ("Hap", 1);
                     format->addItem ("Hap Q - finer, about twice the size", 2);
-                    format->addItem ("Hap, fast - ready about three times sooner, a little coarser", 3);
+                    format->addItem ("Hap, fast - ready in about half the time, a little coarser", 3);
                     format->setSelectedId (1, juce::dontSendNotification);
                     format->setSize (360, 24);
                     box->addCustomComponent (format.get());
