@@ -26,8 +26,14 @@
 #if ! defined (_WIN32)
  #include <cerrno>
  #include <fcntl.h>
+ #include <sched.h>
  #include <spawn.h>
  #include <sys/wait.h>
+#endif
+
+#if defined (__APPLE__)
+ #include <pthread/spawn.h>
+ #include <sys/qos.h>
 
 extern char** environ;
 #endif
@@ -92,7 +98,7 @@ namespace wfg::video
         impl->closeProcess();
     }
 
-    bool PipedChild::start (const std::vector<std::string>& command, const std::string& errorFile)
+    bool PipedChild::start (const std::vector<std::string>& command, const std::string& errorFile, bool belowTheShow)
     {
         if (command.empty())
             return false;
@@ -178,7 +184,8 @@ namespace wfg::video
 
         PROCESS_INFORMATION info {};
         const auto made = ::CreateProcessW (nullptr, mutableLine.data(), nullptr, nullptr, TRUE,
-                                            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+                                            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT
+                                                | (belowTheShow ? static_cast<DWORD> (IDLE_PRIORITY_CLASS) : 0u),
                                             nullptr, nullptr, &startup.StartupInfo, &info);
 
         ::DeleteProcThreadAttributeList (list);
@@ -221,6 +228,20 @@ namespace wfg::video
         ::posix_spawnattr_init (&attributes);
        #if defined (__APPLE__)
         ::posix_spawnattr_setflags (&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+
+        if (belowTheShow)
+            ::posix_spawnattr_set_qos_class_np (&attributes, QOS_CLASS_UTILITY);
+       #else
+        /*  LINUX: SCHED_IDLE before its first instruction, so every thread it
+            makes is born there. */
+        if (belowTheShow)
+        {
+            sched_param none {};
+            none.sched_priority = 0;
+            ::posix_spawnattr_setschedpolicy (&attributes, SCHED_IDLE);
+            ::posix_spawnattr_setschedparam (&attributes, &none);
+            ::posix_spawnattr_setflags (&attributes, POSIX_SPAWN_SETSCHEDULER);
+        }
        #endif
 
         posix_spawn_file_actions_t actions;

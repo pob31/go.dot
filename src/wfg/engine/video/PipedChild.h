@@ -50,8 +50,11 @@ namespace wfg::video
 
         /*  The executable's full path, then its words; what it says on its
             error stream goes to `errorFile`, or nowhere when that is empty.
-            False when the process could not be made. */
-        bool start (const std::vector<std::string>& command, const std::string& errorFile = {});
+            `belowTheShow`: it runs where BelowTheShow.h puts a conversion's
+            threads - idle - from its first instruction (namespace draft
+            §165, BQC). False when the process could not be made. */
+        bool start (const std::vector<std::string>& command, const std::string& errorFile = {},
+                    bool belowTheShow = false);
 
         /*  Up to `size` bytes of its output: how many came, nought at its
             end, below nought on a fault. Blocks until some come. */

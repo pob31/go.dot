@@ -21,6 +21,7 @@
 #include <wfg/engine/cue/RunNames.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/osc/OscValue.h>
+#include <wfg/engine/video/BelowTheShow.h>
 #include <wfg/engine/video/Ffmpeg.h>
 #include <wfg/engine/video/HapEncoder.h>
 #include <wfg/engine/video/MovieWriter.h>
@@ -30,6 +31,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 
 namespace wfg::video
 {
@@ -148,7 +153,7 @@ namespace wfg::video
 
             PipedChild decoder;
 
-            if (! decoder.start (command, errors.getFullPathName().toStdString()))
+            if (! decoder.start (command, errors.getFullPathName().toStdString(), true))
             {
                 why = "FFmpeg would not start";
                 return false;
@@ -164,12 +169,72 @@ namespace wfg::video
             const auto width = probe.width, height = probe.height;
             const auto frameBytes = static_cast<std::size_t> (width) * static_cast<std::size_t> (height) * 4;
             const auto threads = std::clamp (static_cast<int> (std::thread::hardware_concurrency()) - 2, 1, 16);
+            const auto search = request.fast ? hap::Search::fast : hap::Search::careful;
 
-            std::vector<std::uint8_t> pixels (frameBytes), blocks, frame, scratch;
+            /*  THREE STEPS AT ONCE (namespace draft §165, BQB): FFmpeg's
+                frames read on a thread of their own, three in hand, so it
+                decodes the next while this one is encoded - it waited on a
+                full pipe before; this frame's blocks made on every thread
+                spared; the frame before packed and written beside them, where
+                every thread waited for it. What is written is what was. */
+            std::mutex handLock;
+            std::condition_variable handMoved;
+            std::deque<std::vector<std::uint8_t>> decoded, spare;
+            auto decoderEnded = false, quitting = false;
+
+            for (int n = 0; n < 3; ++n)
+                spare.emplace_back (frameBytes);
+
+            std::thread reader ([&]
+            {
+                runBelowTheShow();
+
+                for (;;)
+                {
+                    std::vector<std::uint8_t> into;
+
+                    {
+                        std::unique_lock<std::mutex> held (handLock);
+                        handMoved.wait (held, [&] { return quitting || ! spare.empty(); });
+
+                        if (quitting)
+                            return;
+
+                        into = std::move (spare.front());
+                        spare.pop_front();
+                    }
+
+                    const auto whole = decoder.readExactly (into.data(), into.size());
+
+                    {
+                        const std::lock_guard<std::mutex> held (handLock);
+
+                        if (whole)
+                            decoded.push_back (std::move (into));
+                        else
+                            decoderEnded = true;
+                    }
+
+                    handMoved.notify_all();
+
+                    if (! whole)
+                        return;
+                }
+            });
+
+            std::vector<std::uint8_t> blocks, packing, frame, scratch;
+            std::thread packer;
+            std::atomic<bool> unwritten { false };
             auto stopped = false;
             auto count = 0;
 
-            while (decoder.readExactly (pixels.data(), pixels.size()))
+            const auto packed = [&packer]
+            {
+                if (packer.joinable())
+                    packer.join();
+            };
+
+            for (;;)
             {
                 if (cancelled != nullptr && cancelled->load())
                 {
@@ -177,17 +242,46 @@ namespace wfg::video
                     break;
                 }
 
-                /*  ITS BLOCKS ON EVERY THREAD SPARED, a band of rows each. */
-                hap::encodeTextureThreaded (texture, pixels.data(), width, height,
-                                            static_cast<std::size_t> (width) * 4, blocks, threads);
-                hap::packFrame (texture, blocks, frame, scratch);
+                std::vector<std::uint8_t> pixels;
 
-                if (! writer.write (frame.data(), frame.size()))
                 {
-                    why = "the HAP file could not be written";
+                    std::unique_lock<std::mutex> held (handLock);
+                    handMoved.wait (held, [&] { return decoderEnded || ! decoded.empty(); });
+
+                    if (decoded.empty())
+                        break;
+
+                    pixels = std::move (decoded.front());
+                    decoded.pop_front();
+                }
+
+                hap::encodeTextureThreaded (texture, pixels.data(), width, height,
+                                            static_cast<std::size_t> (width) * 4, blocks, threads, search,
+                                            &runBelowTheShow);
+
+                {
+                    const std::lock_guard<std::mutex> held (handLock);
+                    spare.push_back (std::move (pixels));
+                }
+
+                handMoved.notify_all();
+                packed();
+
+                if (unwritten)
+                {
                     stopped = true;
                     break;
                 }
+
+                std::swap (blocks, packing);
+                packer = std::thread ([&]
+                {
+                    runBelowTheShow();
+                    hap::packFrame (texture, packing, frame, scratch);
+
+                    if (! writer.write (frame.data(), frame.size()))
+                        unwritten = true;
+                });
 
                 ++count;
 
@@ -195,8 +289,24 @@ namespace wfg::video
                     progress (std::min (0.99, static_cast<double> (count) / expected));
             }
 
+            packed();
+
+            if (unwritten)
+            {
+                why = "the HAP file could not be written";
+                stopped = true;
+            }
+
             if (stopped)
                 decoder.kill();
+
+            {
+                const std::lock_guard<std::mutex> held (handLock);
+                quitting = true;
+            }
+
+            handMoved.notify_all();
+            reader.join();
 
             const auto exit = decoder.wait (30000);
 
@@ -243,7 +353,7 @@ namespace wfg::video
 
             PipedChild taker;
 
-            if (! taker.start (take, errors.getFullPathName().toStdString()))
+            if (! taker.start (take, errors.getFullPathName().toStdString(), true))
                 return fail ("FFmpeg would not start for the sound");
 
             taker.readAll();
@@ -449,6 +559,8 @@ namespace wfg::video
 
     void Converter::run()
     {
+        /*  NOT LOWERED (§165, BQC): the engine's tick takes this thread's
+            lock to read the conversions. The work is on threads that are. */
         for (;;)
         {
             ConversionRequest request;
@@ -512,7 +624,8 @@ namespace wfg::video
     {
         registry.add ({ "media.convert",
                         "Converts a movie to HAP in the background (namespace draft 37.5, WF-WJ): the whole"
-                        " file, or the part the cues use with ten seconds either side; Hap, or Hap Q; and its"
+                        " file, or the part the cues use with ten seconds either side; Hap, Hap Q, or Hap made"
+                        " fast (hapfast: sooner, a little coarser); and its"
                         " sound taken out beside it. When it is done, the cues naming the movie name the HAP"
                         " file (media.converted). Taken and ignored where nothing converts.",
                         { { "file", 's', false }, { "scope", 's', true }, { "format", 's', true },
@@ -526,7 +639,7 @@ namespace wfg::video
                             const auto sound = args.size() > 3 && args[3].isBool() && args[3].getBool();
 
                             if (file.empty() || (scope != "whole" && scope != "used")
-                                  || (format != "hap" && format != "hapq" && format != "none")
+                                  || (format != "hap" && format != "hapq" && format != "hapfast" && format != "none")
                                   || (format == "none" && ! sound))
                                 return Outcome::rejected (reason::badValue);
 
@@ -575,6 +688,7 @@ namespace wfg::video
                             }
 
                             request.quality = format == "hapq";
+                            request.fast = format == "hapfast";
 
                             if (sound)
                             {

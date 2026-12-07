@@ -2026,6 +2026,11 @@ detached, and either cue removed without the other (WJ). **A DCA reaches a pictu
 -inf is nothing, 0 dB and above is the cue's own opacity, and between, the picture follows the
 fader's travel.
 
+*Amended 2026-12-07, at the author's direction* (namespace draft §165): **a fast conversion, and the
+show left alone while one runs.** Beside Hap and Hap Q, a third choice makes Hap about three times
+sooner and a little coarser - *"They get what they wait for."* A conversion gives way to everything
+else Go.dot runs, so the cue list, the window and the preview stay quick while it works.
+
 *Amended 2026-10-08, at the author's direction* (namespace draft §44): **pictures in and out.** An
 output may **send** its canvas instead of showing it - over **NDI** (the network, every system),
 **Spout** (Windows) or **Syphon** (macOS) - warped and calibrated as an output is. A show declares

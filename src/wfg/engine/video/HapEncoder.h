@@ -79,6 +79,25 @@ namespace wfg::video::hap
             static constexpr double even[3] { 1.0, 1.0, 1.0 };
             const auto* w = weights != nullptr ? weights : even;
 
+            /*  ONE COLOUR ALL THROUGH - black, mostly - is one end twice and
+                every index nought: what the search below comes to for it,
+                byte for byte, without the search (namespace draft §165, BQB). */
+            if (std::all_of (pixels + 1, pixels + 16, [&pixels] (const double (&p)[3])
+                             {
+                                 return std::equal (p, p + 3, pixels[0]);
+                             }))
+            {
+                auto c = pack565 (pixels[0]);
+
+                if (fixedBlue >= 0)
+                    c = (c & ~0x1fu) | static_cast<unsigned> (fixedBlue);
+
+                out[0] = out[2] = static_cast<std::uint8_t> (c & 0xffu);
+                out[1] = out[3] = static_cast<std::uint8_t> (c >> 8);
+                out[4] = out[5] = out[6] = out[7] = 0;
+                return;
+            }
+
             /*  THE MEAN AND THE SPREAD. */
             double mean[3] {};
 
@@ -255,6 +274,120 @@ namespace wfg::video::hap
             out[7] = static_cast<std::uint8_t> (chosen.indices >> 24);
         }
 
+        /*  THE COLOUR HALF, FAST (namespace draft §165, BPZ): the box the
+            block's colours fill, its diagonal turned the way each channel
+            goes with the widest, pulled in a sixteenth; each pixel the step
+            its place along that diagonal rounds to. No search and no second
+            pass - the four-colour form, 8 bytes at `out`, in a fraction of
+            the time, a little coarser where a gradient crosses a block.
+            `chromaOnly` is Hap Q's: blue is its scale and is not looked at;
+            `fixedBlue` as for `colourBlock`. Values 0..255. */
+        inline void colourBlockFast (const int pixels[16][3], std::uint8_t* out, bool chromaOnly = false,
+                                     int fixedBlue = -1) noexcept
+        {
+            const auto channels = chromaOnly ? 2 : 3;
+            int low[3] { 255, 255, chromaOnly ? 0 : 255 }, high[3] { 0, 0, 0 }, sum[3] {};
+
+            for (int p = 0; p < 16; ++p)
+                for (int c = 0; c < channels; ++c)
+                {
+                    low[c] = std::min (low[c], pixels[p][c]);
+                    high[c] = std::max (high[c], pixels[p][c]);
+                    sum[c] += pixels[p][c];
+                }
+
+            /*  THE WIDEST CHANNEL, and which way each other one goes with it. */
+            auto widest = 0;
+
+            for (int c = 1; c < channels; ++c)
+                if (high[c] - low[c] > high[widest] - low[widest])
+                    widest = c;
+
+            int ends[2][3] {};
+
+            for (int c = 0; c < channels; ++c)
+            {
+                auto along = 0;
+
+                for (int p = 0; p < 16; ++p)
+                    along += (16 * pixels[p][widest] - sum[widest]) * (16 * pixels[p][c] - sum[c]);
+
+                const auto inset = (high[c] - low[c]) / 16;
+                const auto top = high[c] - inset, bottom = low[c] + inset;
+                ends[0][c] = along < 0 ? bottom : top;
+                ends[1][c] = along < 0 ? top : bottom;
+            }
+
+            //  Rounded to 5:6:5 in whole numbers: never on a half, at 255ths.
+            const auto pack = [] (const int (&e)[3])
+            {
+                return static_cast<unsigned> (((e[0] * 31 + 127) / 255) << 11 | ((e[1] * 63 + 127) / 255) << 5
+                                              | ((e[2] * 31 + 127) / 255));
+            };
+
+            auto c0 = pack (ends[0]), c1 = pack (ends[1]);
+
+            if (fixedBlue >= 0)
+            {
+                c0 = (c0 & ~0x1fu) | static_cast<unsigned> (fixedBlue);
+                c1 = (c1 & ~0x1fu) | static_cast<unsigned> (fixedBlue);
+            }
+
+            if (c0 < c1)
+                std::swap (c0, c1);
+
+            std::uint32_t indices = 0;
+
+            if (c0 != c1)
+            {
+                //  The decoder's own expansion (Hap.h), in whole numbers.
+                const auto expand = [] (unsigned colour, int (&rgb)[3])
+                {
+                    rgb[0] = static_cast<int> (((colour >> 11) & 0x1fu) * 255u / 31u);
+                    rgb[1] = static_cast<int> (((colour >> 5) & 0x3fu) * 255u / 63u);
+                    rgb[2] = static_cast<int> ((colour & 0x1fu) * 255u / 31u);
+                };
+
+                int first[3], second[3], towards[3] {};
+                expand (c0, first);
+                expand (c1, second);
+                auto length = 0;
+
+                for (int c = 0; c < channels; ++c)
+                {
+                    towards[c] = first[c] - second[c];
+                    length += towards[c] * towards[c];
+                }
+
+                length = std::max (length, 1);
+
+                /*  0 at the second end, 3 at the first, and the codes the
+                    four-colour form gives those places: 1, 3, 2, 0. */
+                static constexpr std::uint32_t code[4] { 1u, 3u, 2u, 0u };
+
+                for (int p = 0; p < 16; ++p)
+                {
+                    auto dot = 0;
+
+                    for (int c = 0; c < channels; ++c)
+                        dot += (pixels[p][c] - second[c]) * towards[c];
+
+                    //  3 x dot / length, to the nearest, held in 0..3.
+                    const auto step = dot <= 0 ? 0 : std::min (3, (6 * dot + length) / (2 * length));
+                    indices |= code[step] << (2 * p);
+                }
+            }
+
+            out[0] = static_cast<std::uint8_t> (c0 & 0xffu);
+            out[1] = static_cast<std::uint8_t> (c0 >> 8);
+            out[2] = static_cast<std::uint8_t> (c1 & 0xffu);
+            out[3] = static_cast<std::uint8_t> (c1 >> 8);
+            out[4] = static_cast<std::uint8_t> (indices & 0xffu);
+            out[5] = static_cast<std::uint8_t> ((indices >> 8) & 0xffu);
+            out[6] = static_cast<std::uint8_t> ((indices >> 16) & 0xffu);
+            out[7] = static_cast<std::uint8_t> (indices >> 24);
+        }
+
         /*  THE ALPHA HALF: 8 bytes, the eight-value form, ends the lowest
             and highest. Values 0..255. */
         inline void alphaBlock (const int values[16], std::uint8_t* out) noexcept
@@ -300,13 +433,85 @@ namespace wfg::video::hap
         }
     }
 
+    /*  HOW HARD EACH BLOCK'S COLOURS ARE LOOKED FOR (namespace draft §165,
+        BPZ): `careful`, the search above, which every conversion did until
+        then; `fast`, colourBlockFast. The alpha half and Hap Q's luma are
+        the same either way - they were never the slow part. */
+    enum class Search : std::uint8_t
+    {
+        careful,
+        fast
+    };
+
     /*  ONE BLOCK OF A FRAME: the 4x4 pixels at block (bx, by) of an RGBA
         frame `width` x `height`, its rows `stride` bytes apart, encoded as
         `texture` at `out` - 8 bytes for DXT1, 16 for the others. Pixels past
         the edge repeat the edge. */
     inline void encodeBlock (Texture texture, const std::uint8_t* rgba, int width, int height, std::size_t stride,
-                             int bx, int by, std::uint8_t* out) noexcept
+                             int bx, int by, std::uint8_t* out, Search search = Search::careful) noexcept
     {
+        if (search == Search::fast)
+        {
+            int pixels[16][3];
+            int alpha[16];
+
+            for (int p = 0; p < 16; ++p)
+            {
+                const auto x = std::min (bx * 4 + (p % 4), width - 1);
+                const auto y = std::min (by * 4 + (p / 4), height - 1);
+                const auto* at = rgba + static_cast<std::size_t> (y) * stride + static_cast<std::size_t> (x) * 4;
+
+                pixels[p][0] = at[0];
+                pixels[p][1] = at[1];
+                pixels[p][2] = at[2];
+                alpha[p] = at[3];
+            }
+
+            if (texture == Texture::dxt1)
+            {
+                encode::colourBlockFast (pixels, out);
+                return;
+            }
+
+            if (texture == Texture::dxt5)
+            {
+                encode::alphaBlock (alpha, out);
+                encode::colourBlockFast (pixels, out + 8);
+                return;
+            }
+
+            //  Hap Q as below, its chroma rounded to whole values.
+            int luma[16];
+            int widest = 0;
+
+            for (int p = 0; p < 16; ++p)
+            {
+                const auto r = pixels[p][0], g = pixels[p][1], b = pixels[p][2];
+                luma[p] = std::clamp ((r + 2 * g + b + 2) / 4, 0, 255);
+                pixels[p][0] = 2 * (r - b);         // Co and Cg, both times four
+                pixels[p][1] = 2 * g - r - b;
+                widest = std::max ({ widest, std::abs (pixels[p][0]), std::abs (pixels[p][1]) });
+            }
+
+            const auto scale = widest < 124 ? 4 : widest < 252 ? 2 : 1;
+            const auto blue = scale == 4 ? 3 : scale == 2 ? 1 : 0;
+
+            for (int p = 0; p < 16; ++p)
+            {
+                for (int c = 0; c < 2; ++c)
+                {
+                    const auto scaled = pixels[p][c] * scale;
+                    pixels[p][c] = std::clamp (128 + (scaled >= 0 ? scaled + 2 : scaled - 2) / 4, 0, 255);
+                }
+
+                pixels[p][2] = 0;
+            }
+
+            encode::alphaBlock (luma, out);
+            encode::colourBlockFast (pixels, out + 8, true, blue);
+            return;
+        }
+
         double colour[16][3];
         int alpha[16];
 
@@ -369,7 +574,8 @@ namespace wfg::video::hap
 
     /*  A WHOLE FRAME'S BLOCKS, rows of blocks top to bottom. */
     inline void encodeTexture (Texture texture, const std::uint8_t* rgba, int width, int height, std::size_t stride,
-                               std::vector<std::uint8_t>& out, int firstRow = 0, int rows = -1)
+                               std::vector<std::uint8_t>& out, int firstRow = 0, int rows = -1,
+                               Search search = Search::careful)
     {
         const auto across = (width + 3) / 4;
         const auto down = (height + 3) / 4;
@@ -384,30 +590,48 @@ namespace wfg::video::hap
             for (int bx = 0; bx < across; ++bx)
                 encodeBlock (texture, rgba, width, height, stride, bx, by,
                              out.data() + (static_cast<std::size_t> (by) * static_cast<std::size_t> (across)
-                                           + static_cast<std::size_t> (bx)) * bytes);
+                                           + static_cast<std::size_t> (bx)) * bytes,
+                             search);
     }
 
-    /*  A WHOLE FRAME'S BLOCKS ON EVERY THREAD SPARED, a band of rows of
-        blocks each: the converter's loop, shared with the render of an
-        edit's dissolves (namespace draft §55.5). `threads` at least one. */
+    /*  A WHOLE FRAME'S BLOCKS ON EVERY THREAD SPARED, its rows of blocks
+        dealt out in turn - a black band at the top no longer leaves one
+        thread idle while another has the picture (§165, BQB): the converter's loop, shared with the render of an
+        edit's dissolves (namespace draft §55.5). `threads` at least one.
+        `eachThread`, when given, is called first on every thread made here -
+        the converter's, to put them below the show (§165, BQC) - and the
+        caller then encodes nothing itself: it hands out every share and
+        waits, so it keeps its own priority for whatever else it holds. */
     inline void encodeTextureThreaded (Texture texture, const std::uint8_t* rgba, int width, int height,
-                                       std::size_t stride, std::vector<std::uint8_t>& out, int threads)
+                                       std::size_t stride, std::vector<std::uint8_t>& out, int threads,
+                                       Search search = Search::careful, void (*eachThread)() = nullptr)
     {
         const auto across = (width + 3) / 4;
         const auto rowsOfBlocks = (height + 3) / 4;
         const auto workers = std::clamp (threads, 1, std::max (1, rowsOfBlocks));
 
         out.resize (static_cast<std::size_t> (across * rowsOfBlocks) * bytesPerBlock (texture));
-        const auto band = (rowsOfBlocks + workers - 1) / workers;
         std::vector<std::thread> others;
 
-        for (int t = 1; t < workers; ++t)
-            others.emplace_back ([&, t]
+        const auto share = [&] (int first)
+        {
+            for (int row = first; row < rowsOfBlocks; row += workers)
+                encodeTexture (texture, rgba, width, height, stride, out, row, 1, search);
+        };
+
+        const auto handedOut = eachThread != nullptr ? 0 : 1;
+
+        for (int t = handedOut; t < workers; ++t)
+            others.emplace_back ([&share, eachThread, t]
                                  {
-                                     encodeTexture (texture, rgba, width, height, stride, out, t * band, band);
+                                     if (eachThread != nullptr)
+                                         eachThread();
+
+                                     share (t);
                                  });
 
-        encodeTexture (texture, rgba, width, height, stride, out, 0, band);
+        if (handedOut == 1)
+            share (0);
 
         for (auto& other : others)
             other.join();

@@ -71,6 +71,7 @@
 #include <wfg/engine/video/VideoSink.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -81,6 +82,7 @@
 #include <mutex>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -2268,6 +2270,7 @@ TEST_CASE ("video: the part of a movie the cues use, and the edit a finished con
     /*  NOTHING CONVERTS HERE: asked, it is taken and does nothing. A scope
         or a format it does not know is refused. */
     CHECK (rig.applied ("media.convert", { text ("show/clip.mp4"), text ("used"), text ("hap"), osc::Value::boolean (true) }));
+    CHECK (rig.applied ("media.convert", { text ("show/clip.mp4"), text ("whole"), text ("hapfast") }));
     CHECK_FALSE (rig.applied ("media.convert", { text ("show/clip.mp4"), text ("some"), text ("hap") }));
     CHECK_FALSE (rig.applied ("media.convert", { text ("show/clip.mp4"), text ("whole"), text ("h264") }));
 
@@ -2503,6 +2506,69 @@ TEST_CASE ("video: a movie converted to HAP by FFmpeg and Go.dot, with its sound
     REQUIRE (quality.open (folder.getChildFile ("source (Hap Q).mov").getFullPathName().toStdString(), why));
     CHECK (quality.info().codec == "HapY");
     CHECK (std::abs (static_cast<int> (quality.info().frames.size()) - 75) <= 1);
+
+    /*  FAST (namespace draft §165): Hap all the same, every frame of it,
+        close to the careful one's - the same picture, found more quickly. */
+    {
+        auto fast = request;
+        fast.id = "fast";
+        fast.fast = true;
+        fast.soundName.clear();
+        fast.sound.clear();
+        fast.targetName = "source (Hap) 2.mov";
+        fast.target = folder.getChildFile ("source (Hap) 2.mov").getFullPathName().toStdString();
+        REQUIRE_MESSAGE (video::convertMovie (fast, why), why);
+
+        video::movie::MovieFile quick;
+        REQUIRE (quick.open (fast.target, why));
+        CHECK (quick.info().codec == "Hap1");
+        CHECK (quick.info().frames.size() == movie.info().frames.size());
+
+        std::vector<std::uint8_t> carefulBytes, fastBytes, carefulBlocks, fastBlocks;
+        REQUIRE (movie.readFrame (10, carefulBytes));
+        REQUIRE (quick.readFrame (10, fastBytes));
+        auto carefulFormat = video::hap::Texture::none, fastFormat = video::hap::Texture::none;
+        REQUIRE (video::hap::unpack (carefulBytes.data(), carefulBytes.size(), carefulFormat, carefulBlocks));
+        REQUIRE (video::hap::unpack (fastBytes.data(), fastBytes.size(), fastFormat, fastBlocks));
+        REQUIRE (carefulBlocks.size() == fastBlocks.size());
+        CHECK (fastBlocks != carefulBlocks);
+
+        //  Each texel of the two within a few steps of each other, on the mean.
+        double apart = 0.0;
+        const auto blockCount = carefulBlocks.size() / 8;
+
+        for (std::size_t b = 0; b < blockCount; ++b)
+        {
+            double one[16][4], other[16][4];
+            video::hap::detail::decodeBlock (video::hap::Texture::dxt1, carefulBlocks.data() + b * 8, one);
+            video::hap::detail::decodeBlock (video::hap::Texture::dxt1, fastBlocks.data() + b * 8, other);
+
+            for (int p = 0; p < 16; ++p)
+                for (int c = 0; c < 3; ++c)
+                    apart += std::abs (one[p][c] - other[p][c]);
+        }
+
+        const auto meanApart = apart / static_cast<double> (blockCount * 48);
+        MESSAGE ("fast against careful, frame 10: " << meanApart << " of 255 apart on the mean");
+        CHECK (meanApart < 4.0);
+    }
+
+    /*  STOPPED PART WAY, with frames still being read and one still being
+        written: it says so, ends, and leaves nothing under either name. */
+    {
+        auto stopping = request;
+        stopping.id = "stopped";
+        stopping.start = 0.0;
+        stopping.soundName.clear();
+        stopping.sound.clear();
+        stopping.target = folder.getChildFile ("stopped.mov").getFullPathName().toStdString();
+
+        std::atomic<bool> stop { false };
+        REQUIRE_FALSE (video::convertMovie (stopping, why, [&stop] (double done) { if (done > 0.2) stop = true; }, &stop));
+        CHECK (why == "cancelled");
+        CHECK_FALSE (folder.getChildFile ("stopped.mov").exists());
+        CHECK_FALSE (folder.getChildFile ("stopped.mov.part").exists());
+    }
 
     /*  THE SOUND ALONE, of a movie left as it is: a WAV of the whole file, its
         channels told. */
@@ -3222,6 +3288,71 @@ TEST_CASE ("video: a movie sought keeps its sound or its picture held back by th
     cue after each movie on the sound's file, locked to it, routed - one edit
     with the movie's, its identifiers on the record; and done again, the same
     cue pointed at the new file rather than a second one made. */
+/*  A MEASUREMENT, NOT A CHECK (namespace draft §165): a movie converted
+    careful and fast, while a thread standing in for the window - woken every
+    16 ms, 3 ms of work, at the priority the window has - says how late it
+    ran. Only with WFG_CONVERT_BENCH naming a movie. */
+TEST_CASE ("video: bench - a conversion beside a window that must stay quick (WFG_CONVERT_BENCH)")
+{
+    const auto movie = juce::SystemStats::getEnvironmentVariable ("WFG_CONVERT_BENCH", {});
+
+    if (movie.isEmpty() || ! video::ffmpeg::find().found())
+        return;
+
+    const auto folder = juce::File::createTempFile ("convert-bench");
+    REQUIRE (folder.createDirectory());
+
+    for (const auto fast : { false, true })
+    {
+        std::atomic<bool> done { false };
+        std::vector<double> late;
+
+        std::thread window ([&done, &late]
+        {
+            using clock = std::chrono::steady_clock;
+            auto next = clock::now();
+            volatile double sink = 0.0;
+
+            while (! done.load())
+            {
+                next += std::chrono::milliseconds (16);
+                std::this_thread::sleep_until (next);
+                const auto workEnd = clock::now() + std::chrono::milliseconds (3);
+
+                while (clock::now() < workEnd)
+                    sink = sink + 1.0;
+
+                late.push_back (std::chrono::duration<double, std::milli> (clock::now() - next).count() - 3.0);
+            }
+        });
+
+        video::ConversionRequest request;
+        request.id = fast ? "fast" : "careful";
+        request.source = movie.toStdString();
+        request.target = folder.getChildFile (request.id + ".mov").getFullPathName().toStdString();
+        request.fast = fast;
+
+        std::string why;
+        const auto begun = std::chrono::steady_clock::now();
+        const auto converted = video::convertMovie (request, why);
+        const auto seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - begun).count();
+        done = true;
+        window.join();
+        REQUIRE_MESSAGE (converted, why);
+
+        video::movie::MovieFile made;
+        REQUIRE (made.open (request.target, why));
+        std::sort (late.begin(), late.end());
+        const auto at = [&late] (double share) { return late[static_cast<std::size_t> (share * static_cast<double> (late.size() - 1))]; };
+
+        MESSAGE ((fast ? "fast:    " : "careful: ") << made.info().frames.size() << " frames in " << seconds << " s = "
+                 << static_cast<double> (made.info().frames.size()) / seconds << " fps; the window late by median "
+                 << at (0.5) << " ms, 95% " << at (0.95) << " ms, 99% " << at (0.99) << " ms, worst " << late.back() << " ms");
+    }
+
+    folder.deleteRecursively();
+}
+
 TEST_CASE ("video: a conversion with its sound makes the movie's sound a locked cue after it")
 {
     Rig rig;

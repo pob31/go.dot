@@ -606,8 +606,8 @@ namespace wfg::client::gesture
     Event hideProjectors (bool on);
 
     /*  A MOVIE CONVERTED TO HAP in the background (namespace draft 37.5,
-        WF-WJ): `scope` whole or used, `format` hap, hapq - or none, its sound
-        alone - and whether its sound comes in as a cue locked to it. */
+        WF-WJ): `scope` whole or used, `format` hap, hapq, hapfast (§165) - or
+        none, its sound alone - and whether its sound comes in as a cue locked to it. */
     Event convertMovie (const std::string& file, const std::string& scope, const std::string& format, bool sound);
     Event cancelConversion (const std::string& file);
 

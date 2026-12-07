@@ -155,7 +155,7 @@ namespace wfg::client
             menuWaveform, menuSurfaces, menuNetworkMonitor, menuAssociate, menuGoDoh, menuNewPerformance, menuUpdateTemplate,
             menuImportAls, menuImportQlab, menuFindMissing,
             menuConvertUsed, menuConvertWhole, menuConvertUsedQuality, menuConvertWholeQuality,
-            menuMovieSound, menuCancelConversion, menuDownloadFfmpeg,
+            menuConvertUsedFast, menuConvertWholeFast, menuMovieSound, menuCancelConversion, menuDownloadFfmpeg,
             menuSaveTemplate, menuVideoMonitor, menuHideProjectors, menuCleanCache,
 
             /*  THE PAIR'S FIVE (namespace draft §58.4, RD.11), under Show >
@@ -1277,6 +1277,8 @@ namespace wfg::client
                     case menuConvertWhole:
                     case menuConvertUsedQuality:
                     case menuConvertWholeQuality:
+                    case menuConvertUsedFast:
+                    case menuConvertWholeFast:
                     case menuMovieSound:
                     case menuCancelConversion:
                     case menuDownloadFfmpeg:
@@ -1430,6 +1432,8 @@ namespace wfg::client
                     case menuConvertWhole:
                     case menuConvertUsedQuality:
                     case menuConvertWholeQuality:
+                    case menuConvertUsedFast:
+                    case menuConvertWholeFast:
                     case menuMovieSound:
                         return unlocked && ! pickedMovieFile().empty() && latest != nullptr
                                  && ! model::ffmpegPath (*latest).empty() && ! conversionRunning (pickedMovieFile());
@@ -1810,6 +1814,8 @@ namespace wfg::client
                     case menuConvertWhole:        convertPicked ("whole", "hap"); break;
                     case menuConvertUsedQuality:  convertPicked ("used", "hapq"); break;
                     case menuConvertWholeQuality: convertPicked ("whole", "hapq"); break;
+                    case menuConvertUsedFast:     convertPicked ("used", "hapfast"); break;
+                    case menuConvertWholeFast:    convertPicked ("whole", "hapfast"); break;
                     case menuMovieSound:
                         send (gesture::convertMovie (pickedMovieFile(), "whole", "none", true));
                         break;
@@ -4771,6 +4777,7 @@ namespace wfg::client
                     format = std::make_shared<juce::ComboBox>();
                     format->addItem ("Hap", 1);
                     format->addItem ("Hap Q - finer, about twice the size", 2);
+                    format->addItem ("Hap, fast - ready about three times sooner, a little coarser", 3);
                     format->setSelectedId (1, juce::dontSendNotification);
                     format->setSize (360, 24);
                     box->addCustomComponent (format.get());
@@ -4801,8 +4808,11 @@ namespace wfg::client
                         askingAboutMovie = false;
                         const auto withSound = sound != nullptr && sound->getToggleState();
 
+                        const auto picked = format != nullptr ? format->getSelectedId() : 1;
+
                         if (answer == 1 && convert)
-                            send (gesture::convertMovie (name, "whole", format != nullptr && format->getSelectedId() == 2 ? "hapq" : "hap",
+                            send (gesture::convertMovie (name, "whole",
+                                                         picked == 2 ? "hapq" : picked == 3 ? "hapfast" : "hap",
                                                          withSound));
                         else if (withSound && (answer == 1 || convert))
                             send (gesture::convertMovie (name, "whole", "none", true));
@@ -4886,6 +4896,8 @@ namespace wfg::client
                 addMenuItem (movie, menuConvertWhole, "The whole file, as Hap");
                 addMenuItem (movie, menuConvertUsedQuality, "The part the cues use, as Hap Q");
                 addMenuItem (movie, menuConvertWholeQuality, "The whole file, as Hap Q");
+                addMenuItem (movie, menuConvertUsedFast, "The part the cues use, as Hap, fast");
+                addMenuItem (movie, menuConvertWholeFast, "The whole file, as Hap, fast");
                 movie.addSeparator();
                 addMenuItem (movie, menuMovieSound, "Bring its sound in, locked to it");
                 addMenuItem (movie, menuCancelConversion, "Stop its conversion");

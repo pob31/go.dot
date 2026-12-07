@@ -38774,3 +38774,85 @@ and after.
 
 What is not changed: a renderer with no window still draws a blurred canvas whole at each tick for its probe. That
 is a test's cost and a headless serve's (`--no-video-window`), never a show's with its windows up.
+
+## 165. A movie converted sooner, and the show left alone while it is
+
+### 165.1 What it is, before its names
+
+A movie in a codec that is not HAP plays as a preview and is converted to HAP in the background (§37.5, WF-WK).
+People who get their files minutes before a show found the conversion slow and the cue list sluggish while it ran.
+This section makes every conversion quicker without changing what it writes, adds a third choice that writes
+coarser HAP about three times sooner, and puts the work below the show, so the window, the cue list and the preview
+keep their turn on the machine.
+
+The author, 2026-12-07: *"I got a few complaints about the HAP conversion from people who get their video files
+minutes before shows. I don't want to make poor codecs the rule."* Then, of the choices offered: *"We can add a fast
+encode on the side of the normal and high quality options. They get what they wait for."* And: *"They import and
+want to see right away. This is background decoding/transcoding. It might only be a single file, but if the cue
+list could stay available while transcoding."*
+
+### 165.2 Where the time went
+
+Measured on the author's Windows laptop (Core Ultra 7 255H, 16 threads), a 30-second 1080p25 H.264 file at 20
+Mbit/s and a 10-second 2160p25 HEVC file at 40 Mbit/s, Go.dot's loop rebuilt outside Go.dot with the same FFmpeg
+words and the same encoder:
+
+- **FFmpeg was never the slow part**: it decodes the 1080p file to RGBA at about 520 frames a second and the 4K one
+  at about 125.
+- **The encoder alone was not either**: one 1080p frame takes 55 ms on one thread, so ~4 ms over the fourteen
+  spared.
+- **They took turns.** FFmpeg's frames came down a pipe that holds less than one, so it waited while a frame was
+  encoded; each frame's Snappy packing and writing (2.5 ms at 1080p, 8-12 ms at 4K) ran while every encoding thread
+  waited; and rows of blocks were dealt in bands, so a thread given black finished first and idled. The whole came to
+  **60-65 frames a second at 1080p and 16 at 4K**: a ten-minute 4K film, about sixteen minutes.
+
+### 165.3 Decisions
+
+- **BPZ - A fast search, offered beside Hap and Hap Q** (author: *"a fast encode on the side of the normal and high
+  quality options. They get what they wait for"*). `media.convert`'s format gains `hapfast`: Hap (Hap Alpha where the
+  source has alpha), each block's two colours taken from the corners of the box its pixels fill rather than searched
+  for, in whole numbers, with no second pass. The file is Hap like any other, named `(Hap)`, played the same way.
+  Measured: 0.6 to 1 dB coarser than the careful search on a photograph (36.0 against 36.7 dB soft, 31.4 against
+  32.4 dB sharp); on the test clip, frame against frame, 1.2 steps of 255 apart on the mean. The alpha half is the
+  same either way. (proposed) No Hap Q fast: offered with Hap Q's words it would be a fourth choice; the search runs
+  the same on Hap Q's colour half and loses only 0.25 dB there, if it is ever wanted.
+- **BQA - Where it is offered** (proposed, the words mine): in the import question's format menu, *"Hap, fast - ready
+  about three times sooner, a little coarser"*, after Hap and Hap Q, Hap still the first; and in Show > Convert the
+  movie to HAP, *"The part the cues use, as Hap, fast"* and *"The whole file, as Hap, fast"*, after the Hap Q pair.
+  Hap, not fast, stays what Return chooses.
+- **BQB - Three steps at once, the same bytes** (proposed): FFmpeg's frames are read on a thread of their own, three
+  in hand; each frame's blocks are made while the frame before is packed and written on another; the rows of blocks
+  are dealt to the threads in turn; and a block of one colour - black, mostly - takes the answer the search comes to
+  for it without the search. **What Hap and Hap Q write does not change**: the careful search's output was compared
+  byte for byte, before and after, on two photographs with a black band, for Hap, Hap Alpha and Hap Q, on three and
+  on fourteen threads.
+- **BQC - The conversion gives way to the show** (author: *"if the cue list could stay available while
+  transcoding"*). FFmpeg, and every thread the conversion makes - the reader, the packer, the encoders - run at the
+  system's idle level: Windows' idle priority (FFmpeg in its idle class), Linux's `SCHED_IDLE` (FFmpeg born there,
+  through `posix_spawn`), the Mac's utility quality of service. They have the machine when nothing else wants it.
+  Measured with a thread standing in for the window - woken every 16 ms, 3 ms of work, at normal priority - beside a
+  4K conversion: alone, it ran 2.3 ms late at worst; beside today's conversion, 22 ms, five passes more than a frame
+  late in three seconds; with the work at *below normal*, no better (22 ms); **at idle, 2.1 ms - as alone - and the
+  conversion no slower** (22-23 frames a second against 22.6). Fewer threads did as well for the window but cost
+  speed (six threads: 17 frames a second).
+  (proposed) **The converter's own thread is not lowered**: the engine's tick takes its lock to read the conversions
+  (`/godot/videoOutput/conversions`), and a thread at idle holding a lock the tick waits on could hold the tick for
+  seconds. It hands every share of the encoding to threads that are lowered, and waits; it holds the lock for the
+  microseconds of a status, as before.
+
+### 165.4 What it comes to
+
+The same files, the same machine (frames a second; at 25 frames a second, what ten minutes of film takes):
+
+| | 1080p H.264 | 4K HEVC |
+|---|---|---|
+| Before | 60-65 (~4 min) | 16 (~16 min) |
+| Hap or Hap Q, now (BQB) | 82 (~3 min) | 22 (~11 min) |
+| Hap, fast (BPZ + BQB) | 198 (~1 min 15) | 51 (~5 min) |
+
+Those are Go.dot's own `convertMovie` in a Release build (`video: bench - a conversion beside a window that must
+stay quick`, run with `WFG_CONVERT_BENCH` naming the movie), a thread standing in for the window in the same process,
+as the desktop client is: through every one of the four, it ran 2.7 ms late at worst - as it does alone.
+
+What is not changed: a conversion is still one file at a time, in the order asked; the preview still plays while it
+runs; and the HAP still replaces the preview only when it is whole.

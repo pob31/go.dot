@@ -28,6 +28,7 @@
 #include "HapMovieWriter.h"
 #include "TestSupport.h"
 
+#include <wfg/engine/video/BelowTheShow.h>
 #include <wfg/engine/video/Ffmpeg.h>
 #include <wfg/engine/video/FfmpegInstall.h>
 #include <wfg/engine/video/Hap.h>
@@ -573,6 +574,63 @@ TEST_CASE ("movie: Go.dot's HAP encoder - Hap, Hap Alpha and Hap Q come back clo
         std::vector<std::uint8_t> blocks;
         video::hap::encodeTexture (video::hap::Texture::dxt1, flat.data(), 4, 4, 16, blocks);
         CHECK (errorOf (video::hap::Texture::dxt1, blocks, flat, 4, 4, false).second < 0.5);
+    }
+}
+
+TEST_CASE ("movie: the HAP encoder's fast search comes back close to the picture, the same on any number of threads (§165)")
+{
+    constexpr int width = 130, height = 70;
+    const auto picture = testPicture (width, height);
+    const auto stride = static_cast<std::size_t> (width) * 4;
+
+    for (const auto texture : { video::hap::Texture::dxt1, video::hap::Texture::dxt5, video::hap::Texture::ycocgDxt5 })
+    {
+        CAPTURE (static_cast<int> (texture));
+
+        std::vector<std::uint8_t> careful, fast, threaded;
+        video::hap::encodeTexture (texture, picture.data(), width, height, stride, careful);
+        video::hap::encodeTexture (texture, picture.data(), width, height, stride, fast, 0, -1, video::hap::Search::fast);
+        video::hap::encodeTextureThreaded (texture, picture.data(), width, height, stride, threaded, 5,
+                                           video::hap::Search::fast, &video::runBelowTheShow);
+
+        CHECK (fast.size() == careful.size());
+        CHECK (threaded == fast);
+        CHECK (fast != careful);
+
+        const auto [mean, worst] = errorOf (texture, fast, picture, width, height, texture == video::hap::Texture::dxt5);
+        const auto carefulMean = errorOf (texture, careful, picture, width, height, texture == video::hap::Texture::dxt5).first;
+        MESSAGE ("texture " << static_cast<int> (texture) << ": fast mean " << mean << " (careful " << carefulMean
+                            << "), worst " << worst << " of 255");
+        CHECK (mean < 5.0);
+        CHECK (worst < 64.0);
+        CHECK (mean < carefulMean * 1.5 + 0.5);
+    }
+
+    /*  THE CAREFUL SEARCH SPLIT OVER THREADS IS STILL THE ONE-THREAD ANSWER,
+        rows dealt out in turn and the threads put below the show. */
+    std::vector<std::uint8_t> one, many;
+    video::hap::encodeTexture (video::hap::Texture::ycocgDxt5, picture.data(), width, height, stride, one);
+    video::hap::encodeTextureThreaded (video::hap::Texture::ycocgDxt5, picture.data(), width, height, stride, many, 4,
+                                       video::hap::Search::careful, &video::runBelowTheShow);
+    CHECK (many == one);
+
+    /*  ONE COLOUR IS EXACT FAST TOO, as far as 5:6:5 goes. */
+    for (const std::uint32_t rgb : { 0xffffffu, 0x000000u, 0xff0000u, 0x3080c0u })
+    {
+        std::vector<std::uint8_t> flat (16 * 4);
+
+        for (std::size_t p = 0; p < 16; ++p)
+        {
+            flat[p * 4] = static_cast<std::uint8_t> (rgb >> 16);
+            flat[p * 4 + 1] = static_cast<std::uint8_t> (rgb >> 8);
+            flat[p * 4 + 2] = static_cast<std::uint8_t> (rgb);
+            flat[p * 4 + 3] = 255;
+        }
+
+        std::vector<std::uint8_t> carefulBlock, fastBlock;
+        video::hap::encodeTexture (video::hap::Texture::dxt1, flat.data(), 4, 4, 16, carefulBlock);
+        video::hap::encodeTexture (video::hap::Texture::dxt1, flat.data(), 4, 4, 16, fastBlock, 0, -1, video::hap::Search::fast);
+        CHECK (fastBlock == carefulBlock);
     }
 }
 

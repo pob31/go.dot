@@ -40,7 +40,7 @@
     and a replay makes it without converting anything.
 
     `media.convert <file> <scope> <format> <sound>` asks for one: scope whole
-    or used, format hap or hapq. With no converter - every verb that replays
+    or used, format hap, hapq or hapfast - Hap by the fast search (§165). With no converter - every verb that replays
     a log - it is taken and does nothing, as a test pattern is.
 */
 
@@ -74,6 +74,7 @@ namespace wfg::video
         double start = 0.0;             ///< seconds of the source the HAP's first frame is
         double length = -1.0;           ///< seconds after it, or below nought for to the end
         bool quality = false;           ///< Hap Q rather than Hap / Hap Alpha
+        bool fast = false;              ///< the fast search (§165, BPZ): sooner, a little coarser
         std::string soundName;          ///< the sound's file as the document will name it; empty: none
         std::string sound;
 
