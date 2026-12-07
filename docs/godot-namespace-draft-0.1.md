@@ -38814,9 +38814,9 @@ words and the same encoder:
   for, in whole numbers, with no second pass. The file is Hap like any other, named `(Hap)`, played the same way.
   Measured: 0.6 to 1 dB coarser than the careful search on a photograph (36.0 against 36.7 dB soft, 31.4 against
   32.4 dB sharp); on the test clip, frame against frame, 1.2 steps of 255 apart on the mean. The alpha half is the
-  same either way. (proposed) No Hap Q fast: offered with Hap Q's words it would be a fourth choice; the search runs
-  the same on Hap Q's colour half and loses only 0.25 dB there, if it is ever wanted.
-- **BQA - Where it is offered** (proposed, the words mine): in the import question's format menu, *"Hap, fast - ready
+  same either way. **No Hap Q fast** (author, 2026-12-07: *"No need for the fast HAP-Q"*): it would be a fourth
+  choice. The search runs on Hap Q's colour half all the same, losing 0.25 dB there, and is simply not offered.
+- **BQA - Where it is offered** (the words mine; the author, 2026-12-07: *"Wording is fine"*): in the import question's format menu, *"Hap, fast - ready
   about three times sooner, a little coarser"*, after Hap and Hap Q, Hap still the first; and in Show > Convert the
   movie to HAP, *"The part the cues use, as Hap, fast"* and *"The whole file, as Hap, fast"*, after the Hap Q pair.
   Hap, not fast, stays what Return chooses.
