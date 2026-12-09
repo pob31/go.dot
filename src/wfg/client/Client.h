@@ -43,4 +43,8 @@ namespace wfg::client
         tester's guide, and its warnings read off a snapshot - built in model/,
         handed over beside the window. */
     AgentKnowledge agentKnowledge();
+
+    /*  THE START WINDOW (namespace draft §167): what a launch with no show to
+        open shows - New show..., Open show..., the recent shows. */
+    StartFactory startWindow();
 }

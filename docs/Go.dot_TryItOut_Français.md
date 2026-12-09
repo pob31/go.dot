@@ -27,7 +27,7 @@ L'interface du logiciel est en anglais ; les noms des menus et des boutons sont 
 
 ## Installer et lancer
 
-Téléchargez la dernière version pour votre système sur la [page des versions](https://github.com/pob31/go.dot/releases), installez-la et lancez Go.dot. Il ouvre un spectacle vide, *Untitled*, sur votre interface audio par défaut, avec les réglages du spectacle ouverts pour en choisir une autre.
+Téléchargez la dernière version pour votre système sur la [page des versions](https://github.com/pob31/go.dot/releases), installez-la et lancez Go.dot. La première fois, il ouvre une petite fenêtre de démarrage : *New show...* demande un dossier vide, y enregistre aussitôt le nouveau spectacle et l'ouvre avec ses réglages, pour choisir votre interface audio. Ensuite, Go.dot rouvre le dernier spectacle ouvert.
 
 | Système | Téléchargement | Premier lancement | Journal pour les rapports de bug |
 | --- | --- | --- | --- |

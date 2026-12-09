@@ -169,24 +169,30 @@ namespace wfg
         /*  OPEN THE SHOW SETTINGS AS SOON AS THERE IS A WINDOW (author,
             2026-09-30: "On a new project or a app start with no project to
             load I would open the show settings window"): `--show-settings`,
-            given by New for the show it has just made and by the launchers
-            when they open the empty show beside them - where the first thing
-            anybody needs is the interface to play through. Never carried to
-            another show, which already has one. */
+            given by New - File > New show... or the start window's (§167) -
+            for the show it has just made, where the first thing anybody needs
+            is the interface to play through. Never carried to another show,
+            which already has one. */
         bool openSettingsAtStart = false;
 
-        /*  THIS WINDOW IS ON THE LAUNCHER'S EMPTY SHOW (`--yield-to-opened`),
-            which gives way (author, 2026-09-30): while nothing has been done
-            in it, the show that New or Open starts takes its place, and this
-            window goes, rather than being left beside it. Only the launchers
-            pass the flag, and only for the empty show they chose. */
-        bool emptyShowAtStart = false;
+        /*  GO.DOT'S OWN FOLDER, WHEN THIS SHOW IS INSIDE IT (namespace draft
+            §167, the author, 2026-12-09: "say so, do not move"): the hidden
+            folder an earlier version's empty show lived in, and a performance
+            made from it with it. Said once the window is up; empty for a show
+            anywhere else. */
+        std::string hiddenFolder {};
+
+        /*  A SHOW WAS REMEMBERED ON THIS MACHINE BEFORE THIS ONE (§166 BQD,
+            §167): not a first install. Read by the launch before this window's
+            own show takes `last-show.txt`, which since the start window it
+            always has by the time the window looks. */
+        bool showRememberedBefore = false;
 
         /*  GO.DOT'S OWN FOLDER, WHERE THIS WINDOW REMEMBERS (`--remember`,
             author, 2026-10-08): the folder sounds were last picked from, which
             the media dialogs start in when the show's own media folder is no
-            place to send anybody - the empty show's is in Go.dot's hidden
-            folder. Empty when the launch asked for nothing to be remembered:
+            place to send anybody - a show with none yet. Empty when the launch
+            asked for nothing to be remembered:
             only the launchers pass the flag, so a driver's window never writes
             the author's. */
         std::string rememberIn {};
@@ -311,8 +317,40 @@ namespace wfg
     /** Builds the client, or returns nullptr having said why on stderr. */
     using ClientFactory = std::function<std::unique_ptr<Client> (const ClientHost&)>;
 
+    /*  THE START WINDOW (namespace draft §167, the author, 2026-12-09): what a
+        launch with no show to open shows, in place of the empty show that used
+        to open from Go.dot's own folder - where a performance made from it, and
+        every movie converted for it, went with it, out of anybody's sight.
+
+        A show is made where somebody chose, and saved there, before anything is
+        put in it: New show... asks for a folder and writes the show into it, as
+        File > New show... does; Open show... and the recent shows open one. The
+        show opens in a window of its own (`open`, the same door `openWindow` is),
+        and this window goes. Closing it quits. No engine runs behind it: there
+        is no show yet for one to run. */
+    struct StartHost
+    {
+        std::string themePath;                  ///< `--theme`, as the show's window has it; empty for the defaults
+        std::vector<std::string> recentShows;   ///< newest first, each one still there
+        std::string olderEmptyShow;             ///< earlier versions' empty show, when work was left in it; else empty
+        std::string startIn;                    ///< where New and Open's dialogs start
+
+        /*  A show folder or its .wfg - or, with `createNew`, the empty folder a
+            new show is written into - opened in a window of its own. Empty
+            when it is on its way, and this process is then ending; otherwise
+            why not, in words, and nothing has changed. */
+        std::function<std::string (const std::string& folder, bool createNew)> open {};
+
+        std::function<void()> quit {};          ///< the window's close: the end of this process
+    };
+
+    /** Builds the start window, or returns nullptr having said why on stderr. */
+    using StartFactory = std::function<std::unique_ptr<Client> (const StartHost&)>;
+
     /*  Runs the Go.dot console front end. Returns the process exit code.
         `knowledge` is what the window lends an agent (namespace draft §159.6):
-        handed over by main() beside the window, for the same reason. */
-    int runConsole (int argc, char** argv, ClientFactory makeClient = {}, AgentKnowledge knowledge = {});
+        handed over by main() beside the window, for the same reason; `start`,
+        the window a launch with no show opens (§167), likewise. */
+    int runConsole (int argc, char** argv, ClientFactory makeClient = {}, AgentKnowledge knowledge = {},
+                    StartFactory start = {});
 }

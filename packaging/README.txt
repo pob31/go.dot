@@ -22,10 +22,18 @@ Starting it
 On Windows and Linux a launcher sits beside the binary; on macOS the launcher
 is the app. With nothing else it opens the show you last had open on this
 computer. The very first time - or when that show has been moved, will not
-load, or is already open in another window - it opens the empty show
-"Untitled" instead, in a window, on your system's default audio interface,
-with its show settings open so you can pick another. On Windows and Linux,
-give the launcher a show folder, or the show's .wfg, to open that instead.
+load, or is already open in another window - it opens a small start window
+instead: "New show..." asks for an empty folder, writes the show there at
+once and opens it on its show settings, so you can pick the audio interface;
+"Open show..." and the shows opened on this computer before open those.
+Closing the start window quits. On Windows and Linux, give the launcher a
+show folder, or the show's .wfg, to open that instead.
+
+Earlier versions opened an empty show kept in Go.dot's own, hidden folder
+instead, and anything made from it - a performance, a movie converted to
+HAP - stayed in there. If yours has work in it, the start window lists it,
+and a show found in that folder says so when it opens: File > "Save as..."
+keeps a copy, its media with it, wherever you choose.
 
 In the window, "New show...", "Open show..." and "Save as..." work on show
 folders anywhere you like; "Show settings..." picks the audio interface, and
@@ -60,17 +68,14 @@ tick back into the template, for the performances still to come.
             that the publisher is unknown: choose "More info", then "Run
             anyway".
 
-            The first time, it copies the empty show to
-            %APPDATA%\Go.dot\Untitled and opens that. Each launch writes its
-            log to %APPDATA%\Go.dot\logs - attach the newest one to a report.
+            Each launch writes its log to %APPDATA%\Go.dot\logs - attach the
+            newest one to a report.
 
   macOS     Open the .dmg and drag Go.dot to Applications, then open it
             like any app. It is signed and notarized, so macOS opens it
             without a warning. Universal (Apple silicon and Intel), macOS
             13.3 or later.
 
-            The first time, it copies the empty show to
-            ~/Library/Application Support/Go.dot/Untitled and opens that.
             Each launch writes its log to ~/Library/Logs/Go.dot - attach the
             newest one to a report. The first mic cue or recording asks for
             microphone access: allow it, or inputs stay silent.
@@ -89,9 +94,8 @@ tick back into the template, for the performances still to come.
             the X11 libraries, which a desktop install already has, and
             looks for a newer version through curl or wget.
 
-            The first time, it copies the empty show to
-            ~/.local/share/Go.dot/Untitled and opens that. Started from the
-            menu or a double-click, each launch writes its log to
+            Started from the menu or a double-click, each launch writes its
+            log to
             ~/.local/state/Go.dot/logs - attach the newest one to a report;
             from a terminal, the terminal shows it.
 

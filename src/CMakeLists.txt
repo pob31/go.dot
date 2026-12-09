@@ -1046,6 +1046,8 @@ add_library(wfg_client_ui STATIC
     wfg/client/ui/MediaCopier.h
     wfg/client/ui/TemplateReviewWindow.cpp
     wfg/client/ui/TemplateReviewWindow.h
+    wfg/client/ui/StartWindow.cpp
+    wfg/client/ui/StartWindow.h
     wfg/client/ui/HistoryPanelComponent.h
     wfg/client/ui/HistoryPanelComponent.cpp
     wfg/client/ui/UndoPanelComponent.h

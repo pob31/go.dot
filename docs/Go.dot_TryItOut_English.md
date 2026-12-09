@@ -25,7 +25,7 @@ This is an **early release** (0.1). It is ready for trying things out, in rehear
 
 ## Getting it running
 
-Download the latest release for your system from the [releases page](https://github.com/pob31/go.dot/releases), install it, and launch Go.dot. It opens an empty show called *Untitled* on your default audio interface, with the show settings open so you can choose another.
+Download the latest release for your system from the [releases page](https://github.com/pob31/go.dot/releases), install it, and launch Go.dot. The first time, it opens a small start window: *New show...* asks for an empty folder, saves the new show there straight away, and opens it with its show settings, so you can choose your audio interface. After that, Go.dot reopens the show you last had open.
 
 | System | Download | First launch | Log for bug reports |
 | --- | --- | --- | --- |

@@ -38897,3 +38897,69 @@ make it popup after a first install?"*
 
 What is not changed: FFmpeg downloaded this way is Go.dot's own, in its own folder, found by Go.dot alone - nothing
 is installed for the rest of the machine.
+
+## 167. A show is made where somebody chose: the start window
+
+### 167.1 What it is, before its names
+
+A launch with no show to open - the very first, or one whose last show has gone - opened an empty show the
+launchers had copied into Go.dot's own folder: `%APPDATA%\Go.dot\Untitled`, `~/Library/Application
+Support/Go.dot/Untitled`, `~/.local/share/Go.dot/Untitled`, folders each system hides. File > Save on it asked where
+to keep it (§43), but nothing else did. A tester made File > New performance... from it: the performance was made
+inside the empty show's folder, opened as an ordinary show, became the show every launch reopened - and every movie
+he converted to HAP for it went into the hidden folder with it. "Save and close" and the Show settings' save box
+also wrote the empty show where it was.
+
+The author, 2026-12-09: *"Maybe we should be more up front with new shows and force the user to pick a location
+and make a first save right away."*
+
+Now there is no empty show. A launch with nothing to open shows a start window - New show..., Open show..., the
+shows opened on this computer - and a show is made in a folder somebody chose, and saved there, before anything is
+put in it.
+
+### 167.2 Decisions
+
+- **BQG - The start window, in place of the empty show** (the author, offered as "Small start window"): a launch
+  with no show handed over and no last show to reopen shows *New show...*, *Open show...* and the shows opened on
+  this computer. Closing it quits. Nothing is copied into Go.dot's own folder any more.
+- **BQH - A show found in Go.dot's own folder is said to be there, and not moved** (the author, offered as "Say so,
+  do not move"; my recommendation was to offer the move): opened, it says where it is, that the system hides that
+  folder, and that File > Save as... keeps a copy, its media with it, elsewhere. Once a window, after the FFmpeg
+  question when there is one. (proposed) Only for a launch the launchers made (`--remember`), so a test's scratch
+  folder beside its engine folder is not.
+- **BQI - New show... is File > New show...** (proposed): an empty folder chosen, the show written into it at once,
+  opened on Getting started (§135); Open show... takes a show's folder or its .wfg; the dialogs start beside the
+  last show, or in Documents. A refusal - a folder not empty, not a show - is said in the start window, which stays.
+- **BQJ - The show opens in a window of its own, and the start window goes once it has claimed its show**
+  (proposed): the door File > Open show... uses, so the show's window is the same process as any other show's; the
+  start window waits for the new window's claim (app/OpenShows.h), at most fifteen seconds, so the screen is not left
+  empty while the show loads.
+- **BQK - The list is the shows still there** (proposed): Open recent's list (§106), less a show that has gone - a
+  first screen offering one would be a refusal waiting to happen - and the empty show of earlier versions when work
+  was left in it (a cue, a file in its media/, or a recovery on offer), said to be in Go.dot's hidden folder.
+- **BQL - No engine behind it** (proposed): no show, no audio, no ports. Esc is not PANIC here: there is nothing to
+  stop. A show double-clicked while it is up opens as one picked in it would; ⌘Q closes it.
+- **BQM - `--start` replaces `--yield-to-opened`** (proposed): the launchers' launch with no show, named by what
+  it does. A show handed over at launch still opens first (the Mac's Finder), then the last show, then the start
+  window. `--start` with a show, or without `--window`, is refused.
+- **BQN - The first-launch FFmpeg question is judged before the first show is remembered** (proposed): since BQG
+  that first show writes `last-show.txt` before its window looks, so the window is told whether one was remembered
+  before it (§166, BQD).
+
+What goes with the empty show: its giving way to the show New or Open starts (§138), Save and Save as on it asking
+where (§43, the media dialogs' exceptions), and its settings opening only for want of an interface (§39). What
+stays: `packaging/Untitled` is still shipped, as the show the release job's smoke tests validate and the Mac
+double-click probe copies; no launcher opens it.
+
+### 167.3 As built
+
+`wfg serve --start --window` (Console.cpp `runServe`, `runStartWindow`); the window is the client's
+(`ui/StartWindow.{h,cpp}`), handed over as `StartFactory` beside the show's window (Console.h `StartHost`, Main.cpp).
+The door shared with File > Open show... is `launchShowWindow`, lifted out of `runServe`. The hidden folders are
+the launchers' and the engine folder's parent (`launchersDataFolder`, `goDotsOwnFolderAround`); the window is told
+through `ClientHost::hiddenFolder` and `showRememberedBefore`. The three launchers pass `--start` and copy nothing.
+
+Log lines: `wfg: no show to open; the start window`, `wfg: the start window opens <folder>`.
+
+Owed: the author's look at the start window; New show... from it on each system; the Mac double-click of a .wfg
+while the start window is up; the release job's Mac probe on `--start`.

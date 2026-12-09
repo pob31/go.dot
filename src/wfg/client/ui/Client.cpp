@@ -106,6 +106,7 @@
 #include <wfg/client/ui/OscMessagesComponent.h>
 #include <wfg/client/ui/PluginEditors.h>
 #include <wfg/client/ui/Shell.h>
+#include <wfg/client/ui/StartWindow.h>
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/app/Spaces.h>
 #include <wfg/engine/audio/CompressedSound.h>
@@ -1786,9 +1787,7 @@ namespace wfg::client
                         break;
                     case menuCloseOthers: askToCloseOtherShows(); break;
                     case menuSave:      save(); break;
-                    case menuSaveAs:    if (host.emptyShowAtStart) chooseWhereTheEmptyShowLives();
-                                        else chooseSaveAsFolder();
-                                        break;
+                    case menuSaveAs:    chooseSaveAsFolder(); break;
                     case menuRevert:    shell->transport.askThenRevert(); break;
                     case menuUndo:      send (gesture::undo()); break;
                     case menuRedo:      send (gesture::redo()); break;
@@ -2631,7 +2630,29 @@ namespace wfg::client
             }
 
             bool openedSettingsAtStart = false;
-            juce::Time firstPass;
+
+            /*  A SHOW IN GO.DOT'S OWN FOLDER, SAID (namespace draft §167, the
+                author, 2026-12-09: "say so, do not move"), once the window is
+                up: where it is, that the system hides that folder, and how to
+                keep a copy elsewhere. Moving it is left to whoever reads this. */
+            bool saidHiddenFolder = false;
+
+            void sayHiddenFolder()
+            {
+                const juce::File folder { juce::String::fromUTF8 (host.hiddenFolder.c_str()) };
+
+                juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                                .withIconType (juce::MessageBoxIconType::InfoIcon)
+                                                .withTitle (juce::String (last.show) + " is in Go.dot's own folder")
+                                                .withMessage ("It is inside " + folder.getFullPathName()
+                                                              + ", which your computer hides. A show kept there, and the"
+                                                                " sounds and movies it uses, are easily lost and hard to find.\n\n"
+                                                                "File > Save as... keeps a copy, its media with it, in a folder"
+                                                                " you choose. This one stays where it is.")
+                                                .withButton ("OK", 0)
+                                                .withAssociatedComponent (window.get()),
+                                              [] (int) {});
+            }
 
             /*  FFMPEG OFFERED BY A FIRST LAUNCH (namespace draft §166, BQD;
                 model/Video.h says when). Asking leaves a note in Go.dot's own
@@ -2654,7 +2675,8 @@ namespace wfg::client
                 const auto note = launch.remembers ? folder.getChildFile ("ffmpeg-offered.txt") : juce::File();
 
                 launch.askedBefore = launch.remembers && note.existsAsFile();
-                launch.showRemembered = launch.remembers && folder.getChildFile ("last-show.txt").existsAsFile();
+                //  Before this window's own show took the line (Console.h, `showRememberedBefore`; §167).
+                launch.showRemembered = launch.remembers && host.showRememberedBefore;
                 launch.canDownload = video::ffmpeg::canDownload();
                 launch.ffmpegHere = ! model::ffmpegPath (snapshot).empty();
                 launch.installing = model::readFfmpegInstall (snapshot).running();
@@ -3423,41 +3445,22 @@ namespace wfg::client
                 if (launchOffer == model::LaunchOffer::wait)
                     launchOffer = offerFfmpegAtLaunch (*snapshot);
 
+                //  After the offer too, so the two boxes do not stack, and once the show has its name (§167).
+                if (! host.hiddenFolder.empty() && ! saidHiddenFolder && launchOffer == model::LaunchOffer::never
+                      && ! last.show.empty())
+                {
+                    saidHiddenFolder = true;
+                    sayHiddenFolder();
+                }
+
+                /*  A NEW SHOW ON GETTING STARTED (the author, 2026-11-23), which
+                    names every page there is to set in its order. The launcher's
+                    empty show, which opened its settings only when its interface
+                    did not start (§39), is gone (§167). */
                 if (host.openSettingsAtStart && ! openedSettingsAtStart && launchOffer == model::LaunchOffer::never)
                 {
-                    /*  BUT THE LAUNCHER'S EMPTY SHOW ONLY WHEN THERE IS
-                        SOMETHING TO SET (namespace draft §39, the author's
-                        niggle of 2026-10-07: "Opening a file shows the show
-                        preferences systematically even when everything is
-                        set"). Its interface open is everything an empty show
-                        needs, so the window waits a few seconds for the engine
-                        to open it and opens only if it did not - a first launch,
-                        a device unplugged, sound turned off. A new show still
-                        opens on its settings at once: its outputs are its own. */
-                    if (firstPass == juce::Time())
-                        firstPass = juce::Time::getCurrentTime();
-
-                    const auto sounding = ! model::text (*snapshot, "/godot/audio/device").empty();
-                    const auto waited = (juce::Time::getCurrentTime() - firstPass).inSeconds();
-
-                    /*  A NEW SHOW ON GETTING STARTED (the author, 2026-11-23),
-                        which names every page there is to set in its order; the
-                        empty show opened for want of an interface stays where it
-                        opens, nearest the interface it needs. */
-                    if (! host.emptyShowAtStart)
-                    {
-                        openedSettingsAtStart = true;
-                        openShowSettings (model::settingsPages::gettingStarted);
-                    }
-                    else if (! sounding && waited > 4.0)
-                    {
-                        openedSettingsAtStart = true;
-                        openShowSettings();
-                    }
-                    else if (sounding)
-                    {
-                        openedSettingsAtStart = true;
-                    }
+                    openedSettingsAtStart = true;
+                    openShowSettings (model::settingsPages::gettingStarted);
                 }
 
                 /*  THE CANVASES FOR THE VIDEO MONITOR, ten times a second while it
@@ -4142,7 +4145,6 @@ namespace wfg::client
             void timerCallback() override
             {
                 pass();
-                followTheEmptyShowsSave();
                 followTheNewPerformance();
                 followTheSaveBeforeReview();
                 followTheCopy();
@@ -5333,33 +5335,6 @@ namespace wfg::client
                                                                                               : folder.getFileName())
                                                   + " in a new window"
                                               : juce::String (refused));
-
-                if (refused.empty())
-                    giveWayToTheShowOnItsWay();
-            }
-
-            /*  THE LAUNCHER'S EMPTY SHOW GIVES WAY (Console.h,
-                `emptyShowAtStart`): the show on its way - opened, new, or
-                imported (namespace draft §138: an import left the empty show
-                behind it, a second window with nothing in it) - takes this
-                window's place while nothing has been done here - nothing to
-                save, and nothing to undo, so an empty show somebody worked in
-                and saved is never closed under them. Called only once the
-                other window is on its way. */
-            void giveWayToTheShowOnItsWay()
-            {
-                if (! host.emptyShowAtStart)
-                    return;
-
-                if (host.quit && ! last.hasSomethingToSave() && last.canUndo == model::Flag::no)
-                    host.quit();
-
-                /*  AND ONE THAT STAYS TAKES ITS SETTINGS OUT OF THE
-                    WAY (§39): they were about its first moment, and
-                    left up they sat beside the show just opened as if
-                    they were that show's. */
-                else if (audioSettings != nullptr)
-                    audioSettings->closeButtonPressed();
             }
 
             /*  FILE > CLOSE OTHER SHOWS (namespace draft §106, the author,
@@ -6006,10 +5981,6 @@ namespace wfg::client
                         //  The report, in whatever reads Markdown here.
                         if (const juce::File report { juce::String::fromUTF8 (result.report.c_str()) }; report.existsAsFile())
                             report.startAsProcess();
-
-                        //  After the report: this window may go now (§138).
-                        if (refused.empty())
-                            giveWayToTheShowOnItsWay();
                     });
                 }).detach();
             }
@@ -6101,45 +6072,23 @@ namespace wfg::client
 
             /*  WHERE A SHOW DIALOG STARTS (author, 2026-10-01: "Can they
                 default in the document folder?"). Beside the show this window
-                is on - where a person's shows are, once they have one - except
-                on the launcher's empty show, which lives in Go.dot's own folder
-                (Application Support, %APPDATA%, ~/.local/share), a place nobody
-                should be sent to keep their work: then the folder of the show
-                this machine last opened (Console.h, `rememberIn`), or the
+                is on - where a person's shows are, once they have one - or the
                 Documents folder. */
             juce::File showsFolder() const
             {
                 const auto documents = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-
-                if (host.emptyShowAtStart)
-                {
-                    if (! host.rememberIn.empty())
-                    {
-                        const auto said = juce::File (juce::String::fromUTF8 (host.rememberIn.c_str()))
-                                            .getChildFile ("last-show.txt").loadFileAsString().trim();
-
-                        if (juce::File::isAbsolutePath (said))
-                            if (const auto beside = juce::File (said).getParentDirectory(); beside.isDirectory())
-                                return beside;
-                    }
-
-                    return documents;
-                }
-
                 const auto beside = mediaFolder().getParentDirectory().getParentDirectory();
                 return beside.isDirectory() ? beside : documents;
             }
 
             /*  WHERE A MEDIA DIALOG STARTS (author, 2026-10-08: "It's constantly
                 bringing me back to a folder I can't access by default"). The
-                show's own media folder, where its sounds are - except on the
-                launcher's empty show, whose media folder is inside Go.dot's own
-                hidden one, and on a show with no media folder yet: then the
-                folder a sound was last picked from on this machine, or Music,
-                or Documents. */
+                show's own media folder, where its sounds are - or, on a show
+                with no media folder yet, the folder a sound was last picked
+                from on this machine, or Music, or Documents. */
             juce::File mediaDialogFolder() const
             {
-                if (const auto own = mediaFolder(); ! host.emptyShowAtStart && own.isDirectory())
+                if (const auto own = mediaFolder(); own.isDirectory())
                     return own;
 
                 if (const auto remembered = lastMediaFolderFile(); remembered.existsAsFile())
@@ -6199,130 +6148,23 @@ namespace wfg::client
                 }
             }
 
-            /*  The folder a sound or a picture was just picked from - unless it
-                is inside the empty show itself, the place nobody is to be sent. */
+            //  The folder a sound or a picture was just picked from.
             void rememberMediaFolder (const juce::File& picked) const
             {
                 const auto file = lastMediaFolderFile();
-                const auto folder = picked.getParentDirectory();
-                const auto ownFolder = mediaFolder().getParentDirectory();
 
-                if (file == juce::File()
-                      || (host.emptyShowAtStart && (folder == ownFolder || folder.isAChildOf (ownFolder))))
+                if (file == juce::File())
                     return;
 
                 file.getParentDirectory().createDirectory();
-                file.replaceWithText (folder.getFullPathName());
+                file.replaceWithText (picked.getParentDirectory().getFullPathName());
             }
 
-            /*  SAVE: in place - except on the launcher's empty show, which is
-                saved where its maker chooses (below), not into Go.dot's folder. */
+            /*  SAVE: in place. Every show is in a folder somebody chose since
+                the launcher's empty show went (§167). */
             void save()
             {
-                if (host.emptyShowAtStart)
-                    chooseWhereTheEmptyShowLives();
-                else
-                    send (gesture::save());
-            }
-
-            /*  THE EMPTY SHOW, SAVED, MOVES TO WHERE IT WAS SAVED (author,
-                2026-10-01: "ask where, then continue there"), as an untitled
-                document does. A folder is chosen, starting in Documents, and
-                the show is written there - one `document.saveAs`, the copy the
-                engine already knows how to make. Once the copy is on the disk,
-                the empty show is put back to empty with `document.revert`, so
-                its autosave does not offer the same work again at the next
-                launch; once it is clean, the saved show opens in a window of
-                its own and this one goes, as the empty show gives way to any
-                show New or Open starts. Followed from the timer
-                (followTheEmptyShowsSave), because the copy is written on the
-                engine's writer, which says when one fails and not when one lands. */
-            void chooseWhereTheEmptyShowLives()
-            {
-                chooser = std::make_unique<juce::FileChooser> ("Choose where to keep this show", showsFolder());
-
-                chooser->launchAsync (juce::FileBrowserComponent::saveMode
-                                        | juce::FileBrowserComponent::canSelectDirectories
-                                        | juce::FileBrowserComponent::warnAboutOverwriting,
-                                      [safe = juce::Component::SafePointer<ui::MainWindow> (window.get()),
-                                       this] (const juce::FileChooser& answered)
-                                      {
-                                          const auto folder = answered.getResult();
-
-                                          if (safe == nullptr || folder == juce::File())
-                                              return;
-
-                                          /*  ITS SOUNDS GO WITH IT, unasked (namespace draft
-                                              §32): the empty show lives in Go.dot's own folder
-                                              and is put back to empty once saved, so a sound
-                                              left there would belong to no show at all. */
-                                          const auto carrying = ! soundsTheCopyWouldNotFind (folder).empty();
-
-                                          send (gesture::saveAs (folder.getFullPathName().toStdString(), true));
-                                          savingTheEmptyShow = EmptyShowSave { folder, juce::Time::getCurrentTime(),
-                                                                               last.writeError, false, carrying };
-                                          shell->transport.setNotice ((carrying ? "saving the show and its sounds to "
-                                                                                : "saving the show to ")
-                                                                        + folder.getFileName());
-                                      });
-            }
-
-            /*  On every pass while the empty show is being saved somewhere. */
-            void followTheEmptyShowsSave()
-            {
-                if (! savingTheEmptyShow.has_value())
-                    return;
-
-                auto& saving = *savingTheEmptyShow;
-                const auto waited = juce::Time::getCurrentTime() - saving.since;
-
-                if (! saving.reverting)
-                {
-                    /*  A new sentence from the writer is this copy failing - or,
-                        with the show on the disk, some of its sounds not
-                        following, when the empty show is left as it is: it
-                        still has them, and Save may be tried again. */
-                    if (! last.writeError.empty() && last.writeError != saving.errorBefore)
-                    {
-                        shell->transport.setNotice (copyLanded (saving.folder, saving.since)
-                                                      ? "the show was saved to " + saving.folder.getFileName()
-                                                          + ", but not all its sounds: " + juce::String (last.writeError)
-                                                      : "the show was not saved: " + juce::String (last.writeError));
-                        savingTheEmptyShow.reset();
-                        return;
-                    }
-
-                    if (copyLanded (saving.folder, saving.since))
-                    {
-                        send (gesture::revert());
-                        saving.reverting = true;
-                        saving.since = juce::Time::getCurrentTime();
-                        return;
-                    }
-                }
-                else if (last.dirty == model::Flag::no)
-                {
-                    const auto folder = saving.folder;
-                    const auto refused = host.openWindow (folder.getFullPathName().toStdString(), false);
-                    savingTheEmptyShow.reset();
-
-                    if (refused.empty() && host.quit)
-                        host.quit();
-                    else
-                        shell->transport.setNotice (refused.empty() ? "saved to " + folder.getFileName()
-                                                                    : juce::String (refused));
-                    return;
-                }
-
-                //  Sounds being copied take what they take; the revert does not.
-                if (waited.inSeconds() > 20.0 && (saving.reverting || ! saving.carrying))
-                {
-                    shell->transport.setNotice (saving.reverting
-                                                  ? "saved to " + saving.folder.getFileName()
-                                                      + ", but the empty show did not come back"
-                                                  : "the show did not arrive in " + saving.folder.getFileName());
-                    savingTheEmptyShow.reset();
-                }
+                send (gesture::save());
             }
 
             /*  The copy is on the disk: its manifest, show.xml and state.xml,
@@ -7437,22 +7279,6 @@ namespace wfg::client
             /** The open file dialogue, which must outlive the call that launched it. */
             std::unique_ptr<juce::FileChooser> chooser;
 
-            /*  The launcher's empty show on its way to where it was saved
-                (chooseWhereTheEmptyShowLives): the folder, since when, what the
-                writer had already said before, whether the copy has landed
-                and the empty show is being put back, and whether it carries
-                sounds - which lifts the time limit on the copy. */
-            struct EmptyShowSave
-            {
-                juce::File folder;
-                juce::Time since;
-                std::string errorBefore;
-                bool reverting = false;
-                bool carrying = false;
-            };
-
-            std::optional<EmptyShowSave> savingTheEmptyShow;
-
             /*  A performance on its way (askForANewPerformance): its folder,
                 since when, what the writer had said before, and the template's
                 own media/ to bring along - empty when made from the show. */
@@ -7554,5 +7380,10 @@ namespace wfg::client
 
             return client;
         };
+    }
+
+    StartFactory startWindow()
+    {
+        return [] (const StartHost& host) { return ui::makeStartWindow (host); };
     }
 }

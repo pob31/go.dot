@@ -2883,7 +2883,7 @@ namespace
 
     /*  The remembered show, when it is still a show this launch can open:
         there, not open in another window, and loading - checked by loading
-        it, so a show that has gone bad sends the launch to the empty show
+        it, so a show that has gone bad sends the launch to the start window
         rather than to an alert and an exit, which the next launch would meet
         again. Empty otherwise, said in the log. */
     static juce::File lastShowToReopen()
@@ -2903,7 +2903,7 @@ namespace
 
         if (wfg::app::OpenShow::heldElsewhere (folder))
         {
-            std::cerr << "wfg: the last show is open in another window; the empty show instead" << std::endl;
+            std::cerr << "wfg: the last show is open in another window; the start window instead" << std::endl;
             return {};
         }
 
@@ -2912,7 +2912,7 @@ namespace
         if (! wfg::doc::Bundle::open (folder, probe).ok)
         {
             std::cerr << "wfg: the last show, " << folder.getFullPathName().toStdString()
-                      << ", does not load; the empty show instead" << std::endl;
+                      << ", does not load; the start window instead" << std::endl;
             return {};
         }
 
@@ -3662,6 +3662,361 @@ namespace
         return request;
     }
 
+    /*  WHERE THE LAUNCHERS KEPT THEIR EMPTY SHOW until §167: Go.dot's own
+        folder in the place each system keeps an application's data, and
+        hides - %APPDATA%\Go.dot, ~/Library/Application Support/Go.dot,
+        $XDG_DATA_HOME/Go.dot (packaging/windows/launcher.c, macos/launch.sh,
+        go.dot.sh). Not the engine folder's on the Mac or Linux, which JUCE
+        puts in ~/Library and ~/.config. */
+    static juce::File launchersDataFolder()
+    {
+       #if JUCE_MAC
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                 .getChildFile ("Application Support").getChildFile ("Go.dot");
+       #elif JUCE_WINDOWS
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Go.dot");
+       #else
+        const auto xdg = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+        const auto data = juce::File::isAbsolutePath (xdg)
+                            ? juce::File (xdg)
+                            : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".local/share");
+        return data.getChildFile ("Go.dot");
+       #endif
+    }
+
+    /*  Go.dot's own folder when `show` is inside it - the launchers' or the
+        engine's - or no folder at all (§167). */
+    static juce::File goDotsOwnFolderAround (const juce::File& show)
+    {
+        for (const auto& own : { launchersDataFolder(), engineCacheFolder().getParentDirectory() })
+            if (show.isAChildOf (own))
+                return own;
+
+        return {};
+    }
+
+    /*  THE EMPTY SHOW OF EARLIER VERSIONS, when work was left in it (§167):
+        a cue in it, a file in its media/, or a recovery on offer. The start
+        window lists it rather than lose it; nothing copies it any more, and
+        one with nothing in it is not worth a line. */
+    static juce::File olderEmptyShowWithWork()
+    {
+        const auto folder = launchersDataFolder().getChildFile ("Untitled");
+
+        if (! wfg::doc::Bundle::manifestFile (folder).existsAsFile())
+            return {};
+
+        if (wfg::doc::Bundle::offeredRecovery (folder) != juce::File())
+            return folder;
+
+        if (const auto media = folder.getChildFile ("media");
+              media.isDirectory() && media.getNumberOfChildFiles (juce::File::findFilesAndDirectories) > 0)
+            return folder;
+
+        //  Read as text, as the shipped one is plain: a cue is a `<Cue` element.
+        if (wfg::doc::Bundle::showFile (folder).loadFileAsString().contains ("<Cue "))
+            return folder;
+
+        return {};
+    }
+
+    /*  ANOTHER SHOW IN ANOTHER WINDOW (Console.h, `openWindow`): a
+        second PROCESS on the folder asked for, started with THIS
+        serve's own arguments - the same clock, buffer, theme and
+        client directory - and its own ports and log. One engine holds
+        one document, and `document.load` was ruled out in Phase 5 as
+        a process restart; a window per show is that restart, beside
+        this one rather than instead of it.
+
+        THE PORTS ARE FOUND, NOT GUESSED: a listener bound to nought
+        is given a free one by the system, and that number is what the
+        child is told. The log goes where the operating system keeps a
+        user's application data, named after the show and the moment,
+        because every window session gets a log and a log inside the
+        bundle would be a file the bundle never declared.
+
+        `--recover` is not carried: the child finds any recovery for
+        itself and offers it, as this one did.
+
+        AND THE START WINDOW'S (§167), which has no show of its own:
+        `target` is then no folder at all, and the show opens as it
+        would from File > Open show... or New show... */
+    static std::string launchShowWindow (const juce::ArgumentList& args, const juce::File& target,
+                                         const std::string& folderPath, bool createNew)
+    {
+        /*  Open takes the show's `.wfg` as well as its folder, which
+            is the one an Open dialog lets a person pick inside it;
+            New wants the folder it will fill, as it is. */
+        const juce::File chosen { juce::String (folderPath) };
+        const auto folder = createNew ? chosen : wfg::doc::Bundle::folderFor (chosen);
+
+        if (folder == juce::File())
+            return chosen.getFileName().toStdString() + " is not a show folder or a .wfg";
+
+        /*  ONE WINDOW PER SHOW: this one's, or another's brought
+            forward, never a second engine on it (app/OpenShows.h). */
+        if (! createNew)
+        {
+            const auto name = folder.getFileName().toStdString();
+
+            if (folder == target)
+                return name + " is the show in this window";
+
+            if (wfg::app::OpenShow::heldElsewhere (folder))
+                return wfg::app::OpenShow::raiseHolder (folder)
+                         ? name + " is already open: its window is in front"
+                         : name + " is already open in another window";
+        }
+
+        if (createNew)
+        {
+            if (folder.existsAsFile())
+                return folderPath + " is a file, not a folder";
+
+            if (folder.isDirectory() && folder.getNumberOfChildFiles (juce::File::findFilesAndDirectories) > 0)
+                return "a new show wants an empty folder, and " + folder.getFileName().toStdString()
+                         + " is not empty";
+
+            wfg::doc::ShowDocument fresh;
+            wfg::audio::AudioSettings defaults;
+            if (wfg::audio::loadAudioDefaults (engineCacheFolder().getSiblingFile ("audio-defaults.xml")
+                                               .getFullPathName().toStdString(), defaults))
+                fresh.configureAudio (wfg::audio::forNewShow (defaults));
+
+            /*  A LIST, AN OUTPUT AND SOME TRACKS: `startNewShow` says
+                why all three, and why a show with one of them and not
+                the others is worse than an empty one. */
+            if (const auto made = fresh.startNewShow(); ! made.ok)
+                return "could not start the new show: " + made.reason;
+
+            if (const auto saved = wfg::doc::Bundle::save (folder, fresh); ! saved.ok)
+                return "could not write the new show: "
+                         + (saved.problems.empty() ? std::string ("unknown") : saved.problems.front());
+
+            //  Saved, so it looks like a show from the start (app/FolderIcon.h).
+            wfg::app::markShowFolder (folder);
+        }
+        else if (! wfg::doc::Bundle::manifestFile (folder).existsAsFile())
+        {
+            return folder.getFileName().toStdString() + " is not a show: no manifest in it";
+        }
+
+        auto freeTcpPort = []
+        {
+            juce::StreamingSocket tcpProbe;
+            return tcpProbe.createListener (0) ? tcpProbe.getBoundPort() : 0;
+        };
+
+        auto freeUdpPort = []
+        {
+            juce::DatagramSocket udpProbe;
+            return udpProbe.bindToPort (0) ? udpProbe.getBoundPort() : 0;
+        };
+
+        const auto httpPort = freeTcpPort();
+        const auto oscPort = freeUdpPort();
+
+        if (httpPort <= 0 || oscPort <= 0)
+            return std::string ("could not find free ports for another window");
+
+        const auto log = sessionLogFor (folder);
+
+        juce::StringArray command;
+        command.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName());
+        command.add ("serve");
+        command.add (folder.getFullPathName());
+
+        /*  Every flag this serve was given, except the ones that name
+            THIS session: its bundle, its ports, its log, its recovery. */
+        auto bundleSeen = false;
+
+        for (const auto& argument : args.arguments)
+        {
+            const auto& text = argument.text;
+
+            if (text == "serve")
+                continue;
+
+            if (! text.startsWith ("-"))
+            {
+                if (! bundleSeen) { bundleSeen = true; continue; }   // the bundle positional
+            }
+
+            /*  NOR `--show-settings`, which was about THIS show's
+                first moment: a show opened from here has its settings
+                already, and a new one is given the flag below. Nor
+                `--start`, which was about this launch (§167). NOR
+                what this process writes or holds alone (audit
+                2026-12-02): its capture, its render, its MIDI render
+                and play files, its agent port - two processes wrote
+                over one take.wav, and the second could not bind the
+                port; without it, the new window's agent goes through
+                the hub. `--render=` and not `--render`, which would
+                catch `--renderer`. And `--mqtt-port`, the broker's
+                port on this machine, which this process holds
+                (proofread 2026-12-02): the new window's broker takes
+                its show's own. */
+            if (text.startsWith ("--http-port") || text.startsWith ("--osc-port")
+                  || text.startsWith ("--log") || text == "--recover"
+                  || text == "--show-settings" || text == "--start"
+                  || text.startsWith ("--capture") || text.startsWith ("--render=") || text == "--render"
+                  || text.startsWith ("--midi-render") || text.startsWith ("--midi-play")
+                  || text.startsWith ("--mcp-port") || text.startsWith ("--mqtt-port"))
+                continue;
+
+            command.add (text);
+        }
+
+        //  A show that did not exist a moment ago opens on its settings.
+        if (createNew)
+            command.add ("--show-settings");
+
+        command.add ("--http-port=" + juce::String (httpPort));
+        command.add ("--osc-port=" + juce::String (oscPort));
+        command.add ("--log=" + log.getFullPathName());
+
+        /*  STARTED INHERITING NOTHING (2026-12-01), as a plugin's child
+            is (plugin/ChildLaunch.h). JUCE's ChildProcess hands the new
+            window every inheritable handle this one holds, and on
+            Windows a socket is one: the launcher's empty show opened a
+            show, gave way to it and quit, and the show it left behind
+            held a copy of the agent server's listener on 7410 that
+            nobody answered - so its own agent server found the port
+            taken, by itself. Letting the launch go leaves the window
+            running; only a kill would end it. */
+        std::vector<std::string> words;
+
+        for (const auto& word : command)
+            words.push_back (word.toStdString());
+
+        wfg::plugin::ChildLaunch child;
+
+        if (! child.start (words))
+            return std::string ("could not start another window");
+
+        child.allowForeground();
+        return {};
+    }
+
+    /*  THE START WINDOW (namespace draft §167; Console.h, `StartHost`): what a
+        launch with no show to open shows. No engine and no audio: there is no
+        show yet. The show chosen opens in a window of its own, through the
+        door File > Open show... and New show... use (launchShowWindow), and
+        this process ends once that window has claimed its show - so the screen
+        is never left with nothing on it while the show loads.
+
+        The recent shows are the ones still there (Open recent keeps a missing
+        one listed; a first screen offering a show that is gone is a refusal
+        waiting to happen), and the empty show of earlier versions joins them
+        when work was left in it. */
+    static int runStartWindow (const juce::ArgumentList& args, const wfg::StartFactory& makeStart,
+                               std::optional<wfg::app::WindowApplication>& application, bool remember)
+    {
+        if (! makeStart)
+        {
+            std::cerr << "wfg serve --start: this build has no start window" << std::endl;
+            return 2;
+        }
+
+        wfg::StartHost host;
+
+        if (args.containsOption ("--theme"))
+        {
+            const juce::File themeFile { juce::File::getCurrentWorkingDirectory()
+                                           .getChildFile (args.getValueForOption ("--theme")) };
+
+            if (! themeFile.existsAsFile())
+            {
+                std::cerr << "wfg serve: --theme wants a file, and "
+                          << themeFile.getFullPathName() << " is not one" << std::endl;
+                return 2;
+            }
+
+            host.themePath = themeFile.getFullPathName().toStdString();
+        }
+
+        //  Where New and Open start: beside the last show, as in a show's window, or Documents.
+        host.startIn = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getFullPathName().toStdString();
+
+        if (remember)
+        {
+            for (const auto& show : wfg::app::recent::read (recentShowsFile()))
+                if (wfg::doc::Bundle::manifestFile (show).existsAsFile())
+                    host.recentShows.push_back (show.getFullPathName().toStdString());
+
+            if (const auto said = lastShowFile().loadFileAsString().trim(); juce::File::isAbsolutePath (said))
+                if (const auto beside = juce::File (said).getParentDirectory(); beside.isDirectory())
+                    host.startIn = beside.getFullPathName().toStdString();
+
+            if (const auto older = olderEmptyShowWithWork(); older != juce::File())
+                host.olderEmptyShow = older.getFullPathName().toStdString();
+        }
+
+        /*  THE SHOW ON ITS WAY: this window stays until the new one has
+            claimed it (app/OpenShows.h) - a second or two of engine start -
+            and goes after fifteen seconds whatever happens, the new window's
+            own log saying the rest. */
+        struct Waiting final : juce::Timer
+        {
+            juce::File folder;
+            juce::Time since;
+
+            void timerCallback() override
+            {
+                if (wfg::app::OpenShow::heldElsewhere (folder)
+                      || (juce::Time::getCurrentTime() - since).inSeconds() > 15.0)
+                    interrupted = 1;
+            }
+        } waiting;
+
+        host.open = [&args, &waiting] (const std::string& folderPath, bool createNew) -> std::string
+        {
+            const auto refused = launchShowWindow (args, juce::File(), folderPath, createNew);
+
+            if (refused.empty())
+            {
+                const juce::File chosen { juce::String::fromUTF8 (folderPath.c_str()) };
+                waiting.folder = createNew ? chosen : wfg::doc::Bundle::folderFor (chosen);
+                waiting.since = juce::Time::getCurrentTime();
+                waiting.startTimer (200);
+                std::cerr << "wfg: the start window opens " << waiting.folder.getFullPathName().toStdString() << std::endl;
+            }
+
+            return refused;
+        };
+
+        host.quit = [] { interrupted = 1; };
+
+        auto window = makeStart (host);
+
+        if (window == nullptr)
+            return 2;   // the factory has already said why
+
+        //  WHAT THE SYSTEM ASKS: a show double-clicked opens as one picked here would; quitting is the close.
+        if (! application.has_value())
+            application.emplace();
+
+        application->onOpen = [&host] (const juce::String& opened)
+        {
+            if (! juce::File::isAbsolutePath (opened))
+                return;
+
+            if (const auto refused = host.open (opened.toStdString(), false); ! refused.empty())
+                std::cerr << "wfg serve: " << refused << std::endl;
+        };
+
+        application->onQuit = [&window] { window->requestClose(); };
+
+        std::cerr << "wfg: no show to open; the start window" << std::endl;
+        wfg::app::StartupReport::windowIsUp();
+        runMessageLoopUntilInterrupted();
+
+        application->onOpen = nullptr;
+        application->onQuit = nullptr;
+        waiting.stopTimer();
+        return 0;
+    }
+
     /*  `wfg serve <bundle> --sample-rate=N --buffer=N [--hosted [--render=<wav>]]`
         `                     [--http-port=N] [--osc-port=N] [--log=<file>]`
 
@@ -3709,7 +4064,7 @@ namespace
         model belongs to the tick thread; this one waits.
     */
     static int runServe (const juce::ArgumentList& args, const wfg::ClientFactory& makeClient,
-                         const wfg::AgentKnowledge& agentKnowledge)
+                         const wfg::AgentKnowledge& agentKnowledge, const wfg::StartFactory& makeStart)
     {
         /*  JUCE FIRST, so that it is the last thing to go. Two reasons, and
             the window brought both.
@@ -3771,10 +4126,29 @@ namespace
 
         useEngineFolderOption (args);
 
-        //  Not const: a show handed over at launch takes its place (below, `--yield-to-opened`).
-        auto path = args.arguments.size() > 1 ? args.arguments[1].text : juce::String();
+        /*  `--start` (namespace draft §167): NO SHOW NAMED - the launchers'
+            launch with nothing to open. A show the system hands over opens,
+            or the last show; failing both, the start window asks (below).
 
-        if (path.isEmpty())
+            Not const: either of those takes its place. A flag in the place of
+            the bundle is no bundle. */
+        const auto startWanted = args.containsOption ("--start");
+        auto path = args.arguments.size() > 1 && ! args.arguments[1].text.startsWith ("-")
+                      ? args.arguments[1].text : juce::String();
+
+        if (startWanted && ! path.isEmpty())
+        {
+            std::cerr << "wfg serve: --start is for a launch with no show; give it one or the other" << std::endl;
+            return 2;
+        }
+
+        if (startWanted && ! args.containsOption ("--window"))
+        {
+            std::cerr << "wfg serve: --start is the window's; give --window too" << std::endl;
+            return 2;
+        }
+
+        if (path.isEmpty() && ! startWanted)
         {
             std::cerr << "wfg serve: give me a bundle folder" << std::endl;
             return 2;
@@ -3869,27 +4243,22 @@ namespace
             has to be finished first. */
         std::optional<wfg::app::WindowApplication> application;
 
-        /*  `--yield-to-opened`: THE SHOW NAMED IS THE EMPTY ONE, AND A SHOW THE
-            SYSTEM HANDS OVER AT LAUNCH TAKES ITS PLACE. The Mac app's launcher
-            passes it (packaging/macos/launch.sh). Finder starts an app and only
-            then says which file it was double-clicked for, once the app's loop
-            has begun - and by then serve has loaded a show and made a window.
-            So the launch is finished first, with the application listening,
-            and the show chosen after: the one handed over, or the empty one.
-            Its show settings were for the empty show, and go with it.
+        /*  `--start`: NO SHOW NAMED, AND A SHOW THE SYSTEM HANDS OVER AT LAUNCH
+            IS THE ONE THAT OPENS. The Mac app's launcher passes it
+            (packaging/macos/launch.sh), as the other two do. Finder starts an
+            app and only then says which file it was double-clicked for, once
+            the app's loop has begun. So the launch is finished first, with the
+            application listening, and the show chosen after: the one handed
+            over, the last show, or the one the start window is asked for.
 
             More than one handed over: the first here, the rest as Open show...
             opens them, once there is a window to open them from. Elsewhere
-            than the Mac there is nothing to finish here.
-
-            And on every system the empty show goes on giving way: while nothing
-            has been done in it, the first show New or Open starts takes its
-            place (Console.h, `emptyShowAtStart`). */
+            than the Mac there is nothing to finish here. */
         auto showSettingsAtStart = args.containsOption ("--show-settings");
         std::vector<juce::String> openedAtLaunch;
         std::size_t openedAtLaunchCount = 0;
 
-        if (wantWindow && args.containsOption ("--yield-to-opened"))
+        if (startWanted)
         {
             application.emplace();
             /*  Full paths only: a file macOS hands over is always one, and a
@@ -3919,37 +4288,28 @@ namespace
             }
         }
 
-        /*  `--remember`: THE LAST SHOW, NOT THE EMPTY ONE (author, 2026-10-08:
-            "Can the app reload the last opened show? It's constantly bringing
-            me back to a folder I can't access by default"). A launch that
-            would have opened the empty show opens the show a window of this
-            machine last opened (lastShowFile), as the handed-over one does,
-            settings and all - unless the empty show has work a crash left in
-            it, whose offer would otherwise be met only by somebody who went
-            looking for it. */
+        /*  `--remember`: THE LAST SHOW (author, 2026-10-08: "Can the app reload
+            the last opened show?"). A launch with no show opens the show a
+            window of this machine last opened (lastShowFile), as the
+            handed-over one does, settings and all. */
         const auto remember = wantWindow && args.containsOption ("--remember");
-        auto reopenedLast = false;
 
-        if (remember && args.containsOption ("--yield-to-opened") && openedAtLaunchCount == 0)
+        if (remember && startWanted && openedAtLaunchCount == 0)
         {
-            const auto empty = wfg::doc::Bundle::folderFor (juce::File::getCurrentWorkingDirectory().getChildFile (path));
-
-            if (empty != juce::File() && wfg::doc::Bundle::offeredRecovery (empty) != juce::File())
-            {
-                std::cerr << "wfg: the empty show has work to recover; it opens instead of the last show" << std::endl;
-            }
-            else if (const auto last = lastShowToReopen(); last != juce::File())
+            if (const auto last = lastShowToReopen(); last != juce::File())
             {
                 path = last.getFullPathName();
                 showSettingsAtStart = false;
-                reopenedLast = true;
                 std::cerr << "wfg: reopening the last show" << std::endl;
             }
         }
 
-        //  The launcher's empty show, still (Console.h, `emptyShowAtStart`).
-        const auto onTheEmptyShow = args.containsOption ("--yield-to-opened")
-                                      && openedAtLaunchCount == 0 && ! reopenedLast;
+        /*  AND FAILING BOTH, THE START WINDOW (§167): New show..., Open
+            show..., the recent shows. It runs in this process with no engine
+            behind it, opens the show chosen in a window of its own, as File >
+            Open show... does, and ends. */
+        if (path.isEmpty())
+            return runStartWindow (args, makeStart, application, remember);
 
         /*  `--midi-in=<device>`, repeatable, because a rig has a surface and a
             foot switch and they are two devices.
@@ -4318,9 +4678,15 @@ namespace
         }
 
         /*  THE SHOW THE NEXT LAUNCH REOPENS (lastShowFile): this one, once it
-            has loaded - the last a window opened, whichever closes last. Never
-            the empty show, which is what a launch falls back to anyway. */
-        if (remember && ! onTheEmptyShow)
+            has loaded - the last a window opened, whichever closes last.
+
+            Whether one was remembered BEFORE this one is kept for the window:
+            a first install's first show asks about FFmpeg (§166, BQD), and
+            since the start window (§167) that first show writes the line
+            itself before its window can look. */
+        const auto showRememberedBefore = remember && lastShowFile().existsAsFile();
+
+        if (remember)
         {
             /*  AND FIRST IN OPEN RECENT (§106). A machine that never had the
                 list starts it from the show it last opened, read before this
@@ -10666,177 +11032,9 @@ namespace
                 the one way it already knows, inside fifty milliseconds. */
             std::unique_ptr<wfg::Client> client;
 
-            /*  ANOTHER SHOW IN ANOTHER WINDOW (Console.h, `openWindow`): a
-                second PROCESS on the folder asked for, started with THIS
-                serve's own arguments - the same clock, buffer, theme and
-                client directory - and its own ports and log. One engine holds
-                one document, and `document.load` was ruled out in Phase 5 as
-                a process restart; a window per show is that restart, beside
-                this one rather than instead of it.
-
-                THE PORTS ARE FOUND, NOT GUESSED: a listener bound to nought
-                is given a free one by the system, and that number is what the
-                child is told. The log goes where the operating system keeps a
-                user's application data, named after the show and the moment,
-                because every window session gets a log and a log inside the
-                bundle would be a file the bundle never declared.
-
-                `--recover` is not carried: the child finds any recovery for
-                itself and offers it, as this one did. */
-            const auto launchAnother = [&args, &target] (const std::string& folderPath, bool createNew) -> std::string
+            const auto launchAnother = [&args, &target] (const std::string& folderPath, bool createNew)
             {
-                /*  Open takes the show's `.wfg` as well as its folder, which
-                    is the one an Open dialog lets a person pick inside it;
-                    New wants the folder it will fill, as it is. */
-                const juce::File chosen { juce::String (folderPath) };
-                const auto folder = createNew ? chosen : wfg::doc::Bundle::folderFor (chosen);
-
-                if (folder == juce::File())
-                    return chosen.getFileName().toStdString() + " is not a show folder or a .wfg";
-
-                /*  ONE WINDOW PER SHOW: this one's, or another's brought
-                    forward, never a second engine on it (app/OpenShows.h). */
-                if (! createNew)
-                {
-                    const auto name = folder.getFileName().toStdString();
-
-                    if (folder == target)
-                        return name + " is the show in this window";
-
-                    if (wfg::app::OpenShow::heldElsewhere (folder))
-                        return wfg::app::OpenShow::raiseHolder (folder)
-                                 ? name + " is already open: its window is in front"
-                                 : name + " is already open in another window";
-                }
-
-                if (createNew)
-                {
-                    if (folder.existsAsFile())
-                        return folderPath + " is a file, not a folder";
-
-                    if (folder.isDirectory() && folder.getNumberOfChildFiles (juce::File::findFilesAndDirectories) > 0)
-                        return "a new show wants an empty folder, and " + folder.getFileName().toStdString()
-                                 + " is not empty";
-
-                    wfg::doc::ShowDocument fresh;
-                    wfg::audio::AudioSettings defaults;
-                    if (wfg::audio::loadAudioDefaults (engineCacheFolder().getSiblingFile ("audio-defaults.xml")
-                                                       .getFullPathName().toStdString(), defaults))
-                        fresh.configureAudio (wfg::audio::forNewShow (defaults));
-
-                    /*  A LIST, AN OUTPUT AND SOME TRACKS: `startNewShow` says
-                        why all three, and why a show with one of them and not
-                        the others is worse than an empty one. */
-                    if (const auto made = fresh.startNewShow(); ! made.ok)
-                        return "could not start the new show: " + made.reason;
-
-                    if (const auto saved = wfg::doc::Bundle::save (folder, fresh); ! saved.ok)
-                        return "could not write the new show: "
-                                 + (saved.problems.empty() ? std::string ("unknown") : saved.problems.front());
-
-                    //  Saved, so it looks like a show from the start (app/FolderIcon.h).
-                    wfg::app::markShowFolder (folder);
-                }
-                else if (! wfg::doc::Bundle::manifestFile (folder).existsAsFile())
-                {
-                    return folder.getFileName().toStdString() + " is not a show: no manifest in it";
-                }
-
-                auto freeTcpPort = []
-                {
-                    juce::StreamingSocket tcpProbe;
-                    return tcpProbe.createListener (0) ? tcpProbe.getBoundPort() : 0;
-                };
-
-                auto freeUdpPort = []
-                {
-                    juce::DatagramSocket udpProbe;
-                    return udpProbe.bindToPort (0) ? udpProbe.getBoundPort() : 0;
-                };
-
-                const auto httpPort = freeTcpPort();
-                const auto oscPort = freeUdpPort();
-
-                if (httpPort <= 0 || oscPort <= 0)
-                    return std::string ("could not find free ports for another window");
-
-                const auto log = sessionLogFor (folder);
-
-                juce::StringArray command;
-                command.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName());
-                command.add ("serve");
-                command.add (folder.getFullPathName());
-
-                /*  Every flag this serve was given, except the ones that name
-                    THIS session: its bundle, its ports, its log, its recovery. */
-                auto bundleSeen = false;
-
-                for (const auto& argument : args.arguments)
-                {
-                    const auto& text = argument.text;
-
-                    if (text == "serve")
-                        continue;
-
-                    if (! text.startsWith ("-"))
-                    {
-                        if (! bundleSeen) { bundleSeen = true; continue; }   // the bundle positional
-                    }
-
-                    /*  NOR `--show-settings`, which was about THIS show's
-                        first moment: a show opened from here has its settings
-                        already, and a new one is given the flag below. Nor
-                        `--yield-to-opened`, which was about this launch. NOR
-                        what this process writes or holds alone (audit
-                        2026-12-02): its capture, its render, its MIDI render
-                        and play files, its agent port - two processes wrote
-                        over one take.wav, and the second could not bind the
-                        port; without it, the new window's agent goes through
-                        the hub. `--render=` and not `--render`, which would
-                        catch `--renderer`. And `--mqtt-port`, the broker's
-                        port on this machine, which this process holds
-                        (proofread 2026-12-02): the new window's broker takes
-                        its show's own. */
-                    if (text.startsWith ("--http-port") || text.startsWith ("--osc-port")
-                          || text.startsWith ("--log") || text == "--recover"
-                          || text == "--show-settings" || text == "--yield-to-opened"
-                          || text.startsWith ("--capture") || text.startsWith ("--render=") || text == "--render"
-                          || text.startsWith ("--midi-render") || text.startsWith ("--midi-play")
-                          || text.startsWith ("--mcp-port") || text.startsWith ("--mqtt-port"))
-                        continue;
-
-                    command.add (text);
-                }
-
-                //  A show that did not exist a moment ago opens on its settings.
-                if (createNew)
-                    command.add ("--show-settings");
-
-                command.add ("--http-port=" + juce::String (httpPort));
-                command.add ("--osc-port=" + juce::String (oscPort));
-                command.add ("--log=" + log.getFullPathName());
-
-                /*  STARTED INHERITING NOTHING (2026-12-01), as a plugin's child
-                    is (plugin/ChildLaunch.h). JUCE's ChildProcess hands the new
-                    window every inheritable handle this one holds, and on
-                    Windows a socket is one: the launcher's empty show opened a
-                    show, gave way to it and quit, and the show it left behind
-                    held a copy of the agent server's listener on 7410 that
-                    nobody answered - so its own agent server found the port
-                    taken, by itself. Letting the launch go leaves the window
-                    running; only a kill would end it. */
-                std::vector<std::string> words;
-
-                for (const auto& word : command)
-                    words.push_back (word.toStdString());
-
-                wfg::plugin::ChildLaunch child;
-
-                if (! child.start (words))
-                    return std::string ("could not start another window");
-
-                child.allowForeground();
-                return {};
+                return launchShowWindow (args, target, folderPath, createNew);
             };
 
             if (wantWindow)
@@ -10872,8 +11070,15 @@ namespace
                 clientHost.takes = &takePictures;
                 clientHost.openSettingsAtStart = showSettingsAtStart;
 
-                //  Not when a show handed over at launch, or the last show, has taken its place.
-                clientHost.emptyShowAtStart = onTheEmptyShow;
+                /*  A SHOW INSIDE GO.DOT'S OWN FOLDER IS SAID TO BE THERE (§167,
+                    the author's "say so, do not move"): a performance made from
+                    the empty show of earlier versions lives there, and every
+                    movie converted for it. A launch's only - `--remember` - so
+                    a driver's scratch folder beside its engine folder is not. */
+                if (remember)
+                    clientHost.hiddenFolder = goDotsOwnFolderAround (target).getFullPathName().toStdString();
+
+                clientHost.showRememberedBefore = showRememberedBefore;
 
                 //  Where the window remembers the folder sounds were last picked from.
                 if (remember)
@@ -11268,7 +11473,7 @@ namespace
     }
 
 //==============================================================================
-int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowledge agentKnowledge)
+int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowledge agentKnowledge, StartFactory makeStart)
 {
     /*  THE ARGUMENTS AS UTF-8 BEFORE ANYTHING READS THEM (audit 2026-12-02,
         A10): Windows hands a plain `main` the ANSI code page, and every child
@@ -11513,14 +11718,14 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
                       " [--ui=<dir>] [--midi-in=<device>] [--midi-out=<port>=<device>] [--midi-render=<port>=<file>]"
                       " [--midi-play=<port>=<file>] [--midi-play-loop=<port>=<file>]"
                       " [--http-port=N] [--osc-port=N] [--log=<file>] [--recover]"
-                      " [--window [--theme=<file>] [--show-settings] [--yield-to-opened] [--remember] [--update-url=<url>]]"
+                      " [--window [--theme=<file>] [--show-settings] [--start] [--remember] [--update-url=<url>]]"
                       " [--engine-folder=<dir>] [--no-video-window] [--presets=<dir>] [--user-presets=<dir>] [--hold]"
                       " [--no-mdns | --mdns-port=N [--mdns-peer=<host>:<port>[,...]]]"
                       " [--role=main|backup|none] [--peer=<host>[:<port>]]... [--link-timeout=<seconds>]"
                       " [--mcp] [--mcp-port=N]",
                       "Serves a bundle over OSCQuery and OSC until interrupted",
                       {},
-                      [&makeClient, &agentKnowledge] (const juce::ArgumentList& args)
+                      [&makeClient, &agentKnowledge, &makeStart] (const juce::ArgumentList& args)
                       {
                           /*  A window asked for and never reached says why in
                               a box, for whoever double-clicked a show and has
@@ -11532,7 +11737,7 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
                           if (args.containsOption ("--window"))
                               report.emplace();
 
-                          const auto code = runServe (args, makeClient, agentKnowledge);
+                          const auto code = runServe (args, makeClient, agentKnowledge, makeStart);
 
                           if (report.has_value())
                               report->showIfFailed (code);

@@ -30,15 +30,12 @@
     WHAT IT OPENS:
       - a show folder or a .wfg given to it (a double-click on a .wfg, a
         drop on this file, the installer's association): that show;
-      - nothing: the empty show, copied once to %APPDATA%\Go.dot\Untitled
-        and opened from there with its show settings (--show-settings), and
-        giving way (--yield-to-opened): while nothing has been done in it, the
-        first show New or Open starts takes its window's place. With
-        --remember, which every launch passes, wfg opens the show this
-        machine last opened in its place, when that show still loads.
-        Copied because beside this file is Program Files once installed,
-        where a save would be refused - the Mac copies it out of its bundle
-        for the same reason.
+      - nothing (--start): the show this machine last opened, when it still
+        loads (--remember, which every launch passes), or else the start
+        window - New show..., Open show..., the recent shows (namespace
+        draft §167). Until §167 this was an empty show copied to
+        %APPDATA%\Go.dot\Untitled, and work done in it stayed in that hidden
+        folder; nothing is copied there now.
 
     THE LOG is %APPDATA%\Go.dot\logs\go.dot-<date>-<time>.log, one per start,
     beside the session logs wfg already writes there.
@@ -84,47 +81,6 @@ static void trimTrailingSeparators (wchar_t* path)
 
     while (length > 3 && (path[length - 1] == L'\\' || path[length - 1] == L'/'))
         path[--length] = L'\0';
-}
-
-/*  <from> copied, whole, to become <to>: its files, and its folders the same
-    way. By hand rather than with the shell's copy, which made the folder and
-    left it empty when it was asked to name it. */
-static BOOL copyFolder (const wchar_t* from, const wchar_t* to)
-{
-    wchar_t pattern[MAX_PATH * 2];
-    WIN32_FIND_DATAW found;
-    HANDLE search;
-    BOOL ok = TRUE;
-
-    if (! CreateDirectoryW (to, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
-        return FALSE;
-
-    _snwprintf_s (pattern, sizeof (pattern) / sizeof (pattern[0]), _TRUNCATE, L"%s\\*", from);
-    search = FindFirstFileW (pattern, &found);
-
-    if (search == INVALID_HANDLE_VALUE)
-        return FALSE;
-
-    do
-    {
-        wchar_t source[MAX_PATH * 2];
-        wchar_t destination[MAX_PATH * 2];
-
-        if (wcscmp (found.cFileName, L".") == 0 || wcscmp (found.cFileName, L"..") == 0)
-            continue;
-
-        _snwprintf_s (source, sizeof (source) / sizeof (source[0]), _TRUNCATE, L"%s\\%s", from, found.cFileName);
-        _snwprintf_s (destination, sizeof (destination) / sizeof (destination[0]), _TRUNCATE, L"%s\\%s", to, found.cFileName);
-
-        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-            ok = copyFolder (source, destination) && ok;
-        else
-            ok = CopyFileW (source, destination, TRUE) && ok;
-    }
-    while (FindNextFileW (search, &found));
-
-    FindClose (search);
-    return ok;
 }
 
 int WINAPI WinMain (HINSTANCE instance, HINSTANCE previous, LPSTR ignored, int show)
@@ -177,6 +133,8 @@ int WINAPI WinMain (HINSTANCE instance, HINSTANCE previous, LPSTR ignored, int s
     //  --- which show ----------------------------------------------------------
     arguments = CommandLineToArgvW (GetCommandLineW(), &argumentCount);
 
+    chosen[0] = L'\0';
+
     if (arguments != NULL && argumentCount > 1 && arguments[1][0] != L'\0')
     {
         if (GetFullPathNameW (arguments[1], PATH_CHARS, chosen, NULL) == 0)
@@ -184,21 +142,7 @@ int WINAPI WinMain (HINSTANCE instance, HINSTANCE previous, LPSTR ignored, int s
     }
     else
     {
-        wchar_t shipped[PATH_CHARS];
-        wchar_t manifest[PATH_CHARS];
-
-        _snwprintf_s (chosen, PATH_CHARS, _TRUNCATE, L"%s\\Untitled", folder);
-        _snwprintf_s (shipped, PATH_CHARS, _TRUNCATE, L"%s\\Untitled", here);
-        _snwprintf_s (manifest, PATH_CHARS, _TRUNCATE, L"%s\\Untitled.wfg", chosen);
-
-        //  By its manifest, not the folder: a copy cut short is copied again.
-        if (GetFileAttributesW (manifest) == INVALID_FILE_ATTRIBUTES && ! copyFolder (shipped, chosen))
-        {
-            fail (L"Go.dot could not copy the empty show to %APPDATA%\\Go.dot\\Untitled.");
-            return 1;
-        }
-
-        extra = L" --show-settings --yield-to-opened";
+        extra = L" --start";
     }
 
     if (arguments != NULL)
@@ -224,8 +168,13 @@ int WINAPI WinMain (HINSTANCE instance, HINSTANCE previous, LPSTR ignored, int s
     //  --- wfg.exe, with no console ------------------------------------------------
     //  --ui is resolved against the working directory, which is set to here as well.
     //  --remember: the show opened is the one the next launch with nothing reopens.
-    _snwprintf_s (command, PATH_CHARS * 2, _TRUNCATE, L"\"%s\" serve \"%s\" --window \"--ui=%s\\console\" --remember%s",
-                  wfg, chosen, here, extra);
+    //  --start: no show named, so none in the command (§167).
+    if (chosen[0] != L'\0')
+        _snwprintf_s (command, PATH_CHARS * 2, _TRUNCATE, L"\"%s\" serve \"%s\" --window \"--ui=%s\\console\" --remember%s",
+                      wfg, chosen, here, extra);
+    else
+        _snwprintf_s (command, PATH_CHARS * 2, _TRUNCATE, L"\"%s\" serve --window \"--ui=%s\\console\" --remember%s",
+                      wfg, here, extra);
 
     ZeroMemory (&startup, sizeof (startup));
     startup.cb = sizeof (startup);

@@ -14,10 +14,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Opens a show in the window, on the audio interface the show names, and serves
-# the web client beside it. With no argument it opens the empty show. Any
+# the web client beside it. With no argument it opens the last show, or the
+# start window (namespace draft §167). Any
 # further arguments go to `wfg serve` as they are.
 #
-#     ./go.dot.sh                         the empty show
+#     ./go.dot.sh                         the last show, or the start window
 #     ./go.dot.sh ~/shows/Tuesday         a show of your own
 #     ./go.dot.sh ~/shows/Tuesday/Tuesday.wfg   the same, by its .wfg
 #     ./go.dot.sh ~/shows/Tuesday --recover
@@ -38,32 +39,23 @@ here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # Support and Windows' %APPDATA% are.
 data="${XDG_DATA_HOME:-$HOME/.local/share}/Go.dot"
 
-# THE EMPTY SHOW IS COPIED OUT, once, to $data/Untitled - where the Mac and
-# Windows keep theirs - because installed, the folder beside this script is
-# /opt, where a save would be refused. Known by its manifest, so a copy cut
-# short is made again.
-#
-# IT OPENS ON ITS SHOW SETTINGS (--show-settings): the first thing anybody
-# starting from nothing needs is the interface to play through. And it gives
-# way (--yield-to-opened): while nothing has been done in it, the first show
-# New or Open starts takes its window's place. A show of your own opens as it
-# was saved. With --remember, given to every launch below, wfg opens the show
-# this machine last opened in the empty one's place, when it still loads.
-show="$data/Untitled"
-first=(--show-settings --yield-to-opened)
+# A SHOW OF YOUR OWN opens as it was saved. WITH NONE NAMED (--start,
+# namespace draft §167), wfg opens the show this machine last opened, when it
+# still loads (--remember, given to every launch below), or else the start
+# window - New show..., Open show..., the recent shows. Until §167 an empty
+# show copied to $data/Untitled opened instead, and work done in it stayed in
+# that hidden folder; nothing is copied there now.
+show=()
+first=(--start)
 if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
     # A folder, or a file in one - the .wfg - which wfg takes for its folder.
     if [ -d "$1" ]; then
-        show="$(cd "$1" && pwd)"
+        show=("$(cd "$1" && pwd)")
     else
-        show="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+        show=("$(cd "$(dirname "$1")" && pwd)/$(basename "$1")")
     fi
     shift
     first=()
-elif [ ! -f "$show/Untitled.wfg" ]; then
-    mkdir -p "$data"
-    rm -rf "$show"
-    cp -R "$here/Untitled" "$show"
 fi
 
 # THE LOG IS A FILE WHEN NOBODY IS AT A TERMINAL - a double-click, the
@@ -127,6 +119,6 @@ fi
 # --ui is resolved against the working directory, so run from beside the binary.
 cd "$here"
 if command -v pw-jack >/dev/null 2>&1; then
-    exec pw-jack ./wfg serve "$show" --window --ui=console --remember ${first[@]+"${first[@]}"} "$@"
+    exec pw-jack ./wfg serve ${show[@]+"${show[@]}"} --window --ui=console --remember ${first[@]+"${first[@]}"} "$@"
 fi
-exec ./wfg serve "$show" --window --ui=console --remember ${first[@]+"${first[@]}"} "$@"
+exec ./wfg serve ${show[@]+"${show[@]}"} --window --ui=console --remember ${first[@]+"${first[@]}"} "$@"
