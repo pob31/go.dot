@@ -471,12 +471,26 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # Publish - tags only. All three or none: a release with the Windows archive
-  # missing is a release somebody downloads the wrong thing from.
+  # Publish - tags only. WHAT BUILT IS PUBLISHED (the author, 2026-12-09: "if a
+  # platform fails to build the others are still getting published"), which
+  # reverses the earlier all-three-or-none. A platform that failed is left out
+  # of the table, and the notes open with a line naming it, so nobody looks
+  # for a download that is not there.
+  #
+  # FILLING THE GAP LATER: fix what broke, then "Re-run failed jobs" on this
+  # run. That builds the missing platform again and runs this job again; the
+  # release already exists, so the new download is added beside the others
+  # (--clobber), and notes this job wrote are rewritten without the missing
+  # line (the MISSING_MARK comment tells them from notes written by hand).
+  #
+  # Not published at all when `meta` failed (a bad tag or skewed pins), when
+  # every platform failed, or when the run was cancelled.
   # ---------------------------------------------------------------------------
   publish:
     name: publish the release
-    if: github.ref_type == 'tag'
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.meta.result == 'success' &&
+      (needs.linux.result == 'success' || needs.macos.result == 'success' || needs.windows.result == 'success')
     needs: [meta, linux, macos, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -495,6 +509,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.meta.outputs.version }}
+          LINUX_OK: ${{ needs.linux.result == 'success' }}
+          MACOS_OK: ${{ needs.macos.result == 'success' }}
+          WINDOWS_OK: ${{ needs.windows.result == 'success' }}
         # --latest (ASX): the release every Go.dot's update check reads
         # (`releases/latest`). Ready to test, not yet for a show - the author,
         # 2026-10-17: "reliable enough for testing from day-1, but not show ready
@@ -503,6 +520,29 @@ jobs:
         # under the paragraph written here, and the remote's link closes them.
         run: |
           set -euo pipefail
+
+          # WHAT DID NOT BUILD, said first. The marker lets a re-run tell notes
+          # this job wrote from notes written by hand (see the header above).
+          MISSING_MARK='<!-- go.dot:missing-platforms -->'
+          missing=()
+          [ "$WINDOWS_OK" = true ] || missing+=(Windows)
+          [ "$MACOS_OK" = true ]   || missing+=(macOS)
+          [ "$LINUX_OK" = true ]   || missing+=(Linux)
+          : > missing.md
+          if [ ${#missing[@]} -gt 0 ]; then
+            list=$(printf '%s, ' "${missing[@]}"); list=${list%, }
+            if [ ${#missing[@]} -eq 1 ]; then
+              what='That build failed; its download will be added here once it is fixed.'
+            else
+              what='Those builds failed; their downloads will be added here once they are fixed.'
+            fi
+            {
+              echo "$MISSING_MARK"
+              echo "> **Not in this release yet: $list.** $what Until then, take it from the previous release."
+              echo
+            } > missing.md
+          fi
+
           cat > notes.md <<'EOF'
           **Ready to try, not yet for a show.** Use it, push it, and tell us what you
           find before you trust it with a performance. The macOS app is signed and
@@ -517,12 +557,25 @@ jobs:
 
           | Platform | Archive |
           |---|---|
+          EOF
+          # Only the rows of the platforms that built.
+          if [ "$WINDOWS_OK" = true ]; then
+            cat >> notes.md <<'EOF'
           | Windows 10/11 x64 | `*-windows-x64-setup.exe` — installs Go.dot and opens `.wfg` shows with it |
           | Windows 10/11 x64, no install | `*-windows-x64.zip` — unzip and run `Go.dot.exe` |
+          EOF
+          fi
+          if [ "$MACOS_OK" = true ]; then
+            cat >> notes.md <<'EOF'
           | macOS 13.3+, Apple silicon and Intel | `*-macos-universal.dmg` — drag Go.dot to Applications |
+          EOF
+          fi
+          if [ "$LINUX_OK" = true ]; then
+            cat >> notes.md <<'EOF'
           | Ubuntu 24.04 or newer, x86_64 | `*-linux-x86_64.deb` — `sudo apt install ./<file>.deb`, then Go.dot is in the applications menu and opens `.wfg` shows |
           | Linux x86_64, no install (glibc of Ubuntu 24.04 or newer) | `*-linux-x86_64.tar.gz` — run `./go.dot.sh` |
           EOF
+          fi
 
           # THE REMOTE'S LINK closes the notes, after the commits - where the
           # author put it by hand on v0.1.18 (2026-10-26: "otherwise I have to
@@ -536,17 +589,20 @@ jobs:
           # left to --generate-notes, which would put them after everything.
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" \
             --jq .body > generated.md
-          { cat notes.md; echo; cat generated.md; echo; echo; cat remote.md; } > body.md
+          { cat missing.md notes.md; echo; cat generated.md; echo; echo; cat remote.md; } > body.md
 
           # A RELEASE ALREADY MADE BY HAND for this tag - GitHub's "Draft a new
           # release" page makes the tag, which is what started this run - is
           # given the downloads rather than refused (2026-10-17: the first
           # release stopped here on "a release with the same tag name already
           # exists"). What the hand wrote stays; notes left empty get these.
+          # So do notes an earlier attempt of this job wrote while a platform
+          # was missing (the marker): a re-run that filled the gap rewrites them.
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
               dist/go.dot-* dist/SHA256SUMS.txt
-            if [ -z "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)" ]; then
+            old_body=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ -z "$old_body" ] || [[ "$old_body" == *"$MISSING_MARK"* ]]; then
               gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file body.md
             fi
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --latest --prerelease=false --draft=false
