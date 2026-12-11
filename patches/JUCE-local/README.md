@@ -21,8 +21,9 @@ same or Go.dot stops needing it.
   neither a clock device nor a main sub-device answers `getClockingDeviceUid()`
   with no string, and JUCE took its length - a crash in any scan of the audio
   devices that meets one (GitHub's macOS runner did, at every push for two days).
-  No string is no name. Goes when JUCE tests the string itself; reported as
-  juce-framework/JUCE issue 1813.
+  No string is no name. Reported as juce-framework/JUCE issue 1813; JUCE tests
+  the string itself from develop commit `eb0faf5b` (2026-12-11), in no release
+  yet. Goes when the pin moves to the first JUCE release that has it.
 
 The rules are `patches/JUCE/`'s, and so is the machinery:
 

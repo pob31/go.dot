@@ -35934,6 +35934,10 @@ report written, and the nameless device in its place (BGT). Version 0.1.27 carri
 `unit.C.devices` passing for the first time since `99600f50`; and the step that printed the crash report
 taken out of the workflow again. Reported to JUCE 2026-11-21 at the author's word ("Can you file the bug report
 directly?"): juce-framework/JUCE issue 1813; the patch goes when JUCE tests the string itself.
+**Answered 2026-12-11**: JUCE fixed it on develop, `eb0faf5b` - the string read through `String::fromCFString`,
+which takes none as empty, the same answer in other words - closed the issue, and said the nameless device and the
+`jassert (min > 0)` are for further changes. In no release yet (9.0.7 is before it). The patch goes when the pin
+moves to the first release that has `eb0faf5b`; BGT, which leaves a nameless device out, stays whatever JUCE does.
 
 ## 135. The whole file on the bar, and a new show's mix
 
