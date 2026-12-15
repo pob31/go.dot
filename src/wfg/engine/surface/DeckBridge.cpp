@@ -470,7 +470,10 @@ namespace wfg::surface
         }
 
         /*  ITS PADS, the tablet's Cart tab's way (AQQ): a cue at the cart's top
-            level is a pad, a sampler group's members are pads, in order. */
+            level is a pad, a sampler group's members are pads, in order. A
+            POOL IS ONE PAD (namespace draft §168, BQT): it is one member of its
+            bank's order, its clips are in its own, so they get no key; its key
+            presses the pool, which plays its next clip. */
         std::vector<std::string> padsOf (const std::string& cart) const
         {
             std::vector<std::string> pads;
@@ -496,18 +499,58 @@ namespace wfg::surface
             return pads;
         }
 
-        /*  What every going cue's run is doing, once a tick. */
+        /*  What every going cue's run is doing, once a tick.
+
+            A POOL IS GOING WHILE ANY OF ITS CLIPS IS (namespace draft §168,
+            BQT): its own run holds the strip and is never launched, so it
+            stays armed, and its key would never light. A clip's going run
+            lights its pool's key instead - its clips have no key of their own
+            - with the name of the clip its last press started where a clip's
+            key says "playing", as the Mackie scribble puts it in place of the
+            word (P.3). A clip still sounding outranks one going out under the
+            next (`earlier`); waiting, post-wait and stopping are said as they
+            are on any key. */
         std::map<std::string, std::string> goingCues() const
         {
             std::map<std::string, std::string> going;
+            std::map<std::string, int> poolRank;
+
+            const auto rankOf = [] (std::string_view word) noexcept
+            {
+                return word == "playing" ? 3 : word == "waiting" ? 2 : word == "post-wait" ? 1 : 0;
+            };
 
             for (const auto& run : wordsOf (textAt (at(), "/godot/run/order")))
             {
                 const auto base = "/godot/run/" + run + "/";
                 const auto word = goingWord (textAt (at(), base + "state"));
 
-                if (! word.empty())
-                    going.emplace (textAt (at(), base + "cue"), std::string (word));
+                if (word.empty())
+                    continue;
+
+                going.emplace (textAt (at(), base + "cue"), std::string (word));
+
+                const auto& parent = textAt (at(), base + "parent");
+
+                if (parent.empty())
+                    continue;
+
+                const auto parentBase = "/godot/run/" + parent + "/";
+                const auto& pool = textAt (at(), parentBase + "cue");
+
+                if (pool.empty() || textAt (at(), "/godot/cue/" + pool + "/mode") != "pool")
+                    continue;
+
+                const auto rank = rankOf (word);
+
+                if (const auto had = poolRank.find (pool); had != poolRank.end() && had->second >= rank)
+                    continue;
+
+                poolRank[pool] = rank;
+
+                const auto& last = textAt (at(), parentBase + "member");
+                const auto clip = word == "playing" && ! last.empty() ? cueLabel (last) : std::string {};
+                going[pool] = clip.empty() ? std::string (word) : clip;
             }
 
             return going;

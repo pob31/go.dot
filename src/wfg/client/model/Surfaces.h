@@ -125,8 +125,21 @@ namespace wfg::client::model
         double levelDb = -120.0; // that value
         bool held = false;       // the holder run's `held`
 
+        /*  A POOL ON THE STRIP (namespace draft §168): whether the cue on it is
+            one, and the clip its last press started - its short name, else its
+            name, else what it does, as the scribble says it (P.3) - or empty
+            before the pool's first press. The label stays the pool's. */
+        bool pool = false;
+        std::string clip {};
+
         /** What a strip label shows: the cue's shortName, else its name; a dca strip's DCA name; "—" (an em dash) for a free one. Not cut: the caller fits it. */
         std::string label() const;
+
+        /*  THE WORD UNDER THE LABEL: what the strip is doing, "free" for
+            nothing - and on a pool's strip while it plays or is held, the clip
+            its last press started after the word (namespace draft §168, P.7).
+            UTF-8. */
+        std::string wordShown() const;
     };
 
     struct DcaRow

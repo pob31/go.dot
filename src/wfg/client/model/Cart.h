@@ -22,7 +22,9 @@
     THE TABLET'S CART TAB, IN THE WINDOW (§74, AQQ; go.dot-remote's
     model/Cart.kt): a cue at the cart's top level is a pad of its own - a
     sound, an OSC message, a script, a group that is a macro - and a sampler
-    group in the cart is its members, each a pad, under the group's name.
+    group in the cart is its members, each a pad, under the group's name. A
+    pool among them is one pad and its clips none (namespace draft §168): a
+    press plays its next clip.
     The deck's own walk (`DeckBridge::padsOf`), so a pad here, a key on a
     Stream Deck and a pad on the tablet are the same cue in the same place.
 
@@ -57,8 +59,14 @@ namespace wfg::client::model
         /** The cue's own colour, `#rrggbb`, or empty: a tab at the pad's left, never the only telling. */
         std::string colour;
 
-        /** Whether a run of it is going now. */
+        /** Whether a run of it is going now - for a pool, a run of any of its clips. */
         bool going = false;
+
+        /*  A POOL'S PAD (namespace draft §168, P.7): while one of its clips
+            sounds, the name of the clip its last press started, as the
+            Stream Deck's key and the Mackie scribble say it; empty for every
+            other pad, and for a pool with nothing of it sounding. */
+        std::string clip {};
 
         /** The sampler group it is a member of, by name; empty for a pad at the cart's top level. */
         std::string bank;

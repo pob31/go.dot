@@ -277,8 +277,49 @@ function decided(field) {
   return (field.nodes || [field.node]).every((node) => (Number(node.ACCESS) & 2) !== 0);
 }
 
+/*  WHAT A GROUP IS ASKED, BY ITS MODE, as the desktop's inspector greys it
+    (`greyWhatOnlyAHandAsks`). Every group publishes every group row, so a
+    sequence carries a pool's strip and a pool a sequence's loops: greyed and
+    never hidden - the inspector's rule - so a designer who changes the mode
+    finds the rows where they already saw them. A sampler bank alone is asked
+    its takeover; a pool (namespace draft 168) alone its strip and what a press
+    does to the clip before (`earlier`), and of a round's rows only the order
+    its clips play in and the seed; a bank none of a round's rows. */
+const POOL_ROWS = ["strip", "stripNow", "stripsBefore", "earlier"];
+const ROUND_ROWS = ["advance", "selection", "play", "loops", "seed"];
+
+export function groupRowApplies(cueId, name) {
+  if (tree.cue(cueId, "kind", "") !== "group") return true;
+
+  const mode = tree.cue(cueId, "mode", "sequence");
+  const sampler = mode === "sampler";
+  const pool = mode === "pool";
+
+  if (name === "takeover") return sampler;
+  if (POOL_ROWS.indexOf(name) >= 0) return pool;
+  if (pool && (name === "selection" || name === "seed")) return true;
+  if ((sampler || pool) && ROUND_ROWS.indexOf(name) >= 0) return false;
+
+  return true;
+}
+
+/*  Whether a field asks anything of the cues it stands for: of any one of
+    them is enough - a row greyed for three of four chosen would still be the
+    fourth's. A row that is not a cue's is always asked. */
+function applies(field) {
+  return (field.all || [field.address]).some((address) => {
+    const match = /^\/godot\/cue\/([^/]+)\/([A-Za-z]+)$/.exec(address);
+    return !match || groupRowApplies(match[1], match[2]);
+  });
+}
+
 function fieldMarkup(field) {
-  return '<div class="field"><label title="' + esc(field.node.DESCRIPTION || "") + '">' +
+  /*  GREYED, AND SAID SO IN THE TITLE (§4.8): the shade is not the only
+      telling. */
+  const asked = applies(field);
+
+  return '<div class="field"' + (asked ? "" : ' data-applies="no"') + '><label title="' +
+         esc((field.node.DESCRIPTION || "") + (asked ? "" : " - not asked of this group, by its mode")) + '">' +
          esc(field.name) + "</label>" + controlFor(field) + "</div>";
 }
 
@@ -1031,7 +1072,10 @@ function renderInspector() {
   const fields = fieldsFor(selection.picked, kind);
   /*  THE FOLD IS PART OF THE SHAPE, so opening it redraws the panel rather
       than waiting for the selection to change under it. */
+  /*  AND A GROUP'S MODE, which decides which of its rows are greyed
+      (`groupRowApplies`): made a pool, its strip comes up at once. */
   const signature = selection.picked + "|" + (panel.details ? "open" : "shut") + "|"
+                      + (kind === "group" ? tree.cue(selection.picked, "mode", "sequence") + "|" : "")
                       + fields.map((f) => f.address).join(",");
 
   /*  REBUILT ONLY WHEN THE SHAPE CHANGES, and that is not an optimisation. The

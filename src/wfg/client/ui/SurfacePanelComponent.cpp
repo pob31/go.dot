@@ -551,7 +551,7 @@ namespace wfg::client::ui
 
             g.setColour (wordColour (strip.word));
             g.setFont (Look::font (theme, 11.0f));
-            g.drawFittedText (juce::String (strip.word.empty() ? std::string ("free") : strip.word), line,
+            g.drawFittedText (juce::String::fromUTF8 (strip.wordShown().c_str()), line,
                               juce::Justification::centredLeft, 1, 0.6f);
         }
 

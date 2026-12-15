@@ -198,6 +198,20 @@ namespace wfg::client::model
         return "not connected";
     }
 
+    std::string StripRow::wordShown() const
+    {
+        if (word.empty())
+            return "free";
+
+        /*  A POOL'S STRIP SAYS WHICH OF ITS CLIPS IT IS PLAYING (namespace
+            draft §168): the panel has the room the scribble's seven characters
+            do not, so the word stays and the clip follows it. */
+        if (pool && ! clip.empty() && (word == "playing" || word == "held"))
+            return word + " \xc2\xb7 " + clip;
+
+        return word;
+    }
+
     std::string StripRow::label() const
     {
         /*  NEVER BLANK, AND NEVER CUT HERE. How many characters fit is the
@@ -701,6 +715,20 @@ namespace wfg::client::model
                 row.tint = text (snapshot, runBase + "tint");
                 row.held = isTrue (snapshot.find (runBase + "held"), false);
             }
+
+            /*  A POOL'S STRIP NAMES THE CLIP ITS LAST PRESS STARTED (namespace
+                draft §168, P.3): the pool's run's `member`, which outlives the
+                clip's own run - the panel says it while the strip sounds, as
+                the Mackie scribble does. */
+            if (! row.cue.empty())
+                row.pool = cue::isPool (cue::GroupMode { text (snapshot, "/godot/cue/" + row.cue + "/mode"), {} });
+
+            if (row.pool && ! row.holder.empty())
+                if (const auto member = text (snapshot, "/godot/run/" + row.holder + "/member"); ! member.empty())
+                {
+                    const auto shortName = text (snapshot, "/godot/cue/" + member + "/shortName");
+                    row.clip = shortName.empty() ? shownCueName (snapshot, member) : shortName;
+                }
 
             /*  A DCA STRIP IS CALLED WHAT ITS DCA IS, the short name first: that
                 is what a scribble strip shows, and a short name is written for

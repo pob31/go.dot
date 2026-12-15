@@ -245,7 +245,21 @@ function runRow(id, depth, out) {
   const iteration = Number(tree.run(id, "iteration", 0));
   const iterations = Number(tree.run(id, "iterations", 1));
 
-  if (iteration > 0 && (iterations === 0 || iterations > 1)) {
+  /*  A POOL SAYS HOW MANY CLIPS IT HOLDS AND WHICH PLAYS NEXT (namespace draft
+      168), the desktop's run pane's words: its run's `round` is every clip
+      once, in the order its next presses play them, the next first. Not its
+      rounds - a pool plays one per press for as long as its bank is armed, and
+      the round it is on is nobody's question. */
+  const pool = isPoolRun(id);
+
+  if (pool) {
+    const upcoming = words(tree.run(id, "round", ""));
+
+    if (upcoming.length) {
+      bits.push(upcoming.length + (upcoming.length === 1 ? " clip" : " clips"));
+      bits.push("next: " + (shownName(upcoming[0]) || upcoming[0]));
+    }
+  } else if (iteration > 0 && (iterations === 0 || iterations > 1)) {
     bits.push("round " + iteration + (iterations === 0 ? "" : " of " + iterations));
   }
 
@@ -277,7 +291,10 @@ function runRow(id, depth, out) {
       Before the review the row had no such clock. */
   const seekable = offersSeek(id);
 
-  const pills = pillsOf(id);
+  /*  NO PILLS FOR A POOL: its round is a readout of what its presses play next,
+      and a pill's tap skips a member of a scene's round, which a pool has none
+      of. */
+  const pills = pool ? [] : pillsOf(id);
   const strip = scrubbable(id) ? stripHtml(id) : "";
 
   out.push({ key: "run:" + id, html:
@@ -386,6 +403,12 @@ const PILL_WORDS = { played: "played", out: "not this round", pruned: "skipped" 
 
 function words(text) {
   return String(text || "").trim().split(/\s+/).filter(Boolean);
+}
+
+//  A pool's run (namespace draft 168): a group run whose cue is a group of mode `pool`.
+function isPoolRun(id) {
+  const cue = tree.run(id, "cue", "");
+  return tree.run(id, "kind", "") === "group" && !!cue && tree.cue(cue, "mode", "") === "pool";
 }
 
 function pillsOf(id) {

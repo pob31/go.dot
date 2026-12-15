@@ -1287,6 +1287,12 @@ button:disabled { color: var(--ink-off); cursor: default; }
 .field .ro.mixed { font-style: italic; color: var(--ink-faint); font-size: var(--t-11); }
 .field option[data-mixed] { font-style: italic; color: var(--ink-faint); }
 
+/*  A ROW ITS GROUP IS NOT ASKED, by its mode (namespace draft 168, as the
+    desktop greys it): faded and still writable, its label in italics, and
+    its title says why - the shade is never the only telling (§4.8). */
+.field[data-applies="no"] { opacity: .45; }
+.field[data-applies="no"] > label { font-style: italic; }
+
 .trigger-row {
   display: flex; align-items: baseline; gap: 8px; padding: 2px 0;
   font-size: var(--t-12); cursor: pointer; color: var(--ink-dim);

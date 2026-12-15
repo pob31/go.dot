@@ -2256,6 +2256,20 @@ add_test(NAME blackbox.sound-trigger.fr_FR
 set_tests_properties(blackbox.sound-trigger.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
 
+# A pool on a strip, pressed over the network (namespace draft 168, P.7): a
+# bank of two pools, each pinned to a strip and on its own output, its clips
+# each one constant. The ordered pool heard one clip a press in their order;
+# the shuffled one in the order the log's run.round records drew from its seed,
+# each clip alone - the one before taken out (earlier = release); it replays.
+add_test(NAME blackbox.pool.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/pool.py" --wfg-locale=C)
+set_tests_properties(blackbox.pool.C PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+add_test(NAME blackbox.pool.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/pool.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.pool.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+
 # An aux keys a plugin (namespace draft 141, SC.3): a bed through the test
 # ducker keyed by a mono aux with no outputs, and a second cue sending a voice
 # into that aux. The bed at the ducker's gain alone, then ducked one block after

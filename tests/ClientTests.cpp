@@ -17702,6 +17702,123 @@ TEST_CASE ("client: a cart as pads - a cue a pad, a sampler group its members un
     CHECK (model::cartViewWords (true) == "Show as a list");
 }
 
+TEST_CASE ("client: a pool is one pad and one strip, going while any of its clips sounds, the clip it last started named (§168, P.7)")
+{
+    /*  Namespace draft §168, BQT: the pool's run holds the strip and is never
+        launched, its clips armed under it. The cart's pads and the panel's
+        strip read the pool as the Stream Deck's key and the Mackie scribble
+        do: one place for the pool, its clips none, lit while any of them goes
+        and naming the one its last press started while it plays. The runs are
+        written by hand, as the Runner would leave them. */
+    Rig rig;
+    const auto desk = declareADesk (rig);
+
+    REQUIRE (rig.document.createList ("Pads", "CRT0000P", { { "kind", "cart" } }).ok);
+    const auto bank = rig.document.createCue ("CRT0000P", 0, "group", "Hits", "BNK0000P", { { "mode", "sampler" } });
+    REQUIRE (bank.ok);
+    REQUIRE (rig.document.createCue (bank.id, 0, "media", "Bell", "PQ000003").ok);
+    const auto pool = rig.document.createCue (bank.id, 1, "group", "Cheers", "PQ000004", { { "mode", "pool" } });
+    REQUIRE (pool.ok);
+    REQUIRE (rig.document.createCue (pool.id, 0, "media", "Cheer one", "PQ000005").ok);
+    REQUIRE (rig.document.createCue (pool.id, 1, "media", "Cheer two", "PQ000006").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/PQ000006/shortName", "Two").ok);
+    rig.parameters.markStale();
+
+    const auto strip = desk.panelStrips[0];
+
+    rig.runs.create ("RQBANK01", bank.id, "group");
+    rig.runs.find ("RQBANK01")->state = cue::runState::playing;
+    rig.runs.create ("RQP00001", pool.id, "group", "RQBANK01");
+    {
+        auto* run = rig.runs.find ("RQP00001");
+        REQUIRE (run != nullptr);
+        run->sampler = true;
+        run->strip = strip;
+        run->claims = { strip };
+        run->pool.on = true;
+    }
+    rig.runs.create ("RQM00001", "PQ000005", "media", "RQP00001");
+    rig.runs.create ("RQM00002", "PQ000006", "media", "RQP00001");
+
+    const auto stripOf = [&strip] (const std::vector<model::StripRow>& rows)
+    {
+        const auto found = std::find_if (rows.begin(), rows.end(),
+                                         [&strip] (const model::StripRow& row) { return row.id == strip; });
+        REQUIRE (found != rows.end());
+        return *found;
+    };
+
+    //  Armed: the bank's clip and the pool, one pad each; the pool's clips none.
+    auto snapshot = rig.publish (1);
+    auto pads = model::readCartPads (*snapshot, "CRT0000P");
+    REQUIRE (pads.size() == 2u);
+    CHECK (pads[0].cue == "PQ000003");
+    CHECK (pads[1].cue == "PQ000004");
+    CHECK (pads[1].name == "Cheers");
+    CHECK (pads[1].mode == "pool");
+    CHECK (pads[1].bank == "Hits");
+    CHECK_FALSE (pads[1].going);
+    CHECK (pads[1].clip.empty());
+
+    auto row = stripOf (model::readStrips (*snapshot));
+    CHECK (row.cue == "PQ000004");
+    CHECK (row.pool);
+    CHECK (row.word == "armed");
+    CHECK (row.clip.empty());
+    CHECK (row.label() == "Cheers");
+    CHECK (row.wordShown() == "armed");
+
+    //  The first press: its clip playing, named on the pad and the strip.
+    {
+        auto* run = rig.runs.find ("RQP00001");
+        run->pool.lastStarted = "RQM00001";
+        run->pool.lastStartedCue = "PQ000005";
+        rig.runs.find ("RQM00001")->state = cue::runState::playing;
+    }
+
+    snapshot = rig.publish (2);
+    pads = model::readCartPads (*snapshot, "CRT0000P");
+    CHECK (pads[1].going);
+    CHECK (pads[1].clip == "Cheer one");
+    CHECK_FALSE (pads[0].going);
+
+    row = stripOf (model::readStrips (*snapshot));
+    CHECK (row.word == "playing");
+    CHECK (row.clip == "Cheer one");
+    CHECK (row.label() == "Cheers");
+    CHECK (row.wordShown() == "playing \xc2\xb7 Cheer one");
+
+    //  The next: the first going out under it, the second named - its short name on the strip.
+    {
+        auto* run = rig.runs.find ("RQP00001");
+        run->pool.lastStarted = "RQM00002";
+        run->pool.lastStartedCue = "PQ000006";
+        rig.runs.find ("RQM00001")->state = cue::runState::stopping;
+        rig.runs.find ("RQM00002")->state = cue::runState::playing;
+    }
+
+    snapshot = rig.publish (3);
+    pads = model::readCartPads (*snapshot, "CRT0000P");
+    CHECK (pads[1].going);
+    CHECK (pads[1].clip == "Cheer two");
+    CHECK (stripOf (model::readStrips (*snapshot)).wordShown() == "playing \xc2\xb7 Two");
+
+    //  Only the one going out: still going, and no clip named; the strip says stopping alone.
+    rig.runs.find ("RQM00002")->state = cue::runState::done;
+    snapshot = rig.publish (4);
+    pads = model::readCartPads (*snapshot, "CRT0000P");
+    CHECK (pads[1].going);
+    CHECK (pads[1].clip.empty());
+    CHECK (stripOf (model::readStrips (*snapshot)).wordShown() == "stopping");
+
+    //  Not a pool: the word alone, whatever it holds; nothing at all, free.
+    model::StripRow single;
+    single.word = "playing";
+    single.clip = "never said";
+    CHECK (single.wordShown() == "playing");
+    CHECK (model::StripRow {}.wordShown() == "free");
+}
+
 TEST_CASE ("client: the lists as tabs - a cart says so, GO's list is never one, and new names are free")
 {
     /*  Namespace draft §74, AQM, AQS: the window shows a list apart from the

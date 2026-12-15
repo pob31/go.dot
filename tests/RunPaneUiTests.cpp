@@ -13138,3 +13138,130 @@ TEST_CASE ("inspector: a pool's sound trigger - its meter part way, its two mark
         }
     }
 }
+
+TEST_CASE ("cart pads and surface panel: a pool is one pad and one strip, the clip it last started said while it plays (§168, P.7)")
+{
+    /*  Namespace draft §168, P.7: the window's cart pads and the virtual
+        panel read a pool as the Stream Deck and the Mackie scribble do - the
+        pool's own name on its one pad or strip, a press on it the pool's, and
+        while one of its clips plays, that clip's name after the word. The rows
+        written by hand, as model::readCartPads and model::readStrips give them
+        (ClientTests reads them off a tree). With WFG_SNAPSHOT_DIR set,
+        cart-pads-pool.png and surface-panel-pool.png. */
+    std::vector<wfg::Event> sent;
+
+    ui::CartPadsComponent pads (model::Theme {}, [&sent] (wfg::Event event) { sent.push_back (std::move (event)); });
+    pads.setSize (520, 160);
+
+    model::CartPad bell;
+    bell.cue = "PQ000003";
+    bell.number = "1.1";
+    bell.name = "Bell";
+    bell.kind = "media";
+    bell.bank = "Hits";
+
+    model::CartPad cheers;
+    cheers.cue = "PQ000004";
+    cheers.number = "1.2";
+    cheers.name = "Cheers";
+    cheers.kind = "group";
+    cheers.mode = "pool";
+    cheers.bank = "Hits";
+    cheers.going = true;
+    cheers.clip = "Cheer two";
+
+    pads.show ({ bell, cheers });
+    REQUIRE (pads.padCount() == 2u);
+
+    juce::Image cart (juce::Image::ARGB, 520, 160, true, juce::SoftwareImageType());
+    {
+        juce::Graphics g (cart);
+        pads.paintEntireComponent (g, false);
+    }
+
+    //  The pool's pad presses the pool, and its lift lets go of it.
+    const auto centre = pads.padBounds (1).getCentre().toFloat();
+    pads.pointerDown (model::mousePointer, centre, 0);
+    pads.pointerUp (model::mousePointer);
+
+    REQUIRE (sent.size() == 2u);
+    CHECK (sent[0].command == "cue.press");
+    CHECK (sent[0].args[0].getString() == "PQ000004");
+    CHECK (sent[1].command == "cue.release");
+    CHECK (sent[1].args[0].getString() == "PQ000004");
+
+    sent.clear();
+
+    ui::SurfacePanelComponent panel (model::Theme {}, [&sent] (wfg::Event event) { sent.push_back (std::move (event)); });
+    panel.setSize (400, 420);
+
+    model::SurfaceRow desk;
+    desk.id = "SRF0000P";
+    desk.name = "Panel";
+    desk.profile = "virtual";
+    desk.strips = 2;
+    desk.connected = true;
+
+    model::StripRow pool;
+    pool.id = "STP0000P";
+    pool.surface = desk.id;
+    pool.index = 0;
+    pool.role = "sampler";
+    pool.endpoint = "absolute";
+    pool.target = "/godot/run/RQP00001/trim";
+    pool.word = "playing";
+    pool.cue = "PQ000004";
+    pool.holder = "RQP00001";
+    pool.cueName = "Cheers";
+    pool.hasLevel = true;
+    pool.levelDb = 0.0;
+    pool.pool = true;
+    pool.clip = "Cheer two";
+
+    model::StripRow armed = pool;
+    armed.id = "STP0000Q";
+    armed.index = 1;
+    armed.word = "armed";
+    armed.clip.clear();
+
+    CHECK (pool.label() == "Cheers");
+    CHECK (pool.wordShown() == "playing \xc2\xb7 Cheer two");
+    CHECK (armed.wordShown() == "armed");
+
+    panel.show ({ desk }, { pool, armed });
+    REQUIRE (panel.columnCount() == 2u);
+
+    juce::Image strips (juce::Image::ARGB, 400, 420, true, juce::SoftwareImageType());
+    {
+        juce::Graphics g (strips);
+        panel.paintEntireComponent (g, false);
+    }
+
+    //  Its pad is the pool's strip's, as any sampler strip's.
+    panel.pressPad (0, 1.0);
+    panel.releasePad (0);
+
+    REQUIRE (sent.size() == 2u);
+    CHECK (sent[0].command == "strip.press");
+    CHECK (sent[0].args[0].getString() == "STP0000P");
+    CHECK (sent[1].command == "strip.release");
+
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        const auto write = [&dir] (const juce::Image& picture, const char* name)
+        {
+            const juce::File file { juce::File (dir).getChildFile (name) };
+            file.getParentDirectory().createDirectory();
+            file.deleteFile();
+
+            juce::FileOutputStream out { file };
+            REQUIRE (out.openedOk());
+
+            juce::PNGImageFormat png;
+            CHECK (png.writeImageToStream (picture, out));
+        };
+
+        write (cart, "cart-pads-pool.png");
+        write (strips, "surface-panel-pool.png");
+    }
+}

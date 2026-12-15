@@ -292,12 +292,16 @@ function cueRow(id, depth, section, rail, standby, out) {
       neither "auto" nor "manual" is true of it - its `advance` is never read.
       A TIME GROUP SAYS `time` (namespace draft 60), its mode's own word, as a
       timeline says `timeline`: GO arms it and its code starts the members, so
-      its `advance` - `manual` by default - is never read either. */
+      its `advance` - `manual` by default - is never read either.
+      A POOL SAYS `pool` (namespace draft 168), its mode's own word as the
+      desktop's list says it: its bank arms it, a press plays its next clip,
+      and its clips are drawn under it as a group's members are - the subgroup
+      the author asked to see. */
   if (isGroup) {
     const mode = tree.cue(id, "mode", "sequence");
     const advance = tree.cue(id, "advance", "manual");
     flags.push(mode === "timeline" ? "timeline" : mode === "sampler" ? "pads"
-               : mode === "time" ? "time"
+               : mode === "time" ? "time" : mode === "pool" ? "pool"
                : advance === "auto" ? "auto" : "manual");
   }
 

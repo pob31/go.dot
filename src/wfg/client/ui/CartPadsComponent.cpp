@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 
 namespace wfg::client::ui
 {
@@ -283,12 +284,18 @@ namespace wfg::client::ui
         g.setFont (Look::font (theme, 13.0f));
         g.drawText (juce::String::fromUTF8 (pad.number.c_str()), head, juce::Justification::centredLeft, true);
 
-        //  "going" at the foot while lit - the words, not the colour, carry it (§4.8).
+        /*  "going" at the foot while lit - the words, not the colour, carry it
+            (§4.8). A pool's pad names the clip its last press started after
+            it while one plays (namespace draft §168), the pool's own name
+            staying the pad's. */
         if (lit)
         {
+            const auto foot = pad.clip.empty() ? std::string ("going") : "going \xc2\xb7 " + pad.clip;
+
             g.setColour (ink);
             g.setFont (Look::font (theme, 12.0f).boldened());
-            g.drawText ("going", inside.removeFromBottom (scaled (15)), juce::Justification::centredLeft, true);
+            g.drawFittedText (juce::String::fromUTF8 (foot.c_str()), inside.removeFromBottom (scaled (15)),
+                              juce::Justification::centredLeft, 1, 0.7f);
         }
 
         if (! pad.bank.empty())

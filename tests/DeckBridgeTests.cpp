@@ -1361,3 +1361,104 @@ TEST_CASE ("stream deck bridge: the Key line learns the next deck key, and a sho
     CHECK (desk.submitted[1].args[5].getString() == "7");
     CHECK (desk.commands()[2] == "surface.learnKey ");
 }
+
+/*  A POOL ON A DECK (namespace draft §168, P.7): one key, its clips none; the
+    key presses and lets go of the pool; lit while any of its clips goes, the
+    clip its last press started said where a clip's key says "playing"; and a
+    key learnt on the pool wears it the same way. */
+TEST_CASE ("stream deck bridge: a pool is one key, lit with the clip it last started while any of its clips sounds (168)")
+{
+    Desk desk;
+    desk.fake.text ("/godot/cue/BNK00001/order", "CLP00001 PQ000004 CLP00002");
+    desk.fake.text ("/godot/cue/PQ000004/kind", "group");
+    desk.fake.text ("/godot/cue/PQ000004/mode", "pool");
+    desk.fake.text ("/godot/cue/PQ000004/number", "104");
+    desk.fake.text ("/godot/cue/PQ000004/name", "Cheers");
+    desk.fake.text ("/godot/cue/PQ000004/order", "PQ000005 PQ000006");
+    desk.fake.text ("/godot/cue/PQ000005/kind", "media");
+    desk.fake.text ("/godot/cue/PQ000005/name", "Cheer one");
+    desk.fake.text ("/godot/cue/PQ000006/kind", "media");
+    desk.fake.text ("/godot/cue/PQ000006/name", "");
+    desk.fake.text ("/godot/cue/PQ000006/autoName", "cheer2.wav");
+    desk.step();
+
+    //  The bank's clip, the pool, the bank's other clip, the OSC cue: the pool's clips no key.
+    CHECK (desk.host.keys[0].label == "Rain");
+    CHECK (desk.host.keys[1].top == "104");
+    CHECK (desk.host.keys[1].label == "Cheers");
+    CHECK (desk.host.keys[2].label == "thunder.wav");
+    CHECK (desk.host.keys[3].label == "Backup tracker");
+    CHECK (desk.host.keys[4] == surface::KeyPicture {});
+    CHECK (desk.table.keysOf ("SURF0001").find ("cue PQ000004\t104\tCheers\t\t") != std::string::npos);
+
+    //  Pressed and let go of: the pool's, as the Cart tab's.
+    desk.host.keysDown ("AL12K1A00001", { 1 });
+    desk.step();
+    desk.host.keysDown ("AL12K1A00001", {});
+    desk.step();
+    CHECK (desk.commands() == std::vector<std::string> { "cue.press PQ000004", "cue.release PQ000004" });
+
+    //  Armed, its run armed and nothing of it going: not lit.
+    desk.fake.text ("/godot/run/order", "RQ000001 RQ000002 RQ000003");
+    desk.fake.text ("/godot/run/RQ000001/cue", "PQ000004");
+    desk.fake.text ("/godot/run/RQ000001/state", "armed");
+    desk.fake.text ("/godot/run/RQ000001/member", "");
+    desk.fake.text ("/godot/run/RQ000002/cue", "PQ000005");
+    desk.fake.text ("/godot/run/RQ000002/parent", "RQ000001");
+    desk.fake.text ("/godot/run/RQ000002/state", "armed");
+    desk.fake.text ("/godot/run/RQ000003/cue", "PQ000006");
+    desk.fake.text ("/godot/run/RQ000003/parent", "RQ000001");
+    desk.fake.text ("/godot/run/RQ000003/state", "armed");
+    desk.step();
+    CHECK_FALSE (desk.host.keys[1].lit);
+    CHECK (desk.host.keys[1].bottom.empty());
+
+    //  Its first clip playing: the pool's key lit, and the clip named on it.
+    desk.fake.text ("/godot/run/RQ000001/member", "PQ000005");
+    desk.fake.text ("/godot/run/RQ000002/state", "playing");
+    desk.step();
+    CHECK (desk.host.keys[1].lit);
+    CHECK (desk.host.keys[1].label == "Cheers");
+    CHECK (desk.host.keys[1].bottom == "Cheer one");
+    CHECK (desk.table.keysOf ("SURF0001").find ("cue PQ000004\t104\tCheers\tCheer one\t#000000\tlit")
+           != std::string::npos);
+
+    //  The next press: the first going out under it, the second named, whichever run comes first.
+    desk.fake.text ("/godot/run/RQ000001/member", "PQ000006");
+    desk.fake.text ("/godot/run/RQ000002/state", "stopping");
+    desk.fake.text ("/godot/run/RQ000003/state", "playing");
+    desk.step();
+    CHECK (desk.host.keys[1].lit);
+    CHECK (desk.host.keys[1].bottom == "cheer2.wav");
+
+    //  Only the one going out: still lit, and saying so.
+    desk.fake.text ("/godot/run/RQ000003/state", "done");
+    desk.step();
+    CHECK (desk.host.keys[1].lit);
+    CHECK (desk.host.keys[1].bottom == "stopping");
+
+    //  Nothing of it going: dark again.
+    desk.fake.text ("/godot/run/RQ000002/state", "done");
+    desk.step();
+    CHECK_FALSE (desk.host.keys[1].lit);
+
+    //  A key learnt on the pool: its trigger fired and let go, the key wearing the pool.
+    desk.submitted.clear();
+    desk.fake.number ("/godot/document/revision", 2);
+    desk.fake.text ("/godot/trigger/TRG00004/kind", "deck");
+    desk.fake.text ("/godot/trigger/TRG00004/cue", "PQ000004");
+    desk.fake.text ("/godot/trigger/TRG00004/surface", "SURF0001");
+    desk.fake.number ("/godot/trigger/TRG00004/button", 9);
+    desk.fake.flag ("/godot/trigger/TRG00004/enabled", true);
+    desk.fake.text ("/godot/run/RQ000003/state", "playing");
+    desk.step();
+    CHECK (desk.host.keys[9].label == "Cheers");
+    CHECK (desk.host.keys[9].lit);
+    CHECK (desk.host.keys[9].bottom == "cheer2.wav");
+
+    desk.host.keysDown ("AL12K1A00001", { 9 });
+    desk.step();
+    desk.host.keysDown ("AL12K1A00001", {});
+    desk.step();
+    CHECK (desk.commands() == std::vector<std::string> { "trigger.fire TRG00004", "trigger.release TRG00004" });
+}

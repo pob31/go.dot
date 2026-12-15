@@ -21,24 +21,57 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
+#include <string>
 
 namespace wfg::client::model
 {
     namespace
     {
-        //  The cues a run of is going now (the tablet's `goingCues`).
-        std::set<std::string> goingCues (const tree::TreeSnapshot& snapshot)
+        /*  The cues a run of is going now (the tablet's `goingCues`), and for a
+            pool, the clip to name on its pad.
+
+            A POOL GOES WHILE ANY OF ITS CLIPS DOES (namespace draft §168,
+            BQT): its own run holds the strip and is never launched, so it
+            stays armed; a clip's going run puts its pool in the set, and - while
+            a clip of it is playing rather than only going out - the clip the
+            pool's last press started, its run's `member`, in `clips`. */
+        struct Going
         {
-            std::set<std::string> going;
+            std::set<std::string> cues;
+            std::map<std::string, std::string> clips;
+        };
+
+        Going goingCues (const tree::TreeSnapshot& snapshot)
+        {
+            Going going;
 
             for (const auto& run : words (text (snapshot, "/godot/run/order")))
             {
                 const auto base = "/godot/run/" + run + "/";
                 const auto state = text (snapshot, base + "state");
 
-                if (state == "playing" || state == "waiting" || state == "stopping" || state == "postWait")
-                    going.insert (text (snapshot, base + "cue"));
+                if (state != "playing" && state != "waiting" && state != "stopping" && state != "postWait")
+                    continue;
+
+                going.cues.insert (text (snapshot, base + "cue"));
+
+                const auto parent = text (snapshot, base + "parent");
+
+                if (parent.empty())
+                    continue;
+
+                const auto pool = text (snapshot, "/godot/run/" + parent + "/cue");
+
+                if (pool.empty() || text (snapshot, "/godot/cue/" + pool + "/mode") != "pool")
+                    continue;
+
+                going.cues.insert (pool);
+
+                if (const auto last = text (snapshot, "/godot/run/" + parent + "/member");
+                    state == "playing" && ! last.empty())
+                    going.clips[pool] = shownCueName (snapshot, last);
             }
 
             return going;
@@ -65,7 +98,11 @@ namespace wfg::client::model
             made.kind = text (snapshot, base + "kind");
             made.mode = text (snapshot, base + "mode");
             made.colour = text (snapshot, base + "colour");
-            made.going = going.count (cue) != 0;
+            made.going = going.cues.count (cue) != 0;
+
+            if (const auto clip = going.clips.find (cue); clip != going.clips.end())
+                made.clip = clip->second;
+
             made.bank = bank;
             pads.push_back (std::move (made));
         };

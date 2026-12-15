@@ -1452,3 +1452,112 @@ test("a sound trigger's panel: its rows after its kind, its source a menu, its m
   assert.match(drawPanel(["M1"]).innerHTML, /data-trigger="sound"/);
   assert.equal(/data-trigger="sound"/.test(drawPanel(["X1"]).innerHTML), false);
 });
+
+/*  A POOL ON THE PAGE (namespace draft 168, P.7): its row says pool, as the
+    desktop's list says its mode, with its clips drawn under it as a group's
+    members are; its run says how many clips it holds and which plays next,
+    and draws no pills; and its inspector greys what a pool is not asked - a
+    pool's strip and `earlier` on any other group, a round's rows other than
+    its order and seed on a pool - as the desktop's does. */
+test("a pool's row says pool with its clips under it, and its run how many and which next (168)", () => {
+  folded.clear();
+  selection.reveal = null;
+
+  serve([
+    leaf("/godot/list/L/order", "B1"),
+    leaf("/godot/cue/B1/kind", "group"),
+    leaf("/godot/cue/B1/mode", "sampler"),
+    leaf("/godot/cue/B1/order", "P1"),
+    leaf("/godot/cue/P1/kind", "group"),
+    leaf("/godot/cue/P1/mode", "pool"),
+    leaf("/godot/cue/P1/name", "Cheers"),
+    leaf("/godot/cue/P1/order", "M1 M2 M3"),
+    leaf("/godot/cue/M1/kind", "media"),
+    leaf("/godot/cue/M1/name", "Cheer one"),
+    leaf("/godot/cue/M2/kind", "media"),
+    leaf("/godot/cue/M2/name", "Cheer two"),
+    leaf("/godot/cue/M3/kind", "media"),
+    leaf("/godot/cue/M3/name", "Cheer three"),
+
+    leaf("/godot/run/order", "RB"),
+    leaf("/godot/run/RB/cue", "B1"),
+    leaf("/godot/run/RB/kind", "group"),
+    leaf("/godot/run/RB/state", "playing"),
+    leaf("/godot/run/RB/children", "RP"),
+    leaf("/godot/run/RP/cue", "P1"),
+    leaf("/godot/run/RP/kind", "group"),
+    leaf("/godot/run/RP/state", "armed"),
+    leaf("/godot/run/RP/parent", "RB"),
+    leaf("/godot/run/RP/round", "M2 M3 M1"),
+    leaf("/godot/run/RP/children", ""),
+  ]);
+
+  const rows = listRows("L", "");
+  const flagOf = (key) => (/class="flag">([^<]*)</.exec(htmlOf(rows, key)) || [])[1];
+
+  assert.equal(flagOf("cue:B1"), "pads");
+  assert.equal(flagOf("cue:P1"), "pool");
+  assert.deepEqual(rows.map((row) => row.key).filter((key) => key.startsWith("cue:")),
+                   ["cue:B1", "cue:P1", "cue:M1", "cue:M2", "cue:M3"], "the clips under the pool, in order");
+  assert.match(htmlOf(rows, "cue:M1"), /padding-left:32px/, "a level deeper than the pool");
+
+  const runs = runRows();
+  const pool = htmlOf(runs, "run:RP");
+  assert.match(pool, /<span>3 clips<\/span><span>next: Cheer two<\/span>/);
+  assert.doesNotMatch(pool, /class="pills"/, "a pool's round is a readout, not pills to skip");
+  assert.deepEqual(pillsOf("RP").map((p) => p.cue), ["M2", "M3", "M1"], "pillsOf itself still reads a round");
+});
+
+test("a group's inspector greys what its mode is not asked: a pool's strip elsewhere, a round's rows on a pool (168)",
+     async () => {
+  const { groupRowApplies } = await import("../../clients/console/views/inspector.js");
+
+  serve([
+    said("/godot/cue/P1/kind", "group", "s", 1),
+    said("/godot/cue/P1/mode", "pool"),
+    said("/godot/cue/P1/name", "Cheers"),
+    said("/godot/cue/P1/strip", ""),
+    said("/godot/cue/P1/earlier", "playOut"),
+    said("/godot/cue/P1/selection", "sequential"),
+    said("/godot/cue/P1/seed", 0, "i"),
+    said("/godot/cue/P1/loops", 1, "i"),
+    said("/godot/cue/P1/takeover", "none"),
+    said("/godot/cue/S1/kind", "group", "s", 1),
+    said("/godot/cue/S1/mode", "sequence"),
+    said("/godot/cue/S1/strip", ""),
+    said("/godot/cue/S1/earlier", "playOut"),
+    said("/godot/cue/S1/selection", "sequential"),
+    said("/godot/cue/S1/loops", 1, "i"),
+    said("/godot/cue/B1/kind", "group", "s", 1),
+    said("/godot/cue/B1/mode", "sampler"),
+    said("/godot/cue/M1/kind", "media", "s", 1),
+  ]);
+
+  //  A pool: its strip, earlier, order and seed; not a round's other rows, nor a bank's takeover.
+  assert.deepEqual(["strip", "stripNow", "earlier", "selection", "seed", "loops", "advance", "takeover", "name"]
+                     .map((name) => groupRowApplies("P1", name)),
+                   [true, true, true, true, true, false, false, false, true]);
+
+  //  A sequence: a round's rows, never a pool's strip or earlier.
+  assert.deepEqual(["strip", "earlier", "selection", "loops", "takeover"].map((name) => groupRowApplies("S1", name)),
+                   [false, false, true, true, false]);
+
+  //  A bank: its takeover, no round, no pool's rows; a cue that is no group, everything.
+  assert.deepEqual(["takeover", "selection", "strip"].map((name) => groupRowApplies("B1", name)), [true, false, false]);
+  assert.equal(groupRowApplies("M1", "strip"), true);
+
+  //  On the panel: greyed and said so in the title, never hidden.
+  const field = (html, name) =>
+    (new RegExp('<div class="field"( data-applies="no")?><label title="([^"]*)">' + name + "</label>").exec(html)
+       || []);
+
+  const pool = drawPanel(["P1"]).innerHTML;
+  assert.equal(field(pool, "earlier")[1], undefined, "a pool is asked earlier");
+  assert.equal(field(pool, "loops")[1], ' data-applies="no"', "and not its loops");
+  assert.match(field(pool, "loops")[2], /not asked of this group/);
+
+  const sequence = drawPanel(["S1"]).innerHTML;
+  assert.equal(field(sequence, "earlier")[1], ' data-applies="no"', "a sequence is not asked earlier");
+  assert.equal(field(sequence, "strip")[1], ' data-applies="no"');
+  assert.equal(field(sequence, "loops")[1], undefined);
+});
