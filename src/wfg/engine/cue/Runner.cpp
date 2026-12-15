@@ -20431,8 +20431,8 @@ namespace wfg::cue
             order it was rehearsed with. */
         if (isPool (groupMode (group)))
         {
-            auto fromSeed = static_cast<std::uint64_t> (seed);
-            auto fromRound = static_cast<std::uint64_t> (run->iteration + 1) * 0xd1b54a32d192ed03ull;
+            std::uint64_t fromSeed = static_cast<std::uint64_t> (seed);
+            std::uint64_t fromRound = static_cast<std::uint64_t> (run->iteration + 1) * std::uint64_t { 0xd1b54a32d192ed03ull };
             state = splitMix (fromSeed) ^ splitMix (fromRound);
         }
 
