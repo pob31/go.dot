@@ -20417,6 +20417,23 @@ namespace wfg::cue
         auto state = static_cast<std::uint64_t> (seed)
                        ^ (static_cast<std::uint64_t> (run->iteration + 1) * goldenGamma);
 
+        /*  A POOL'S ROUNDS FROM UNRELATED STREAMS (namespace draft §168, found
+            2026-12-15). The line above starts round k at the seed XORed with k
+            times the very step SplitMix adds at every draw, so round k+1's
+            stream is round k's one draw on - XOR with a small seed barely moves
+            it - and two rounds running came out alike far more often than a
+            shuffle should (round two was round one for six seeds of twelve, on
+            three clips). A pool's seed and round are hashed apart and mixed,
+            so each round is its own draw. A sequence group keeps the line
+            above: its seeded order is a show's rehearsed order, and changing it
+            is the author's to decide. */
+        if (isPool (groupMode (group)))
+        {
+            auto fromSeed = static_cast<std::uint64_t> (seed);
+            auto fromRound = static_cast<std::uint64_t> (run->iteration + 1) * 0xd1b54a32d192ed03ull;
+            state = splitMix (fromSeed) ^ splitMix (fromRound);
+        }
+
         if (shuffles && members.size() > 1)
         {
             shuffleInPlace (members, state);

@@ -3841,6 +3841,31 @@ TEST_CASE ("sampler: a shuffled pool plays every member once a round, never one 
     const auto seven = playedWith ("7");
     everyOnceARound (seven, 4);
 
+    /*  AND EACH ROUND ITS OWN DRAW (found 2026-12-15): round two came out as
+        round one for six seeds of twelve on three clips, its stream one draw on
+        from round one's. Of three clips, the four orders a round can have after
+        the one before (never its last first) are equally likely; twelve seeds
+        that repeat their first round half the time are not a shuffle. */
+    auto repeats = 0;
+
+    for (int seed = 1; seed <= 24; ++seed)
+    {
+        Rig rig;
+        PoolBank pool { rig, 3 };
+        rig.set ("/godot/cue/" + pool.id + "/selection", "shuffle");
+        rig.set ("/godot/cue/" + pool.id + "/seed", std::to_string (seed));
+        pool.arm();
+
+        const auto order = playedBy (rig, pool, 6);
+        REQUIRE (order.size() == 6u);
+
+        if (std::equal (order.begin(), order.begin() + 3, order.begin() + 3))
+            ++repeats;
+    }
+
+    INFO ("first round repeated as the second for " << repeats << " seeds of 24");
+    CHECK (repeats <= 10);
+
     //  THE SEED IS THE ORDER: the same seed, the same night; another seed, another.
     CHECK (playedWith ("7") == seven);
     CHECK (playedWith ("11") != seven);
