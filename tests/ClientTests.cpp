@@ -86,6 +86,7 @@
 #include <wfg/client/model/Reorder.h>
 #include <wfg/client/model/RunModel.h>
 #include <wfg/client/model/Patch.h>
+#include <wfg/client/model/Problems.h>
 #include <wfg/engine/process/PatchEditor.h>
 #include <wfg/engine/serial/SerialTable.h>
 #include <wfg/client/model/SerialPorts.h>
@@ -18608,4 +18609,281 @@ TEST_CASE ("client: a fader's role menu offers the show's bindings and a new one
     pad.endpoint = "gate";
     for (const auto& choice : model::roleChoices (pad, dcas, bindings))
         CHECK (choice.role != "binding");
+}
+
+//==============================================================================
+//  A sound trigger in the window (namespace draft §168, ST.5)
+namespace
+{
+    const model::Field* soundRow (const model::Inspection& inspection, const std::string& heading,
+                                  const std::string& name)
+    {
+        for (const auto& block : inspection.blocks)
+            if (block.heading == heading)
+                for (const auto& field : block.fields)
+                    if (field.name == name)
+                        return &field;
+
+        return nullptr;
+    }
+
+    const model::Block* blockNamed (const model::Inspection& inspection, const std::string& heading)
+    {
+        for (const auto& block : inspection.blocks)
+            if (block.heading == heading)
+                return &block;
+
+        return nullptr;
+    }
+}
+
+TEST_CASE ("client: a trigger's rows - a sound's source, start and reset after its kind, every other kind's greyed (§168)")
+{
+    Rig rig { "sound-trigger" };
+
+    //  A MIDI trigger beside the bundle's sound ones, for the other way round.
+    const auto s = [] (const char* text) { return osc::Value::string (text); };
+    REQUIRE (rig.apply (1, "cli", "trigger.create", { s ("SND00003"), s ("midi"), s ("MDTRG001") }).rejected == 0);
+
+    const auto snapshot = rig.publish (2);
+    REQUIRE (snapshot->find ("/godot/trigger/MDTRG001/kind") != nullptr);
+
+    const auto sound = model::inspectTrigger (*snapshot, "SND00021");
+    REQUIRE (sound.blocks.size() == 1u);
+    CHECK (sound.kind == "trigger");
+    CHECK (sound.cueName == "SND00003");
+
+    //  Its kind and whether it is on, then what it listens to and its two levels, in that order.
+    const auto rows = namesUnder (sound, "trigger");
+    REQUIRE (rows.size() >= 5u);
+    CHECK (std::vector<std::string> (rows.begin(), rows.begin() + 5)
+             == std::vector<std::string> { "kind", "enabled", "source", "startLevel", "resetLevel" });
+
+    //  In words: mine, owed the author's.
+    CHECK (rowIn (sound, "source")->label == "listens to");
+    CHECK (rowIn (sound, "startLevel")->label == "presses above");
+    CHECK (rowIn (sound, "resetLevel")->label == "ready again below");
+
+    //  What it listens to is a menu: nothing first, then the inputs, auxes and outputs by name.
+    const auto* source = rowIn (sound, "source");
+    CHECK (source->control == model::Control::soundSource);
+    CHECK (source->value == "SND00031");
+    REQUIRE_FALSE (source->choices.empty());
+    CHECK (source->choices.front() == std::pair<std::string, std::string> { "", "nothing" });
+
+    const auto offers = [source] (const std::string& id, const std::string& words)
+    {
+        return std::find (source->choices.begin(), source->choices.end(),
+                          std::pair<std::string, std::string> { id, words }) != source->choices.end();
+    };
+
+    CHECK (offers ("SND00031", "Hits \xc2\xb7 input"));
+    CHECK (offers ("SND00032", "Pedal \xc2\xb7 input"));
+    CHECK (offers ("SND00011", "Left \xc2\xb7 output"));
+    CHECK (offers ("SND00012", "Right \xc2\xb7 output"));
+
+    //  A sound's rows mean something; every other kind's are greyed, never hidden.
+    for (const auto* name : { "kind", "enabled", "source", "startLevel", "resetLevel" })
+    {
+        INFO ("row " << name);
+        CHECK (appliesIn (sound, name));
+    }
+
+    for (const auto* name : { "address", "value", "port", "channel", "type", "number", "data", "compare", "at",
+                              "key", "surface", "button" })
+    {
+        INFO ("row " << name);
+        CHECK_FALSE (appliesIn (sound, name));
+    }
+
+    //  The meter is the engine's reading, behind the fold.
+    CHECK (std::any_of (sound.details.begin(), sound.details.end(),
+                        [] (const model::Field& field) { return field.name == "meter"; }));
+
+    //  And the other way round: a note's rows apply, a sound's are greyed.
+    const auto midi = model::inspectTrigger (*snapshot, "MDTRG001");
+
+    for (const auto* name : { "port", "channel", "type", "number", "data", "compare" })
+    {
+        INFO ("row " << name);
+        CHECK (appliesIn (midi, name));
+    }
+
+    for (const auto* name : { "source", "startLevel", "resetLevel", "address", "at", "key" })
+    {
+        INFO ("row " << name);
+        CHECK_FALSE (appliesIn (midi, name));
+    }
+
+    //  A source the show has not got is kept in the menu, and said to be gone.
+    REQUIRE (rig.apply (3, "cli", "node.set", { s ("/godot/trigger/SND00021/source"), s ("ZZZZZZZZ") }).rejected == 0);
+    const auto gone = model::inspectTrigger (*rig.publish (4), "SND00021");
+    REQUIRE (rowIn (gone, "source") != nullptr);
+    CHECK (std::find (rowIn (gone, "source")->choices.begin(), rowIn (gone, "source")->choices.end(),
+                      std::pair<std::string, std::string> { "ZZZZZZZZ", "ZZZZZZZZ \xc2\xb7 not in this show: silent" })
+             != rowIn (gone, "source")->choices.end());
+
+    //  Nothing for a trigger that is not there.
+    CHECK (model::inspectTrigger (*snapshot, "NNNNNNNN").empty());
+}
+
+TEST_CASE ("client: a cue's sound drawer - its trigger's rows and its meter on a member, the menu alone on one with none (§168)")
+{
+    Rig rig { "sound-trigger" };
+
+    const auto s = [] (const char* text) { return osc::Value::string (text); };
+
+    //  A third member with no sound trigger, and a memo off any bank.
+    REQUIRE (rig.apply (1, "cli", "cue.create", { s ("SND00002"), osc::Value::int32 (2), s ("media"), s ("Clap"),
+                                                  s ("SND00005") }).rejected == 0);
+    REQUIRE (rig.apply (2, "cli", "cue.create", { s ("SND00001"), osc::Value::int32 (1), s ("memo"), s ("Note"),
+                                                  s ("SND00006") }).rejected == 0);
+
+    const auto snapshot = rig.publish (3);
+    REQUIRE (snapshot->find ("/godot/cue/SND00005/kind") != nullptr);
+    REQUIRE (snapshot->find ("/godot/cue/SND00006/kind") != nullptr);
+
+    const auto index = model::indexObjects (*snapshot);
+    REQUIRE (index.soundTriggers.size() == 2u);
+
+    CHECK (model::onABank (*snapshot, "SND00003"));
+    CHECK (model::onABank (*snapshot, "SND00005"));
+    CHECK_FALSE (model::onABank (*snapshot, "SND00006"));
+    CHECK_FALSE (model::onABank (*snapshot, "SND00002"));
+
+    //  A member with a sound trigger: whether it listens, to what, its two levels, then the meter.
+    auto hit = model::inspect (*snapshot, "SND00003");
+    model::addSoundLines (hit, *snapshot, index);
+
+    const auto* drawer = blockNamed (hit, "sound trigger");
+    REQUIRE (drawer != nullptr);
+    CHECK_FALSE (drawer->shut);
+    CHECK (namesUnder (hit, "sound trigger")
+             == std::vector<std::string> { "enabled", "source", "startLevel", "resetLevel", "meter" });
+    CHECK (soundRow (hit, "sound trigger", "enabled")->label == "listening");
+    CHECK (soundRow (hit, "sound trigger", "source")->address == "/godot/trigger/SND00021/source");
+    CHECK (soundRow (hit, "sound trigger", "startLevel")->value == "-20");
+    CHECK (soundRow (hit, "sound trigger", "resetLevel")->value == "-30");
+
+    const auto* meter = soundRow (hit, "sound trigger", "meter");
+    REQUIRE (meter != nullptr);
+    CHECK (meter->control == model::Control::levelMeter);
+    CHECK (meter->address == "/godot/trigger/SND00021/meter");
+    CHECK (meter->value == "-120");
+    CHECK_FALSE (meter->writable);
+
+    //  The member with none: the menu alone, shut, and a choice there makes the trigger.
+    auto clap = model::inspect (*snapshot, "SND00005");
+    model::addSoundLines (clap, *snapshot, index);
+
+    const auto* door = blockNamed (clap, "sound trigger");
+    REQUIRE (door != nullptr);
+    CHECK (door->shut);
+    REQUIRE (door->fields.size() == 1u);
+    CHECK (door->fields[0].control == model::Control::soundSource);
+    CHECK (door->fields[0].address.empty());
+    CHECK (door->fields[0].choices.front().second == "nothing");
+
+    //  A cue off any bank with none gets nothing; several cues picked get nothing.
+    auto note = model::inspect (*snapshot, "SND00006");
+    model::addSoundLines (note, *snapshot, index);
+    CHECK (blockNamed (note, "sound trigger") == nullptr);
+
+    auto several = model::inspectMany (*snapshot, { "SND00003", "SND00004" }, "SND00003");
+    model::addSoundLines (several, *snapshot, index);
+    CHECK (blockNamed (several, "sound trigger") == nullptr);
+
+    //  Its drawer's icon is a trigger's.
+    CHECK (model::iconForDrawer ("sound trigger", "media", {}) == model::Icon::trigger);
+    CHECK (model::iconForDrawer ("sound trigger 2", "media", {}) == model::Icon::trigger);
+
+    //  What the window sends is the engine's command, and the trigger arrives listening to the source.
+    const auto made = gesture::createSoundTrigger ("SND00005", "SND00032");
+    CHECK (made.command == "trigger.create");
+    REQUIRE (rig.engine.submit (made.origin, made.command, made.args));
+    rig.engine.processTick (4);
+    rig.parameters.markStale();
+
+    const auto after = rig.publish (5);
+    const auto again = model::indexObjects (*after);
+    const auto found = std::find_if (again.soundTriggers.begin(), again.soundTriggers.end(),
+                                     [] (const model::ObjectIndex::Heard& heard) { return heard.cue == "SND00005"; });
+    REQUIRE (found != again.soundTriggers.end());
+    CHECK (found->source == "SND00032");
+}
+
+TEST_CASE ("client: what is wrong with a sound trigger is said in words on its drawer and on its cue's row (§168)")
+{
+    Rig rig { "sound-trigger" };
+
+    const auto s = [] (const char* text) { return osc::Value::string (text); };
+
+    //  The hit's trigger listens to nothing, the held one's reset is above its start, and a memo off any bank has one.
+    REQUIRE (rig.apply (1, "cli", "node.set", { s ("/godot/trigger/SND00021/source"), s ("") }).rejected == 0);
+    REQUIRE (rig.apply (2, "cli", "node.set", { s ("/godot/trigger/SND00022/resetLevel"), s ("-10") }).rejected == 0);
+    REQUIRE (rig.apply (3, "cli", "cue.create", { s ("SND00001"), osc::Value::int32 (1), s ("memo"), s ("Note"),
+                                                  s ("SND00006") }).rejected == 0);
+    REQUIRE (rig.apply (4, "cli", "trigger.create", { s ("SND00006"), s ("sound"), s ("SNDTRG09"),
+                                                      s ("source"), s ("SND00031") }).rejected == 0);
+
+    const auto snapshot = rig.publish (5);
+    REQUIRE (snapshot->find ("/godot/trigger/SNDTRG09/kind") != nullptr);
+
+    const auto index = model::indexObjects (*snapshot);
+
+    const auto problemsOf = [&index] (const std::string& trigger)
+    {
+        std::vector<std::string> words;
+
+        for (const auto& heard : index.soundTriggers)
+            if (heard.id == trigger)
+                for (const auto& problem : heard.problems)
+                    words.push_back (problem.word);
+
+        return words;
+    };
+
+    CHECK (problemsOf ("SND00021") == std::vector<std::string> { "hears nothing" });
+    CHECK (problemsOf ("SND00022") == std::vector<std::string> { "reset above start" });
+    CHECK (problemsOf ("SNDTRG09") == std::vector<std::string> { "no bank" });
+
+    //  On its drawer: the words, each sentence in the tooltip.
+    auto hit = model::inspect (*snapshot, "SND00003");
+    model::addSoundLines (hit, *snapshot, index);
+
+    const auto* said = soundRow (hit, "sound trigger", "problem");
+    REQUIRE (said != nullptr);
+    CHECK (said->value == "hears nothing");
+    CHECK (said->description.rfind ("Hears nothing: its sound trigger listens to nothing", 0) == 0);
+    CHECK_FALSE (said->writable);
+
+    //  The memo is off any bank and has one: its drawer is drawn, so the trigger can be seen and taken away.
+    auto note = model::inspect (*snapshot, "SND00006");
+    model::addSoundLines (note, *snapshot, index);
+    REQUIRE (soundRow (note, "sound trigger", "problem") != nullptr);
+    CHECK (soundRow (note, "sound trigger", "problem")->value == "no bank");
+
+    //  On the cue's row: the word, and the engine's sentence.
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, "SND00001"));
+
+    const auto needs = model::needsOf (*snapshot, show.rows(), index);
+    const auto problems = model::fileProblems (*snapshot, needs);
+    const auto marks = model::cueProblems (needs, problems);
+
+    const auto markOf = [&marks] (const std::string& cue)
+    {
+        const auto found = marks.find (cue);
+        return found == marks.end() ? model::Mark {} : found->second;
+    };
+
+    CHECK (markOf ("SND00003").text == "hears nothing");
+    CHECK (markOf ("SND00004").text == "reset above start");
+    CHECK (markOf ("SND00004").meaning.find ("reset level of -10 dB is above the start level") != std::string::npos);
+    CHECK (markOf ("SND00006").text == "no bank");
+    CHECK (markOf ("SND00006").meaning.rfind ("No bank: its cue is no member or pool of a sampler group", 0) == 0);
+
+    //  Each said once in the warnings by page, as the files' are.
+    CHECK (std::count_if (problems.begin(), problems.end(),
+                          [] (const model::Problem& problem) { return problem.key == "sound:SND00021:source"; }) == 1);
 }

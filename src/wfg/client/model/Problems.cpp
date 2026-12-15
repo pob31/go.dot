@@ -240,6 +240,29 @@ namespace wfg::client::model
                 }
             }
 
+            /*  AND WHAT ITS SOUND TRIGGERS SAY (namespace draft §168), on any
+                kind - one off a bank is a problem too (BRG): each problem the
+                engine says of one, and an input it listens to, whose own
+                problems are its, as a key's are (§141). */
+            for (const auto& heard : index.soundTriggers)
+            {
+                if (heard.cue != id)
+                    continue;
+
+                if (std::any_of (index.inputs.begin(), index.inputs.end(),
+                                 [&heard] (const ObjectIndex::Named& input) { return input.id == heard.source; }))
+                    addOnce (keys, "input:" + heard.source);
+
+                for (const auto& problem : heard.problems)
+                {
+                    addOnce (keys, problem.key);
+
+                    if (std::none_of (needs.soundSaid.begin(), needs.soundSaid.end(),
+                                      [&problem] (const Problem& said) { return said.key == problem.key; }))
+                        needs.soundSaid.push_back (problem);
+                }
+            }
+
             return keys;
         }
 
@@ -254,6 +277,91 @@ namespace wfg::client::model
                     out.push_back (std::move (id));
 
             return out;
+        }
+
+        /*  ONE OF THE ENGINE'S LINES ABOUT A SOUND TRIGGER, said as a problem
+            (namespace draft §168): `rest` is what follows the trigger's own
+            place in the line - "/@source: ...", "/@resetLevel: ...", or ": ..."
+            about the trigger whole - and the clause after the colon is the
+            engine's, kept. The words before it are mine, owed the author's. */
+        Problem soundProblem (const std::string& triggerId, std::string_view rest)
+        {
+            const auto after = [&rest] (std::string_view head)
+            {
+                return clause (std::string (rest.substr (head.size())));
+            };
+
+            const auto starts = [&rest] (std::string_view head) { return rest.substr (0, head.size()) == head; };
+            const auto key = "sound:" + triggerId + ":";
+
+            if (starts ("/@source: "))
+                return { {}, key + "source", "hears nothing", "Hears nothing: its sound trigger " + after ("/@source: ") };
+
+            if (starts ("/@resetLevel: "))
+                return { {}, key + "reset", "reset above start",
+                         "Reset above the start: its sound trigger's reset level of " + after ("/@resetLevel: ") };
+
+            if (starts (": its cue "))
+                return { {}, key + "bank", "no bank", "No bank: " + after (": ") };
+
+            //  The only other line the engine says of one: past the thirty-two it hears (BRJ).
+            return { {}, key + "past", "not heard", "Not heard: " + after (rest.substr (0, 2) == ": " ? ": " : "") };
+        }
+
+        /*  THE SHOW'S SOUND TRIGGERS AND WHAT THE ENGINE SAYS OF EACH
+            (namespace draft §168): the triggers by their rows, then one pass
+            over the warnings for the lines that name one - "/Show/.../Trigger[<id>]",
+            ShowDocument's own spelling of where it is. */
+        void indexSoundTriggers (const tree::TreeSnapshot& snapshot, ObjectIndex& out)
+        {
+            constexpr std::string_view prefix = "/godot/trigger/";
+            constexpr std::string_view kindRow = "/kind";
+
+            for (const auto* node : snapshot.under (std::string (prefix)))
+            {
+                const std::string_view address = node->address;
+
+                if (address.size() <= prefix.size() + kindRow.size()
+                      || address.substr (address.size() - kindRow.size()) != kindRow
+                      || text (node) != "sound")
+                    continue;
+
+                const auto id = std::string (address.substr (prefix.size(), address.size() - prefix.size() - kindRow.size()));
+
+                if (id.find ('/') != std::string::npos)
+                    continue;
+
+                const auto base = std::string (prefix) + id + "/";
+                out.soundTriggers.push_back ({ id, text (snapshot, base + "cue"), text (snapshot, base + "source") });
+            }
+
+            if (out.soundTriggers.empty())
+                return;
+
+            constexpr std::string_view place = "/Show/.../Trigger[";
+            const auto warnings = text (snapshot, "/godot/document/warnings");
+            std::string_view all = warnings;
+
+            while (! all.empty())
+            {
+                const auto end = all.find ('\n');
+                const auto line = all.substr (0, end);
+                all = end == std::string_view::npos ? std::string_view {} : all.substr (end + 1);
+
+                if (line.substr (0, place.size()) != place)
+                    continue;
+
+                const auto close = line.find (']', place.size());
+
+                if (close == std::string_view::npos)
+                    continue;
+
+                const auto id = line.substr (place.size(), close - place.size());
+
+                for (auto& heard : out.soundTriggers)
+                    if (heard.id == id)
+                        heard.problems.push_back (soundProblem (heard.id, line.substr (close + 1)));
+            }
         }
     }
 
@@ -425,6 +533,7 @@ namespace wfg::client::model
             }
         }
 
+        indexSoundTriggers (snapshot, out);
         return out;
     }
 
@@ -819,6 +928,9 @@ namespace wfg::client::model
                              "No key: " + (lost.plugin.empty() ? std::string ("an insert") : lost.plugin)
                                + " listens to " + lost.key + ", which this show has not got - it hears silence"
                                  " there until its key names an aux or an input" });
+
+        //  A SOUND TRIGGER THAT CANNOT DO WHAT IT SAYS (§168), as the engine says it.
+        out.insert (out.end(), needs.soundSaid.begin(), needs.soundSaid.end());
 
         for (const auto& [cue, file] : needs.files)
         {

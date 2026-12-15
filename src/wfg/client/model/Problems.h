@@ -140,6 +140,28 @@ namespace wfg::client::model
         std::vector<Wide> wide;
         int matrixOutputs = 0;
 
+        /*  THE SHOW'S SOUND TRIGGERS (namespace draft §168), each with the cue
+            it presses, what it listens to and what the engine says is wrong
+            with it: a source that names nothing it could hear, a reset above
+            the start, a cue no bank plays, a trigger past the thirty-two the
+            host hears. THE ENGINE'S VERDICTS, READ AND NOT RE-DERIVED: they
+            are lines of `/godot/document/warnings`, and only the engine knows
+            the document order that makes one trigger the thirty-third. Read
+            when the show changes, as the rest of the index. Each problem is
+            keyed `sound:<trigger>:<what>`, its page empty - said on the cue's
+            row, as a lost key is (§141). */
+        struct Heard
+        {
+            std::string id;
+            std::string cue;
+            std::string source;
+            std::vector<Problem> problems {};
+
+            bool operator== (const Heard&) const = default;
+        };
+
+        std::vector<Heard> soundTriggers {};
+
         bool operator== (const ObjectIndex&) const = default;
     };
 
@@ -189,6 +211,11 @@ namespace wfg::client::model
 
         std::vector<LostKey> lostKeys;
 
+        /*  WHAT IS WRONG WITH A SOUND TRIGGER ON A CUE OF THE LIST (namespace
+            draft §168), the index's problems for the cues read here - each
+            once, though a shut group's member is read twice. */
+        std::vector<Problem> soundSaid {};
+
         bool operator== (const CueNeeds&) const = default;
     };
 
@@ -202,7 +229,9 @@ namespace wfg::client::model
         millisecond plays to the end, and says so ("past the end") - never for
         a sound locked to its movie, a few frames shorter by nature. AND AN
         INSERT'S KEY THAT NAMES WHAT THE SHOW HAS NOT GOT (namespace draft
-        §141, BHV), keyed `key:<fx>`: it listens to silence ("no key"). */
+        §141, BHV), keyed `key:<fx>`: it listens to silence ("no key"). AND A
+        SOUND TRIGGER THAT CANNOT DO WHAT IT SAYS (namespace draft §168),
+        keyed `sound:<trigger>:<what>`: `CueNeeds::soundSaid`. */
     std::vector<Problem> fileProblems (const tree::TreeSnapshot&, const CueNeeds&);
 
     /*  EVERY CUE OF THE SHOW WHOSE FILE IS MISSING, every list and every depth

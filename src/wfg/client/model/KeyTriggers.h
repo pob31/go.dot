@@ -74,4 +74,23 @@ namespace wfg::client::model
         picked get none - a key fires one cue's trigger, and choosing it for
         eight at once is eight decisions nobody made. */
     void addKeyLine (Inspection& inspection, const std::vector<KeyTrigger>& triggers);
+
+    struct ObjectIndex;
+
+    /*  WHETHER A SOUND CAN PRESS THIS CUE (namespace draft §168, BRG): a
+        member or a pool of a sampler group, or a clip of such a pool - where
+        the Sound drawer is offered. */
+    bool onABank (const tree::TreeSnapshot& snapshot, const std::string& cueId);
+
+    /*  THE INSPECTOR'S SOUND DRAWER, for one cue picked (namespace draft §168),
+        after its Key line: each of its sound triggers as `inspectTrigger` asks
+        it - whether it listens, what to, its two levels - with the meter
+        drawn under the levels and what the engine says is wrong with it in
+        words. A cue of a bank with none is offered the menu alone, shut until
+        opened: a source chosen there makes the trigger. Several cues picked
+        get none, as they get no Key line; a cue off any bank gets one only
+        while it has a sound trigger to show, so its problem is said and the
+        trigger can be taken away. `index` is the problems' (`indexObjects`),
+        which carries the show's sound triggers and the engine's words. */
+    void addSoundLines (Inspection& inspection, const tree::TreeSnapshot& snapshot, const ObjectIndex& index);
 }

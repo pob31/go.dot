@@ -43,6 +43,7 @@
 #include <wfg/client/model/Fader.h>
 #include <wfg/client/model/Icons.h>
 #include <wfg/client/model/Inspector.h>
+#include <wfg/client/model/KeyTriggers.h>
 #include <wfg/client/model/Readiness.h>
 #include <wfg/client/model/Flags.h>
 #include <wfg/client/model/RunModel.h>
@@ -12999,13 +13000,141 @@ TEST_CASE ("cue list: a pool is drawn as a subgroup of its bank, and its inspect
             CHECK (png.writeImageToStream (picture, out));
         };
 
-        juce::Image list (juce::Image::ARGB, 900, 290, true, juce::SoftwareImageType());
+        juce::Image listPicture (juce::Image::ARGB, 900, 290, true, juce::SoftwareImageType());
         {
-            juce::Graphics g (list);
+            juce::Graphics g (listPicture);
             cues.paintEntireComponent (g, false);
         }
 
-        write (list, "cue-list-pool.png");
+        write (listPicture, "cue-list-pool.png");
         write (inspector.createComponentSnapshot (inspector.getLocalBounds()), "inspector-pool.png");
+    }
+}
+
+TEST_CASE ("inspector: a pool's sound trigger - its meter part way, its two marks, and a mark dragged is one write (§168)")
+{
+    /*  Namespace draft §168, ST.5: a pool of three cheers pressed by a crowd
+        mic. The meter heard at -18 dB, the start at -24 and the reset at -36.
+        With WFG_SNAPSHOT_DIR set, inspector-sound-trigger.png. */
+    wfg::doc::ShowDocument document;
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+
+    const auto mic = document.createInput (1);
+    REQUIRE (mic.ok);
+    REQUIRE (document.setAttribute ("/godot/input/" + mic.id + "/name", "Crowd mic").ok);
+
+    const auto bank = document.createCue (list.id, 0, "group", "Crowd pads", {}, { { "mode", "sampler" } });
+    REQUIRE (bank.ok);
+
+    const auto pool = document.createCue (bank.id, 0, "group", "Cheers", {},
+                                          { { "mode", "pool" }, { "selection", "shuffle" } });
+    REQUIRE (pool.ok);
+
+    REQUIRE (document.createCue (pool.id, 0, "media", "Cheer 1").ok);
+    REQUIRE (document.createCue (pool.id, 1, "media", "Cheer 2").ok);
+    REQUIRE (document.createCue (pool.id, 2, "media", "Cheer 3").ok);
+
+    const auto trigger = document.createTrigger (pool.id, "sound", {},
+                                                 { { "source", mic.id }, { "startLevel", "-24" }, { "resetLevel", "-36" } });
+    REQUIRE (trigger.ok);
+
+    wfg::Engine engine;
+    wfg::cue::RunTable runs;
+    wfg::tree::MountTable mounts;
+    wfg::tree::ParameterTree parameters { document, engine.commands(), mounts, runs };
+    parameters.markStale();
+
+    wfg::tree::EngineState state;
+    state.soundMetersDb = { { trigger.id, -18.0 } };
+
+    const auto snapshot = parameters.publish (0, state);
+    REQUIRE (snapshot != nullptr);
+    CHECK (model::text (*snapshot, "/godot/trigger/" + trigger.id + "/meter") == "-18");
+
+    const auto index = model::indexObjects (*snapshot);
+    auto inspection = model::inspect (*snapshot, pool.id);
+    model::addSoundLines (inspection, *snapshot, index);
+
+    std::vector<std::pair<std::string, std::string>> sets;
+
+    ui::InspectorComponent::Actions actions;
+    actions.set = [&sets] (const std::string& address, const std::string& text) { sets.emplace_back (address, text); };
+
+    const model::Theme theme;
+    ui::InspectorComponent inspector (theme, actions);
+    inspector.setSize (360, 1800);
+    inspector.show (inspection);
+
+    auto* meter = inspector.soundMeter();
+    REQUIRE (meter != nullptr);
+    CHECK (inspector.soundMeter (1) == nullptr);
+    CHECK (meter->isVisible());
+    CHECK (meter->getWidth() > 40);
+
+    //  What the show says: the level, and the two levels marked.
+    CHECK (meter->meterDb() == doctest::Approx (-18.0));
+    CHECK (meter->startDb() == doctest::Approx (-24.0));
+    CHECK (meter->resetDb() == doctest::Approx (-36.0));
+
+    //  Marks are places on the scale, the start to the right of the reset; each is found where it is drawn.
+    using Mark = ui::SoundMeterComponent::Mark;
+
+    CHECK (meter->xOf (-24.0) > meter->xOf (-36.0));
+    CHECK (meter->markNear (meter->xOf (-24.0)) == Mark::start);
+    CHECK (meter->markNear (meter->xOf (-36.0)) == Mark::reset);
+    CHECK (meter->markNear (meter->xOf (-50.0)) == Mark::none);
+    CHECK (meter->dbAt (meter->xOf (-12.0)) == doctest::Approx (-12.0));
+
+    //  The start dragged: nothing written while it moves, one write when it is let go.
+    REQUIRE (meter->pressAt (meter->xOf (-24.0)));
+    meter->dragTo (meter->xOf (-12.0));
+    meter->dragTo (meter->xOf (-10.0));
+    CHECK (sets.empty());
+    meter->letGo();
+
+    REQUIRE (sets.size() == 1u);
+    CHECK (sets[0] == std::pair<std::string, std::string> { "/godot/trigger/" + trigger.id + "/startLevel", "-10" });
+
+    //  The mark stays where it was dropped while the show still says the old level.
+    inspector.show (inspection);
+    CHECK (meter->startDb() == doctest::Approx (-10.0));
+
+    //  The reset dragged above the start is held at it: a drag never makes the problem BRF says.
+    REQUIRE (meter->pressAt (meter->xOf (-36.0)));
+    meter->dragTo (meter->xOf (-2.0));
+    meter->letGo();
+
+    REQUIRE (sets.size() == 2u);
+    CHECK (sets[1] == std::pair<std::string, std::string> { "/godot/trigger/" + trigger.id + "/resetLevel", "-10" });
+
+    //  A press away from both marks takes nothing and writes nothing.
+    CHECK_FALSE (meter->pressAt (meter->xOf (-50.0)));
+    meter->dragTo (meter->xOf (-40.0));
+    meter->letGo();
+    CHECK (sets.size() == 2u);
+
+    //  The picture: the show's levels again, the meter part way.
+    {
+        const auto fresh = parameters.publish (1, state);
+        auto again = model::inspect (*fresh, pool.id);
+        model::addSoundLines (again, *fresh, index);
+
+        ui::InspectorComponent drawn (theme, {});
+        drawn.setSize (360, 1800);
+        drawn.show (again);
+
+        if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+        {
+            const juce::File file { juce::File (dir).getChildFile ("inspector-sound-trigger.png") };
+            file.getParentDirectory().createDirectory();
+            file.deleteFile();
+
+            juce::FileOutputStream out { file };
+            REQUIRE (out.openedOk());
+
+            juce::PNGImageFormat png;
+            CHECK (png.writeImageToStream (drawn.createComponentSnapshot (drawn.getLocalBounds()), out));
+        }
     }
 }

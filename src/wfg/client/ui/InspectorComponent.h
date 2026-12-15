@@ -56,6 +56,79 @@
 
 namespace wfg::client::ui
 {
+    /*  WHAT A SOUND TRIGGER HEARS, AND ITS TWO LEVELS (namespace draft §168):
+        a level bar from -60 to 0 dB, the follower's level filled in, the part
+        above the start level in a second shade - and two marks, a solid tick
+        where a rising sound presses and a hollow, dashed one where it is ready
+        again. Shapes and places, never a colour alone (§4.8): the numbers are
+        the rows beside it, and a mark says its own on hover.
+
+        A MARK DRAGGED IS ONE WRITE, on letting go, as a waveform's handle is
+        (§55.9): one step to undo per drag. The reset is kept at or under the
+        start while it is dragged, and the start at or over the reset - a reset
+        above the start is a problem the engine says (BRF), never one a drag
+        makes. The level dragged to is shown until the show says it back. */
+    class SoundMeterComponent final : public juce::Component,
+                                      public juce::TooltipClient
+    {
+    public:
+        explicit SoundMeterComponent (const model::Theme& theme);
+
+        static constexpr double floorDb = -60.0;
+        static constexpr double topDb = 0.0;
+
+        enum class Mark { none, start, reset };
+
+        /** What the show says now: the meter, the two levels, and whether the row means anything. */
+        void show (double levelNow, double startSaid, double resetSaid, bool isLive);
+
+        double meterDb() const noexcept { return meter; }
+        double startDb() const noexcept { return start; }
+        double resetDb() const noexcept { return reset; }
+
+        /*  WHERE A LEVEL IS DRAWN, and the level a place stands for - whole
+            half decibels, inside the scale. */
+        float xOf (double db) const;
+        double dbAt (float x) const;
+
+        /** The mark a press at `x` would take, or none: the nearer, within a few pixels. */
+        Mark markNear (float x) const;
+
+        /*  A PRESS, A DRAG AND A LETTING GO: what the mouse forwards to, and
+            what a test drives without inventing a mouse event. `pressAt` says
+            whether a mark was taken. */
+        bool pressAt (float x);
+        void dragTo (float x);
+        void letGo();
+
+        /** A mark dragged to a level: once a drag, on letting go, and only when it moved. */
+        std::function<void (Mark mark, double db)> onCommit;
+
+        void paint (juce::Graphics& g) override;
+        void mouseDown (const juce::MouseEvent& event) override;
+        void mouseDrag (const juce::MouseEvent& event) override;
+        void mouseUp (const juce::MouseEvent& event) override;
+        void mouseMove (const juce::MouseEvent& event) override;
+        juce::String getTooltip() override;
+
+    private:
+        const model::Theme& look;
+        double meter = -120.0, start = -20.0, reset = -30.0;
+        bool live = true;
+
+        Mark held = Mark::none;
+        bool moved = false;
+
+        //  A level let go of, shown until the show says it back - or a second and a half has gone.
+        Mark sent = Mark::none;
+        double sentDb = 0.0;
+        juce::uint32 sentAt = 0;
+
+        juce::Rectangle<float> barArea() const;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SoundMeterComponent)
+    };
+
     class InspectorComponent final : public juce::Component
     {
     public:
@@ -119,6 +192,12 @@ namespace wfg::client::ui
             /*  A STREAM DECK KEY LEARNT TOO (namespace draft §104): told the cue
                 when the Key line starts listening, and nothing when it stops. */
             std::function<void (const std::string& cueId)> learnDeckKey;
+
+            /*  THE SOUND DRAWER (namespace draft §168): a source chosen on a
+                cue with no sound trigger yet makes one listening to it. Its
+                cross takes the trigger away through `clearKey`, the same door
+                the Key line's does - a trigger deleted as any object is. */
+            std::function<void (const std::string& cueId, const std::string& source)> makeSoundTrigger;
 
             /*  A CONTROL BOUND TO A NUMBER (namespace draft §74, BD.11): a
                 binding made on its address - for the whole show, or while
@@ -194,6 +273,10 @@ namespace wfg::client::ui
             and false when the panel should scroll instead. */
         bool wheeledOn (const juce::Component* hit, float deltaY, bool fine);
 
+        /*  THE SOUND DRAWER'S METER (namespace draft §168), the `which`-th of
+            those drawn, or null - for the suite, which drags its marks. */
+        SoundMeterComponent* soundMeter (std::size_t which = 0) const;
+
     private:
         struct Line;
         class NumberBox;
@@ -229,6 +312,10 @@ namespace wfg::client::ui
 
         void rebuild (const model::Inspection& inspection);
         void layOut();
+
+        /*  EACH METER TOLD WHAT ITS TRIGGER HEARS AND ITS TWO LEVELS, read off
+            the rows beside it as the last refill left them (§168). */
+        void showMeters();
 
         /*  THE DRAWERS (author, 2026-09-30: "we can also make more drawers
             for things"): every block of rows is one, and the details are one

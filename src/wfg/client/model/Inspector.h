@@ -212,7 +212,21 @@ namespace wfg::client::model
             key away. `value` is the key, spelled as KeyChord spells one, and
             `address` the key trigger's own row - empty when the cue has none
             yet, and a key chosen then makes one. */
-        keyCapture
+        keyCapture,
+
+        /*  WHAT A SOUND TRIGGER LISTENS TO (namespace draft §168, BRF): a menu
+            of the show's inputs, auxes and outputs, "nothing" first, writing
+            an identifier as the other show menus do - and, while the cue has
+            no sound trigger yet (`address` empty), the choice makes one, as a
+            key chosen on the Key line does. */
+        soundSource,
+
+        /*  WHAT A SOUND TRIGGER HEARS NOW (namespace draft §168): a level bar
+            with its two levels marked on it - a solid tick where it presses, a
+            hollow one where it is ready again - each dragged to set its level.
+            `value` is the meter's dB; the marks are the rows `startLevel` and
+            `resetLevel` beside it under the same trigger's address. */
+        levelMeter
     };
 
     struct Field
@@ -367,6 +381,22 @@ namespace wfg::client::model
 
     /** Everything published under one cue, sorted into blocks. Empty for no cue. */
     Inspection inspect (const tree::TreeSnapshot& snapshot, const std::string& cueId);
+
+    /*  ONE TRIGGER'S ROWS (PRD §3.7), published under `/godot/trigger/<id>/`:
+        one block, "trigger", its kind and whether it is on first, then each
+        kind's own rows - a sound's (namespace draft §168) before the others -
+        every kind's but its own greyed, never hidden. A sound's source is a
+        menu of what it can listen to. `cueId` is the trigger's; what the
+        engine reports - its cue, its meter - behind the fold. */
+    Inspection inspectTrigger (const tree::TreeSnapshot& snapshot, const std::string& triggerId);
+
+    /*  WHAT A SOUND TRIGGER MAY LISTEN TO (namespace draft §168, BRF), as a
+        menu's identifiers and words: "nothing" first, then every named input,
+        aux and output - an effect's key's sources (§141, `keySources`),
+        without the cue itself, which a sound never hears. `current`, when it
+        names what the show has not got, is kept as an item saying so. */
+    std::vector<std::pair<std::string, std::string>> soundSourceChoices (const tree::TreeSnapshot& snapshot,
+                                                                          const std::string& current);
 
     /*  WHAT A CHOICE ON AN OSC CUE'S TARGET WRITES BESIDE THE CUE'S OWN ADDRESS
         (namespace draft §88): each further message's address, rewritten for the

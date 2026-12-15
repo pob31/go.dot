@@ -22,6 +22,7 @@
 #include <wfg/client/model/MidiPorts.h>
 #include <wfg/client/model/DirectOuts.h>
 #include <wfg/client/model/FadeMix.h>
+#include <wfg/client/model/Fx.h>
 #include <wfg/client/model/InputList.h>
 #include <wfg/client/model/OutputList.h>
 #include <wfg/client/model/Picture.h>
@@ -169,8 +170,16 @@ namespace wfg::client::model
                                "lineUp", "strip", "earlier",
                                "selection", "play", "loops", "seed", "dca", "dcaCurve", "dcaOffset" } },
                 { "range",   { "name", "in", "out", "loops" } },
-                { "trigger", { "kind", "enabled", "address", "value", "port", "channel",
-                               "type", "number", "data", "at" } },
+                /*  A TRIGGER: what kind and whether it is on, then each kind's
+                    rows in the order its message is read. A sound's first
+                    (namespace draft §168, BRF): what it listens to, then the
+                    level that presses and the lower one it must fall back
+                    under - its two thresholds in the order a sound crosses
+                    them. A MIDI event's `compare` after its `data`, a key's
+                    and a deck's rows last, as they arrived (§74, §104). */
+                { "trigger", { "kind", "enabled", "source", "startLevel", "resetLevel",
+                               "address", "value", "port", "channel",
+                               "type", "number", "data", "compare", "at", "key", "surface", "button" } },
             };
 
             return table;
@@ -273,6 +282,12 @@ namespace wfg::client::model
                 { "rangeJoinLength", "wrap crossfade" },
                 //  A PAD ON THE LIVE TAKE (namespace draft §105, AZR): the implementer's words, for the author.
                 { "take", "live take" },
+                /*  A SOUND TRIGGER'S TWO LEVELS (namespace draft §168, BRF):
+                    the implementer's words, for the author. Its `source` is
+                    "listens to" in `inspectTrigger` alone - the same word is
+                    a picture's row, where it means what the picture shows. */
+                { "startLevel", "presses above" },
+                { "resetLevel", "ready again below" },
             };
 
             return table;
@@ -2591,6 +2606,108 @@ namespace wfg::client::model
     {
         Shared alone;
         return inspectSharing (snapshot, cueId, alone);
+    }
+
+    std::vector<std::pair<std::string, std::string>> soundSourceChoices (const tree::TreeSnapshot& snapshot,
+                                                                          const std::string& current)
+    {
+        /*  "NOTHING" IS A CHOICE AND NOT AN ABSENCE, as a direct out's "(none)"
+            is: a trigger listening to nothing is what one is until somebody
+            picks, and it has to be possible to go back to. The word is mine,
+            owed the author's. */
+        std::vector<std::pair<std::string, std::string>> out { { "", "nothing" } };
+
+        //  An effect's key's sources (§141), never "this cue": a sound trigger hears no cue (BRF).
+        const auto sources = keySources (snapshot, {});
+
+        for (const auto& source : sources)
+            out.emplace_back (source.value, source.label);
+
+        /*  GONE: an input, an aux or an output deleted from under it, kept as
+            written and said so - silence until it names something again (BRN). */
+        if (! current.empty() && ! keyIsThere (sources, current))
+            out.emplace_back (current, keyWords (sources, current));
+
+        return out;
+    }
+
+    Inspection inspectTrigger (const tree::TreeSnapshot& snapshot, const std::string& triggerId)
+    {
+        Inspection out;
+
+        if (triggerId.empty())
+            return out;
+
+        const auto prefix = "/godot/trigger/" + triggerId + "/";
+
+        if (snapshot.find (prefix + "kind") == nullptr)
+            return out;
+
+        out.cueId = triggerId;
+        out.kind = "trigger";
+        out.cueName = text (snapshot, prefix + "cue");
+
+        std::vector<Field> decided, reported;
+
+        for (const auto* node : snapshot.under (prefix))
+        {
+            const auto name = node->address.substr (prefix.size());
+
+            if (name.find ('/') != std::string::npos)
+                continue;
+
+            auto field = fieldFrom (*node, name);
+            (field.writable ? decided : reported).push_back (std::move (field));
+        }
+
+        auto kind = text (snapshot, prefix + "kind");
+
+        if (kind.empty())
+            kind = "osc";
+
+        /*  EACH KIND'S OWN ROWS, and every other kind's greyed rather than
+            hidden (the inspector's rule throughout): a trigger turned from a
+            note into a sound finds its MIDI rows where they were, saying "not
+            this kind". `kind` and `enabled` are every trigger's. */
+        static const std::vector<std::pair<std::string, std::vector<std::string>>> rowsOfKind
+        {
+            { "osc",   { "address", "value" } },
+            { "midi",  { "port", "channel", "type", "number", "data", "compare" } },
+            { "clock", { "at" } },
+            { "key",   { "key" } },
+            { "deck",  { "surface", "button" } },
+            { "sound", { "source", "startLevel", "resetLevel" } },
+        };
+
+        for (auto& field : decided)
+            for (const auto& [owner, names] : rowsOfKind)
+                if (named (names, field.name))
+                    field.applies = field.applies && owner == kind;
+
+        aimAtAPort (snapshot, decided);
+
+        /*  WHAT IT LISTENS TO, A MENU (namespace draft §168, BRF): the show's
+            inputs, auxes and outputs by name, the identifier written. */
+        for (auto& field : decided)
+            if (field.name == "source")
+            {
+                field.label = "listens to";
+
+                if (field.writable)
+                {
+                    field.control = Control::soundSource;
+                    field.choices = soundSourceChoices (snapshot, field.value);
+                }
+            }
+
+        sortInto (decided, kindOrder().at ("trigger"));
+        sortInto (reported, {});
+
+        out.blocks.push_back ({ "trigger", std::move (decided) });
+        out.details = std::move (reported);
+        out.count = 1;
+
+        return out;
     }
 
     Inspection inspectDual (const tree::TreeSnapshot& snapshot, const std::string& movie,

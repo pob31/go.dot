@@ -522,6 +522,12 @@ namespace wfg::client
                     send (gesture::deleteObject (triggerId));
                 };
 
+                //  THE SOUND DRAWER (namespace draft §168): a source chosen makes the trigger, in one step.
+                inspectorActions.makeSoundTrigger = [this] (const std::string& cueId, const std::string& source)
+                {
+                    send (gesture::createSoundTrigger (cueId, source));
+                };
+
                 /*  A CONTROL BOUND TO A NUMBER (namespace draft §74, BD.11): a
                     right-click's binding, then Learn on it (`bindTo`); the
                     bindings on a number in the words Show settings uses; one
@@ -7036,6 +7042,9 @@ namespace wfg::client
 
                 pickRead.inspection = model::inspectMany (snapshot, selection.ids(), selection.anchor());
                 model::addKeyLine (pickRead.inspection, keyTriggers);
+
+                //  And its sound triggers after its key (namespace draft §168), from the problems' index.
+                model::addSoundLines (pickRead.inspection, snapshot, problemIndex);
 
                 pickRead.ids = selection.ids();
                 pickRead.anchor = selection.anchor();

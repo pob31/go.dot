@@ -193,6 +193,11 @@ namespace wfg::client::gesture
     Event releaseTrigger (const std::string& triggerId);
     Event createKeyTrigger (const std::string& cueId, const std::string& key);
 
+    /*  A SOUND TRIGGER MADE WITH WHAT IT LISTENS TO, in one step (namespace
+        draft §168): the inspector's Sound drawer, a source chosen on a cue
+        that has none yet. Its two levels are the table's until changed. */
+    Event createSoundTrigger (const std::string& cueId, const std::string& source);
+
     /*  A BINDING (namespace draft §74, BD.11): of the show when `cueId` is
         empty, of that cue otherwise, moving `target` - a number's address, or
         on a binding of a cue one of its rows by name. */

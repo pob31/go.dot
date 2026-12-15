@@ -27,6 +27,7 @@
 #include <wfg/engine/osc/OscValue.h>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace wfg::client::ui
@@ -233,6 +234,10 @@ namespace wfg::client::ui
         /*  A FADE'S CUSTOM SHAPE, drawn (namespace draft §158): made for a
             `shape` row alone, four rows tall. */
         std::unique_ptr<FadeShapeDrawing> drawing;
+
+        /*  A SOUND TRIGGER'S METER, its two levels marked (namespace draft
+            §168): made for a `levelMeter` row alone. */
+        std::unique_ptr<SoundMeterComponent> meter;
     };
 
     namespace
@@ -266,6 +271,219 @@ namespace wfg::client::ui
         {
             const auto number = osc::parseDouble (value);
             return number.has_value() ? static_cast<int> (*number) : loopsOnce;
+        }
+    }
+
+    //==========================================================================
+    //  A sound trigger's meter (namespace draft §168)
+    SoundMeterComponent::SoundMeterComponent (const model::Theme& theme) : look (theme)
+    {
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
+    void SoundMeterComponent::show (double levelNow, double startSaid, double resetSaid, bool isLive)
+    {
+        /*  WHAT WAS LET GO OF, UNTIL THE SHOW SAYS IT BACK: the poll in flight
+            when a mark was dropped still carries the old level, and a mark
+            jumping back for a frame reads as a drag that did not take. Given a
+            second and a half, as the page gives a box (views/values.js). */
+        if (sent != Mark::none)
+        {
+            const auto said = sent == Mark::start ? startSaid : resetSaid;
+
+            if (std::abs (said - sentDb) < 0.01 || juce::Time::getMillisecondCounter() - sentAt > 1500u)
+                sent = Mark::none;
+            else if (sent == Mark::start)
+                startSaid = sentDb;
+            else
+                resetSaid = sentDb;
+        }
+
+        //  A mark in a hand stays where the hand has it.
+        if (held == Mark::start)
+            startSaid = start;
+        else if (held == Mark::reset)
+            resetSaid = reset;
+
+        if (std::abs (levelNow - meter) < 0.001 && std::abs (startSaid - start) < 0.001
+              && std::abs (resetSaid - reset) < 0.001 && isLive == live)
+            return;
+
+        meter = levelNow;
+        start = startSaid;
+        reset = resetSaid;
+        live = isLive;
+        repaint();
+    }
+
+    juce::Rectangle<float> SoundMeterComponent::barArea() const
+    {
+        //  Room at each end for a mark's head at the scale's edge.
+        return getLocalBounds().toFloat().reduced (5.0f, 1.0f);
+    }
+
+    float SoundMeterComponent::xOf (double db) const
+    {
+        const auto bar = barArea();
+        const auto at = juce::jlimit (0.0, 1.0, (db - floorDb) / (topDb - floorDb));
+
+        return bar.getX() + static_cast<float> (at) * bar.getWidth();
+    }
+
+    double SoundMeterComponent::dbAt (float x) const
+    {
+        const auto bar = barArea();
+        const auto at = bar.getWidth() > 0.0f ? (x - bar.getX()) / bar.getWidth() : 0.0f;
+        const auto db = floorDb + juce::jlimit (0.0, 1.0, static_cast<double> (at)) * (topDb - floorDb);
+
+        return std::round (db * 2.0) / 2.0;
+    }
+
+    SoundMeterComponent::Mark SoundMeterComponent::markNear (float x) const
+    {
+        constexpr float reach = 6.0f;
+
+        const auto toStart = std::abs (x - xOf (start));
+        const auto toReset = std::abs (x - xOf (reset));
+
+        if (toStart > reach && toReset > reach)
+            return Mark::none;
+
+        //  Both within reach, on top of each other: the nearer, the start on a tie.
+        return toStart <= toReset ? Mark::start : Mark::reset;
+    }
+
+    bool SoundMeterComponent::pressAt (float x)
+    {
+        if (! live)
+            return false;
+
+        held = markNear (x);
+        moved = false;
+
+        return held != Mark::none;
+    }
+
+    void SoundMeterComponent::dragTo (float x)
+    {
+        if (held == Mark::none)
+            return;
+
+        const auto db = dbAt (x);
+
+        if (held == Mark::start)
+        {
+            const auto kept = std::max (db, reset);
+            moved = moved || std::abs (kept - start) > 0.001;
+            start = kept;
+        }
+        else
+        {
+            const auto kept = std::min (db, start);
+            moved = moved || std::abs (kept - reset) > 0.001;
+            reset = kept;
+        }
+
+        repaint();
+    }
+
+    void SoundMeterComponent::letGo()
+    {
+        const auto mark = std::exchange (held, Mark::none);
+
+        if (mark == Mark::none || ! moved)
+            return;
+
+        moved = false;
+        sent = mark;
+        sentDb = mark == Mark::start ? start : reset;
+        sentAt = juce::Time::getMillisecondCounter();
+
+        if (onCommit != nullptr)
+            onCommit (mark, sentDb);
+    }
+
+    void SoundMeterComponent::mouseDown (const juce::MouseEvent& event) { pressAt (event.position.x); }
+    void SoundMeterComponent::mouseDrag (const juce::MouseEvent& event) { dragTo (event.position.x); }
+    void SoundMeterComponent::mouseUp (const juce::MouseEvent&)         { letGo(); }
+
+    void SoundMeterComponent::mouseMove (const juce::MouseEvent& event)
+    {
+        setMouseCursor (live && markNear (event.position.x) != Mark::none ? juce::MouseCursor::LeftRightResizeCursor
+                                                                          : juce::MouseCursor::NormalCursor);
+    }
+
+    juce::String SoundMeterComponent::getTooltip()
+    {
+        const auto said = [] (double db) { return juce::String (model::shownNumber (db, "dB")) + " dB"; };
+
+        switch (markNear (static_cast<float> (getMouseXYRelative().x)))
+        {
+            case Mark::start: return "Presses above " + said (start) + " - drag to move";
+            case Mark::reset: return "Ready again below " + said (reset) + " - drag to move";
+            case Mark::none:  break;
+        }
+
+        return meter <= -119.5 ? juce::String ("Hears nothing") : "Hears " + said (meter);
+    }
+
+    void SoundMeterComponent::paint (juce::Graphics& g)
+    {
+        const auto bar = barArea();
+        const auto alpha = live ? 1.0f : 0.4f;
+
+        g.setColour (Look::colour (look, "panel-in").withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (bar, 2.0f);
+
+        //  The level: under the start in a quiet ink, over it in a second shade.
+        const auto lane = bar.reduced (0.0f, bar.getHeight() * 0.22f);
+        const auto levelX = xOf (meter);
+        const auto startX = xOf (start);
+
+        if (levelX > lane.getX())
+        {
+            g.setColour (Look::colour (look, "ink-faint").withMultipliedAlpha (alpha));
+            g.fillRect (lane.withRight (std::min (levelX, startX)));
+
+            if (levelX > startX)
+            {
+                g.setColour (Look::colour (look, "live").withMultipliedAlpha (alpha));
+                g.fillRect (lane.withLeft (startX).withRight (levelX));
+            }
+        }
+
+        //  The scale, a tick every 12 dB.
+        g.setColour (Look::colour (look, "rule").withMultipliedAlpha (alpha));
+
+        for (auto db = floorDb + 12.0; db < topDb; db += 12.0)
+            g.fillRect (juce::Rectangle<float> (xOf (db) - 0.5f, bar.getBottom() - 3.0f, 1.0f, 3.0f));
+
+        const auto ink = Look::colour (look, "ink").withMultipliedAlpha (alpha);
+        const auto head = 4.5f;
+
+        /*  THE RESET: a dashed line under a hollow head - where it is ready
+            again, drawn first so the start's solid mark is over it. */
+        {
+            const auto x = xOf (reset);
+            const float dashes[] { 2.5f, 2.0f };
+
+            g.setColour (ink);
+            g.drawDashedLine (juce::Line<float> (x, bar.getY() + head * 1.5f, x, bar.getBottom()), dashes, 2, 1.0f);
+
+            juce::Path triangle;
+            triangle.addTriangle (x - head, bar.getY(), x + head, bar.getY(), x, bar.getY() + head * 1.5f);
+            g.strokePath (triangle, juce::PathStrokeType (1.0f));
+        }
+
+        //  THE START: a solid line under a filled head - where it presses.
+        {
+            g.setColour (ink);
+            g.fillRect (juce::Rectangle<float> (startX - 1.0f, bar.getY() + head, 2.0f, bar.getHeight() - head));
+
+            juce::Path triangle;
+            triangle.addTriangle (startX - head, bar.getY(), startX + head, bar.getY(), startX, bar.getY() + head * 1.5f);
+            g.fillPath (triangle);
         }
     }
 
@@ -858,6 +1076,7 @@ namespace wfg::client::ui
         if (shapeOf (inspection) != drawnShape)
         {
             rebuild (inspection);
+            showMeters();
             lightPanels();
             return;
         }
@@ -1051,6 +1270,26 @@ namespace wfg::client::ui
                     line.clearKey.setVisible (! field.value.empty());
                     break;
 
+                case model::Control::soundSource:
+                    //  The show's menus' way (above): its items refilled only when they moved (§168).
+                    if (line.field.choices != field.choices)
+                    {
+                        line.choice.clear (juce::dontSendNotification);
+
+                        auto item = 1;
+
+                        for (const auto& choice : field.choices)
+                            line.choice.addItem (juce::String (choice.second), item++);
+                    }
+
+                    line.choice.setSelectedId (idForChoice (field), juce::dontSendNotification);
+                    line.clearKey.setVisible (! field.address.empty());
+                    break;
+
+                case model::Control::levelMeter:
+                    //  Told after the refill, with its two levels beside it (`showMeters`).
+                    break;
+
                 case model::Control::file:
                 case model::Control::cueRef:
                 case model::Control::text:
@@ -1104,6 +1343,8 @@ namespace wfg::client::ui
 
         for (const auto& field : inspection.details)
             update (field);
+
+        showMeters();
 
         /*  A ROW GOING GREY CAN SHUT A DRAWER NOBODY TOUCHED, or open one:
             picking a sampler member after a cue outside any group keeps the
@@ -1346,6 +1587,81 @@ namespace wfg::client::ui
                 content.addAndMakeVisible (line->capture);
                 content.addChildComponent (line->clearKey);
                 line->clearKey.setVisible (! field.value.empty());
+            }
+            else if (field.control == model::Control::soundSource && field.writable)
+            {
+                /*  WHAT A SOUND TRIGGER LISTENS TO (namespace draft §168): a
+                    menu of the show's, written as its identifier - and on a cue
+                    with no sound trigger yet, the choice makes one, as the Key
+                    line's first key does. The cross takes the trigger away. */
+                auto item = 1;
+
+                for (const auto& choice : field.choices)
+                    line->choice.addItem (juce::String (choice.second), item++);
+
+                line->choice.setSelectedId (idForChoice (field), juce::dontSendNotification);
+                line->choice.setWantsKeyboardFocus (false);
+
+                auto* raw = line.get();
+
+                line->choice.onChange = [this, raw]
+                {
+                    const auto at_ = raw->choice.getSelectedId() - 1;
+
+                    if (at_ < 0 || at_ >= static_cast<int> (raw->field.choices.size()))
+                        return;
+
+                    const auto& source = raw->field.choices[static_cast<std::size_t> (at_)].first;
+
+                    if (! raw->field.address.empty())
+                        commitField (raw->field, source);
+                    else if (! source.empty() && actions.makeSoundTrigger)
+                        actions.makeSoundTrigger (drawnCue, source);
+                };
+
+                line->clearKey.setWantsKeyboardFocus (false);
+                line->clearKey.setTooltip ("Takes the sound trigger away");
+                line->clearKey.onClick = [this, raw]
+                {
+                    const std::string prefix = "/godot/trigger/";
+                    const auto& address = raw->field.address;
+
+                    if (actions.clearKey && address.rfind (prefix, 0) == 0)
+                        actions.clearKey (address.substr (prefix.size(), address.find ('/', prefix.size()) - prefix.size()));
+                };
+
+                content.addAndMakeVisible (line->choice);
+                content.addChildComponent (line->clearKey);
+                line->clearKey.setVisible (! field.address.empty());
+            }
+            else if (field.control == model::Control::levelMeter)
+            {
+                /*  ITS METER (namespace draft §168): a mark let go of is written
+                    to the level row beside it, under the same trigger - one
+                    write a drag, through the commit every row uses. */
+                auto* raw = line.get();
+
+                line->meter = std::make_unique<SoundMeterComponent> (theme);
+                line->meter->onCommit = [this, raw] (SoundMeterComponent::Mark mark, double db)
+                {
+                    const std::string meterRow = "meter";
+                    const auto& address = raw->field.address;
+
+                    if (address.size() < meterRow.size())
+                        return;
+
+                    const auto wanted = address.substr (0, address.size() - meterRow.size())
+                                          + (mark == SoundMeterComponent::Mark::start ? "startLevel" : "resetLevel");
+
+                    for (const auto& other : lines)
+                        if (! other->isHeading && other->field.address == wanted)
+                        {
+                            commitField (other->field, osc::formatDouble (db));
+                            return;
+                        }
+                };
+
+                content.addAndMakeVisible (*line->meter);
             }
             else if (field.boolean && field.writable)
             {
@@ -1704,6 +2020,41 @@ namespace wfg::client::ui
         layOut();
     }
 
+    void InspectorComponent::showMeters()
+    {
+        for (auto& line : lines)
+        {
+            if (line->meter == nullptr)
+                continue;
+
+            const std::string meterRow = "meter";
+            const auto& address = line->field.address;
+            const auto base = address.size() >= meterRow.size() ? address.substr (0, address.size() - meterRow.size())
+                                                                 : std::string {};
+
+            const auto levelOf = [this, &base] (const char* row, double fallback)
+            {
+                for (const auto& other : lines)
+                    if (! other->isHeading && other->field.address == base + row)
+                        return osc::parseDouble (other->field.value).value_or (fallback);
+
+                return fallback;
+            };
+
+            line->meter->show (osc::parseDouble (line->field.value).value_or (-120.0),
+                               levelOf ("startLevel", -20.0), levelOf ("resetLevel", -30.0), line->field.applies);
+        }
+    }
+
+    SoundMeterComponent* InspectorComponent::soundMeter (std::size_t which) const
+    {
+        for (const auto& line : lines)
+            if (line->meter != nullptr && which-- == 0)
+                return line->meter.get();
+
+        return nullptr;
+    }
+
     void InspectorComponent::layOut()
     {
         const auto row = rowHeight();
@@ -1793,7 +2144,8 @@ namespace wfg::client::ui
                                   || line->field.control == model::Control::groupRef
                                   || line->field.control == model::Control::movieRef
                                   || line->field.control == model::Control::videoInputRef
-                                  || line->field.control == model::Control::videoInsertRef;
+                                  || line->field.control == model::Control::videoInsertRef
+                                  || line->field.control == model::Control::soundSource;
 
             line->box.setVisible (! hidden && ! line->isHeading
                                     && line->field.control != model::Control::toggle
@@ -1840,11 +2192,23 @@ namespace wfg::client::ui
             /*  The key line's button stands in for the box (namespace draft §74). */
             const auto keys = line->field.control == model::Control::keyCapture;
 
+            /*  And the Sound drawer's menu its cross, once there is a trigger
+                to take away (namespace draft §168). */
+            const auto heard = line->field.control == model::Control::soundSource;
+
             line->capture.setVisible (! hidden && keys);
-            line->clearKey.setVisible (! hidden && keys && ! line->field.value.empty());
+            line->clearKey.setVisible (! hidden && ((keys && ! line->field.value.empty())
+                                                      || (heard && ! line->field.address.empty())));
 
             if (keys)
                 line->box.setVisible (false);
+
+            //  The meter stands in for the box on its row (§168).
+            if (line->meter != nullptr)
+            {
+                line->meter->setVisible (! hidden);
+                line->box.setVisible (false);
+            }
 
             /*  THE DRAWING stands in for the box on a shape row (§158). */
             if (line->drawing != nullptr)
@@ -1915,6 +2279,13 @@ namespace wfg::client::ui
                     line->clearKey.setBounds (boxArea.removeFromRight (row));
                     line->capture.setBounds (boxArea);
                 }
+
+                //  The Sound drawer's cross the same, at the right of its menu (§168).
+                if (heard && ! line->field.address.empty())
+                    line->clearKey.setBounds (boxArea.removeFromRight (row));
+
+                if (line->meter != nullptr)
+                    line->meter->setBounds (boxArea);
 
                 line->box.setBounds (boxArea);
                 line->toggle.setBounds (boxArea);

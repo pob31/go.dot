@@ -1296,6 +1296,34 @@ button:disabled { color: var(--ink-off); cursor: default; }
 .trigger-row .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trigger-row .off { color: var(--ink-faint); text-decoration: line-through; }
 
+/*  A SOUND TRIGGER'S METER (namespace draft 168): -60 to 0 dB, the level in a
+    quiet ink up to the start level and in a second shade above it, the start a
+    solid tick under a filled head, the reset a dashed one under a hollow ring -
+    shapes and places, never a colour alone (§4.8). */
+.sound-meter {
+  position: relative; height: calc(14px * var(--type)); margin: 0 6px;
+  background: var(--panel-in); border-radius: 2px;
+}
+.sound-meter .fill, .sound-meter .over {
+  position: absolute; top: 25%; bottom: 25%; left: 0;
+}
+.sound-meter .fill { background: var(--ink-faint); }
+.sound-meter .over { background: var(--live); }
+.sound-meter .mark {
+  position: absolute; top: 0; bottom: 0; width: 0; margin-left: -1px;
+}
+.sound-meter .mark.start { border-left: 2px solid var(--ink); }
+.sound-meter .mark.reset { border-left: 1px dashed var(--ink); }
+.sound-meter .mark::before { content: ""; position: absolute; top: -2px; }
+.sound-meter .mark.start::before {
+  left: -5px; border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 6px solid var(--ink);
+}
+.sound-meter .mark.reset::before {
+  left: -4px; width: 5px; height: 5px; border: 1px solid var(--ink); border-radius: 50%;
+  background: var(--panel-in);
+}
+
 /*  A BLOCK: a heading and the fields it heads. Stacked in a narrow pane - the
     heading over its fields, as the inspector has always read - and side by
     side where there is room (the container query above). An empty heading is

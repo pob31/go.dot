@@ -159,8 +159,10 @@ const KIND_ORDER = {
   group:   ["mode", "takeover", "advance", "join", "joinLength", "joinCurve", "lineUp",
             "selection", "play", "loops", "seed", "dca", "dcaCurve", "dcaOffset"],
   range:   ["name", "in", "out", "loops"],
-  trigger: ["kind", "enabled", "address", "value", "port", "channel",
-            "type", "number", "data", "compare", "at"],
+  // A sound's rows first after its kind (namespace draft 168): what it listens to, then the
+  // level that presses and the lower one it must fall back under. A key's and a deck's last.
+  trigger: ["kind", "enabled", "source", "startLevel", "resetLevel", "address", "value", "port", "channel",
+            "type", "number", "data", "compare", "at", "key", "surface", "button"],
   // A cue's insert and an entry of the show's plugin set (Phase 9a): the row a hand
   // reads first is the one that says which plugin, then the switch, then the values -
   // one sparse row here; the p<n> nodes beneath it are the door a rotary takes.
@@ -364,12 +366,122 @@ export function wordFor(name, value) {
   return words && Object.prototype.hasOwnProperty.call(words, value) ? words[value] : String(value);
 }
 
+/*  WHAT A SOUND TRIGGER MAY LISTEN TO (namespace draft 168, BRF), as the
+    desktop's menu offers it: "nothing" first, then every named input, aux and
+    output by name - an effect's key's sources (§141), without the cue itself,
+    which a sound never hears - and `current`, when it names what the show has
+    not got, kept and said to be gone. Identifiers written, names read. */
+export function soundSources(current) {
+  const out = [["", "nothing"]];
+  const inputs = [];
+  const outputs = [];
+
+  for (const address of Object.keys(tree.at)) {
+    const input = /^\/godot\/input\/([^/]+)\/name$/.exec(address);
+    if (input) inputs.push([input[1], String(tree.get(address, "") || input[1]) + " · input"]);
+
+    const output = /^\/godot\/bus\/([^/]+)\/name$/.exec(address);
+    if (output) outputs.push([output[1], String(tree.get(address, "") || output[1]) + " · output"]);
+  }
+
+  const byId = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+  out.push(...inputs.sort(byId));
+
+  for (const id of tree.ids("/godot/slot/order")) {
+    if (tree.slot(id, "kind", "") !== "rackChannel" || tree.slot(id, "access", "") !== "shared") continue;
+    out.push([id, String(tree.slot(id, "name", "") || id) + " · aux"]);
+  }
+
+  out.push(...outputs.sort(byId));
+
+  if (current && !out.some((choice) => choice[0] === current)) {
+    out.push([current, current + " · not in this show: silent"]);
+  }
+
+  return out;
+}
+
+/*  A SOUND TRIGGER'S METER (namespace draft 168): a plain bar, -60 to 0 dB,
+    the level filled in and the part above the start level in a second shade,
+    with its two levels marked - a solid tick where it presses, a hollow one
+    where it is ready again. Shapes and places, never a colour alone (§4.8);
+    each mark says its number on hover, and the numbers are the rows above. No
+    drag here: the levels are typed in their boxes. */
+const METER_FLOOR = -60;
+
+function meterPlace(db) {
+  const at = (Number(db) - METER_FLOOR) / -METER_FLOOR;
+  return (Math.max(0, Math.min(1, Number.isFinite(at) ? at : 0)) * 100).toFixed(1);
+}
+
+export function meterInner(triggerId) {
+  const level = Number(tree.trigger(triggerId, "meter", -120));
+  const start = Number(tree.trigger(triggerId, "startLevel", -20));
+  const reset = Number(tree.trigger(triggerId, "resetLevel", -30));
+
+  const levelAt = Number(meterPlace(level));
+  const startAt = Number(meterPlace(start));
+
+  return '<span class="fill" style="width:' + Math.min(levelAt, startAt) + '%"></span>' +
+         (levelAt > startAt
+           ? '<span class="over" style="left:' + startAt + "%;width:" + (levelAt - startAt).toFixed(1) + '%"></span>'
+           : "") +
+         '<span class="mark reset" style="left:' + meterPlace(reset) + '%" title="ready again below ' +
+           esc(String(reset)) + ' dB"></span>' +
+         '<span class="mark start" style="left:' + startAt + '%" title="presses above ' +
+           esc(String(start)) + ' dB"></span>';
+}
+
+function meterMarkup(triggerId) {
+  return '<div class="field"><label title="what it hears now, -60 to 0 dB: the solid mark is where it presses,' +
+         ' the hollow one where it is ready again">meter</label>' +
+         '<div class="sound-meter" data-meter="' + esc(triggerId) + '">' + meterInner(triggerId) + "</div></div>";
+}
+
+/*  KEPT MOVING WITH THE POLL, and redrawn only when something it shows moved:
+    the bar's own markup, never the panel's, so a box being typed in is left
+    alone. */
+function refreshMeters(pane) {
+  for (const bar of pane.querySelectorAll("[data-meter]")) {
+    const inner = meterInner(bar.dataset.meter);
+
+    if (bar.drawnMeter !== inner) {
+      bar.innerHTML = inner;
+      bar.drawnMeter = inner;
+    }
+  }
+}
+
+/*  WHETHER A SOUND CAN PRESS THIS CUE (namespace draft 168, BRG): a member or a
+    pool of a sampler group, or a clip of such a pool - where "+ sound" is
+    offered among the triggers. */
+export function onABank(cueId) {
+  let bank = tree.cue(cueId, "parent", "");
+
+  if (bank && tree.cue(bank, "kind", "") === "group" && tree.cue(bank, "mode", "") === "pool") {
+    bank = tree.cue(bank, "parent", "");
+  }
+
+  return !!bank && tree.cue(bank, "kind", "") === "group" && tree.cue(bank, "mode", "") === "sampler";
+}
+
 function controlFor(field) {
   const node = field.node;
   const writable = decided(field);
   const value = shownValue(node);
   const range = Array.isArray(node.RANGE) && node.RANGE.length ? node.RANGE[0] : null;
   const set = ' data-set="' + esc(field.address) + '"';
+
+  /*  WHAT A SOUND TRIGGER LISTENS TO, A MENU (namespace draft 168): the show's
+      inputs, auxes and outputs, written as the identifier the row stores. */
+  if (writable && field.owner === "trigger" && field.name === "source") {
+    return "<select" + set + ">" +
+      soundSources(String(value)).map((choice) =>
+        '<option value="' + esc(choice[0]) + '"' + (choice[0] === String(value) ? " selected" : "") +
+        ">" + esc(choice[1]) + "</option>").join("") +
+      "</select>";
+  }
 
   /*  EVERY CUE THIS ONE CONTROL STANDS FOR, on the control itself: the first
       address is the one `data-set` already names, and with the rest it is
@@ -806,6 +918,15 @@ function triggerSummary(id) {
   if (kind === "clock") return tree.trigger(id, "at", "") || "no time";
   if (kind === "key") return tree.trigger(id, "key", "") || "no key yet";
 
+  //  A sound (namespace draft 168): what it listens to, by name, and where it presses.
+  if (kind === "sound") {
+    const source = String(tree.trigger(id, "source", ""));
+    const named = soundSources(source).find((choice) => choice[0] === source);
+
+    return (source ? named[1] : "listens to nothing") +
+           " · presses above " + tree.trigger(id, "startLevel", -20) + " dB";
+  }
+
   const channel = Number(tree.trigger(id, "channel", 0));
 
   return tree.trigger(id, "type", "noteOn") + " " + tree.trigger(id, "number", 0) +
@@ -855,8 +976,10 @@ function renderInspector() {
     const owner = tree.trigger(selection.picked, "cue", "");
     const kind = "trigger";
     const fields = fieldsFor(selection.picked, kind);
-    const signature = "trigger|" + selection.picked + "|" + (panel.details ? "open" : "shut")
-                        + "|" + fields.map((f) => f.address).join(",");
+    /*  ITS KIND IS PART OF THE SHAPE: a trigger made a sound gains its meter
+        (namespace draft 168), though every kind's rows are published always. */
+    const signature = "trigger|" + selection.picked + "|" + tree.trigger(selection.picked, "kind", "osc") + "|"
+                        + (panel.details ? "open" : "shut") + "|" + fields.map((f) => f.address).join(",");
 
     if (pane.dataset.showing !== signature) {
       pane.dataset.showing = signature;
@@ -868,6 +991,10 @@ function renderInspector() {
         esc(shownName(owner) || owner) + "</div>";
 
       out += fieldsMarkup(fields.filter(decided), kind, true);
+
+      //  A sound's meter under its rows (namespace draft 168), kept moving with the poll.
+      if (tree.trigger(selection.picked, "kind", "osc") === "sound") out += meterMarkup(selection.picked);
+
       out += detailsMarkup([selection.picked], fields.filter((f) => !decided(f)), kind);
 
       out += '<div class="group-head">structure</div><div class="actions">' +
@@ -878,6 +1005,7 @@ function renderInspector() {
     }
 
     refreshFields(pane);
+    refreshMeters(pane);
     return;
   }
 
@@ -945,7 +1073,10 @@ function renderInspector() {
     out += '<div class="actions">';
 
     //  A key too (namespace draft §74): its key is typed on its own page, spelled as F6 or Mod+K.
-    for (const k of ["osc", "midi", "clock", "key"]) {
+    //  And a sound on a bank's member or pool (namespace draft 168, BRG), where one can press:
+    //  it is made listening to nothing, and its source is chosen on its own page.
+    for (const k of onABank(selection.picked) ? ["osc", "midi", "clock", "key", "sound"]
+                                              : ["osc", "midi", "clock", "key"]) {
       out += '<button data-trigger="' + k + '">+ ' + k + "</button>";
     }
 

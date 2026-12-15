@@ -146,6 +146,8 @@ namespace wfg::client::model
         if (heading == "when")         return Icon::clock;
         if (heading == "what it does") return iconFor (kind, mode);
         if (heading == "sound")        return Icon::sound;
+        //  A cue's sound triggers (namespace draft §168): "sound trigger", "sound trigger 2".
+        if (heading.rfind ("sound trigger", 0) == 0) return Icon::trigger;
         if (heading == "speed")        return Icon::speed;
         //  A media cue's drawers (namespace draft §136).
         if (heading == "output")       return Icon::sends;

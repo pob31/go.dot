@@ -1359,3 +1359,96 @@ test("a problem word is marked as one, and a pending slot is not", () => {
   assert.match(htmlOf(rows, "cue:V2"), /<span data-problem="yes" class="flag warn" title="[^"]*">missing</);
   assert.match(htmlOf(rows, "cue:P1"), /<span class="flag warn" title="[^"]*">pending</);
 });
+
+/*  A SOUND TRIGGER ON THE PAGE (namespace draft 168, ST.5): its rows after its
+    kind, its source a menu of the show's inputs, auxes and outputs, and its
+    meter a plain bar with its two levels marked, moved by the poll without
+    the panel being rebuilt. "+ sound" is offered where a sound can press. */
+const said = (path, value, type = "s", access = 3) => ({ FULL_PATH: path, TYPE: type, ACCESS: access, VALUE: [value] });
+
+function serveSoundTrigger(meter = -18) {
+  serve([
+    leaf("/godot/list/L/order", "B1 X1"),
+    leaf("/godot/cue/B1/kind", "group"),
+    leaf("/godot/cue/B1/mode", "sampler"),
+    leaf("/godot/cue/B1/parent", "L"),
+    leaf("/godot/cue/P1/kind", "group"),
+    leaf("/godot/cue/P1/mode", "pool"),
+    leaf("/godot/cue/P1/parent", "B1"),
+    leaf("/godot/cue/M1/kind", "media"),
+    leaf("/godot/cue/M1/parent", "P1"),
+    leaf("/godot/cue/X1/kind", "memo"),
+    leaf("/godot/cue/X1/parent", "L"),
+
+    leaf("/godot/input/N1/name", "Crowd mic"),
+    leaf("/godot/bus/K1/name", "Main"),
+    leaf("/godot/slot/order", "A1 R1"),
+    leaf("/godot/slot/A1/kind", "rackChannel"),
+    leaf("/godot/slot/A1/access", "shared"),
+    leaf("/godot/slot/A1/name", "Verb"),
+    leaf("/godot/slot/R1/kind", "rackChannel"),
+    leaf("/godot/slot/R1/name", "Vocal"),
+
+    said("/godot/trigger/T1/cue", "P1", "s", 1),
+    said("/godot/trigger/T1/kind", "sound", "s", 3),
+    said("/godot/trigger/T1/enabled", true, "T"),
+    said("/godot/trigger/T1/address", ""),
+    said("/godot/trigger/T1/source", "N1"),
+    said("/godot/trigger/T1/startLevel", -24, "d"),
+    said("/godot/trigger/T1/resetLevel", -36, "d"),
+    said("/godot/trigger/T1/meter", meter, "d", 1),
+  ]);
+}
+
+test("a sound trigger's panel: its rows after its kind, its source a menu, its meter a bar with two marks", async () => {
+  const { soundSources, onABank } = await import("../../clients/console/views/inspector.js");
+
+  serveSoundTrigger();
+
+  //  Nothing first, then the inputs, the auxes - never a channel that is no aux - and the outputs, by name.
+  assert.deepEqual(soundSources("N1"), [
+    ["", "nothing"], ["N1", "Crowd mic · input"], ["A1", "Verb · aux"], ["K1", "Main · output"],
+  ]);
+
+  //  A source the show has not got is kept, and said to be gone.
+  assert.deepEqual(soundSources("ZZ").slice(-1), [["ZZ", "ZZ · not in this show: silent"]]);
+
+  const pane = drawPanel(["T1"]);
+  const html = pane.innerHTML;
+
+  //  Its kind and whether it is on, then what it listens to and its two levels.
+  const order = ["kind", "enabled", "source", "startLevel", "resetLevel", "address"]
+                  .map((name) => html.indexOf(">" + name + "</label>"));
+  assert.ok(order.every((at) => at >= 0), "every row is drawn");
+  assert.deepEqual(order.slice().sort((a, b) => a - b), order, "in that order");
+
+  //  The source is a menu, the one it listens to chosen.
+  assert.match(html, /<select data-set="\/godot\/trigger\/T1\/source"><option value="">nothing<\/option>/);
+  assert.match(html, /<option value="N1" selected>Crowd mic · input<\/option>/);
+
+  //  The meter: -18 heard, the start at -24 and the reset at -36, on a scale from -60.
+  assert.match(html, /<div class="sound-meter" data-meter="T1">/);
+  assert.match(html, /<span class="fill" style="width:60%"><\/span>/);
+  assert.match(html, /<span class="over" style="left:60%;width:10\.0%"><\/span>/);
+  assert.match(html, /<span class="mark start" style="left:60%" title="presses above -24 dB">/);
+  assert.match(html, /<span class="mark reset" style="left:40\.0%" title="ready again below -36 dB">/);
+
+  //  The poll moves the bar, and nothing else: the panel standing is not rebuilt.
+  tree.at["/godot/trigger/T1/meter"].VALUE = [-30];
+  renderInspector();
+
+  assert.equal(pane.builds, 1);
+  const bar = pane.querySelectorAll("[data-meter]")[0];
+  assert.match(bar.innerHTML, /<span class="fill" style="width:50%">/);
+  assert.equal(/class="over"/.test(bar.innerHTML), false, "under the start, no second shade");
+
+  //  "+ sound" where a sound can press - a pool, a clip of a pool - and not on a cue off any bank.
+  assert.equal(onABank("P1"), true);
+  assert.equal(onABank("M1"), true);
+  assert.equal(onABank("X1"), false);
+  assert.equal(onABank("B1"), false);
+
+  assert.match(drawPanel(["P1"]).innerHTML, /data-trigger="sound"/);
+  assert.match(drawPanel(["M1"]).innerHTML, /data-trigger="sound"/);
+  assert.equal(/data-trigger="sound"/.test(drawPanel(["X1"]).innerHTML), false);
+});

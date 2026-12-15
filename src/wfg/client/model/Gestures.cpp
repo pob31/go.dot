@@ -509,6 +509,13 @@ namespace wfg::client::gesture
                    osc::Value::string ("key"), osc::Value::string (key) } };
     }
 
+    Event createSoundTrigger (const std::string& cueId, const std::string& source)
+    {
+        return { origin::window, "trigger.create",
+                 { osc::Value::string (cueId), osc::Value::string ("sound"), osc::Value::string (""),
+                   osc::Value::string ("source"), osc::Value::string (source) } };
+    }
+
     Event createBinding (const std::string& cueId, const std::string& target)
     {
         if (target.empty())
