@@ -26,6 +26,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <string_view>
 #include <utility>
 
 namespace wfg::pair
@@ -36,6 +38,10 @@ namespace wfg::pair
         {
             return text.size() >= prefix.size() && text.substr (0, prefix.size()) == prefix;
         }
+
+        //  `trigger.heard <trigger> <sample>` (namespace draft §168, Runner's registry).
+        constexpr std::string_view soundHeardCommand = "trigger.heard";
+        constexpr std::size_t soundHeardSampleArg = 1;
 
         std::string spelledAtoms (const std::vector<osc::Value>& values)
         {
@@ -78,6 +84,14 @@ namespace wfg::pair
             locked, but applies only the main's turns, so a code fires a member
             once. */
         if (startsWith (from, "ltc:") || startsWith (from, "mtc:") || from == "clock")
+            return Gate::ignore;
+
+        /*  AND A SOUND'S, BY NAME (namespace draft §168, BRL): `sound:<trigger>`,
+            a crossing this machine's own detector heard. The sound reaches both
+            machines, but a press is the main's to make: the backup applies the
+            main's `trigger.heard`, its sample moved onto this clock below, so a
+            clap presses a pad once - the same pad, on the same sample. */
+        if (startsWith (from, "sound:"))
             return Gate::ignore;
 
         /*  THIS MACHINE'S CLIENTS (AFT): applied on the main, streamed back. */
@@ -461,6 +475,17 @@ namespace wfg::pair
                   && next.args[timecode::codeheard::sampleArg].isInt64())
             {
                 auto& sample = next.args[timecode::codeheard::sampleArg];
+                sample = osc::Value::int64 (clockMap.sampleOnThisClock (sample.getInt64(), slotOffset, sampleRate));
+            }
+
+            /*  AND A MAIN'S SOUND, the same way (namespace draft §168, BRL): the
+                crossing's sample in `trigger.heard <trigger> <sample>` moved onto
+                this machine's clock, so the clip the backup presses starts the
+                lead after the sound as the main's does. */
+            if (next.command == soundHeardCommand && fixed && next.args.size() > soundHeardSampleArg
+                  && next.args[soundHeardSampleArg].isInt64())
+            {
+                auto& sample = next.args[soundHeardSampleArg];
                 sample = osc::Value::int64 (clockMap.sampleOnThisClock (sample.getInt64(), slotOffset, sampleRate));
             }
 
