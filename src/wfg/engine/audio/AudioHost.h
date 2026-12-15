@@ -21,6 +21,7 @@
 #include <wfg/engine/audio/MixdownSettings.h>
 #include <wfg/engine/audio/KeySource.h>
 #include <wfg/engine/audio/LoopVoice.h>
+#include <wfg/engine/audio/SoundDetector.h>
 #include <wfg/engine/audio/TakeWriter.h>
 #include <wfg/engine/plugin/PluginScan.h>
 #include <wfg/engine/plugin/PluginTable.h>
@@ -32,6 +33,7 @@
 #include <wfg/engine/timecode/LtcGenerator.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -1118,6 +1120,31 @@ namespace wfg::audio
             and the count starts again - the soundcheck's meter, taken once a
             tick. Nought for an input the tap does not hold. */
         float takeInputPeak (int channel) noexcept;
+
+        /*  SOUND TRIGGERS (namespace draft §168, ST.1): a fixed table of
+            detectors, each listening to an input, an aux or an output as an
+            effect's key does, run once a block after the whole graph - so an
+            input, an aux and an output are all heard in the block they sound
+            in - and saying where their level rose through a start level and
+            fell below a reset level. Thirty-two a show (BRJ); a slot is given
+            to a trigger by the tick.
+
+            `setSoundTrigger`, the tick: what the slot listens to, its two
+            levels as linear gains, and the serial every crossing heard under
+            them carries - nought frees the slot, and it listens to nothing.
+            `holdSoundTriggersHigh`, the tick, on Play after Pause: every slot
+            presses only once its source has fallen below reset (BRK).
+            `takeSoundTriggerPeak`, the tick: a slot's loudest since the last
+            take, linear. `takeSoundsHeard`, the tick: every crossing waiting,
+            oldest first, into a vector the caller reserved. */
+        static constexpr int soundTriggerSlots = 32;
+
+        void setSoundTrigger (int slot, const KeySource& source, float startGain, float resetGain,
+                              std::uint32_t serial) noexcept;
+        void holdSoundTriggersHigh() noexcept;
+        float takeSoundTriggerPeak (int slot) noexcept;
+        std::size_t takeSoundsHeard (std::vector<SoundHeard>& out);
+        std::uint32_t soundsDropped() const noexcept;
 
         /*  One logical input's samples for the block being processed, for the
             rack's input stage to read during it - the AUDIO THREAD, inside

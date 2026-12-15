@@ -34,6 +34,8 @@
 #include <wfg/engine/audio/CueDyn.h>
 #include <wfg/engine/audio/CueMatrix.h>
 #include <wfg/engine/audio/KeySource.h>
+#include <wfg/engine/audio/SoundDetector.h>
+#include <wfg/engine/rt/RtCheck.h>
 
 #include <juce_core/juce_core.h>
 
@@ -798,4 +800,136 @@ TEST_CASE ("M88: what Go.dot's own dynamics cost a block of a graph with 32 rack
              << " us keyed by an input (budget " << 1.0e6 * block / rate << " us)");
 
     CHECK (on > 0.0);
+}
+
+//==============================================================================
+namespace
+{
+    audio::KeySource soundSource (audio::KeySource::Kind kind, int first, int width)
+    {
+        audio::KeySource key;
+        key.kind = kind;
+        key.first = first;
+        key.width = width;
+        return key;
+    }
+
+    //  Minus twenty and minus thirty decibels, the defaults of a sound trigger (§168, BRF).
+    constexpr float startGain = 0.1f;
+    constexpr float resetGain = 0.031622777f;
+}
+
+TEST_CASE ("sound trigger: the host hears an input, an aux nobody routes and an output, each on its own sample (§168, ST.1)")
+{
+    /*  Namespace draft 168, BQO and BRN: a detector a slot, run after the
+        whole graph, so each kind is placed on the sample of the block it
+        sounds in - an input as it arrives, an aux after its tap, an output as
+        it leaves. A click of a half on input 0 at sample 10 of block 10. */
+    HostRig rig;
+    buildRig (rig, { "AX000001" });
+
+    const auto mic = rig.host.rackTrackOf ("MC000001");
+    const auto aux = rig.host.rackTrackOf ("AX000001");
+    const auto column = static_cast<double> (rig.host.auxColumnOf ("AX000001"));
+    const auto clickAt = 10 * block + 10;
+
+    std::vector<audio::SoundHeard> heard;
+    heard.reserve (audio::SoundOutbox::size);
+
+    SUBCASE ("an input, with no cue playing it")
+    {
+        rig.host.setSoundTrigger (0, soundSource (audio::KeySource::Kind::input, 0, 1), startGain, resetGain, 1u);
+
+        rt::resetCounts();
+        pump (rig, 60, clickAt, 0.5f);
+        CHECK (rt::violations() == 0);
+
+        REQUIRE (rig.host.takeSoundsHeard (heard) == 2);
+        CHECK (heard[0].rise);
+        CHECK (heard[0].slot == 0u);
+        CHECK (heard[0].serial == 1u);
+        CHECK (heard[0].sample == clickAt);
+        CHECK_FALSE (heard[1].rise);
+    }
+
+    SUBCASE ("an aux routed to no output, after its level (BRN)")
+    {
+        //  The mic into the aux at a half, the aux to nowhere: heard all the same.
+        rig.host.setTrackRouting (mic, 0.0, Coefficients { { 0, column, 0.5 } });
+        rig.host.setTrackRouting (aux, 0.0, Coefficients {});
+        rig.host.setRackSource (mic, 0, 1);
+        rig.host.openRackGate (mic, -1);
+
+        rig.host.setSoundTrigger (3, soundSource (audio::KeySource::Kind::aux, 0, 2), startGain, resetGain, 7u);
+        pump (rig, 60, clickAt, 0.5f);
+
+        REQUIRE (rig.host.takeSoundsHeard (heard) == 2);
+        CHECK (heard[0].rise);
+        CHECK (heard[0].slot == 3u);
+        CHECK (heard[0].serial == 7u);
+        CHECK (heard[0].sample == clickAt);        // the aux ran in this block, so this block's sample
+    }
+
+    SUBCASE ("an output, as it leaves")
+    {
+        rig.host.setTrackRouting (mic, 0.0, Coefficients { { 0, 0, 1.0 } });
+        rig.host.setRackSource (mic, 0, 1);
+        rig.host.openRackGate (mic, -1);
+
+        rig.host.setSoundTrigger (5, soundSource (audio::KeySource::Kind::output, 0, 1), startGain, resetGain, 2u);
+        pump (rig, 60, clickAt, 0.5f);
+
+        REQUIRE (rig.host.takeSoundsHeard (heard) == 2);
+        CHECK (heard[0].rise);
+        CHECK (heard[0].sample == clickAt);
+    }
+
+    SUBCASE ("an input too quiet for the start presses nothing, and its meter says how loud it was")
+    {
+        rig.host.setSoundTrigger (0, soundSource (audio::KeySource::Kind::input, 0, 1), startGain, resetGain, 1u);
+        pump (rig, 20, clickAt, 0.05f);
+
+        CHECK (rig.host.takeSoundsHeard (heard) == 0);
+        CHECK (rig.host.takeSoundTriggerPeak (0) == doctest::Approx (0.05f));
+        CHECK (rig.host.takeSoundTriggerPeak (0) == doctest::Approx (0.0f));
+    }
+
+    SUBCASE ("a slot let go listens to nothing")
+    {
+        rig.host.setSoundTrigger (0, soundSource (audio::KeySource::Kind::input, 0, 1), startGain, resetGain, 1u);
+        rig.host.setSoundTrigger (0, soundSource (audio::KeySource::Kind::input, 0, 1), startGain, resetGain, 0u);
+        pump (rig, 60, clickAt, 0.5f);
+
+        CHECK (rig.host.takeSoundsHeard (heard) == 0);
+    }
+
+    SUBCASE ("held high, a loud source must fall before it presses (BRK)")
+    {
+        rig.host.setSoundTrigger (0, soundSource (audio::KeySource::Kind::input, 0, 1), startGain, resetGain, 1u);
+        rig.host.holdSoundTriggersHigh();
+
+        //  Loud on the first block heard after Play: no rise, only the fall it waits for.
+        pump (rig, 60, static_cast<int> (rig.host.clock().samplesElapsed()), 0.5f);
+
+        REQUIRE (rig.host.takeSoundsHeard (heard) == 1);
+        CHECK_FALSE (heard[0].rise);
+    }
+
+    //  Out of the table: nothing, never a fault.
+    rig.host.setSoundTrigger (audio::AudioHost::soundTriggerSlots, soundSource (audio::KeySource::Kind::input, 0, 1),
+                              startGain, resetGain, 1u);
+    CHECK (rig.host.takeSoundTriggerPeak (-1) == doctest::Approx (0.0f));
+}
+
+TEST_CASE ("sound trigger: an aux in a show with no aux is silence (§168, BRN)")
+{
+    HostRig rig;
+    buildRig (rig, {});
+
+    rig.host.setSoundTrigger (0, soundSource (audio::KeySource::Kind::aux, 0, 2), startGain, resetGain, 1u);
+    pump (rig, 30, 10 * block, 1.0f);
+
+    std::vector<audio::SoundHeard> heard;
+    CHECK (rig.host.takeSoundsHeard (heard) == 0);
+    CHECK (rig.host.takeSoundTriggerPeak (0) == doctest::Approx (0.0f));
 }

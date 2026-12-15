@@ -141,6 +141,11 @@ namespace wfg::audio
         float takeOutputPeak (int track) override;
         int inputCount() const override;
         float takeInputPeak (int channel) override;
+        void setSoundTrigger (int slot, const KeySource& source, float startGain, float resetGain,
+                              std::uint32_t serial) override;
+        void holdSoundTriggersHigh() override;
+        float takeSoundTriggerPeak (int slot) override;
+        std::size_t takeSoundsHeard (std::vector<SoundHeard>& out) override;
 
         /*  A double Esc's sweep, once a press: AudioHost::resetEffects. It
             posts nothing to a take - a double Esc unmakes nothing that was

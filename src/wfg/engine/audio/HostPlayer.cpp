@@ -675,6 +675,28 @@ namespace wfg::audio
         return audioHost.takeInputPeak (channel);
     }
 
+    //  Sound triggers (namespace draft §168, ST.1): the host's table, as it is.
+    void HostPlayer::setSoundTrigger (int slot, const KeySource& source, float startGain, float resetGain,
+                                      std::uint32_t serial)
+    {
+        audioHost.setSoundTrigger (slot, source, startGain, resetGain, serial);
+    }
+
+    void HostPlayer::holdSoundTriggersHigh()
+    {
+        audioHost.holdSoundTriggersHigh();
+    }
+
+    float HostPlayer::takeSoundTriggerPeak (int slot)
+    {
+        return audioHost.takeSoundTriggerPeak (slot);
+    }
+
+    std::size_t HostPlayer::takeSoundsHeard (std::vector<SoundHeard>& out)
+    {
+        return audioHost.takeSoundsHeard (out);
+    }
+
     bool HostPlayer::isArmReady (int track) const
     {
         /*  READY IS THE DISK AND THE STATES: a cue whose plugin is still

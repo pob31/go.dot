@@ -23,6 +23,7 @@
 #include <wfg/engine/audio/EqPlugin.h>
 #include <wfg/engine/audio/MixdownPlugin.h>
 #include <wfg/engine/audio/DynPlugin.h>
+#include <wfg/engine/audio/KeyReader.h>
 #include <wfg/engine/audio/LiveInputPlugin.h>
 #include <wfg/engine/audio/Looper.h>
 #include <wfg/engine/audio/LooperPlugin.h>
@@ -464,6 +465,21 @@ namespace wfg::audio
                 the tick, and kept. */
             ltcIn.prepare (requested.sampleRate);
             ltcInDecoded = -1;
+
+            /*  AND THE SOUND TRIGGERS (namespace draft §168, ST.1): each reader
+                bound to what a key can name and its scratch sized for this
+                block, each detector low and quiet at this rate. What each slot
+                listens to, and its levels, are the show's, set by the tick, and
+                kept: a restart of the audio does not forget a trigger. The key
+                bus is the one `buildEdit` lays out, bound by address. */
+            for (auto& slot : soundSlots)
+            {
+                slot.reader.bindTap (&tapView);
+                slot.reader.bindKeyBus (&keyBus);
+                slot.reader.bindOutputs (&outputTapView);
+                slot.reader.prepare (requested.blockSize);
+                slot.detector.prepare (static_cast<double> (requested.sampleRate));
+            }
 
             current = requested;
             sampleRate = static_cast<double> (requested.sampleRate);
@@ -2395,6 +2411,30 @@ namespace wfg::audio
                 outputTapView.channels = kept;
             }
 
+            /*  THE SOUND TRIGGERS (namespace draft §168, ST.1), after the whole
+                graph and the outputs kept: the tap holds this block's inputs,
+                every aux's row of the key bus this block's sound, and the
+                outputs kept above this block's - so whatever a trigger listens
+                to, its crossing is placed on the sample of this block it
+                happened on (BQO). Ours, and allocation-free: readers and
+                detectors made at `start`, a fixed outbox. */
+            if (soundsWanted.load (std::memory_order_relaxed))
+            {
+                for (std::size_t index = 0; index < soundSlots.size(); ++index)
+                {
+                    auto& slot = soundSlots[index];
+
+                    if (slot.detector.currentSerial() == 0)
+                        continue;
+
+                    const float* heard[2] {};
+                    const auto width = slot.reader.read (0, current.blockSize, heard);
+
+                    slot.detector.process (heard, width, current.blockSize, tapView.blockStart,
+                                           static_cast<std::uint32_t> (index), soundOutbox);
+                }
+            }
+
             /*  LTC (namespace draft §59, AHI), AFTER each output's gain and
                 before the block leaves: the generator replaces its channel with
                 the code - silence between runs - so no sound routed there leaks
@@ -3652,6 +3692,21 @@ namespace wfg::audio
         LiveInputTap outputTapView;
         std::atomic<bool> outputKeysWanted { false };
 
+        /*  SOUND TRIGGERS (namespace draft §168, ST.1): a detector a slot, each
+            with the reader an effect's key uses, bound to the tap, the key bus
+            and the outputs at `start`, and one outbox for all of them. Run only
+            while some slot has a serial, so a show with no sound trigger does
+            not walk thirty-two empty slots a block. */
+        struct SoundSlot
+        {
+            KeyReader reader;
+            SoundDetector detector;
+        };
+
+        std::array<SoundSlot, static_cast<std::size_t> (AudioHost::soundTriggerSlots)> soundSlots;
+        SoundOutbox soundOutbox;
+        std::atomic<bool> soundsWanted { false };
+
         /*  EACH LOGICAL OUTPUT'S GAIN (namespace draft §38): the target the
             tick thread stores, linear, and the ramp only the audio thread
             touches. Both sized at `start`. */
@@ -4781,6 +4836,52 @@ namespace wfg::audio
             return 0.0f;
 
         return impl->inputPeaks[static_cast<std::size_t> (channel)].exchange (0.0f, std::memory_order_relaxed);
+    }
+
+    //==============================================================================
+    void AudioHost::setSoundTrigger (int slot, const KeySource& source, float startGain, float resetGain,
+                                     std::uint32_t serial) noexcept
+    {
+        if (slot < 0 || slot >= soundTriggerSlots)
+            return;
+
+        //  An output is kept for every block once anything names one (§141, BIB).
+        if (serial != 0 && source.kind == KeySource::Kind::output)
+            impl->outputKeysWanted.store (true, std::memory_order_relaxed);
+
+        auto& found = impl->soundSlots[static_cast<std::size_t> (slot)];
+        found.reader.setSource (serial != 0 ? source : KeySource {});
+        found.detector.setLevels (startGain, resetGain, serial);
+
+        /*  The audio thread walks the slots once any has a serial, and from
+            then on: a slot let go costs one load a block, and not walking at
+            all is only for a show that never had a sound trigger. */
+        if (serial != 0)
+            impl->soundsWanted.store (true, std::memory_order_relaxed);
+    }
+
+    void AudioHost::holdSoundTriggersHigh() noexcept
+    {
+        for (auto& slot : impl->soundSlots)
+            slot.detector.holdHigh();
+    }
+
+    float AudioHost::takeSoundTriggerPeak (int slot) noexcept
+    {
+        if (slot < 0 || slot >= soundTriggerSlots)
+            return 0.0f;
+
+        return impl->soundSlots[static_cast<std::size_t> (slot)].detector.takePeak();
+    }
+
+    std::size_t AudioHost::takeSoundsHeard (std::vector<SoundHeard>& out)
+    {
+        return impl->soundOutbox.take (out);
+    }
+
+    std::uint32_t AudioHost::soundsDropped() const noexcept
+    {
+        return impl->soundOutbox.droppedCount();
     }
 
     const float* AudioHost::inputTapChannel (int channel) const noexcept

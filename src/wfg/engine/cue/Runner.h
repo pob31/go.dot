@@ -52,6 +52,7 @@
 #include <wfg/engine/audio/MixdownSettings.h>
 #include <wfg/engine/audio/EditRenderTable.h>
 #include <wfg/engine/audio/MediaInfo.h>
+#include <wfg/engine/audio/SoundDetector.h>
 #include <wfg/engine/clock/ShowHold.h>
 #include <wfg/engine/command/CommandRegistry.h>
 #include <wfg/engine/cue/BeatClock.h>
@@ -676,6 +677,18 @@ namespace wfg::cue
 
         virtual int inputCount() const { return 0; }
         virtual float takeInputPeak (int) { return 0.0f; }
+
+        /*  SOUND TRIGGERS (namespace draft §168): a slot of the host's table
+            given what it listens to, its two levels as linear gains and the
+            serial its crossings carry (nought frees it); every slot held high
+            on Play (BRK); a slot's loudest since the last take; the crossings
+            heard since the last take, into a vector the caller reserved. Tick
+            thread. Nothing by default: a replay's player and a test's hear
+            nothing, and the crossings a replay needs are in its log. */
+        virtual void setSoundTrigger (int, const audio::KeySource&, float, float, std::uint32_t) {}
+        virtual void holdSoundTriggersHigh() {}
+        virtual float takeSoundTriggerPeak (int) { return 0.0f; }
+        virtual std::size_t takeSoundsHeard (std::vector<audio::SoundHeard>& out) { out.clear(); return 0; }
 
         /*  A SAMPLING CHANNEL'S TAKE (Phase 9c, namespace draft §19.6): a press
             placed at one of Go.dot's samples, its loop points in seconds; whether

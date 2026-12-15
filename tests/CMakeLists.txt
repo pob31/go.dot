@@ -177,6 +177,7 @@ add_executable(wfg_tests
     McuCodecTests.cpp
     DcaTests.cpp
     SamplerTests.cpp
+    SoundDetectorTests.cpp
     SurfaceBridgeTests.cpp
     SurfacePagesTests.cpp
     OscCodecTests.cpp
