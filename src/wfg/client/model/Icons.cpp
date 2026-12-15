@@ -36,6 +36,9 @@ namespace wfg::client::model
             if (cue::isTimeline (group))  return Icon::timeline;
             if (cue::isSampler (group))   return Icon::sampler;
 
+            //  A POOL (namespace draft §168, BQS): several clips on one of the sampler's pads.
+            if (cue::isPool (group))      return Icon::pool;
+
             /*  A TIME GROUP (namespace draft §60, TG.10): the plain group's
                 frames with a clock in the front one - a group whose members a
                 time starts. */

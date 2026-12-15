@@ -349,6 +349,15 @@ namespace wfg::client::ui
                     f.addRoundedRectangle (13.0f, 13.0f, 7.0f, 7.0f, 1.5f);
                     break;
 
+                case model::Icon::pool:
+                    /*  A POOL (namespace draft §168): one of the sampler's pads
+                        with more behind it - several clips on one pad, the one
+                        in front pressed next. */
+                    l.addRoundedRectangle (11.0f, 3.0f, 9.0f, 9.0f, 1.5f);
+                    l.addRoundedRectangle (7.5f, 6.5f, 9.0f, 9.0f, 1.5f);
+                    f.addRoundedRectangle (4.0f, 11.0f, 9.0f, 9.0f, 1.5f);
+                    break;
+
                 case model::Icon::timeGroup:
                     /*  A TIME GROUP (namespace draft §60): the plain group's
                         back frame, and in front of it a clock face where the

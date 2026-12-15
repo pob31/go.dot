@@ -10018,6 +10018,62 @@ TEST_CASE ("client: a sequence's join - after how it advances, in the author's w
     CHECK (appliesIn (both, "joinLength"));
 }
 
+TEST_CASE ("client: a pool - its icon, its strip menu and what a press does to the clip before, asked of a pool alone (§168)")
+{
+    Rig rig;
+
+    const std::string list = "7K2QM9X4";
+
+    const auto pads = rig.document.createCue (list, 0, "group", "Pads", {}, { { "mode", "sampler" } });
+    REQUIRE (pads.ok);
+    const auto crowd = rig.document.createCue (pads.id, 0, "group", "Crowd", {}, { { "mode", "pool" } });
+    REQUIRE (crowd.ok);
+    REQUIRE (rig.document.createCue (crowd.id, 0, "media", "Cheer 1").ok);
+    REQUIRE (rig.document.createCue (crowd.id, 1, "media", "Cheer 2").ok);
+    const auto sequence = rig.document.createCue (list, 1, "group", "Act");
+    REQUIRE (sequence.ok);
+
+    rig.parameters.markStale();
+    const auto snapshot = rig.publish (1);
+
+    CHECK (model::iconFor ("group", "pool") == model::Icon::pool);
+    CHECK (model::groupModeWord ("pool") == "pool");
+
+    const auto pool = model::inspect (*snapshot, crowd.id);
+
+    //  Its strip, a menu as a member's is, and what a press does to the clip before.
+    REQUIRE (rowIn (pool, "strip") != nullptr);
+    CHECK (rowIn (pool, "strip")->control == model::Control::stripRef);
+    CHECK (appliesIn (pool, "strip"));
+    CHECK (appliesIn (pool, "earlier"));
+
+    //  The order its clips play in and its seed; never a round's other questions, nor a bank's takeover.
+    CHECK (appliesIn (pool, "selection"));
+    CHECK (appliesIn (pool, "seed"));
+
+    for (const auto* name : { "advance", "play", "loops", "takeover" })
+    {
+        INFO ("row " << name);
+        CHECK_FALSE (appliesIn (pool, name));
+    }
+
+    //  Before the order, after the line-up.
+    const auto rows = namesUnder (pool, "what it does");
+    const auto stripAt = positionOf (rows, "strip");
+    REQUIRE (stripAt + 2 < rows.size());
+    CHECK (rows[stripAt + 1] == "earlier");
+    CHECK (rows[stripAt + 2] == "selection");
+
+    //  Any other group: both greyed.
+    for (const auto& other : { sequence.id, pads.id })
+    {
+        const auto inspected = model::inspect (*snapshot, other);
+        INFO ("group " << other);
+        CHECK_FALSE (appliesIn (inspected, "strip"));
+        CHECK_FALSE (appliesIn (inspected, "earlier"));
+    }
+}
+
 TEST_CASE ("client: a timeline's line-up - a switch after the join, asked of a timeline and greyed on every other group (§140)")
 {
     Rig rig;

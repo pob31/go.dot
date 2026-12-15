@@ -162,9 +162,11 @@ namespace wfg::client::model
                     `advance`, as what happens between two members follows how
                     the next one is started (namespace draft §69). The line-up
                     after the join: a timeline's question as the join is a
-                    sequence's (namespace draft §140). */
+                    sequence's (namespace draft §140). A pool's strip and what
+                    a press does to the clip before, ahead of the order its
+                    clips play in, which it shares with a sequence (§168). */
                 { "group",   { "mode", "takeover", "timeSource", "advance", "join", "joinLength", "joinCurve",
-                               "lineUp",
+                               "lineUp", "strip", "earlier",
                                "selection", "play", "loops", "seed", "dca", "dcaCurve", "dcaOffset" } },
                 { "range",   { "name", "in", "out", "loops" } },
                 { "trigger", { "kind", "enabled", "address", "value", "port", "channel",
@@ -1394,13 +1396,25 @@ namespace wfg::client::model
 
             if (kind == "group")
             {
-                const auto sampler = cue::isSampler (cue::GroupMode { valueOf ("mode"), valueOf ("advance") });
+                const cue::GroupMode mode { valueOf ("mode"), valueOf ("advance") };
+                const auto sampler = cue::isSampler (mode);
+
+                /*  A POOL (namespace draft §168) is the hand's too: its strip
+                    and what a press does to the clip before are its questions
+                    alone, and of a round's rows it is asked only how its clips
+                    are ordered and from which seed - it plays one per press,
+                    for as long as its bank is armed. */
+                const auto pool = cue::isPool (mode);
 
                 for (auto& field : decided)
                 {
                     if (field.name == "takeover")
                         field.applies = sampler;
-                    else if (sampler && named (roundRows, field.name))
+                    else if (field.name == "strip" || field.name == "earlier")
+                        field.applies = pool;
+                    else if (pool && (field.name == "selection" || field.name == "seed"))
+                        field.applies = true;
+                    else if ((sampler || pool) && named (roundRows, field.name))
                         field.applies = false;
                 }
 
@@ -2203,8 +2217,8 @@ namespace wfg::client::model
                 offerTheInputsAndChannels (snapshot, decided);      // its live take (§105)
             }
 
-            //  A picture's strip, a menu as a sound's is (namespace draft §49).
-            if (out.kind == "video")
+            //  A picture's strip, a menu as a sound's is (namespace draft §49), and a pool's (§168).
+            if (out.kind == "video" || out.kind == "group")
                 offerTheStrips (snapshot, cueId, decided);
 
             //  WHERE ANY CUE STARTS ON THE BEAT GRID, in words (namespace draft §122).

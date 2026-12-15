@@ -64,8 +64,9 @@ namespace wfg::client::model
         //  What a transport cue does, by its verb.
         stop, stopFade, stopAfter, advance, record, loop, overdub, clear, enable, jump,
 
-        //  How a group runs its members, by its mode - a time group's code its own (namespace draft §60).
-        sequence, timeline, sampler, timeGroup,
+        //  How a group runs its members, by its mode - a time group's code its own (namespace draft §60),
+        //  a pool's clips stacked on one pad (§168).
+        sequence, timeline, sampler, timeGroup, pool,
 
         //  What a row says about itself beside its name.
         forever, shuffle, follow, subset, preset, disabled, speed, stretch, dca, lane,

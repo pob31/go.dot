@@ -41,6 +41,8 @@
 #include <wfg/client/model/NewCueMenus.h>
 
 #include <wfg/client/model/Fader.h>
+#include <wfg/client/model/Icons.h>
+#include <wfg/client/model/Inspector.h>
 #include <wfg/client/model/Readiness.h>
 #include <wfg/client/model/Flags.h>
 #include <wfg/client/model/RunModel.h>
@@ -12924,5 +12926,86 @@ TEST_CASE ("channels panel: the way, the layout, a level typed and an aim turned
         panel.mixdownButton().onClick();
         REQUIRE (sets.size() == 1);
         CHECK (sets[0] == std::pair<std::string, std::string> { "/godot/cue/CUE00001/multichannel", "mixdown" });
+    }
+}
+
+TEST_CASE ("cue list: a pool is drawn as a subgroup of its bank, and its inspector asks a pool's questions (§168)")
+{
+    /*  Namespace draft §168 (the author, 2026-12-15: "Pools are indicated as a
+        subgroup"). A bank of two clips and a pool of three cheers. With
+        WFG_SNAPSHOT_DIR set, cue-list-pool.png and inspector-pool.png. */
+    wfg::doc::ShowDocument document;
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+
+    const auto bank = document.createCue (list.id, 0, "group", "Crowd pads", {}, { { "mode", "sampler" } });
+    REQUIRE (bank.ok);
+    REQUIRE (document.createCue (bank.id, 0, "media", "Door slam").ok);
+
+    const auto pool = document.createCue (bank.id, 1, "group", "Cheers", {},
+                                          { { "mode", "pool" }, { "selection", "shuffle" }, { "earlier", "release" } });
+    REQUIRE (pool.ok);
+
+    REQUIRE (document.createCue (pool.id, 0, "media", "Cheer 1").ok);
+    REQUIRE (document.createCue (pool.id, 1, "media", "Cheer 2").ok);
+    REQUIRE (document.createCue (pool.id, 2, "media", "Cheer 3").ok);
+
+    REQUIRE (document.createCue (bank.id, 2, "media", "Gunshot").ok);
+
+    wfg::Engine engine;
+    wfg::cue::RunTable runs;
+    wfg::tree::MountTable mounts;
+    wfg::tree::ParameterTree parameters { document, engine.commands(), mounts, runs };
+    parameters.markStale();
+
+    wfg::tree::EngineState state;
+    const auto snapshot = parameters.publish (0, state);
+    REQUIRE (snapshot != nullptr);
+
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, list.id));
+
+    //  The pool is a row of its own, a group, its three clips under it.
+    const auto& rows = show.rows();
+    const auto poolRow = std::find_if (rows.begin(), rows.end(), [&] (const auto& row) { return row.id == pool.id; });
+    REQUIRE (poolRow != rows.end());
+    CHECK (poolRow->kind == "group");
+    CHECK (poolRow->mode == "pool");
+    CHECK (model::iconFor (poolRow->kind, poolRow->mode) == model::Icon::pool);
+
+    ui::CueListComponent::Actions actions;
+    const model::Theme theme;
+    ui::CueListComponent cues (theme, actions);
+    cues.setSize (900, 290);
+    cues.show (show, {}, {});
+
+    const auto inspection = model::inspect (*snapshot, pool.id);
+    ui::InspectorComponent inspector (theme, {});
+    inspector.setSize (360, 1500);
+    inspector.show (inspection);
+
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        const auto write = [&dir] (const juce::Image& picture, const char* name)
+        {
+            const juce::File file { juce::File (dir).getChildFile (name) };
+            file.getParentDirectory().createDirectory();
+            file.deleteFile();
+
+            juce::FileOutputStream out { file };
+            REQUIRE (out.openedOk());
+
+            juce::PNGImageFormat png;
+            CHECK (png.writeImageToStream (picture, out));
+        };
+
+        juce::Image list (juce::Image::ARGB, 900, 290, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (list);
+            cues.paintEntireComponent (g, false);
+        }
+
+        write (list, "cue-list-pool.png");
+        write (inspector.createComponentSnapshot (inspector.getLocalBounds()), "inspector-pool.png");
     }
 }
