@@ -568,6 +568,11 @@ namespace wfg::client::gesture
                    osc::Value::int32 (index == -1 ? std::numeric_limits<std::int32_t>::max() : index) } };
     }
 
+    Event poolCue (const std::string& cueId, const std::string& onto)
+    {
+        return { origin::window, "cue.pool", { osc::Value::string (cueId), osc::Value::string (onto) } };
+    }
+
     Event saveAs (const std::string& folder, bool withMedia)
     {
         if (withMedia)

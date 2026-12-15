@@ -39,6 +39,7 @@
     "add-trigger":  { "command": "trigger.create",   "args": ["s", "s"],             "where": "the inspector's trigger buttons" },
     "add-role":     { "command": "group.role",       "args": ["s", "s"],             "where": "the inspector's header and footer buttons" },
     "move":         { "command": "object.move",      "args": ["s", "s", "i"],        "where": "a row dragged in the cue list, and the inspector's up and down buttons - which stay, because a drag does not exist under a finger" },
+    "pool":         { "command": "cue.pool",         "args": ["s", "s"],             "where": "a clip of a sampler bank dropped on the middle of another clip of it, or of a pool (namespace draft 168)" },
     "delete":       { "command": "object.delete",    "args": ["s"],                  "where": "the inspector's delete button" },
     "copy":         { "command": "document.copy",    "args": ["s"],                  "where": "Mod+C over what is picked" },
     "paste":        { "command": "document.paste",   "args": ["s", "i", "s"],        "where": "Mod+V, after the anchor or at the end of the list" },

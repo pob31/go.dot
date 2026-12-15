@@ -13011,6 +13011,148 @@ TEST_CASE ("cue list: a pool is drawn as a subgroup of its bank, and its inspect
     }
 }
 
+TEST_CASE ("cue list: a clip let go on the middle of another clip of its bank sends cue.pool; between two rows it still moves (§168)")
+{
+    /*  The author, 2026-12-15: "Pool them". The bank of the picture above:
+        Door slam, a pool of three cheers, Gunshot. Gunshot held over the
+        middle of Door slam's row is pooled with it, over the middle of a cheer
+        it joins the cheers' pool; over the top of a row it is moved after the
+        row above, as before; with Door slam picked too, the pool is refused in
+        words. With WFG_SNAPSHOT_DIR set, cue-list-pool-drop.png: the frame
+        within a frame round Door slam while Gunshot is held over it. */
+    wfg::doc::ShowDocument document;
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+
+    const auto bank = document.createCue (list.id, 0, "group", "Crowd pads", {}, { { "mode", "sampler" } });
+    REQUIRE (bank.ok);
+    const auto door = document.createCue (bank.id, 0, "media", "Door slam");
+    REQUIRE (door.ok);
+
+    const auto pool = document.createCue (bank.id, 1, "group", "Cheers", {},
+                                          { { "mode", "pool" }, { "selection", "shuffle" } });
+    REQUIRE (pool.ok);
+    REQUIRE (document.createCue (pool.id, 0, "media", "Cheer 1").ok);
+    const auto cheer = document.createCue (pool.id, 1, "media", "Cheer 2");
+    REQUIRE (cheer.ok);
+    REQUIRE (document.createCue (pool.id, 2, "media", "Cheer 3").ok);
+
+    const auto gun = document.createCue (bank.id, 2, "media", "Gunshot");
+    REQUIRE (gun.ok);
+
+    wfg::Engine engine;
+    wfg::cue::RunTable runs;
+    wfg::tree::MountTable mounts;
+    wfg::tree::ParameterTree parameters { document, engine.commands(), mounts, runs };
+    parameters.markStale();
+
+    wfg::tree::EngineState state;
+    const auto snapshot = parameters.publish (0, state);
+    REQUIRE (snapshot != nullptr);
+
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, list.id));
+
+    std::string said;
+    std::vector<std::string> pooled, moved;
+    ui::CueListComponent::Actions actions;
+    actions.say = [&] (const juce::String& words) { if (words.isNotEmpty()) said = words.toStdString(); };
+    actions.pool = [&] (const std::string& id, const std::string& onto) { pooled.push_back (id + " " + onto); };
+    actions.move = [&] (const std::string& id, const std::string& parent, int index)
+                   { moved.push_back (id + " " + parent + " " + std::to_string (index)); };
+
+    const model::Theme theme;
+    ui::CueListComponent cues (theme, actions);
+    cues.setSize (900, 290);
+    cues.show (show, {}, {});
+
+    juce::ListBox* box = nullptr;
+
+    for (auto* child : cues.getChildren())
+        if (auto* found = dynamic_cast<juce::ListBox*> (child))
+            box = found;
+
+    REQUIRE (box != nullptr);
+    auto& target = static_cast<juce::DragAndDropTarget&> (cues);
+    const auto h = box->getRowHeight();
+
+    const auto rowOf = [&cues] (const std::string& id)
+    {
+        for (int row = 0; row < 64; ++row)
+            if (cues.idAtRow (row) == id)
+                return row;
+
+        return -1;
+    };
+
+    const auto holding = [&] (const std::string& id, int row, double fraction)
+    {
+        return juce::DragAndDropTarget::SourceDetails (juce::var (juce::String (id)), nullptr,
+                                                       juce::Point<int> (300, box->getY() + row * h
+                                                                                + juce::roundToInt (fraction * h)));
+    };
+
+    const auto doorRow = rowOf (door.id);
+    REQUIRE (doorRow >= 0);
+
+    //  On the middle of Door slam: pooled with it, said as what is made.
+    target.itemDragEnter (holding (gun.id, doorRow, 0.5));
+    target.itemDragMove (holding (gun.id, doorRow, 0.5));
+    CHECK (said == "pool it with Door slam: a new pool in its place, on its strip");
+
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        juce::Image picture (juce::Image::ARGB, 900, 290, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (picture);
+            cues.paintEntireComponent (g, false);
+        }
+
+        const juce::File file { juce::File (dir).getChildFile ("cue-list-pool-drop.png") };
+        file.getParentDirectory().createDirectory();
+        file.deleteFile();
+
+        juce::FileOutputStream out { file };
+        REQUIRE (out.openedOk());
+
+        juce::PNGImageFormat png;
+        CHECK (png.writeImageToStream (picture, out));
+    }
+
+    target.itemDropped (holding (gun.id, doorRow, 0.5));
+    CHECK (pooled == std::vector<std::string> { gun.id + " " + door.id });
+    CHECK (moved.empty());
+
+    //  On the middle of a cheer: into the cheers' pool, named for the pool.
+    pooled.clear();
+    const auto cheerRow = rowOf (cheer.id);
+    REQUIRE (cheerRow >= 0);
+
+    target.itemDragEnter (holding (gun.id, cheerRow, 0.5));
+    target.itemDragMove (holding (gun.id, cheerRow, 0.5));
+    CHECK (said == "into the pool Cheers");
+    target.itemDropped (holding (gun.id, cheerRow, 0.5));
+    CHECK (pooled == std::vector<std::string> { gun.id + " " + pool.id });
+
+    //  Between two rows - the top of Door slam's - it still moves, after the row above.
+    pooled.clear();
+    target.itemDragEnter (holding (gun.id, doorRow, 0.1));
+    target.itemDragMove (holding (gun.id, doorRow, 0.1));
+    target.itemDropped (holding (gun.id, doorRow, 0.1));
+    CHECK (pooled.empty());
+    CHECK (moved.size() == 1u);
+
+    //  Picked with Door slam: one clip pooled at a time, refused in words, nothing sent.
+    moved.clear();
+    cues.show (show, {}, { gun.id, door.id });
+    target.itemDragEnter (holding (gun.id, cheerRow, 0.5));
+    target.itemDragMove (holding (gun.id, cheerRow, 0.5));
+    CHECK (said == "one clip is pooled at a time, and 2 are picked: pick the one to pool");
+    target.itemDropped (holding (gun.id, cheerRow, 0.5));
+    CHECK (pooled.empty());
+    CHECK (moved.empty());
+}
+
 TEST_CASE ("inspector: a pool's sound trigger - its meter part way, its two marks, and a mark dragged is one write (§168)")
 {
     /*  Namespace draft §168, ST.5: a pool of three cheers pressed by a crowd

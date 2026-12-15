@@ -16,6 +16,7 @@
 
 #include <wfg/client/model/Foot.h>
 
+#include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/client/model/Dual.h>
 
@@ -467,7 +468,13 @@ namespace wfg::client::model
                 inside a group kept the group's timeline where its own waveform
                 was wanted; now that cue gets its type's last panel, and the
                 timeline comes back on the next group picked. */
-            case Subject::Kind::timeline:  return cueKind == "group";
+            /*  AND NEVER A POOL (namespace draft §168, the author, 2026-12-15):
+                its clips are pressed one at a time and its inspector offers no
+                Timeline, so an open timeline shuts on a pool for want of a fit
+                and comes back on the next group picked. */
+            case Subject::Kind::timeline:
+                return cueKind == "group"
+                    && ! cue::isPool (cue::GroupMode { text (snapshot, "/godot/cue/" + cue + "/mode"), {} });
 
             //  No cue's: it is opened by a hand, never by a pick (§161, BOU).
             case Subject::Kind::radios:

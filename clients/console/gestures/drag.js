@@ -153,6 +153,71 @@ function sideFor(fraction, thirds) {
   return fraction < 0.5 ? "before" : "after";
 }
 
+/*  A CLIP DROPPED ON ANOTHER CLIP OF ITS BANK POOLS THEM (namespace draft 168;
+    the author, 2026-12-15: "Pool them"), as the desktop's list does
+    (model::poolDropFor): the middle third of a clip's row, or of a pool's, or of
+    a clip inside a pool, is `cue.pool <dragged> <onto>`. Onto a clip a new pool
+    is made in its place; onto a pool, or a clip of one, the dragged clip joins
+    that pool - so `onto` is then the POOL, which is what the engine takes.
+
+    A clip is a sound or a picture, not a sound locked to a movie (it goes where
+    its movie goes); a pool is a group whose mode says so, standing directly in
+    a sampler bank. Empty - and the row keeps the answers it always had - for a
+    drag that is no clip of a bank, a row that is no clip or pool of the same
+    bank, and a clip already in the pool the drop names: reordered there, as
+    before. */
+function isClip(id) {
+  const kind = reading.cue(id, "kind", "memo");
+
+  return (kind === "media" || kind === "video") && !reading.cue(id, "lockedTo", "");
+}
+
+function isPool(id) {
+  return reading.cue(id, "kind", "") === "group" && reading.cue(id, "mode", "sequence") === "pool";
+}
+
+function isBank(id) {
+  return reading.cue(id, "kind", "") === "group" && reading.cue(id, "mode", "sequence") === "sampler";
+}
+
+/*  The bank a clip or a pool plays in: its parent when that is a bank, its
+    pool's parent when it sits in a pool. Empty for anything else, a header's
+    and a footer's cues included - neither is a member a strip plays. */
+function bankOf(id) {
+  if (reading.cue(id, "role", "member") !== "member") return "";
+
+  let parent = reading.cue(id, "parent", "");
+
+  if (isPool(parent)) {
+    if (reading.cue(parent, "role", "member") !== "member") return "";
+    parent = reading.cue(parent, "parent", "");
+  }
+
+  return isBank(parent) ? parent : "";
+}
+
+function poolOnto(draggedId, targetId) {
+  if (!draggedId || !targetId || draggedId === targetId || !isClip(draggedId)) return "";
+
+  const bank = bankOf(draggedId);
+
+  if (!bank) return "";
+
+  let onto = "";
+
+  if (isPool(targetId)) {
+    if (reading.cue(targetId, "role", "member") === "member" && reading.cue(targetId, "parent", "") === bank) {
+      onto = targetId;
+    }
+  } else if (isClip(targetId) && bankOf(targetId) === bank) {
+    const parent = reading.cue(targetId, "parent", "");
+
+    onto = parent === bank ? targetId : parent;
+  }
+
+  return onto && reading.cue(draggedId, "parent", "") !== onto ? onto : "";
+}
+
 /*  EVERYTHING OVER A CUE, nearest first, ending with the list it is in.
 
     The same walk model/remember.js makes to unfold a row's containers, and for
@@ -380,6 +445,7 @@ function unmark() {
   if (outlined) {
     outlined.classList.remove("drop-into");
     outlined.classList.remove("drop-no");
+    outlined.classList.remove("drop-pool");
     outlined = null;
   }
 
@@ -615,7 +681,24 @@ function landingFor(event) {
   }
 
   const kind = reading.cue(id, "kind", "memo");
-  const side = sideFor(fractionIn(row, event.clientY), kind === "group");
+  const onto = poolOnto(drag.id, id);
+  const side = sideFor(fractionIn(row, event.clientY), kind === "group" || onto !== "");
+
+  /*  POOLED, ON THE MIDDLE THIRD OF A CLIP OR A POOL OF THE DRAGGED CLIP'S BANK
+      (namespace draft 168): a clip's row has three answers then, as a group's
+      always had. The row wears a double outline - two held as one - where "into"
+      wears a single one (§4.8: the shape, then the words, then the colour), and
+      the label says what is made. Its line stands under the row and draws
+      nothing but the words. */
+  if (side === "into" && onto) {
+    const named = cueName(onto);
+
+    return said({ on: row, mark: "drop-pool", before: elementAfter(row), rail: railFor(depthOf(id)),
+                  refused: false, pool: onto, parent: isPool(onto) ? onto : bankOf(onto), at: 0,
+                  pooled: onto === id && !isPool(onto)
+                            ? "pool it with " + named + ": a new pool in its place, on its strip"
+                            : "into the pool " + named });
+  }
 
   /*  INSIDE THIS GROUP, AS ITS FIRST MEMBER, and this is the one target whose
       role does not matter. Before and after ask about the position the target
@@ -712,11 +795,15 @@ function said(landing) {
   const chosen = Array.isArray(selection.chosen) ? selection.chosen.length : 0;
 
   if (chosen > 1 && selection.chosen.indexOf(drag.id) >= 0) {
-    notes.push("moves " + cueName(drag.id) + " only, not the other " +
+    notes.push((landing.pool ? "pools " : "moves ") + cueName(drag.id) + " only, not the other " +
                (chosen === 2 ? "one" : chosen - 1) + " chosen");
   }
 
-  landing.said = notes.length ? "⚠ " + notes.join(" · ") : "";
+  const warned = notes.length ? "⚠ " + notes.join(" · ") : "";
+
+  /*  A POOL DROP SAYS WHAT IT MAKES FIRST (namespace draft 168): the row's
+      double outline is the shape, these are the words. Words mine, owed. */
+  landing.said = landing.pooled ? landing.pooled + (warned ? " · " + warned : "") : warned;
 
   return landing;
 }
@@ -740,7 +827,7 @@ function showLanding(landing) {
 
   const line = theMark();
 
-  line.className = "drop-line" + (landing.refused ? " drop-no" : "");
+  line.className = "drop-line" + (landing.refused ? " drop-no" : landing.pool ? " drop-pool" : "");
 
   if (landing.rail) line.style.setProperty("--rail", landing.rail);
   else line.style.removeProperty("--rail");
@@ -941,7 +1028,9 @@ document.addEventListener("drop", (event) => {
       §4.11 ALL THE WAY DOWN: this is `object.move`, the same named command the
       inspector's two arrows send, taking the destination container and a MEMBER
       POSITION in it. It is logged, it replays, and ctrl/⌘-Z takes it back. */
-  if (landing) gesture("move", [str(drag.id), str(landing.parent), int(landing.at)]);
+  /*  AND A POOL DROP IS `cue.pool` (namespace draft 168), one step of undo too. */
+  if (landing && landing.pool) gesture("pool", [str(drag.id), str(landing.pool)]);
+  else if (landing) gesture("move", [str(drag.id), str(landing.parent), int(landing.at)]);
 
   release();
 });
@@ -955,4 +1044,4 @@ document.addEventListener("dragend", () => { release(); });
     three answers a row's height has, the walk up and the walk down, and the
     preset guard's two halves. Each is either pure or a question about a served
     tree, so all of it can be asked in a Node with no DOM at all. */
-export { dropIndex, sideFor, chainAbove, subtreeOf, carriedMarks, brokenBy };
+export { dropIndex, sideFor, chainAbove, subtreeOf, carriedMarks, brokenBy, poolOnto };

@@ -280,7 +280,8 @@ function decided(field) {
 /*  WHAT A GROUP IS ASKED, BY ITS MODE, as the desktop's inspector greys it
     (`greyWhatOnlyAHandAsks`). Every group publishes every group row, so a
     sequence carries a pool's strip and a pool a sequence's loops: greyed and
-    never hidden - the inspector's rule - so a designer who changes the mode
+    never hidden - the inspector's rule, which a pool alone is excused from
+    (`groupRowHidden` below) - so a designer who changes the mode
     finds the rows where they already saw them. A sampler bank alone is asked
     its takeover; a pool (namespace draft 168) alone its strip and what a press
     does to the clip before (`earlier`), and of a round's rows only the order
@@ -301,6 +302,33 @@ export function groupRowApplies(cueId, name) {
   if ((sampler || pool) && ROUND_ROWS.indexOf(name) >= 0) return false;
 
   return true;
+}
+
+/*  AND WHAT A POOL HIDES RATHER THAN GREYS - the author's exception to the rule
+    above, for pools alone (namespace draft 168; the author, 2026-12-15: "Hide
+    them on a pool"), as the desktop's inspector hides them (`poolNeverAsks`). A
+    pool is a bank's one strip holding several clips, pressed by a hand: it is
+    never asked when (a hand starts it), a bank's takeover, a time group's clock
+    or a member's time on one, how a sequence advances, joins and lines up, how
+    many it plays or how many rounds, and the folds are the list's own state.
+    Every other group keeps them greyed. */
+const POOL_NEVER_ASKS = ["preWait", "quantise", "duration", "postWait", "takeover", "timeSource",
+                         "advance", "join", "joinLength", "joinCurve", "lineUp", "play", "loops",
+                         "at", "chase", "folded", "headerFolded", "footerFolded"];
+
+export function groupRowHidden(cueId, name) {
+  return tree.cue(cueId, "kind", "") === "group" && tree.cue(cueId, "mode", "sequence") === "pool"
+         && POOL_NEVER_ASKS.indexOf(name) >= 0;
+}
+
+/*  Whether a field is drawn at all: hidden where any cue it stands for is a
+    pool that never asks it - a row written to several cues at once that one of
+    them hides would write a pool a row its panel never shows. */
+function shown(field) {
+  return !(field.all || [field.address]).some((address) => {
+    const match = /^\/godot\/cue\/([^/]+)\/([A-Za-z]+)$/.exec(address);
+    return match && groupRowHidden(match[1], match[2]);
+  });
 }
 
 /*  Whether a field asks anything of the cues it stands for: of any one of
@@ -336,7 +364,10 @@ function fieldMarkup(field) {
 
     `headings` is false inside the details fold, which is a short list of
     readings where a heading per block would be more furniture than rows. */
-function fieldsMarkup(fields, kind, headings) {
+function fieldsMarkup(all, kind, headings) {
+  //  A pool's rows it never asks are not drawn at all (namespace draft 168).
+  const fields = all.filter(shown);
+
   if (headings === false) return fields.map(fieldMarkup).join("");
 
   let out = "";

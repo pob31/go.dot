@@ -211,7 +211,7 @@ const { tree } = await import("../../clients/console/plumbing/tree.js");
 const { selection } = await import("../../clients/console/model/selection.js");
 const { view } = await import("../../clients/console/views/view.js");
 
-const { dropIndex, sideFor, chainAbove, subtreeOf, carriedMarks, brokenBy } =
+const { dropIndex, sideFor, chainAbove, subtreeOf, carriedMarks, brokenBy, poolOnto } =
   await import("../../clients/console/gestures/drag.js");
 
 
@@ -1105,4 +1105,77 @@ test("a drag that ends anywhere lets the cue pane go", () => {
 
   fire("dragstart", { target: loose, dataTransfer: { effectAllowed: "", setData: () => {} } });
   assert.equal(view.holding, false, "something else on the page holds nothing");
+});
+
+test("a clip on the middle of another clip of its bank pools them, and the thirds round it still move (168)", () => {
+  /*  The author, 2026-12-15: "Pool them". A bank B holding clips C1 and C2 and
+      a pool PL of Q1 and Q2, and a sequence S with a memo N. The middle third
+      of a clip's row is `cue.pool` - onto the clip, or onto the pool a clip
+      sits in - drawn as a double outline with words, and the thirds round it
+      are the moves they always were. */
+  serve([
+    leaf("/godot/list/L/order", "B S"),
+    ...cue("B", { parent: "L", kind: "group", order: "C1 C2 PL" }),
+    leaf("/godot/cue/B/mode", "sampler"),
+    ...cue("C1", { parent: "B", kind: "media" }),
+    ...cue("C2", { parent: "B", kind: "media" }),
+    ...cue("PL", { parent: "B", kind: "group", order: "Q1 Q2" }),
+    leaf("/godot/cue/PL/mode", "pool"),
+    ...cue("Q1", { parent: "PL", kind: "media" }),
+    ...cue("Q2", { parent: "PL", kind: "media" }),
+    ...cue("S", { parent: "L", kind: "group", order: "N" }),
+    ...cue("N", { parent: "S" }),
+  ]);
+
+  pane = element("div", { id: "cues", data: { list: "L" } });
+  rows.clear();
+  tops.clear();
+
+  ["B", "C1", "C2", "PL", "Q1", "Q2", "S", "N"].forEach((id, n) => {
+    const row = element("div", { key: "cue:" + id, data: { pick: id }, top: n * 10 });
+
+    pane.appendChild(row);
+    rows.set("cue:" + id, row);
+    tops.set("cue:" + id, n * 10);
+  });
+
+  //  The rule, asked alone.
+  assert.equal(poolOnto("C1", "C2"), "C2", "a clip onto a clip of its bank");
+  assert.equal(poolOnto("C1", "PL"), "PL", "onto a pool of it");
+  assert.equal(poolOnto("C1", "Q2"), "PL", "onto a clip of a pool: the pool");
+  assert.equal(poolOnto("Q1", "C2"), "C2", "a pool's clip onto a clip of the bank");
+  assert.equal(poolOnto("Q1", "Q2"), "", "a clip of a pool onto its own pool's clip: a reorder");
+  assert.equal(poolOnto("PL", "C1"), "", "a pool is never put in a pool");
+  assert.equal(poolOnto("N", "C1"), "", "a memo of a sequence is no clip of a bank");
+  assert.equal(poolOnto("C1", "N"), "", "nor a target outside the bank");
+
+  pickUp("cue:C1");
+
+  //  The middle of C2: pooled, outlined double, said.
+  const onClip = over("cue:C2", "middle");
+
+  assert.equal(onClip.dataTransfer.dropEffect, "move");
+  assert.equal(shown().refused, false);
+  assert.equal(shown().words, "pool it with C2: a new pool in its place, on its strip");
+  assert.ok(rowFor("cue:C2").classes.has("drop-pool"), "the row wears the pool's outline");
+
+  //  Its top third: a move before it, as it always was - no outline, nothing said.
+  over("cue:C2", "top");
+  assert.equal(rowFor("cue:C2").classes.has("drop-pool"), false);
+  assert.equal(shown().words, "");
+  assert.equal(shown().before, "cue:C2");
+
+  //  On a clip of the pool, and on the pool's own row: into the pool.
+  over("cue:Q1", "middle");
+  assert.equal(shown().words, "into the pool PL");
+  assert.ok(rowFor("cue:Q1").classes.has("drop-pool"));
+
+  over("cue:PL", "middle");
+  assert.equal(shown().words, "into the pool PL");
+  assert.equal(rowFor("cue:PL").classes.has("drop-into"), false, "not a move into a group");
+
+  //  Outside the bank: the middle of a memo is a plain half again.
+  over("cue:N", "middle");
+  assert.equal(shown().words, "");
+  assert.equal(rowFor("cue:N").classes.has("drop-pool"), false);
 });

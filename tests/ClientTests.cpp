@@ -734,6 +734,7 @@ TEST_CASE ("client: every gesture is a real command, with arguments it will acce
         gesture::setAll ({ "/godot/cue/B3N8R5TW/preWait", "/godot/cue/F7HR8TVD/preWait" }, "2"),
         gesture::createCue ("7K2QM9X4", 0, "media", "Thunder"),
         gesture::moveObject ("B3N8R5TW", "7K2QM9X4", 0),
+        gesture::poolCue ("B3N8R5TW", "F7HR8TVD"),
         gesture::deleteObject ("B3N8R5TW"),
         gesture::groupRole ("B3N8R5TW", "footer"),
         gesture::listPersistent ("7K2QM9X4"),
@@ -5239,14 +5240,18 @@ TEST_CASE ("client: each thing a drop would do wears its own colour")
     CHECK (model::dropTone (model::DropKind::preset) == "drop-header");
     CHECK (model::dropTone (model::DropKind::footer) == "drop-footer");
 
-    //  All four are told apart, which is the whole point of having them.
+    //  And two clips made one pool (namespace draft §168).
+    CHECK (model::dropTone (model::DropKind::pool) == "drop-pool");
+
+    //  All five are told apart, which is the whole point of having them.
     const std::set<std::string> tones
     {
         model::dropTone (model::DropKind::into), model::dropTone (model::DropKind::target),
-        model::dropTone (model::DropKind::preset), model::dropTone (model::DropKind::footer)
+        model::dropTone (model::DropKind::preset), model::dropTone (model::DropKind::footer),
+        model::dropTone (model::DropKind::pool)
     };
 
-    CHECK (tones.size() == 4u);
+    CHECK (tones.size() == 5u);
 
     /*  AND EVERY ONE IS A COLOUR THE THEME REALLY DECLARES: a token nobody
         declared draws magenta, which is the theme's way of shouting, and a
@@ -10048,17 +10053,19 @@ TEST_CASE ("client: a pool - its icon, its strip menu and what a press does to t
     CHECK (appliesIn (pool, "strip"));
     CHECK (appliesIn (pool, "earlier"));
 
-    //  The order its clips play in and its seed; never a round's other questions, nor a bank's takeover.
+    /*  The order its clips play in and its seed; never a round's other
+        questions, nor a bank's takeover - hidden on a pool, not greyed (the
+        author, 2026-12-15). */
     CHECK (appliesIn (pool, "selection"));
     CHECK (appliesIn (pool, "seed"));
 
     for (const auto* name : { "advance", "play", "loops", "takeover" })
     {
         INFO ("row " << name);
-        CHECK_FALSE (appliesIn (pool, name));
+        CHECK (rowIn (pool, name) == nullptr);
     }
 
-    //  Before the order, after the line-up.
+    //  Before the order.
     const auto rows = namesUnder (pool, "what it does");
     const auto stripAt = positionOf (rows, "strip");
     REQUIRE (stripAt + 2 < rows.size());
@@ -10073,6 +10080,190 @@ TEST_CASE ("client: a pool - its icon, its strip menu and what a press does to t
         CHECK_FALSE (appliesIn (inspected, "strip"));
         CHECK_FALSE (appliesIn (inspected, "earlier"));
     }
+}
+
+TEST_CASE ("client: a pool's inspector hides what a pool never uses, and every other group still greys it (§168)")
+{
+    /*  The author, 2026-12-15: "Hide them on a pool" - his exception to
+        "greyed, never hidden", for pools alone. A pool shows what it is, its
+        strip, what a press does to the clip before, its order and seed, its
+        DCA, its rows in the list and its details; no "when", no round, no
+        join, no time, no folds, and no Timeline door at its head. A sequence,
+        a timeline and a bank keep every row, greyed where their mode does not
+        ask it. */
+    Rig rig;
+
+    const std::string list = "7K2QM9X4";
+
+    const auto pads = rig.document.createCue (list, 0, "group", "Pads", "PH000001", { { "mode", "sampler" } });
+    REQUIRE (pads.ok);
+    const auto crowd = rig.document.createCue (pads.id, 0, "group", "Crowd", "PH000002", { { "mode", "pool" } });
+    REQUIRE (crowd.ok);
+    REQUIRE (rig.document.createCue (crowd.id, 0, "media", "Cheer 1", "PH000003").ok);
+    REQUIRE (rig.document.createCue (crowd.id, 1, "media", "Cheer 2", "PH000004").ok);
+    const auto act = rig.document.createCue (list, 1, "group", "Act", "PH000005");
+    REQUIRE (act.ok);
+    const auto storm = rig.document.createCue (list, 2, "group", "Storm", "PH000006", { { "mode", "timeline" } });
+    REQUIRE (storm.ok);
+
+    rig.parameters.markStale();
+    const auto snapshot = rig.publish (1);
+
+    const auto pool = model::inspect (*snapshot, crowd.id);
+
+    const std::vector<std::string> hidden { "preWait", "quantise", "postWait", "takeover", "timeSource", "advance",
+                                            "join", "joinLength", "joinCurve", "lineUp", "play", "loops", "at",
+                                            "chase", "folded", "headerFolded", "footerFolded" };
+
+    for (const auto& name : hidden)
+    {
+        INFO ("hidden on a pool: " << name);
+        CHECK (rowIn (pool, name) == nullptr);
+    }
+
+    //  No "when" block at all.
+    CHECK (namesUnder (pool, "when").empty());
+
+    //  What it is, its mode, its strip, earlier, order and seed, its DCA, its rows in the list.
+    for (const auto* name : { "number", "name", "shortName", "colour", "notes", "flagged", "mode", "strip",
+                              "earlier", "selection", "seed", "dca", "enabled", "preset" })
+    {
+        INFO ("shown on a pool: " << name);
+        CHECK (rowIn (pool, name) != nullptr);
+    }
+
+    //  And its details, kept.
+    CHECK_FALSE (pool.details.empty());
+
+    //  No Timeline door at its head.
+    CHECK (std::none_of (pool.panels.begin(), pool.panels.end(),
+                         [] (const model::Field& door) { return door.name == "timeline"; }));
+
+    /*  Every other group: the same rows there, greyed where the mode does not
+        ask them, and its Timeline door. */
+    for (const auto& other : { act.id, storm.id, pads.id })
+    {
+        const auto inspected = model::inspect (*snapshot, other);
+        INFO ("group " << other);
+
+        for (const auto* name : { "preWait", "postWait", "advance", "join", "lineUp", "play", "loops", "takeover",
+                                  "timeSource", "strip", "earlier" })
+        {
+            INFO ("row " << name);
+            CHECK (rowIn (inspected, name) != nullptr);
+        }
+
+        CHECK (std::any_of (inspected.panels.begin(), inspected.panels.end(),
+                            [] (const model::Field& door) { return door.name == "timeline"; }));
+    }
+
+    CHECK_FALSE (appliesIn (model::inspect (*snapshot, act.id), "strip"));
+    CHECK_FALSE (appliesIn (model::inspect (*snapshot, act.id), "lineUp"));
+    CHECK_FALSE (appliesIn (model::inspect (*snapshot, storm.id), "join"));
+
+    //  An open timeline does not follow a pick onto a pool, and still fits any other group.
+    CHECK_FALSE (model::panelFits (*snapshot, model::Subject::Kind::timeline, crowd.id));
+    CHECK (model::panelFits (*snapshot, model::Subject::Kind::timeline, act.id));
+    CHECK (model::panelFits (*snapshot, model::Subject::Kind::timeline, pads.id));
+}
+
+TEST_CASE ("client: a clip dropped on the middle of another clip of its bank, or of a pool, pools them; the bands round it still reorder (§168)")
+{
+    /*  The author, 2026-12-15: "Pool them". A bank holding Door, Gun and a
+        pool of two cheers; a second bank with Rain; a sequence with Memo. The
+        middle band of a row is the pool drop, the bands above and below are
+        "after" as they always were. */
+    Rig rig;
+
+    const std::string list = "7K2QM9X4";
+
+    const auto pads = rig.document.createCue (list, 0, "group", "Pads", "PD000001", { { "mode", "sampler" } });
+    REQUIRE (pads.ok);
+    const auto door = rig.document.createCue (pads.id, 0, "media", "Door", "PD000002");
+    REQUIRE (door.ok);
+    const auto gun = rig.document.createCue (pads.id, 1, "media", "Gun", "PD000003");
+    REQUIRE (gun.ok);
+    const auto cheers = rig.document.createCue (pads.id, 2, "group", "Cheers", "PD000004", { { "mode", "pool" } });
+    REQUIRE (cheers.ok);
+    const auto one = rig.document.createCue (cheers.id, 0, "media", "Cheer 1", "PD000005");
+    REQUIRE (one.ok);
+    const auto two = rig.document.createCue (cheers.id, 1, "media", "Cheer 2", "PD000006");
+    REQUIRE (two.ok);
+    const auto other = rig.document.createCue (list, 1, "group", "More pads", "PD000007", { { "mode", "sampler" } });
+    REQUIRE (other.ok);
+    const auto rain = rig.document.createCue (other.id, 0, "media", "Rain", "PD000008");
+    REQUIRE (rain.ok);
+    const auto act = rig.document.createCue (list, 2, "group", "Act", "PD000009");
+    REQUIRE (act.ok);
+    const auto memo = rig.document.createCue (act.id, 0, "memo", "Memo", "PD00000A");
+    REQUIRE (memo.ok);
+
+    rig.parameters.markStale();
+    const auto snapshot = rig.publish (1);
+
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, list));
+
+    const auto& rows = show.rows();
+
+    const auto at = [&show] (const std::string& id)
+    {
+        const auto found = show.indexOf (id);
+        REQUIRE (found >= 0);
+        return static_cast<std::size_t> (found);
+    };
+
+    const auto drop = [&] (const std::string& dragged, const std::string& over, double fraction)
+    {
+        return model::dropAtDepth (rows, at (over), rows[at (dragged)], fraction, rows[at (over)].depth);
+    };
+
+    //  Door on the middle of Gun: a new pool in Gun's place, said and toned as one.
+    const auto onGun = drop (door.id, gun.id, 0.5);
+    CHECK (onGun.kind == model::DropKind::pool);
+    CHECK (onGun.cueId == gun.id);
+    CHECK (model::dropTone (onGun.kind) == "drop-pool");
+    CHECK (model::describe (onGun, model::groupNamedBy (onGun, rows[at (gun.id)], rows), false)
+             == "pool it with Gun: a new pool in its place, on its strip");
+
+    //  Above and below the middle: after, as before.
+    CHECK (drop (door.id, gun.id, 0.1).kind == model::DropKind::after);
+    CHECK (drop (door.id, gun.id, 0.9).kind == model::DropKind::after);
+
+    //  On a pool's middle: into it by `cue.pool`, not an `object.move` into a group.
+    const auto onPool = drop (door.id, cheers.id, 0.5);
+    CHECK (onPool.kind == model::DropKind::pool);
+    CHECK (onPool.cueId == cheers.id);
+    CHECK (model::describe (onPool, model::groupNamedBy (onPool, rows[at (cheers.id)], rows), false)
+             == "into the pool Cheers");
+
+    //  On a clip inside a pool: the pool is what the drop names, and what is said.
+    const auto onCheer = drop (gun.id, two.id, 0.5);
+    CHECK (onCheer.kind == model::DropKind::pool);
+    CHECK (onCheer.cueId == cheers.id);
+    CHECK (model::describe (onCheer, model::groupNamedBy (onCheer, rows[at (two.id)], rows), false)
+             == "into the pool Cheers");
+
+    //  A pool's clip onto a clip of the bank: it leaves its pool for a new one.
+    const auto outAndIn = drop (one.id, door.id, 0.5);
+    CHECK (outAndIn.kind == model::DropKind::pool);
+    CHECK (outAndIn.cueId == door.id);
+
+    //  A clip onto a clip of its own pool: reordered there, as before.
+    CHECK (drop (one.id, two.id, 0.5).kind == model::DropKind::after);
+
+    //  Another bank's clip: no pool - moved after, as a drop between rows of that bank always was.
+    CHECK (drop (rain.id, gun.id, 0.5).kind != model::DropKind::pool);
+
+    //  A pool dragged onto a clip is never put in a pool (BQS): its middle answers as before.
+    CHECK (drop (cheers.id, gun.id, 0.5).kind != model::DropKind::pool);
+
+    //  A memo onto a clip, and a clip onto a memo: nothing of a pool.
+    CHECK (drop (memo.id, gun.id, 0.5).kind != model::DropKind::pool);
+    CHECK (drop (gun.id, memo.id, 0.5).kind != model::DropKind::pool);
+
+    //  The words a pool drop is refused with while several are picked.
+    CHECK (model::poolOneAtATime (3) == "one clip is pooled at a time, and 3 are picked: pick the one to pool");
 }
 
 TEST_CASE ("client: a timeline's line-up - a switch after the join, asked of a timeline and greyed on every other group (§140)")

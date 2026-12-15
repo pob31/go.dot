@@ -434,6 +434,15 @@ namespace wfg::client
                                                       send (gesture::setNode ("/godot/cue/" + aimed + "/target", at));
                                               };
 
+                /*  A CLIP DROPPED ON ANOTHER OF ITS BANK, OR ON A POOL (namespace
+                    draft §168; the author, 2026-12-15: "Pool them"): one
+                    `cue.pool`, one step to undo. */
+                listActions.pool            = [this] (const std::string& cueId, const std::string& onto)
+                                              {
+                                                  if (! refusedWhileLocked())
+                                                      send (gesture::poolCue (cueId, onto));
+                                              };
+
                 /*  A CLICK ON A STEP ROW under the aimed cue re-aims at that
                     moment; only while the panel is up, since the rows exist
                     only then. */

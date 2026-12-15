@@ -114,6 +114,11 @@ namespace wfg::client::ui
             std::function<void (const std::string& id, const std::string& parent, int index)> move;
             std::function<void (const std::string& aimedCue, const std::string& atCue)> setTarget;
 
+            /*  A CLIP DROPPED ON THE MIDDLE OF ANOTHER CLIP OF ITS BANK, OR OF A
+                POOL (namespace draft §168): `cue.pool <cueId> <onto>`, `onto`
+                the clip or the pool (model::poolDropFor). */
+            std::function<void (const std::string& cueId, const std::string& onto)> pool;
+
             /** Deletes what is picked: ctrl/⌘-Backspace. One `object.delete` each; undo brings them back. */
             std::function<void()> removeChosen;
 
@@ -520,6 +525,11 @@ namespace wfg::client::ui
         int dropDepth = -1;
         bool dropWouldInsert = false;   ///< whether letting go really inserts after that row
         bool dropWouldLink = false;  ///< whether letting go there names a cue's file, or lands ON the row
+
+        /*  WHETHER LETTING GO THERE POOLS THE DRAGGED CLIP WITH THE ROW (namespace
+            draft §168): drawn as a frame within a frame round the row, never as
+            the line "after" draws - a shape of its own beside its tone (§4.8). */
+        bool dropWouldPool = false;
 
         /*  WHICH OF THE FOUR THINGS LETTING GO WOULD DO, as a theme token
             (`model::dropTone`). A dropped FILE keeps the plain one: naming a

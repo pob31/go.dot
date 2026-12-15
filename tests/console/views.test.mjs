@@ -1546,18 +1546,69 @@ test("a group's inspector greys what its mode is not asked: a pool's strip elsew
   assert.deepEqual(["takeover", "selection", "strip"].map((name) => groupRowApplies("B1", name)), [true, false, false]);
   assert.equal(groupRowApplies("M1", "strip"), true);
 
-  //  On the panel: greyed and said so in the title, never hidden.
+  //  On the panel: greyed and said so in the title - and on a pool, hidden (the author, 2026-12-15).
   const field = (html, name) =>
     (new RegExp('<div class="field"( data-applies="no")?><label title="([^"]*)">' + name + "</label>").exec(html)
        || []);
 
   const pool = drawPanel(["P1"]).innerHTML;
   assert.equal(field(pool, "earlier")[1], undefined, "a pool is asked earlier");
-  assert.equal(field(pool, "loops")[1], ' data-applies="no"', "and not its loops");
-  assert.match(field(pool, "loops")[2], /not asked of this group/);
+  assert.ok(field(pool, "earlier")[0], "and shows it");
+  assert.equal(field(pool, "loops")[0], undefined, "its loops are not drawn at all");
+  assert.equal(field(pool, "takeover")[0], undefined, "nor a bank's takeover");
 
   const sequence = drawPanel(["S1"]).innerHTML;
   assert.equal(field(sequence, "earlier")[1], ' data-applies="no"', "a sequence is not asked earlier");
   assert.equal(field(sequence, "strip")[1], ' data-applies="no"');
   assert.equal(field(sequence, "loops")[1], undefined);
+});
+
+test("a pool's inspector hides what a pool never uses; every other group keeps it, greyed (168, 2026-12-15)",
+     async () => {
+  const { groupRowHidden } = await import("../../clients/console/views/inspector.js");
+
+  const rows = ["preWait", "postWait", "quantise", "advance", "join", "joinLength", "joinCurve", "lineUp",
+                "play", "loops", "takeover", "timeSource", "at", "chase", "folded", "headerFolded", "footerFolded"];
+  const kept = ["name", "notes", "mode", "strip", "earlier", "selection", "seed", "dca", "enabled", "preset"];
+
+  serve([
+    said("/godot/cue/P2/kind", "group", "s", 1),
+    said("/godot/cue/P2/mode", "pool"),
+    said("/godot/cue/P2/name", "Cheers"),
+    ...rows.map((name) => said("/godot/cue/P2/" + name, "")),
+    ...kept.filter((name) => name !== "name" && name !== "mode").map((name) => said("/godot/cue/P2/" + name, "")),
+    said("/godot/cue/S2/kind", "group", "s", 1),
+    said("/godot/cue/S2/mode", "sequence"),
+    said("/godot/cue/S2/name", "Act"),
+    ...rows.map((name) => said("/godot/cue/S2/" + name, "")),
+    said("/godot/cue/S2/strip", ""),
+    said("/godot/cue/T2/kind", "group", "s", 1),
+    said("/godot/cue/T2/mode", "timeline"),
+    said("/godot/cue/M2/kind", "media", "s", 1),
+  ]);
+
+  //  A pool hides each of them, and none of what it is asked.
+  for (const name of rows) assert.equal(groupRowHidden("P2", name), true, "a pool hides " + name);
+  for (const name of kept) assert.equal(groupRowHidden("P2", name), false, "a pool keeps " + name);
+
+  //  Every other group, and every other cue, hides nothing.
+  for (const name of rows) {
+    assert.equal(groupRowHidden("S2", name), false, "a sequence keeps " + name);
+    assert.equal(groupRowHidden("T2", name), false, "a timeline keeps " + name);
+    assert.equal(groupRowHidden("M2", name), false, "a sound keeps " + name);
+  }
+
+  const labelled = (html, name) => new RegExp("<label[^>]*>" + name + "</label>").test(html);
+
+  const pool = drawPanel(["P2"]).innerHTML;
+  for (const name of rows) assert.equal(labelled(pool, name), false, "not drawn on a pool: " + name);
+  assert.equal(labelled(pool, "earlier"), true);
+  assert.equal(labelled(pool, "seed"), true);
+
+  //  A sequence still draws them - the round's live, the pool's strip greyed.
+  const sequence = drawPanel(["S2"]).innerHTML;
+  for (const name of ["preWait", "loops", "join", "lineUp", "takeover"]) {
+    assert.equal(labelled(sequence, name), true, "drawn on a sequence: " + name);
+  }
+  assert.match(sequence, /<div class="field" data-applies="no"><label[^>]*>strip<\/label>/);
 });

@@ -161,6 +161,11 @@ namespace wfg::client::model
                 { "drop-header",   0xFFE0685D },   // red: prepared by this group's header
                 { "drop-footer",   0xFF9A95E4 },   // purple: into this group's footer
 
+                /*  TWO CLIPS MADE ONE POOL (namespace draft §168, 2026-12-15:
+                    a clip dropped on a clip). A teal no other drop wears, and
+                    drawn as a frame within a frame, so the shape says it too. */
+                { "drop-pool",     0xFF5FD3C0 },   // teal: pooled with this clip, or into this pool
+
                 /*  GO SAYS WHETHER THE SOUND WILL LEAVE (author, 2026-09-25):
                     bright yellow with black letters while the audio runs, grey
                     while it does not - and a word under it then (§4.8). Their

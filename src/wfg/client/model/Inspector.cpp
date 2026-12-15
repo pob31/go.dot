@@ -1467,6 +1467,43 @@ namespace wfg::client::model
             }
         }
 
+        /*  A POOL HIDES WHAT IT NEVER USES - THE AUTHOR'S EXCEPTION TO "GREYED,
+            NEVER HIDDEN", FOR POOLS ALONE (namespace draft §168; the author,
+            2026-12-15: "Hide them on a pool").
+
+            Every other group keeps the house rule: a row its mode does not
+            ask is greyed where it stands, so a designer who changes the mode
+            finds it where they last saw it. A pool is not a group anybody
+            turns into a sequence and back - it is a bank's one strip holding
+            several clips, pressed by a hand - and its panel was a column of
+            greyed questions it can never be asked, its own few lost among
+            them. So it shows what a pool is asked: what it is, its mode, its
+            strip, what a press does to the clip before, the order its clips
+            play in and from which seed, its DCA, its rows in the list and
+            its details. Hidden: the whole of "when" (a hand starts it, never
+            a wait or the grid), a bank's takeover, a time group's clock and a
+            member's time on it, how a sequence advances, joins and lines up,
+            how many it plays and how many rounds, and the three folds - the
+            list's own state, kept by a click on the row. The Timeline door
+            at the head goes too (`openersFor`'s caller). */
+        const std::vector<std::string> poolNeverAsks { "preWait", "quantise", "duration", "postWait",
+                                                       "takeover", "timeSource", "advance", "join", "joinLength",
+                                                       "joinCurve", "lineUp", "play", "loops", "at", "chase",
+                                                       "folded", "headerFolded", "footerFolded" };
+
+        //  Whether these rows are a pool's: a group whose `mode` row says so.
+        bool rowsOfAPool (const std::string& kind, const std::vector<Field>& decided)
+        {
+            if (kind != "group")
+                return false;
+
+            for (const auto& field : decided)
+                if (field.name == "mode")
+                    return ! field.mixed && cue::isPool (cue::GroupMode { field.value, {} });
+
+            return false;
+        }
+
         /*  WHAT ONLY A CODE ASKS (namespace draft §60, TG.2), the twin of the
             above: greyed where no code reaches. A sound, a picture and a group
             carry `at` and `chase` whatever they are in, and they mean
@@ -2329,6 +2366,12 @@ namespace wfg::client::model
             wordTheRangeJoin (snapshot, cueId, out.kind, decided);
             greyTheMapping (out.kind, decided);
 
+            //  A pool's: hidden, not greyed - the author's exception (§168, 2026-12-15).
+            const auto pool = rowsOfAPool (out.kind, decided);
+
+            if (pool)
+                std::erase_if (decided, [] (const Field& field) { return named (poolNeverAsks, field.name); });
+
             /*  THE EQ'S NINETEEN ROWS HAVE AN EDITOR OF THEIR OWN (Phase 9a), the
                 panel at the foot, and are not listed here - by prefix, so a
                 twentieth row joins the panel without a name in this file.
@@ -2572,6 +2615,12 @@ namespace wfg::client::model
 
             if (out.kind == "fade")
                 countFadeSections (snapshot, cueId, out.panels);
+
+            /*  NO TIMELINE ON A POOL (§168, 2026-12-15): its clips are pressed
+                one at a time by a hand, never laid out in time. */
+            if (pool)
+                std::erase_if (out.panels, [] (const Field& field) { return field.name == "timeline"; });
+
             out.panelCue = cueId;
 
             if (out.kind == "media")

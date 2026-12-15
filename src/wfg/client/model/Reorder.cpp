@@ -86,6 +86,7 @@ namespace wfg::client::model
             case DropKind::preset:      return "drop-header";
             case DropKind::header:      return "drop-header";
             case DropKind::footer:      return "drop-footer";
+            case DropKind::pool:        return "drop-pool";
 
             /*  A section made on the way is still a move INTO a section, and
                 lights the band as a drop into one that exists does: whether
@@ -132,6 +133,110 @@ namespace wfg::client::model
             return "a sound locked to a movie goes where its movie goes, so " + called + " stays where it is";
 
         return "a sampler plays sounds and pictures, so " + called + " stays where it is";
+    }
+
+    namespace
+    {
+        bool isPoolRow (const Row& row)
+        {
+            return row.isGroup && cue::isPool (cue::GroupMode { row.mode, row.advance });
+        }
+
+        /*  THE SAMPLER BANK A CLIP OR A POOL PLAYS IN, by its own row: its
+            parent when that is a bank, its pool's parent when it sits in a
+            pool (§168, BQS: a pool stands only directly inside a bank). Empty
+            for anything else, a header's or a footer's cue included - neither
+            is a member a strip plays. */
+        std::string bankOf (const Row& row, const std::vector<Row>& rows)
+        {
+            if (row.section != Section::member)
+                return {};
+
+            const auto* parent = ownRowOf (row.parent, rows);
+
+            if (parent == nullptr || ! parent->isGroup)
+                return {};
+
+            if (isPoolRow (*parent))
+            {
+                if (parent->section != Section::member)
+                    return {};
+
+                parent = ownRowOf (parent->parent, rows);
+
+                if (parent == nullptr || ! parent->isGroup)
+                    return {};
+            }
+
+            return cue::isSampler (cue::GroupMode { parent->mode, parent->advance }) ? parent->id : std::string {};
+        }
+    }
+
+    std::optional<Drop> poolDropFor (const std::vector<Row>& rows, std::size_t at, const Row& dragged,
+                                     double fraction)
+    {
+        if (at >= rows.size() || ! inOnBand (fraction))
+            return std::nullopt;
+
+        const auto& over = rows[at];
+
+        if (over.rowKind != RowKind::cue || over.derived || over.id.empty() || over.id == dragged.id)
+            return std::nullopt;
+
+        //  A clip of a bank dragged - never a pool, which a pool does not hold (BQS).
+        if (! samplerTakes (dragged))
+            return std::nullopt;
+
+        const auto bank = bankOf (dragged, rows);
+
+        if (bank.empty())
+            return std::nullopt;
+
+        /*  WHAT THE DROP POOLS ONTO: the pool itself, over its own row or over
+            one of its clips; the clip, over a clip of the bank. */
+        std::string onto;
+
+        if (isPoolRow (over))
+        {
+            if (over.section == Section::member && over.parent == bank)
+                onto = over.id;
+        }
+        else if (samplerTakes (over) && bankOf (over, rows) == bank)
+        {
+            onto = over.parent == bank ? over.id : over.parent;
+        }
+
+        //  Already in that pool: reordered there, as before (`dropFor`).
+        if (onto.empty() || dragged.parent == onto)
+            return std::nullopt;
+
+        Drop drop;
+
+        /*  A MOVIE WITH ITS SOUND LOCKED TO IT IS NOT POOLED (namespace draft
+            §168, BRC): the sound goes where the movie goes, and a press of a
+            pool starts one clip, never a pair. Said here, as the engine would
+            refuse it with no words. */
+        if (dragged.soundBelow || (onto == over.id && over.soundBelow))
+        {
+            const auto& movie = dragged.soundBelow ? dragged : over;
+            drop.refused = "a movie with a sound locked to it is not pooled, so "
+                           + (movie.name.empty() ? movie.id : movie.name) + " plays on its own strip";
+            return drop;
+        }
+
+        drop.kind = DropKind::pool;
+        drop.cueId = onto;
+        return drop;
+    }
+
+    std::string poolOneAtATime (std::size_t picked)
+    {
+        /*  NOT N COMMANDS FOR ONE GESTURE: a pool made from a clip is named by
+            the engine, so a second clip could only follow the first once the
+            pool had come back, and each `cue.pool` is a step of undo of its
+            own where a drag of several is one (§111). Words mine, owed. */
+        return "one clip is pooled at a time, and " + std::to_string (picked)
+               + " are picked: pick the one to pool";
     }
 
     std::string containerOf (const Row& row)
@@ -438,6 +543,15 @@ namespace wfg::client::model
             return *mark;
         }
 
+        //  A clip on the middle of another clip of its bank, or of a pool: pooled (§168).
+        if (auto pooled = poolDropFor (rows, at, dragged, fraction))
+        {
+            if (landed != nullptr)
+                *landed = over.depth;
+
+            return *pooled;
+        }
+
         const auto onIt = inOnBand (fraction) && (aimable (over) || over.isGroup);
 
         /*  OUT OF THE GROUP WHEN THE HAND IS LEFT OF IT: after the group the
@@ -722,6 +836,13 @@ namespace wfg::client::model
             case DropKind::footer:  return "into " + name + "'s footer";
             case DropKind::clearPreset: return "no longer prepared ahead";
             case DropKind::persistent:  return "into " + name;
+
+            /*  POOLED, SAID AS WHAT IS MADE (namespace draft §168): onto a pool
+                the clip joins it; onto a clip a new pool takes the clip's place
+                and its strip. `over` is the pool's row when the hand is on one
+                of its clips (`groupNamedBy`). Words mine, owed. */
+            case DropKind::pool:    return over.isGroup ? "into the pool " + name
+                                                        : "pool it with " + name + ": a new pool in its place, on its strip";
         }
 
         return {};
@@ -729,7 +850,8 @@ namespace wfg::client::model
 
     const Row& groupNamedBy (const Drop& drop, const Row& over, const std::vector<Row>& rows)
     {
-        if (drop.kind == DropKind::preset || drop.kind == DropKind::header || drop.kind == DropKind::footer)
+        if (drop.kind == DropKind::preset || drop.kind == DropKind::header || drop.kind == DropKind::footer
+              || drop.kind == DropKind::pool)
             if (const auto* group = ownRowOf (drop.cueId, rows))
                 return *group;
 

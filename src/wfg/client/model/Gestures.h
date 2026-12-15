@@ -173,6 +173,12 @@ namespace wfg::client::gesture
         order given; one cue is `moveObject`. `index` as `moveObject`'s. */
     Event moveObjects (const std::vector<std::string>& ids, const std::string& parent, int index);
 
+    /*  A CLIP DROPPED ON THE MIDDLE OF ANOTHER CLIP OF ITS BANK, or of a pool
+        (namespace draft §168; the author, 2026-12-15: "Pool them"):
+        `cue.pool <cueId> <onto>`, one step to undo. Onto a clip, a new pool
+        in its place; onto a pool, into it. The engine names a new pool. */
+    Event poolCue (const std::string& cueId, const std::string& onto);
+
     /*  FIRES ONE NAMED CUE, without touching standby - which is what a button
         on a surface does, and what the waveform panel's play button does when
         somebody wants to HEAR the region they are placing (author, 2026-09-21:

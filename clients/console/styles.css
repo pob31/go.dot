@@ -1118,6 +1118,14 @@ button:disabled { color: var(--ink-off); cursor: default; }
     times, each recorded where it happened. */
 .row.drop-into, .band.drop-into { outline: 2px solid var(--picked); outline-offset: -2px; }
 
+/*  TWO CLIPS MADE ONE POOL (namespace draft 168): a double outline - a frame
+    within a frame, two held as one - where "into a group" is one solid line,
+    so the shape tells them apart before the colour does (§4.8). The line the
+    mark stands on under the row carries only the words: nothing goes between
+    two rows. */
+.row.drop-pool { outline: 4px double var(--live); outline-offset: -4px; }
+.drop-line.drop-pool { background: transparent; }
+
 /*  AND THE ONES THAT CANNOT TAKE IT AT ALL. A header, a footer and the
     persistent band are containers with identifiers in the file and no address
     in the tree: no client can learn one, so `object.move` cannot be told to

@@ -56,6 +56,7 @@
 
 #include <wfg/client/model/ShowModel.h>
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -72,7 +73,8 @@ namespace wfg::client::model
         header,     ///< move into the header of the group `cueId`, made first if it has none
         footer,     ///< move into the footer of the group `cueId`, made first if it has none
         clearPreset,///< `node.set <dragged>/preset ""`: no longer prepared ahead
-        persistent  ///< move into the persistent section of the list `container`, made first (§30, S5)
+        persistent, ///< move into the persistent section of the list `container`, made first (§30, S5)
+        pool        ///< `cue.pool <dragged> <cueId>`: pooled with that clip, or into that pool (§168)
     };
 
     struct Drop
@@ -113,6 +115,32 @@ namespace wfg::client::model
     bool samplerTakes (const Row& cue);
     std::string notForASampler (const Row& cue);
 
+    /*  A CLIP DROPPED ON ANOTHER CLIP POOLS THEM (namespace draft §168; the
+        author, 2026-12-15: "Pool them"). The middle band of a row - the same
+        band that aims a fade and goes into a group - over a clip of the
+        dragged clip's own sampler bank, over a pool of that bank, or over a
+        clip inside such a pool, is `cue.pool <dragged> <onto>`: onto a clip
+        a new pool is made in its place, holding the two; onto a pool, or a
+        clip of one, the dragged clip joins that pool - so `cueId` names the
+        POOL then, never the clip inside it, which the engine would refuse.
+        The bands above and below stay "after", and a move into or out of a
+        pool's rows is still an `object.move` (P.5 dissolves a pool it leaves
+        with one clip).
+
+        Nothing - and `dropFor`'s answer stands - when the drag is not a
+        clip of a bank (a group, a fade, a pool itself, which is never put
+        in a pool), when the row is no clip or pool of the same bank, or when
+        the dragged clip is already in the pool the drop names: today's
+        reorder is what such a hand means. A movie dragged with its locked
+        sound, or onto one, is a `none` that says why (BRC). */
+    std::optional<Drop> poolDropFor (const std::vector<Row>& rows, std::size_t at, const Row& dragged,
+                                     double fraction);
+
+    /*  SEVERAL PICKED, ONE POOLED AT A TIME: the sentence a pool drop is
+        refused with while `picked` cues are carried. Said by the list, which
+        alone knows what is picked. */
+    std::string poolOneAtATime (std::size_t picked);
+
     /*  WHICH COLOUR SAYS WHAT LETTING GO WOULD DO (author, 2026-09-21: "so the
         drag and drop has a clear colour coding for the user to be sure what
         they're doing").
@@ -122,7 +150,9 @@ namespace wfg::client::model
         remember which modifier it was holding to know which of four quite
         different things was about to happen. They are told apart by tone now:
         green into a group, blue for a fade being aimed, red for a mark that
-        this group's HEADER prepares the cue, purple into a footer.
+        this group's HEADER prepares the cue, purple into a footer - and,
+        since §168, teal for two clips made one pool, drawn as a frame within
+        a frame rather than one frame, so its shape tells it apart too.
 
         A THEME TOKEN AND NOT A COLOUR, because this library names no JUCE type
         and because the four are rethemeable like everything else. The kinds
@@ -206,7 +236,9 @@ namespace wfg::client::model
         that shows it starts.
 
         AND ON A HEADER BAND, `headerMarkFor` first: the one drop whose answer
-        depends on where the dragged cue sits, which a lone row cannot say. */
+        depends on where the dragged cue sits, which a lone row cannot say.
+        On a clip's or a pool's middle band, `poolDropFor` first, for the
+        same reason: which bank and which pool are the rows' to say (§168). */
     Drop dropAtDepth (const std::vector<Row>& rows, std::size_t at, const Row& dragged,
                       double fraction, int depth, int* landed = nullptr);
 

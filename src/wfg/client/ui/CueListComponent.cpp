@@ -1070,7 +1070,20 @@ namespace wfg::client::ui
 
             g.setColour (tone);
 
-            if (dropWouldLink)
+            /*  TWO CLIPS MADE ONE POOL (namespace draft §168): a frame within a
+                frame round the row - two held as one - so the shape alone tells
+                it from "into a group", which is one frame, and from "after",
+                which is a line under the row (§4.8, law 8: never the tone
+                alone). The sentence under the list says it in words too. */
+            if (dropWouldPool)
+            {
+                g.setColour (tone.withAlpha (0.16f));
+                g.fillRect (0, 0, width, height);
+                g.setColour (tone);
+                g.drawRect (0, 0, width, height, 2);
+                g.drawRect (juce::Rectangle<int> (0, 0, width, height).reduced (4), 1);
+            }
+            else if (dropWouldLink)
             {
                 g.setColour (tone.withAlpha (0.22f));
                 g.fillRect (0, 0, width, height);
@@ -1782,6 +1795,7 @@ namespace wfg::client::ui
         dropRow = rowUnder (y);
         dropWouldLink = false;
         dropWouldInsert = false;
+        dropWouldPool = false;
         dropDepth = -1;
         dropTone = "drop-into";
 
@@ -1827,6 +1841,7 @@ namespace wfg::client::ui
         dropRow = -1;
         dropWouldLink = false;
         dropWouldInsert = false;
+        dropWouldPool = false;
         dropDepth = -1;
         dropTone = "drop-into";
 
@@ -1841,6 +1856,7 @@ namespace wfg::client::ui
         dropRow = -1;
         dropWouldLink = false;
         dropWouldInsert = false;
+        dropWouldPool = false;
         dropDepth = -1;
         dropTone = "drop-into";
         repaint();
@@ -2042,11 +2058,21 @@ namespace wfg::client::ui
             row ends the cue lands (author, 2026-09-25: "It's hard to move a
             cue out of group to place it right below it"). */
         int landed = -1;
-        const auto drop = model::dropAtDepth (rows, static_cast<std::size_t> (rowOut), *dragged, fraction,
-                                              depthUnder (details.localPosition.x), &landed);
+        auto drop = model::dropAtDepth (rows, static_cast<std::size_t> (rowOut), *dragged, fraction,
+                                        depthUnder (details.localPosition.x), &landed);
 
         if (depthOut != nullptr)
             *depthOut = landed;
+
+        /*  A POOL IS MADE ONE CLIP AT A TIME (namespace draft §168): carried
+            with others picked, the dragged clip would pool alone while the rest
+            looked carried, so the drop is refused in words instead - the list
+            is the one that knows what is picked (model::poolOneAtATime). */
+        if (drop.kind == model::DropKind::pool && chosen.size() > 1 && isChosen (draggedId))
+        {
+            drop = {};
+            drop.refused = model::poolOneAtATime (chosen.size());
+        }
 
         /*  A GROUP'S FIRST PLACE TAKEN FROM ITS FIRST MEMBER'S TOP (model::
             firstPlaceFor): the line goes above that row, which is under the
@@ -2165,6 +2191,8 @@ namespace wfg::client::ui
         dropWouldLink = drop.kind == model::DropKind::into || drop.kind == model::DropKind::target
                      || drop.kind == model::DropKind::preset || drop.kind == model::DropKind::footer
                      || drop.kind == model::DropKind::header || drop.kind == model::DropKind::persistent;
+        const auto wasPool = dropWouldPool;
+        dropWouldPool = drop.kind == model::DropKind::pool;
         dropTone = model::dropTone (drop.kind);
 
         /*  A DROP THE PERSISTENT SECTION WOULD IGNORE IS REFUSED IN WORDS
@@ -2192,7 +2220,7 @@ namespace wfg::client::ui
             actions.say (juce::String (model::describe (drop, model::Row {}, false)));
 
         if (dropRow != was || dropWouldLink != wasLink || dropWouldInsert != wasInsert
-              || dropTone != wasTone || dropDepth != wasDepth)
+              || dropWouldPool != wasPool || dropTone != wasTone || dropDepth != wasDepth)
         {
             if (was >= 0)      list.repaintRow (was);
             if (dropRow >= 0)  list.repaintRow (dropRow);
@@ -2465,6 +2493,7 @@ namespace wfg::client::ui
         dropRow = -1;
         dropWouldLink = false;
         dropWouldInsert = false;
+        dropWouldPool = false;
         dropDepth = -1;
         dropTone = "drop-into";
         refusalSaid.clear();
@@ -2488,6 +2517,7 @@ namespace wfg::client::ui
         dropRow = -1;
         dropWouldLink = false;
         dropWouldInsert = false;
+        dropWouldPool = false;
         dropDepth = -1;
         dropTone = "drop-into";
         refusalSaid.clear();
@@ -2546,6 +2576,12 @@ namespace wfg::client::ui
             case model::DropKind::persistent:
                 if (actions.moveToPersistent)
                     actions.moveToPersistent (dragged, drop.container);
+                return;
+
+            //  Pooled with a clip of its bank, or into a pool (namespace draft §168).
+            case model::DropKind::pool:
+                if (actions.pool)
+                    actions.pool (dragged, drop.cueId);
                 return;
         }
     }
