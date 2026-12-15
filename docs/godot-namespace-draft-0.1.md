@@ -38967,3 +38967,110 @@ Log lines: `wfg: no show to open; the start window`, `wfg: the start window open
 
 Owed: the author's look at the start window; New show... from it on each system; the Mac double-click of a .wfg
 while the start window is up; the release job's Mac probe on `--start`.
+
+## 168. Pools on a strip, and a sound that presses one
+
+### 168.1 What it is, before its names
+
+The author, 2026-12-15: *"I'd like to be able to use sound as a trigger to start a cue in a sampler group. This
+means a threshold for start, a threshold for reset and a toggle to allow restarting from the beginning before the
+sound plays out completely. We could probably use the auxes system for this like for sidechaining."* And: *"Within a
+group, several cues could be added to a single activator (fader, pad...) this pool could be either sequential or
+random (round robin style). Adding several cues to the same activator automatically creates (or removes) the pool.
+Pools are indicated as a subgroup."*
+
+Until now a strip held one clip. Two members of a bank naming one strip were settled in silence - the first in
+member order had it (§16.5, PRD §3.27) - and the PRD said a crowd hit that overlaps itself is two clips on two pads
+(§3.8). Nothing started a cue from what a microphone heard: an input was a key for a compressor (§141), never a
+hand.
+
+Now a strip may hold a **pool**: several clips, one per press, in their order or shuffled, the earlier one playing
+out under the next or going out as it starts. And a **sound** is a trigger: a level crossing upwards presses the
+cue, the same level falling back below a lower one lets it go and makes it ready again.
+
+### 168.2 Decisions
+
+The author's, 2026-12-15 (options and their words mine):
+
+- **BQO - A sound presses the way a pad does** (offered as "Pad speed, even"): the crossing goes through the door
+  every press goes through, a logged command on the tick, so a replay, Doh! and a backup know it. The crossing is
+  stamped on its own sample and the sound is placed a constant lead after it, so the delay is the same every time
+  rather than whatever tick it fell in. Nothing starts a sound on the audio thread.
+- **BQP - A pool says what its earlier sound does** (offered as "A choice on each pool"): pressed while the clip it
+  started before still plays, the pool either lets that clip play out under the new one or takes it out over its
+  release fade as the new one starts. One row on the pool.
+- **BQQ - Strips make pools** (offered as "Stay; strips make pools"): a pool forms when a member is given the strip
+  another member of its bank has, or is dropped onto it. A key, a note, an OSC address, a deck key or a sound is put
+  on the pool and plays the pool. Two cues given one key or note still both start, as §74 left them.
+- **BQR - The sound's loudness is not the clip's** (offered as "Not in this round"): a sound trigger is a press
+  with no velocity, as a MIDI or key trigger on a member is.
+
+Mine (proposed):
+
+- **BQS - A pool is a group, mode `pool`.** A `<Group>` inside a sampler group, holding sounds and pictures; no pool
+  inside a pool, no pool outside a bank. A manual sequence was the other shape: in a cart it is already a macro
+  (§74, AQN), and the pointer would walk into it.
+- **BQT - The pool's run holds the strip; its members wait armed under it.** One holder a strip stays true, so a
+  takeover, a lost strip, a refresh and a strip's readouts read a pool as they read a clip. The strip's fader is the
+  pool run's trim and reaches every member through the sum a group already is (PRD §3.6).
+- **BQU - The rows**: the pool carries the pin (`strip`, with `stripNow` and `stripsBefore`), the order
+  (`selection`: `sequential` | `shuffle`, the sequence group's row), its `seed`, and BQP's row, `earlier`:
+  `playOut` | `release`. The word "earlier" and its two values are owed to the author.
+- **BQV - "Random, round robin" is the shuffle groups already have**: every member once before any comes again,
+  and never the same one twice running across a round's boundary (PRD §3.6).
+- **BQW - Where the pool is, is the run's** (§4.10): a bank armed starts each pool at its first member; a refresh
+  keeps where it is.
+- **BQX - Every member of a pool is armed**, a voice each (decision Z): a press is a launch and nothing else.
+- **BQY - A press finds the next member ready**: one still waiting for its voice or its arm is passed over, so a
+  hit always sounds. The member found answers for itself if it is still playing: its `secondPress`.
+- **BQZ - The pool's fader is a trim over its members' own levels**, at nought when the bank arms; touched while
+  anything of the pool sounds, it rides, and starts nothing.
+- **BRA - A member's own trigger inside a pool plays that member** and does not move the pool on.
+- **BRB - Forming and dissolving are commands**, `cue.pool` and `cue.unpool`, an undo each; a pool left with one
+  member dissolves, and that member takes the pool's pin and triggers. A show saved before pools with two members
+  on one strip opens as it did: first in order has it.
+- **BRC - A movie with locked sounds is not a pool member** in this round.
+- **BRD - Doh! arms a pool again at its first member**; a pool's clips a stop cue cut are not put back in this
+  round (§77), and the run pane says so.
+- **BRE - The toggle the author asked for is `secondPress`**: `restart` (the default) starts a clip still sounding
+  from its beginning, `noop` lets it finish, `stop` takes it out. No row of its own.
+- **BRF - The trigger kind `sound`**, rows `source`, `startLevel` (-20 dB), `resetLevel` (-30 dB) and a read-only
+  `meter`. `source` is a word a key takes (§141): an input, an aux or an output. A reset above the start is read as
+  the start, and said as a problem.
+- **BRG - Only on a bank's member or pool, only while the bank is armed** (a cart's, all show). Anywhere else it is
+  a problem said in words, not a refusal.
+- **BRH - A hold member sounds while the source is loud**: the crossing up is the press, the fall below reset the
+  release.
+- **BRI - The level is a peak follower**, instant up, a fixed 20 ms down. A raw peak falls through the reset at
+  every zero crossing of a low note.
+- **BRJ - 32 sound triggers a show, always listening**, so the meter moves before its bank is armed. A 33rd is a
+  problem said.
+- **BRK - Armed low**: a source already loud when its bank arms, or when Play follows Pause, presses only once it
+  has fallen below reset.
+- **BRL - `trigger.heard <trigger> <sample>`, origin `sound:<trigger>`**, beside `code.heard`. A following backup
+  ignores its own and is told the main's.
+- **BRM - A sound trigger still needs its member on a strip** (`needs-strip`), as every trigger on a member does.
+- **BRN - An aux as a source needs no output**, only its level up: what it carries after its EQ and inserts is what
+  is heard. A source that is gone is silence and a problem said.
+
+### 168.3 The delay, before anything is built
+
+From the crossing to the sound: the tick the hook takes it in (at most one, 20 ms), the launch latency every press
+has (`launchLatencyTicks`, two ticks at 48 kHz with a 128 or 256 block), and a block. About 63 ms at 128, 65 ms at
+256 - the same every time, since the sound is placed from the crossing's sample. A pad today is 40 to 60 ms and
+moves with the tick it falls in. M92 measures it (§168.5). A tick rate of 100 Hz, parked (§22), would take about
+20 ms off.
+
+### 168.4 Stages
+
+Pools first: BQQ puts a sound trigger on the pool, and the press a pool needs is where the crossing's sample goes
+in. P.0 this section and the rows; P.1 the document and the layout; P.2 the engine, in order; P.3 shuffled, the
+fader, the readouts; P.4 takeover, refresh, carts, Esc, double Esc, Doh!; P.5 `cue.pool` / `cue.unpool`; P.6 the
+window; P.7 the deck, the panel, the page, a driver. ST.0 the detector; ST.1 the host's table; ST.2 the rows and
+`trigger.heard`; ST.3 the hook, a driver, M92; ST.4 the backup; ST.5 the window and the page; ST.6 the close.
+
+### 168.5 Measurement
+
+**M92 - a sound to the sound it starts**: a click fed as an input (`--input-wav`), a member pressed by it, the
+render read for the member's first sample; reported as the median and the spread of crossing to heard, and the
+starts that came late.

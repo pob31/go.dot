@@ -286,7 +286,7 @@ marker,index,"Where this marker comes among the cue's markers, in the order they
 marker,name,"The label shown beside the marker on the waveform, such as Marker 1 or the downbeat. Rename it from the marker's menu."
 marker,at,"Where the marker stands in the cue, in seconds of what the cue plays. The playhead and range edges snap to it."
 trigger,cue,The cue this trigger fires. Go.dot fills this in from where the trigger sits.
-trigger,kind,"What fires this cue: osc (an OSC message), midi (a MIDI event), clock (a time of day), key (a computer key) or deck (a Stream Deck key). A key on a cue in a show list acts as a GO from that cue; other triggers leave the standby alone."
+trigger,kind,"What fires this cue: osc (an OSC message), midi (a MIDI event), clock (a time of day), key (a computer key), deck (a Stream Deck key) or sound (a level on an input, aux or output crossing a threshold). A key on a cue in a show list acts as a GO from that cue; other triggers leave the standby alone."
 trigger,enabled,"Whether this trigger can fire. Turning it off keeps it in the show, unlike deleting it."
 trigger,address,"For an OSC trigger: the OSC address, received on Go.dot's OSC port, that fires this cue. Addresses under /godot are refused."
 trigger,value,"For an OSC trigger: an argument the message must also carry, written like f:1, i:3, T or s:go. Empty matches any arguments or none."
@@ -300,6 +300,10 @@ trigger,at,"For a clock trigger: the local time of day, HH:MM:SS, at which it fi
 trigger,key,"For a key trigger: the computer key that fires this cue, modifiers first, such as F6, Mod+K or Shift+1. Space, Escape, F9 and Go.dot's own shortcuts are refused. Empty means no key yet."
 trigger,surface,"For a Stream Deck trigger: which Stream Deck, by identifier. Learnt from the Key line in the inspector."
 trigger,button,"For a Stream Deck trigger: which key on the deck, counting from 0 at the top left along each row. It keeps this cue on every page."
+trigger,source,"For a sound trigger: the input, aux or output it listens to, by identifier. Empty listens to nothing."
+trigger,startLevel,For a sound trigger: the level in dB that starts the cue when the sound rises through it. Default -20.
+trigger,resetLevel,"For a sound trigger: the level in dB the sound must fall below before it can start the cue again; a held clip stops there. Default -30, below the start level."
+trigger,meter,"For a sound trigger: how loud its source is right now, in dB, for setting the two levels. Read-only."
 bindings,order,"The identifiers of the show's bindings (controls that move values), in order. Empty or absent when the show has none. Read-only."
 binding,name,What this binding is called in Show settings. Empty shows a name made from what moves it and what it moves.
 binding,enabled,"Whether this binding is active. Switching it off keeps it in the show, unlike deleting it."
@@ -499,17 +503,21 @@ group,headerDerived,"Cues whose preset names this group, prepared before the wri
 group,folded,"Whether the group is shown closed in the list, its members hidden. Not part of the show; does not mark it unsaved."
 group,headerFolded,Whether the group's header band is shown closed in the list.
 group,footerFolded,Whether the group's footer band is shown closed in the list.
-group,mode,"How members run: timeline (all start at GO by their timing), sequence (one after another), sampler (GO arms it; faders and pads play members) or time (GO arms it and members start at a timecode; the standby never moves into it)."
+group,mode,"How members run: timeline (all start at GO by their timing), sequence (one after another), sampler (GO arms it; faders and pads play members), time (GO arms it and members start at a timecode; the standby never moves into it) or pool (inside a sampler group: several clips on one strip, one per press)."
 group,advance,"How a sequence moves on: auto, the next member starts when the previous one ends; manual, it waits for GO."
 group,join,What happens between two members of a sequence: letPlay leaves the previous one playing; gapless starts the next exactly as the previous ends (or cuts it on GO); crossfade fades one into the other.
 group,joinLength,"How long a crossfade between two members lasts, in seconds. Used when join is crossfade."
 group,joinCurve,"The shape of a crossfade between members, from -1 to 1: 0 is equal power for sound, a straight line for pictures; towards 1 fuller in the middle, towards -1 dipping. Used when join is crossfade."
 group,lineUp,For a timeline: whether its sounds and pictures are lined up so plugin delays (such as a look-ahead limiter) do not make members heard apart. Off by default.
-group,selection,"How a round's members are ordered: sequential, as written, or shuffle, a fresh order each round that never repeats a member across rounds."
+group,selection,"How a round's members are ordered: sequential, as written, or shuffle, a fresh order each round that never repeats a member across rounds. A pool in a sampler group uses it to pick the clip each press plays."
 group,loops,"How many rounds the group plays before it is done. 0 means for ever, as for an ambience bed, until it is stopped."
 group,play,How many members each round plays. 0 means all of them.
 group,seed,"The seed for a shuffled group's order. 0 gives a new order every run; any other number gives the same order every performance, for rehearsing."
 group,takeover,For a sampler group: what arming it does to other armed sampler groups. group closes them all; strip takes over only the fader strips this group needs.
+group,strip,"For a pool in a sampler group: the strip (fader or pad) it plays from. Empty picks one automatically, as for a single clip."
+group,stripNow,For a pool: the strip it will actually play from. Go.dot works this out; it is not written.
+group,stripsBefore,For a pool: what earlier sampler groups in the same cue list put on each strip. Read-only.
+group,earlier,"For a pool: what a press does to the clip the previous press started, if it still plays: playOut lets it finish under the new one, release fades it out as the new one starts."
 group,timeSource,"For a time group: what starts its members. ltc, incoming audio timecode; mtc, incoming MIDI Time Code; clock, this machine's clock. Each member's start time is in its at."
 group,dca,"The DCA this group is assigned to, or empty. The DCA's trim reaches every member."
 mount,prefix,"The address this device answers at; cues aimed at it start with it. Several, separated by spaces, for a device with several roots. Editing it does not change the cues; use the target menu to move them."

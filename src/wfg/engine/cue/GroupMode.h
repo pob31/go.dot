@@ -50,6 +50,10 @@
       wait for a code, and nothing under the GO reaches them.
     - `isManual`: a sequence a person steps through with GO, the only group the
       walk descends into and the pointer lands inside of.
+    - `isPool`: several clips on one strip of a sampler group, one per press
+      (namespace draft §168, BQS). It lives only inside a bank and answers no to
+      every question above: GO never reaches it, the walk never enters it, it is
+      never armed or paced by itself - its bank arms it and a hand plays it.
 
     AN EMPTY WORD IS THE TABLE'S DEFAULT, as an absent attribute is: `mode`
     reads `sequence` and `advance` reads `manual` when nobody wrote them down.
@@ -81,11 +85,17 @@ namespace wfg::cue
     inline constexpr std::string_view sequenceMode = "sequence";
     inline constexpr std::string_view samplerMode  = "sampler";
     inline constexpr std::string_view timeMode     = "time";
+    inline constexpr std::string_view poolMode     = "pool";
     inline constexpr std::string_view autoAdvance  = "auto";
 
     inline bool isSampler (const GroupMode& group) noexcept
     {
         return group.mode == samplerMode;
+    }
+
+    inline bool isPool (const GroupMode& group) noexcept
+    {
+        return group.mode == poolMode;
     }
 
     inline bool isTimeGroup (const GroupMode& group) noexcept

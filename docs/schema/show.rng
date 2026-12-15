@@ -327,6 +327,15 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="earlier">
+          <a:documentation>pool: what a press does to the clip the pool&apos;s previous press started, if it still plays (namespace draft 168, BQP; the author, 2026-12-15). playOut lets it go on under the new one; release takes it out over its own release fade as the new one starts. A member pressed again while it still plays answers its own secondPress whichever this is.</a:documentation>
+          <choice>
+            <value>playOut</value>
+            <value>release</value>
+          </choice>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="enabled">
           <a:documentation>Whether the cue runs at all. A disabled cue is skipped, not deleted.</a:documentation>
           <choice>
@@ -381,12 +390,13 @@
       </optional>
       <optional>
         <attribute name="mode">
-          <a:documentation>Whether members are scheduled at entry, run one after another, or wait for a hand. sampler launches none of its members: GO arms the group, every member is loaded onto a strip, and faders and pads start them - in any order, any number of times, several at once (PRD 3.27). time launches none either: GO arms it until it is stopped, and each member starts when the code timeSource names reaches the time in its at - LTC, MTC or the wall clock (namespace draft 60, AIE, AIJ). The standby never moves into it.</a:documentation>
+          <a:documentation>Whether members are scheduled at entry, run one after another, or wait for a hand. sampler launches none of its members: GO arms the group, every member is loaded onto a strip, and faders and pads start them - in any order, any number of times, several at once (PRD 3.27). time launches none either: GO arms it until it is stopped, and each member starts when the code timeSource names reaches the time in its at - LTC, MTC or the wall clock (namespace draft 60, AIE, AIJ). The standby never moves into it. pool is a sampler group&apos;s strip holding several clips (namespace draft 168, BQS): it lives only directly inside a sampler group, holds sounds and pictures, and plays one of its members per press of its strip - in their order or shuffled, as selection says - while its members wait armed under it.</a:documentation>
           <choice>
             <value>timeline</value>
             <value>sequence</value>
             <value>sampler</value>
             <value>time</value>
+            <value>pool</value>
           </choice>
         </attribute>
       </optional>
@@ -461,7 +471,7 @@
       </optional>
       <optional>
         <attribute name="selection">
-          <a:documentation>How the members of a round are ordered. sequential plays them as they are written; shuffle draws a fresh order for each round, redrawing until the first of the new round differs from the last of the one before it - so a member is never heard twice running across a boundary. With two members that constraint decides the order completely, which is correct rather than a degenerate case: alternating is what a designer asking for two shuffled ambiences means.</a:documentation>
+          <a:documentation>How the members of a round are ordered. sequential plays them as they are written; shuffle draws a fresh order for each round, redrawing until the first of the new round differs from the last of the one before it - so a member is never heard twice running across a boundary. With two members that constraint decides the order completely, which is correct rather than a degenerate case: alternating is what a designer asking for two shuffled ambiences means. A pool reads it too (namespace draft 168, BQV): sequential plays its members one per press as written, shuffle plays each once in a drawn order before any comes again, never the same one twice running.</a:documentation>
           <choice>
             <value>sequential</value>
             <value>shuffle</value>
@@ -471,6 +481,12 @@
       <optional>
         <attribute name="shortName">
           <a:documentation>The cue&apos;s name for a seven-character display, written by somebody rather than cut by the machine (PRD 3.16: authored short names, never auto-truncation). Empty, a strip display cuts the name to its width and says nothing about it.</a:documentation>
+          <data type="string"/>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="strip">
+          <a:documentation>pool: the strip this pool is played from, by identifier, as a member&apos;s strip is (namespace draft 168, BQU). Empty is automatic, in the pool&apos;s place among the bank&apos;s members. Placed by the rule a member&apos;s strip is placed by: the first in member order to name a strip has it.</a:documentation>
           <data type="string"/>
         </attribute>
       </optional>
@@ -3138,13 +3154,14 @@
       </optional>
       <optional>
         <attribute name="kind">
-          <a:documentation>What kind of thing fires it. The three inputs Phase 3 builds: a message on Go.dot own OSC port, a MIDI event on an input it was told to open, and a time of day - and since 2026-10-16 a key of the computer a client runs on (namespace draft 74), since 2026-10-22 a key of a Stream Deck (namespace draft 104). Timecode is Phase 10, and GO is not in this list at all - GO is the operator. A key, the computer-s or a Stream Deck-s, on a cue of a show list is a GO from that cue: the cue fired as GO fires it and that list-s standby moved past it (namespace draft 104, AZA); every other trigger leaves the standby where it is (PRD 3.5).</a:documentation>
+          <a:documentation>What kind of thing fires it. The three inputs Phase 3 builds: a message on Go.dot own OSC port, a MIDI event on an input it was told to open, and a time of day - and since 2026-10-16 a key of the computer a client runs on (namespace draft 74), since 2026-10-22 a key of a Stream Deck (namespace draft 104). Timecode is Phase 10, and GO is not in this list at all - GO is the operator. A key, the computer-s or a Stream Deck-s, on a cue of a show list is a GO from that cue: the cue fired as GO fires it and that list-s standby moved past it (namespace draft 104, AZA); every other trigger leaves the standby where it is (PRD 3.5). Since 2026-12-15 a sound (namespace draft 168): a level crossing upwards on an input, an aux or an output presses a sampler group&apos;s member or pool, its fall below a lower level lets it go.</a:documentation>
           <choice>
             <value>osc</value>
             <value>midi</value>
             <value>clock</value>
             <value>key</value>
             <value>deck</value>
+            <value>sound</value>
           </choice>
         </attribute>
       </optional>
@@ -3161,6 +3178,30 @@
         <attribute name="port">
           <a:documentation>midi: the declared port the event must arrive on, by identifier. Empty is any input, which is what a rig with one MIDI cable wants. THE PORT AND NOT THE CABLE (2026-09-22): the show says &quot;Lights&quot; and the machine says which socket that is, so moving an interface changes one binding in the settings and every trigger that named the port goes on firing. Matching a device name here would mean editing every trigger in the show for a moved cable, which is the cost the port exists to avoid.</a:documentation>
           <data type="string"/>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="resetLevel">
+          <a:documentation>sound: the level the source must fall below before it can press again, and where a hold member is let go (namespace draft 168, BRH). Below startLevel, so the hiss of a held note cannot press twice; one above it is read as startLevel and said as a problem.</a:documentation>
+          <data type="double">
+            <param name="minInclusive">-120</param>
+            <param name="maxInclusive">0</param>
+          </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="source">
+          <a:documentation>sound: what this trigger listens to (namespace draft 168, BRF), as an effect&apos;s key names it: the id of a named input, of an aux or of an output. An input is heard in the block it arrives, whether or not a mic cue plays it; an aux after its EQ and inserts and at its level, with no route to an output needed (BRN); an output as it leaves. Empty, or naming what the show has not got, listens to nothing and is said as a problem.</a:documentation>
+          <data type="string"/>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="startLevel">
+          <a:documentation>sound: the level, in decibels below full scale, that presses the cue when the source rises through it (namespace draft 168). Read by a peak follower, instant up and 20 ms down (BRI), on the loudest of the source&apos;s channels.</a:documentation>
+          <data type="double">
+            <param name="minInclusive">-120</param>
+            <param name="maxInclusive">0</param>
+          </data>
         </attribute>
       </optional>
       <optional>

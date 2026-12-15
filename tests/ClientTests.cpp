@@ -10173,6 +10173,31 @@ TEST_CASE ("client: a cue's delay - after its speed, None, Sound or Picture, the
     CHECK_FALSE (rowIn (inspectedLocked, "delayBy")->writable);
 }
 
+TEST_CASE ("client: a pool answers no to every question a group is asked, so GO, the walk and the horizon pass it by (§168, BQS)")
+{
+    /*  A pool lives inside a sampler group and is played by a hand on its
+        strip. Whatever its `advance` reads - `manual` by default - it is not a
+        sequence the pointer could walk into, not a scene a seek could move,
+        and not a bank GO arms by itself. */
+    for (const auto* advance : { "", "manual", "auto" })
+    {
+        const cue::GroupMode pool { "pool", advance };
+
+        CHECK (cue::isPool (pool));
+        CHECK_FALSE (cue::isSampler (pool));
+        CHECK_FALSE (cue::isTimeGroup (pool));
+        CHECK_FALSE (cue::armedUntilStopped (pool));
+        CHECK_FALSE (cue::isTimeline (pool));
+        CHECK_FALSE (cue::isSequence (pool));
+        CHECK_FALSE (cue::isAutoSequence (pool));
+        CHECK_FALSE (cue::pacedByMachine (pool));
+        CHECK_FALSE (cue::isManual (pool));
+    }
+
+    CHECK_FALSE (cue::isPool ({ "sampler", "" }));
+    CHECK_FALSE (cue::isPool ({ "", "" }));
+}
+
 TEST_CASE ("client: a time group asks the engine's questions - no icon of a sequence, no follow mark, no length, no words at a scrub (§60)")
 {
     /*  The predicates the engine asks (cue/GroupMode.h) are the client's too.

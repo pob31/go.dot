@@ -595,6 +595,15 @@ when the key is let go. The keys the show itself uses - Space, Esc, F9 and the c
 shortcuts - cannot be taken. A key fires a cue and nothing else: a key that runs a command is a later
 round's. Namespace draft §74.
 
+*Added in 0.8, at the author's direction (2026-12-15).* **A sound is a trigger.** A level crossing
+upwards presses a sampler group's member or pool, and the same sound falling back below a lower
+level lets it go and makes it ready to press again: a start threshold, a reset threshold, and the
+member's own second-press rule for a sound that comes again while its clip still plays. The sound is
+any input, aux or output a sidechain key may name (namespace draft §141). It presses through the door
+a pad presses through - logged, replayed, known to Doh! and to a backup - and the clip is placed a
+constant lead after the crossing's own sample, so the delay is the same every time. Its loudness is
+not the clip's level. Namespace draft §168.
+
 ### 3.8 Stop cues
 
 Target by **stable ID** — never by cue number. May also target a **tag**
@@ -631,7 +640,9 @@ running:
 
 A stop or fade aimed at a cue with several live runs acts on the newest.
 **Layering** — a second instance of a media cue — is deliberately absent: a
-crowd hit that overlaps itself is two clips on two pads.
+crowd hit that overlaps itself is two clips on two pads. *Amended 2026-12-15, at the
+author's direction (namespace draft §168):* or one pad holding a **pool** of them (§3.27),
+each press the next clip, the one before playing out under it.
 
 **Enable, Disable and Jump to** *(added 2026-10-05, at the author's direction — namespace draft
 §27)*. Three more verbs share the stop cue's targeting object and are not stops:
@@ -3366,6 +3377,18 @@ instead of showing an error"*). A header's or a footer's cue lands on its group
 the same way (§3.5); a persistent cue and a disabled one are still refused. The
 document's own write of the standby stays strict — only the gesture is lifted
 (`docs/godot-namespace-draft-0.1.md` §17.17, BH-BL).
+
+*Added in 0.8, at the author's direction (2026-12-15) - namespace draft §168.* **A strip may
+hold a pool.** Several members given one strip become a pool: a subgroup of the bank, drawn as
+one, that plays one of its clips per press - in their order, or shuffled as a group shuffles
+(§3.6), every clip once before any comes again. Pressed while the clip it started before still
+plays, a pool either lets that clip play out under the new one or takes it out over its release
+fade, as the pool says. A member given a strip another member holds, or dropped onto it, makes the
+pool; a pool left with one member is a member again. A key, a note, a deck key or a sound is put
+on the pool and plays the pool; two cues given one key still both start. *(proposed)* The pool is
+a group of mode `pool` whose run holds the strip, its members armed under it, a voice each; its
+fader is a trim over its members' levels; where it is in its order belongs to the run, and a bank
+armed again starts it at its first clip.
 
 **Voices.** Each playing member is a track (§3.25), and a full bank as one
 track per cell is the wrong price; the group declares its voices, and the claim
