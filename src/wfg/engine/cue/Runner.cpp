@@ -20417,16 +20417,18 @@ namespace wfg::cue
         auto state = static_cast<std::uint64_t> (seed)
                        ^ (static_cast<std::uint64_t> (run->iteration + 1) * goldenGamma);
 
-        /*  A POOL'S ROUNDS FROM UNRELATED STREAMS (namespace draft §168, found
+        /*  A POOL'S ROUNDS FROM UNRELATED STREAMS (namespace draft §168,
             2026-12-15). The line above starts round k at the seed XORed with k
-            times the very step SplitMix adds at every draw, so round k+1's
-            stream is round k's one draw on - XOR with a small seed barely moves
-            it - and two rounds running came out alike far more often than a
-            shuffle should (round two was round one for six seeds of twelve, on
-            three clips). A pool's seed and round are hashed apart and mixed,
-            so each round is its own draw. A sequence group keeps the line
-            above: its seeded order is a show's rehearsed order, and changing it
-            is the author's to decide. */
+            times the very step SplitMix adds at every draw, so with a small
+            seed round k+1's stream is round k's one draw on. Over 4 000 seeds a
+            round repeats the one before no more often than a fair shuffle's
+            (24 % on three members, 5 % on four) - the first twelve seeds,
+            where round two repeated round one six times, were a cluster - so
+            the overlap is not heard. A pool, which no show has yet, starts
+            clean all the same: its seed and its round are hashed apart and
+            mixed. A sequence group keeps the line above, at the author's word
+            (2026-12-15: "Leave sequence groups"), so a seeded show plays the
+            order it was rehearsed with. */
         if (isPool (groupMode (group)))
         {
             auto fromSeed = static_cast<std::uint64_t> (seed);

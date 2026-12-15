@@ -3841,11 +3841,11 @@ TEST_CASE ("sampler: a shuffled pool plays every member once a round, never one 
     const auto seven = playedWith ("7");
     everyOnceARound (seven, 4);
 
-    /*  AND EACH ROUND ITS OWN DRAW (found 2026-12-15): round two came out as
-        round one for six seeds of twelve on three clips, its stream one draw on
-        from round one's. Of three clips, the four orders a round can have after
-        the one before (never its last first) are equally likely; twelve seeds
-        that repeat their first round half the time are not a shuffle. */
+    /*  AND EACH ROUND ITS OWN DRAW (2026-12-15): a pool hashes its seed and
+        its round apart, so round two is not round one's stream one draw on.
+        Of three clips, the four orders a round may have after the one before
+        (never its last first) are equally likely: a quarter of 24 seeds
+        repeating their first round is six; ten is the bound. */
     auto repeats = 0;
 
     for (int seed = 1; seed <= 24; ++seed)
