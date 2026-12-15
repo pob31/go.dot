@@ -39096,7 +39096,8 @@ the other faces; b890a493 a pool's rounds hashed apart; 2628ec10 the drop and th
 
 **The pool.** `<Group mode="pool">` directly in a sampler group, list or cart; sounds and pictures without locked
 sounds; refused anywhere else at every door. Its run holds the strip (BQT); its members are armed under it, a voice
-each (BQX). A press takes the next member ready, read from records so a replay takes the same (BQY); with `earlier`
+each (BQX). A press takes the next member ready, read from records so a replay takes the same (BQY) - and with none ready
+yet, the next in order, which starts once its load answers, as a single clip pressed while loading does; with `earlier`
 release, the clip it started before fades over its own release fade (BQP). Shuffled, rounds are drawn ahead by the
 sampler hook as `run.round` records and a press only takes the next. Its fader is a trim over its members' levels;
 a touch from parked starts the next clip, a touch while it sounds rides it. Its strip's word, meter, tint and

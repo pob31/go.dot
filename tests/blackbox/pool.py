@@ -188,6 +188,20 @@ def press(hand: Hand, server: Server, strip: str) -> None:
 # Reading the render and the log
 # =============================================================================
 
+def wait_playing(server: Server, pool_run: str, cue: str, seconds: float = 30.0) -> bool:
+    """Until the pool's run holds a run of `cue` that is playing - a clip pressed before its load answered starts
+    when it does (namespace draft 168, BQY), so the second a press is held for counts from the sound, not the
+    press."""
+    def playing() -> bool:
+        for child in (first_sound.value_of(server, f"/godot/run/{pool_run}/children") or "").split():
+            if (first_sound.value_of(server, f"/godot/run/{child}/cue") == cue
+                    and first_sound.value_of(server, f"/godot/run/{child}/state") == "playing"):
+                return True
+        return False
+
+    return common.wait_until(playing, timeout=seconds)
+
+
 def plateaus(samples: "list[float]", chunk: int = RATE // 100, least: int = 10) -> "list[tuple[int, float]]":
     """(first frame, level) of every stretch the render holds one level for at
     least `least` chunks of ten milliseconds, silence left out. A fade passes
@@ -308,6 +322,7 @@ def run(locale: "str | None") -> int:
                     press(hand, server, ORDERED_STRIP)
                     ordered_members.append(
                         first_sound.wait_for(server, f"/godot/run/{ordered_run}/member", wanted, timeout=10.0) or "")
+                    wait_playing(server, ordered_run, wanted)
                     wait_ticks(server, 50)
 
                 report.equal(ordered_members, [list(ORDERED_CLIPS)[at % 3] for at in range(PRESSES)],
@@ -321,6 +336,7 @@ def run(locale: "str | None") -> int:
                         lambda: (first_sound.value_of(server, f"/godot/run/{shuffled_run}/member") or "") != before,
                         timeout=10.0)
                     shuffled_members.append(first_sound.value_of(server, f"/godot/run/{shuffled_run}/member") or "")
+                    wait_playing(server, shuffled_run, shuffled_members[-1])
                     wait_ticks(server, 50)
 
                 # The last clip plays out; then the render's tail is on disk.

@@ -15990,8 +15990,8 @@ namespace wfg::cue
 
         /*  THE NEXT ONE READY, FROM WHERE THE POOL IS (BQY): one still waiting
             for its voice or its arm is passed over, so a hit always sounds
-            when anything of the pool can. None ready, the press does nothing,
-            as a press on a member still arming would not yet sound. */
+            when anything of the pool can. None ready, the next in order is
+            pressed and sounds once its load answers (below). */
         const auto count = members.size();
         const auto from = pool.pool.next % count;
         Run* picked = nullptr;
@@ -16032,6 +16032,39 @@ namespace wfg::cue
                 if (const auto found = runOfMember.find (members[at]); found != runOfMember.end())
                     if (auto* candidate = runs.find (found->second); candidate != nullptr && ready (*candidate))
                         picked = candidate;
+            }
+        }
+
+        /*  NONE READY YET - the bank armed a moment ago and the disk not done
+            with any of them: the press goes to the next in order all the same,
+            and its clip starts when its load has answered, as a press on a
+            single clip still loading does (namespace draft §168, BQY; found
+            2026-12-15 on a slow CI runner, where a pool's first press came
+            before any clip had loaded and was lost, and every press after it
+            played the clip before the one it meant). Not one on its way out. */
+        if (picked == nullptr)
+        {
+            const auto waiting = [] (const Run& member) { return member.state != runState::stopping; };
+
+            if (shuffled)
+            {
+                const auto& queue = pool.pool.round;
+
+                if (! queue.empty())
+                    if (const auto found = runOfMember.find (queue.front()); found != runOfMember.end())
+                        if (auto* candidate = runs.find (found->second); candidate != nullptr && waiting (*candidate))
+                        {
+                            picked = candidate;
+                            queuedAt = 0;
+                        }
+            }
+            else if (const auto found = runOfMember.find (members[from]); found != runOfMember.end())
+            {
+                if (auto* candidate = runs.find (found->second); candidate != nullptr && waiting (*candidate))
+                {
+                    picked = candidate;
+                    at = from;
+                }
             }
         }
 

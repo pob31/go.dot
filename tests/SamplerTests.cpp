@@ -4404,16 +4404,25 @@ TEST_CASE ("sampler: a pool's picture is as solid as its own fader and the pool'
 
 TEST_CASE ("sampler: a pool's press passes over a member still waiting for its voice or its arm (§168, BQY)")
 {
-    SUBCASE ("no arm landed yet: the press plays nothing")
+    SUBCASE ("no arm landed yet: the press goes to the next in order, and sounds once its load answers")
     {
+        /*  As a press on a single clip still loading does (found on a slow CI
+            runner: a pool's first press, before any clip had loaded, was lost,
+            and every press after it played the clip before the one it meant). */
         Rig rig;
         PoolBank pool { rig, 2 };
         pool.arm (false);
 
         CHECK (pool.press().rejected == 0);
-        CHECK_FALSE (pool.asked (0));
+        CHECK (pool.asked (0));
         CHECK_FALSE (pool.asked (1));
-        CHECK (pool.run()->pool.next == 0u);
+        CHECK (pool.run()->pool.next == 1u);
+
+        rig.audio.completeArms (rig.engine);
+        rig.tickOnce();
+        rig.tickOnce();
+        CHECK_FALSE (pool.asked (0));
+        CHECK (pool.member (0)->launchedAtSample > 0);
     }
 
     SUBCASE ("one track: the second member waits, and its turn goes to the first")
