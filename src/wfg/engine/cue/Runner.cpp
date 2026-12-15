@@ -23871,7 +23871,7 @@ namespace wfg::cue
         }
     }
 
-    void Runner::launchIfDue (Engine& engine, std::int64_t tick)
+    void Runner::launchIfDue (Engine& engine, std::int64_t tick, bool heardOnly)
     {
         const auto ticksAhead = latencyTicks();
 
@@ -23902,6 +23902,10 @@ namespace wfg::cue
             auto* run = runs.find (snapshot.id);
 
             if (run == nullptr || ! run->launchRequested || run->isFinished())
+                continue;
+
+            //  From `trigger.heard`'s handler: the sound's own press, and nothing else of this tick's.
+            if (heardOnly && run->heardSample < 0)
                 continue;
 
             /*  NOR ONE A KILL HAS REACHED (2026-10-02, H4, namespace draft
@@ -27578,21 +27582,24 @@ namespace wfg::cue
         on the tick (BQO), so a replay, Doh! and a backup know it. */
     namespace
     {
-        /*  ONE TICK MORE THAN THE BRIEF'S ARITHMETIC, AND WHY (§168.3). The
-            crossing waits in the outbox until this hook takes it: at most a
-            tick, and the block it was heard in. The `trigger.heard` the hook
-            submits is applied in that tick's drain - after this tick's
-            `launchIfDue` has run - so its launch is placed by the NEXT tick's,
-            which puts nothing nearer than the launch latency ahead of the count
-            as it finds it, a whole tick on. The crossing can be two ticks and a
-            block behind the count by then, so the lead is the latency, two
-            ticks and a block: 83 ms at 48 kHz with a 128 block. With one tick
-            of guard it would have been 63 ms and nearly every start late by
-            whatever part of a tick the crossing fell in - the jitter the lead
-            exists to take away. M92, in Debug, 2026-12-15: with one tick,
-            starts 62.7 to 80.0 ms after their crossings, the median 80.0; with
-            two, 82.7 ms every one of forty, no spread and none late. */
-        constexpr int soundGuardTicks = 2;
+        /*  THE LEAD, AND WHY ONE TICK OF GUARD (§168.3). The crossing waits in
+            the outbox until this hook takes it: at most a tick, and the block
+            it was heard in. The `trigger.heard` the hook submits is applied in
+            that tick's drain, and its handler places the launch there and then
+            (`pressBySound`), at the launch latency ahead of the count as this
+            tick found it. So the lead is the latency, a tick and a block - and
+            a second block, for a tick thread that finds the count a little
+            further on than a tick: 65 ms at 48 kHz with a 128 block.
+
+            It was two ticks first, the launch left to the next tick's
+            `launchIfDue`: M92 in Debug, 2026-12-15, put every start 82.7 ms
+            after its crossing, against the 40 to 70 ms the author chose (BQO),
+            and with one tick then nearly every start was late by whatever part
+            of a tick the crossing fell in - 62.7 to 80.0 ms. Placing it from
+            the handler takes that tick away; with one block, M92 had 7 of 40
+            starts late by up to 64 samples, the tick thread's own lateness in
+            Debug, which the second block covers. */
+        constexpr int soundGuardTicks = 1;
 
         float soundGainOf (double decibels)
         {
@@ -27612,7 +27619,7 @@ namespace wfg::cue
             return 0;
 
         return static_cast<std::int64_t> (latencyTicks() + soundGuardTicks) * samplesPerTick
-                 + static_cast<std::int64_t> (audio->blockSize());
+                 + 2 * static_cast<std::int64_t> (audio->blockSize());
     }
 
     std::string Runner::pressBySound (Engine& engine, std::int64_t tick, const std::string& cueId,
@@ -27630,7 +27637,17 @@ namespace wfg::cue
         pressHeardSample = sample;
         const Restore restore { pressHeardSample };
 
-        return pressMember (engine, tick, cueId, origin);
+        const auto refusal = pressMember (engine, tick, cueId, origin);
+
+        /*  PLACED NOW, from the handler, rather than by the next tick's
+            `launchIfDue` (§168.3): the clip is the lead after its crossing with
+            one tick of guard, not two. Only what a sound has just pressed; a
+            run not ready yet - a restart still seeking - is placed by the ticks
+            after, late and counted as any launch the lead could not cover. */
+        if (refusal.empty())
+            launchIfDue (engine, tick, true);
+
+        return refusal;
     }
 
     bool Runner::soundBankArmed (const std::string& cueId) const

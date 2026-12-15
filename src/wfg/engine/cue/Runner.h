@@ -3634,7 +3634,10 @@ namespace wfg::cue
 
         void enforceStops();
 
-        void launchIfDue (Engine& engine, std::int64_t tick);
+        /*  `heardOnly`: only the runs a sound has just pressed (namespace draft
+            §168), from `trigger.heard`'s own handler, so they are placed in the
+            tick the crossing was taken in rather than the next. */
+        void launchIfDue (Engine& engine, std::int64_t tick, bool heardOnly = false);
         void observeEdges (Engine& engine);
 
         const doc::ShowDocument& document;

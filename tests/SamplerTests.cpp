@@ -4595,16 +4595,18 @@ TEST_CASE ("sound trigger: a rise presses its member, and the clip starts a cons
     CHECK (sound.records ("trigger.heard") == 1u);
     const auto* run = rig.liveRunOf (member);
     REQUIRE (run != nullptr);
-    CHECK (run->launchRequested);
     CHECK (run->heardSample == 5000);
 
-    //  Placed by the next tick's launches: the crossing and the lead, to the sample.
-    rig.tickOnce();
+    /*  Placed by the press's own handler, in the tick that took the crossing
+        (§168.3): the crossing and the lead - the latency, one tick and two
+        blocks - to the sample. */
+    CHECK_FALSE (run->launchRequested);
     REQUIRE (rig.audio.launchedAt.size() == launchesBefore + 1);
 
     const auto lead = rig.runner.soundLeadSamples();
-    CHECK (lead == static_cast<std::int64_t> (rig.runner.latencyTicks() + 2) * 960 + 128);
+    CHECK (lead == static_cast<std::int64_t> (rig.runner.latencyTicks() + 1) * 960 + 2 * 128);
     CHECK (rig.audio.launchedAt.back() == 5000 + lead);
+    CHECK (run->launchedAtSample == 5000 + lead);
 
     //  A pad's restart of it is placed as a pad's is: nothing of the sound left on the run.
     rig.audio.playing.insert (rig.liveRunOf (member)->track);
@@ -4656,15 +4658,17 @@ TEST_CASE ("sound trigger: a pool is pressed by its sound, and each rise plays i
     SoundTriggered sound { rig, pool.id };
     pool.arm();
 
+    const auto lead = rig.runner.soundLeadSamples();
+
     sound.rise (4000);
-    CHECK (pool.asked (0));
     CHECK (pool.member (0)->heardSample == 4000);
+    CHECK (pool.member (0)->launchedAtSample == 4000 + lead);
     rig.sound (pool.members[0]);
     sound.fall (9000);
 
     sound.rise (20000);
-    CHECK (pool.asked (1));
     CHECK (pool.member (1)->heardSample == 20000);
+    CHECK (pool.member (1)->launchedAtSample == 20000 + lead);
     CHECK (sound.records ("trigger.heard") == 2u);
 
     //  Placed as a member's is, a lead after its own crossing.
@@ -4757,7 +4761,7 @@ TEST_CASE ("sound trigger: nothing presses while the show is held, and what was 
     sound.fall (3000);
     sound.rise (4000);
     CHECK (sound.records ("trigger.heard") == 1u);
-    CHECK (rig.liveRunOf (member)->launchRequested);
+    CHECK (rig.liveRunOf (member)->heardSample == 4000);
 }
 
 TEST_CASE ("sound trigger: a crossing heard under levels since replaced is let go (§168)")

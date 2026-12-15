@@ -24,7 +24,7 @@ and whose second is held loud for a while, twice. Heard in the render:
     - the clicks before GO arms the bank press nothing;
     - after it, one start per click, and one only for a stretch that stays loud;
     - each start lands a constant lead after its crossing, which the log's
-      `trigger.heard` record carries - the latency, two ticks and a block;
+      `trigger.heard` record carries - the latency, a tick and two blocks;
     - the held clip sounds for as long as its source stays loud;
     - and the session replays.
 
@@ -179,9 +179,10 @@ def samples_per_tick(log: Path) -> int:
 
 
 def lead_of(latency_ticks: int, per_tick: int, block: int) -> int:
-    """`Runner::soundLeadSamples`: the launch latency, two ticks - the hook's and the
-    drain's to the placing - and a block (namespace draft §168.3)."""
-    return (latency_ticks + 2) * per_tick + block
+    """`Runner::soundLeadSamples`: the launch latency, the tick the hook may take to
+    find the crossing, and two blocks - the launch is placed by `trigger.heard`'s
+    own handler, in that tick (namespace draft §168.3)."""
+    return (latency_ticks + 1) * per_tick + 2 * block
 
 
 def run(locale: "str | None") -> int:
