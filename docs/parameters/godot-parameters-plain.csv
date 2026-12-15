@@ -467,7 +467,7 @@ run,range,"Which of the cue's ranges is playing, counting from 0, or -1 when non
 run,rangeIteration,"Which pass of that range is playing, counting from 1, or 0 with no range: the 3 of 3/8."
 run,iteration,"Which round this group run is on, counting from 1; 0 before the first. The 3 of 3/8."
 run,iterations,"How many rounds this group run will play, taken from the group's loops when it started; 0 means for ever. Editing loops changes the next run, not this one."
-run,round,"The cues of the round in progress, in the order they will play."
+run,round,"The cues of the round in progress, in the order they will play. For a pool, all its clips in the order the next presses play them."
 run,pruned,The members the operator has dropped from this run for tonight only. The show is not changed; they are back next time.
 run,seed,The seed this run draws its shuffled order from. Put it in the group's seed to get the same order again.
 run,error,"Why the run failed, as a word: for example no-track (every voice busy), media-missing (file not found), no-port (MIDI port not connected), timeout (no answer to a verified cue), disagreed (the device answered another value). Empty otherwise."
@@ -494,6 +494,7 @@ run,joinDb,"How much a sequence's crossfade is taking off this run's level now, 
 run,lineUp,"For a lined-up timeline run, the longest plugin delay among its sounds, in samples, that its members are lined up to. 0 otherwise."
 run,reduction,"How much Go.dot's own dynamics stage is taking off this run's level, in dB (0 or below); 0 when the stage is off."
 run,chaseState,"How a timecode-group member is keeping up with the code: free, inStep, catching (speeding or slowing to catch up), or jumped. Empty otherwise."
+run,member,"For a pool, the clip its last press started: what its strip shows. Empty otherwise."
 group,order,"The group's members, in order. Go.dot fills this in."
 group,headerOrder,"The cues in this group's header, the cues that run when the group starts, in order. Go.dot fills this in."
 group,footerOrder,"The cues in this group's footer, the cues that run when the group ends, in order. The group is not done until they are."

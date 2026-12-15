@@ -268,6 +268,7 @@ namespace wfg
             { "standby.jump", C::engine },
             { "trigger.fire", C::engine },
             { "trigger.release", C::engine },
+            { "trigger.heard", C::engine },
             { "go.dohRelaunch", C::engine },
             { "go.dohPlayhead", C::engine },
             { "list.dohReport", C::engine },

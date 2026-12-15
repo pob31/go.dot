@@ -285,6 +285,14 @@ namespace wfg::cue
                                     run->round.push_back (cueId);
                             }
 
+                            /*  A SHUFFLED POOL'S ROUND IS QUEUED behind what is
+                                left of the one before (namespace draft §168,
+                                BQV): drawn ahead by the hook, so a press only
+                                takes the next from the queue - here on the night
+                                and on replay alike - and never draws. */
+                            if (run->pool.on)
+                                run->pool.round.insert (run->pool.round.end(), run->round.begin(), run->round.end());
+
                             /*  COUNTED HERE, because this is the one place a
                                 round begins - live and on replay both. A
                                 counter kept by the scheduler would be right

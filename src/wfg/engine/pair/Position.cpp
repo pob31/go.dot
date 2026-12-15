@@ -309,6 +309,18 @@ namespace wfg::pair
 
             for (const auto& [entry, value] : run.moved)
                 Line (out, "moved").s (entry).d (value);
+
+            /*  WHERE A POOL IS (namespace draft §168, BQW): the member its next
+                press plays, the clip its last press started, and a shuffled
+                pool's queue - a new word, which an older build refuses by name. */
+            if (run.pool)
+            {
+                Line line (out, "pool");
+                line.u (run.poolNext).s (run.poolLastStarted).s (run.poolLastStartedCue);
+
+                for (const auto& member : run.poolRound)
+                    line.s (member);
+            }
         }
 
         for (const auto& job : at.groups)
@@ -633,6 +645,23 @@ namespace wfg::pair
                     return bad();
 
                 run->moved[entry] = value;
+            }
+            else if (word == "pool")
+            {
+                auto* run = lastRun();
+                const auto next = a.u();
+                auto lastStarted = a.s();
+                auto lastStartedCue = a.s();
+                auto queue = a.rest();
+
+                if (run == nullptr || ! a.ok())
+                    return bad();
+
+                run->pool = true;
+                run->poolNext = static_cast<std::size_t> (next);
+                run->poolLastStarted = std::move (lastStarted);
+                run->poolLastStartedCue = std::move (lastStartedCue);
+                run->poolRound = std::move (queue);
             }
             else if (word == "job")
             {

@@ -9608,7 +9608,26 @@ namespace wfg::cue
                                          || holder->state == runState::playing
                                          || holder->state == runState::waiting);
 
-            const auto hold = textOf (document.findById (holder->cue), "release") == "hold";
+            /*  A POOL'S FADER-STOP IS ITS LAST CLIP'S (namespace draft §168,
+                BQZ): the member the last press started, while it is still
+                going and is a hold clip - pulled to the bottom and let go, it
+                is let go as a single hold clip is, by the hand that holds it.
+                A fader's own touch holds it as the engine's hand, so the stop,
+                the engine's release, lets go of what the fader started and of
+                nothing a pad still holds. */
+            const auto holdCue = [this, holder]
+            {
+                if (! holder->pool.on)
+                    return document.findById (holder->cue);
+
+                const auto* last = runs.find (holder->pool.lastStarted);
+
+                return last != nullptr && ! last->isFinished() && last->parent == holder->id
+                         ? document.findById (last->cue)
+                         : juce::ValueTree {};
+            }();
+
+            const auto hold = textOf (holdCue, "release") == "hold";
 
             if (! touched)
                 edge.fired = false;
@@ -10958,6 +10977,7 @@ namespace wfg::cue
             return false;
 
         lists.setPaused (false);
+        holdSoundsHigh();
 
         //  And a Play inside that mute opens nothing early: the stop's hook opens it.
         if (holdRequest && heldStopAt < 0)
@@ -10966,12 +10986,27 @@ namespace wfg::cue
         return true;
     }
 
+    void Runner::holdSoundsHigh()
+    {
+        /*  ARMED LOW, ACROSS A PAUSE TOO (namespace draft §168, BRK): the graph
+            stood while held, so a source quiet at Pause and loud at Play would
+            rise in Play's first block and press. Every detector is held high
+            before that block - a Player call and no record, a replay hears
+            nothing - and the rises the hook still holds from before the hold
+            are let go at its next take. */
+        if (audio != nullptr)
+            audio->holdSoundTriggersHigh();
+
+        soundsHoldOwed = true;
+    }
+
     void Runner::stopWhileHeld (std::int64_t tick)
     {
         if (! lists.paused())
             return;
 
         lists.setPaused (false);
+        holdSoundsHigh();
 
         if (! holdRequest)
             return;
@@ -11031,7 +11066,7 @@ namespace wfg::cue
     bool Runner::refusedWhilePaused (const std::string& command)
     {
         static const std::set<std::string> refused {
-            "go", "go.from", "go.doh", "cue.fire", "cue.fireNumber", "cue.press", "trigger.fire", "strip.press",
+            "go", "go.from", "go.doh", "cue.fire", "cue.fireNumber", "cue.press", "trigger.fire", "trigger.heard", "strip.press",
             "take.pad", "take.record", "take.loop", "take.overdub", "list.loadToTime", "run.seek",
             "run.advance", "run.fire", "standby.jump", "lane.record", "curve.record", "audio.apply", "audio.setup"
         };
@@ -14367,6 +14402,17 @@ namespace wfg::cue
             if (target == nullptr || stop.wasStopping)
                 continue;
 
+            /*  A STOP AIMED AT A POOL (namespace draft §168, BRD) is not called
+                off nor put back: its clips go out as the stop has them go, and
+                its bank arms the pool again where it was (BQW) - what its next
+                press plays is what it would have played. Said. Never handed back
+                `playing`, a state a pool's run is never in. */
+            if (target->pool.on)
+            {
+                back.items.push_back (cueLabel (target->cue) + ": a pool's clips the GO stopped - not put back");
+                continue;
+            }
+
             const auto sound = target->kind == "media" || target->kind == "mic";
 
             /*  1. CALLED OFF: it has not landed. A sound; a scene in the GO's
@@ -14997,6 +15043,21 @@ namespace wfg::cue
             a strip the bank still had. A picture is said. */
         std::vector<StoppedClip> clips;
 
+        /*  A POOL'S CLIPS ARE SAID, NOT PUT BACK (namespace draft §168, BRD):
+            each sounding one its bank's stop ended, as a picture is. The pool
+            itself is armed again with the bank, at its first member - its run
+            is a bank member that never sounded, and the walk below passes it. */
+        for (const auto* child : runs.childrenOf (bankRun))
+        {
+            if (! child->pool.on || std::find (lost.begin(), lost.end(), child->strip) != lost.end())
+                continue;
+
+            for (const auto* member : runs.childrenOf (child->id))
+                if (member->startedAtTick >= 0 && member->isFinished() && member->endedAtTick >= goTick
+                      && member->stopEndsWait && ! member->killed)
+                    back.items.push_back (cueLabel (member->cue) + ": a pool's clip the GO stopped - not put back");
+        }
+
         for (const auto* child : runs.childrenOf (bankRun))
         {
             if (! child->sampler || child->startedAtTick < 0 || ! child->isFinished()
@@ -15040,6 +15101,16 @@ namespace wfg::cue
         const auto cueId = target->cue;
         const auto bankRun = target->parent;
         const auto label = cueLabel (cueId);
+
+        /*  A POOL'S CLIP IS NOT PUT BACK in this round (namespace draft §168,
+            BRD): its pool armed it again under itself when it ended, on no
+            strip of its own, and the pool is where it was - the next press
+            plays what it would have. Said, as a picture is. */
+        if (const auto* above = runs.find (bankRun); above != nullptr && above->pool.on)
+        {
+            back.items.push_back (label + ": a pool's clip the GO stopped - not put back");
+            return false;
+        }
 
         if (target->kind != "media")
         {
@@ -15617,7 +15688,7 @@ namespace wfg::cue
             another of its strips is applied and starts nothing - a pad, a fire
             by name, and the fader's own touch, whose edge is spent by it, so a
             finger resting there starts nothing when the solo lets go either. */
-        if (! run->solo && bankSoloed (run->parent))
+        if (! (run->pool.on ? poolSoloed (*run) : run->solo) && bankSoloed (run->parent))
             return nullptr;
 
         return run;
@@ -15689,6 +15760,9 @@ namespace wfg::cue
             run->launchRequestedAtTick = tick;
             run->prepare.clear();
 
+            //  Placed a lead after the sound that pressed it, or as any press is (§168, BQO).
+            run->heardSample = pressHeardSample;
+
             if (hold)
             {
                 run->held = true;
@@ -15755,10 +15829,14 @@ namespace wfg::cue
             from where GO starts it, its locked sounds with it. */
         notePlayed (*run);
 
+        /*  A SOUND'S RESTART IS PLACED AS ITS START IS (namespace draft §168,
+            BRE): the seek asks for the launch again, and the crossing's sample
+            places it a lead on. A movie's restart is the picture's, placed on
+            the horizon its seek gives it. */
         if (movie)
             seekMovie (engine, tick, run->id, movieStartOf (cue).seconds, false);
-        else
-            seekMedia (engine, tick, run->id, 0.0, false);
+        else if (seekMedia (engine, tick, run->id, 0.0, false))
+            run->heardSample = pressHeardSample;
 
         step();
         return {};
@@ -15817,10 +15895,37 @@ namespace wfg::cue
             nothing else - and again the tick after its run ends, however it
             ended, as a bank's member is: a pool plays its members any number
             of times. */
-        for (const auto& member : poolMembersOf (poolCue))
+        const auto members = poolMembersOf (poolCue);
+
+        for (const auto& member : members)
             if (live.count (member) == 0)
                 engine.submit (origin::engine, "run.spawn",
                                { osc::Value::string (pool.id), osc::Value::string (member) });
+
+        /*  A SHUFFLED POOL'S NEXT ROUND, DRAWN AHEAD (namespace draft §168,
+            BQV): a press only takes the next member from the queue, and never
+            draws - a replay runs no hook and has no generator to ask, and reads
+            the draw from its `run.round` record instead. So the hook keeps a
+            whole round queued ahead of the presses: one drawn as the pool's run
+            is made, and the next as soon as a press has taken the queue below
+            one round. Drawn by `roundFor`, from the pool's seed or one derived
+            from the session's salt and the run, so a backup draws alike; never
+            the same member twice running across the boundary. Asked once per
+            round: the draw is on its way until its handler counts it. */
+        if (textOf (poolCue, "selection") != "shuffle" || members.empty())
+            return;
+
+        const auto queued = static_cast<std::size_t> (
+            std::count_if (pool.pool.round.begin(), pool.pool.round.end(),
+                           [&members] (const std::string& cueId)
+                           { return std::find (members.begin(), members.end(), cueId) != members.end(); }));
+
+        if (queued >= members.size() || pool.pool.roundsAsked > pool.iteration)
+            return;
+
+        if (const auto drawn = drawRound (engine, poolCue, pool.id); ! drawn.empty())
+            if (auto* own = runs.find (pool.id))
+                own->pool.roundsAsked = own->iteration + 1;
     }
 
     void Runner::advancePools (Engine& engine)
@@ -15892,13 +15997,42 @@ namespace wfg::cue
         Run* picked = nullptr;
         auto at = from;
 
-        for (std::size_t step = 0; step < count && picked == nullptr; ++step)
-        {
-            at = (from + step) % count;
+        /*  SHUFFLED (namespace draft §168, BQV), THE QUEUE'S ORDER: the first
+            member in it that is ready, taken out of it - the ones passed over
+            stay at its head for the next press, so every member is still
+            played once a round. Never drawn here: the hook drew it ahead, and
+            a replay reads it from `run.round`. A member taken out of the pool
+            since it was queued is dropped from the queue. An empty queue - the
+            pool made, or turned to shuffle, this very tick - plays nothing yet. */
+        const auto shuffled = textOf (poolCue, "selection") == "shuffle";
+        std::size_t queuedAt = 0;
 
-            if (const auto found = runOfMember.find (members[at]); found != runOfMember.end())
-                if (auto* candidate = runs.find (found->second); candidate != nullptr && ready (*candidate))
-                    picked = candidate;
+        if (shuffled)
+        {
+            auto& queue = pool.pool.round;
+            queue.erase (std::remove_if (queue.begin(), queue.end(),
+                                         [&members] (const std::string& cueId)
+                                         { return std::find (members.begin(), members.end(), cueId) == members.end(); }),
+                         queue.end());
+
+            for (std::size_t i = 0; i < queue.size() && picked == nullptr; ++i)
+                if (const auto found = runOfMember.find (queue[i]); found != runOfMember.end())
+                    if (auto* candidate = runs.find (found->second); candidate != nullptr && ready (*candidate))
+                    {
+                        picked = candidate;
+                        queuedAt = i;
+                    }
+        }
+        else
+        {
+            for (std::size_t step = 0; step < count && picked == nullptr; ++step)
+            {
+                at = (from + step) % count;
+
+                if (const auto found = runOfMember.find (members[at]); found != runOfMember.end())
+                    if (auto* candidate = runs.find (found->second); candidate != nullptr && ready (*candidate))
+                        picked = candidate;
+            }
         }
 
         if (picked == nullptr)
@@ -15938,13 +16072,24 @@ namespace wfg::cue
             }
 
         const auto pickedId = picked->id;
+        const auto pickedCue = picked->cue;
         const auto refusal = pressRun (engine, tick, *picked, velocity, origin);
 
         //  Found again: what the press did may have moved the table.
         if (auto* again = runs.find (poolId))
         {
             again->pool.lastStarted = pickedId;
-            again->pool.next = (at + 1) % count;
+            again->pool.lastStartedCue = pickedCue;
+
+            if (shuffled)
+            {
+                if (queuedAt < again->pool.round.size())
+                    again->pool.round.erase (again->pool.round.begin() + static_cast<std::ptrdiff_t> (queuedAt));
+            }
+            else
+            {
+                again->pool.next = (at + 1) % count;
+            }
         }
 
         return refusal;
@@ -15979,7 +16124,24 @@ namespace wfg::cue
             return false;
 
         for (const auto& member : runs.all())
-            if (member.parent == groupRunId && member.solo && member.soloCanHold())
+            if (member.parent == groupRunId && ! member.isFinished()
+                  && ((member.solo && member.soloCanHold()) || (member.pool.on && poolSoloed (member))))
+                return true;
+
+        return false;
+    }
+
+    bool Runner::poolSoloed (const Run& pool) const
+    {
+        /*  A SOLO ON A POOL'S CLIP (namespace draft §168): the strip's SOLO
+            reaches the pool's run, and the running pane's reaches the clip
+            itself - either way the strip that holds it is the one soloed, and
+            the bank's other strips start nothing while it holds. */
+        if (pool.solo && pool.soloCanHold())
+            return true;
+
+        for (const auto* member : runs.childrenOf (pool.id))
+            if (member->solo && member->soloCanHold())
                 return true;
 
         return false;
@@ -16229,6 +16391,35 @@ namespace wfg::cue
         }
 
         return reason::needsStrip;
+    }
+
+    void Runner::carryPoolOn (Run& pool)
+    {
+        /*  WHERE THE POOL IS, IS ITS BANK RUN'S (namespace draft §168, BQW): a
+            pool's run that ended while its bank stayed armed - its strip taken
+            by another bank's takeover and won back by a refresh, a stop cue
+            aimed at it, Doh! opening its bank again - comes back where the last
+            one had got to: the member its next press plays, the shuffled queue
+            and the round it was drawn as, so the boundary rule still holds.
+            Only a NEW arm of the bank, a new bank run, starts a pool at its
+            first member. In a handler, from the run table, so a replay carries
+            it on alike. */
+        const Run* before = nullptr;
+
+        for (const auto& candidate : runs.all())
+            if (candidate.id != pool.id && candidate.cue == pool.cue && candidate.parent == pool.parent
+                  && candidate.pool.on && candidate.isFinished())
+                before = &candidate;
+
+        if (before == nullptr)
+            return;
+
+        pool.pool.next = before->pool.next;
+        pool.pool.round = before->pool.round;
+        pool.pool.lastStartedCue = before->pool.lastStartedCue;
+        pool.round = before->round;
+        pool.iteration = before->iteration;
+        pool.seed = before->seed;
     }
 
     std::string Runner::poolRunOfMember (const std::string& cueId) const
@@ -19976,6 +20167,10 @@ namespace wfg::cue
                 run->pool.on = isPool (groupMode (cue));
                 const auto stripId = stripForMember (parentCue, cueId);
                 run->trim = run->pool.on ? 0.0 : numberOf (cue, "initialLevel");
+
+                if (run->pool.on)
+                    carryPoolOn (*run);
+
                 claimStripFor (*run, stripId);
 
                 if (std::find (run->claims.begin(), run->claims.end(), stripId)
@@ -20138,7 +20333,10 @@ namespace wfg::cue
         if (run == nullptr)
             return {};
 
-        auto members = membersOf (group);
+        /*  A POOL DRAWS FROM WHAT ITS PRESSES CAN PLAY (namespace draft §168,
+            BQV): its sounds and pictures, as a press picks among them. */
+        const auto pool = isPool (groupMode (group));
+        auto members = pool ? poolMembersOf (group) : membersOf (group);
 
         /*  PRUNING IS RUN-LOCAL and is applied here rather than in `membersOf`:
             that one answers what the DOCUMENT says, and this one answers what
@@ -20184,7 +20382,12 @@ namespace wfg::cue
             §3.6 expects during tech. */
         const auto manual = ! pacedByMachine (groupMode (group));
 
-        const auto shuffles = ! manual && textOf (group, "selection") == "shuffle";
+        /*  A POOL IS LET THROUGH (namespace draft §168, BQU, BQV): a hand plays
+            it, as one plays a manual sequence, but what it plays next is the
+            machine's choice - "random, round robin" - and no pointer walks it,
+            so a shuffled order surprises nobody. It plays every member a round:
+            `play` is not one of its rows. */
+        const auto shuffles = (! manual || pool) && textOf (group, "selection") == "shuffle";
         const auto authored = static_cast<std::int32_t> (numberOf (group, "seed"));
 
         /*  A GROUP THAT DOES NOT SHUFFLE DRAWS NOTHING, and reads zero. The
@@ -20238,7 +20441,7 @@ namespace wfg::cue
         /*  PLAY N OF M (§3.6). Nought is all of them, and more than there are
             is all of them too rather than a refusal: deleting a member should
             not stop a show loading. */
-        const auto play = manual ? std::size_t { 0 }
+        const auto play = manual || pool ? std::size_t { 0 }
                                  : static_cast<std::size_t> (std::max (0.0,
                                                                        numberOf (group, "play")));
 
@@ -22337,6 +22540,11 @@ namespace wfg::cue
 
         armWaitingMics (engine);
         serviceTakes (engine);
+
+        /*  WHAT THE SOUND TRIGGERS HEARD SINCE THE LAST TICK (namespace draft
+            §168, ST.3): presses and releases submitted here, applied by this
+            tick's drain, placed by the next tick's launches. */
+        hearSounds (engine);
         launchIfDue (engine, tick);
 
         /*  AFTER THE LAUNCHES (namespace draft §69, GJ.4): a manual act's member
@@ -23023,6 +23231,13 @@ namespace wfg::cue
 
             if (above == nullptr)
                 break;
+
+            /*  A POOL'S FADER OVER ITS PICTURE (namespace draft §168, BQZ): the
+                strip's trim is the pool run's, a hand over every member it
+                plays, so a picture of the pool is as solid as its own fader
+                AND the pool's - two hands, multiplied, as a DCA's mark is. */
+            if (above->pool.on)
+                factor *= video::opacityForTrim (above->trim);
 
             factor *= markFactorOf (above->cue);
             parent = above->parent;
@@ -23743,6 +23958,14 @@ namespace wfg::cue
             if (run->gridBeat >= 0.0 && ! run->anchorsGrid && run->launchNotBefore <= 0)
                 if (const auto onGrid = gridSampleOf (run->gridBeat); onGrid > 0)
                     run->launchNotBefore = onGrid;
+
+            /*  OR A CONSTANT LEAD AFTER THE SOUND THAT PRESSED IT (namespace draft
+                §168, BQO): the crossing's own sample, so the clip is the same
+                time after the sound whatever tick the crossing fell in. A lead
+                the tick thread has fallen behind is a launch as soon as it can,
+                as every other one is. */
+            if (run->heardSample >= 0 && run->launchNotBefore <= 0)
+                run->launchNotBefore = std::max (std::int64_t { 1 }, run->heardSample + soundLeadSamples());
 
             auto target = run->launchNotBefore > 0 ? std::max (now + lead, run->launchNotBefore) : placed;
 
@@ -24753,10 +24976,48 @@ namespace wfg::cue
                     position = member->position;
             }
 
+            /*  AND WHAT ITS NEXT PRESSES PLAY (namespace draft §168, P.3): every
+                member once, the next first - from where the pool is in its
+                order, or in the queue a shuffled pool drew, any member not
+                queued yet after it. What the run pane says, as "next". */
+            std::vector<std::string> upcoming;
+
+            if (const auto poolCue = document.findById (snapshot.cue); poolCue.isValid())
+            {
+                const auto members = poolMembersOf (poolCue);
+                const auto inPool = [&members] (const std::string& cueId)
+                {
+                    return std::find (members.begin(), members.end(), cueId) != members.end();
+                };
+                const auto taken = [&upcoming] (const std::string& cueId)
+                {
+                    return std::find (upcoming.begin(), upcoming.end(), cueId) != upcoming.end();
+                };
+
+                if (textOf (poolCue, "selection") == "shuffle")
+                {
+                    for (const auto& cueId : snapshot.pool.round)
+                        if (inPool (cueId) && ! taken (cueId))
+                            upcoming.push_back (cueId);
+
+                    for (const auto& cueId : members)
+                        if (! taken (cueId))
+                            upcoming.push_back (cueId);
+                }
+                else
+                {
+                    for (std::size_t step = 0; step < members.size(); ++step)
+                        upcoming.push_back (members[(snapshot.pool.next + step) % members.size()]);
+                }
+            }
+
             if (auto* pool = runs.find (snapshot.id))
             {
                 pool->meter = loudest;
                 pool->position = position;
+
+                if (pool->pool.upcoming != upcoming)
+                    pool->pool.upcoming = std::move (upcoming);
             }
         }
     }
@@ -27304,6 +27565,247 @@ namespace wfg::cue
             }
 
         return {};
+    }
+
+    //==========================================================================
+    /*  A SOUND THAT PRESSES A CUE (namespace draft §168, ST.2 and ST.3).
+
+        The host's detectors say when a source crosses a level (SoundDetector.h);
+        this half decides what that does. Each enabled sound trigger is given a
+        detector in document order (BRJ), told what it listens to - the word an
+        effect's key takes, through `keySourceOf` - and its two levels; a
+        crossing heard is a logged `trigger.heard` or `trigger.release`, decided
+        on the tick (BQO), so a replay, Doh! and a backup know it. */
+    namespace
+    {
+        /*  ONE TICK MORE THAN THE BRIEF'S ARITHMETIC, AND WHY (§168.3). The
+            crossing waits in the outbox until this hook takes it: at most a
+            tick, and the block it was heard in. The `trigger.heard` the hook
+            submits is applied in that tick's drain - after this tick's
+            `launchIfDue` has run - so its launch is placed by the NEXT tick's,
+            which puts nothing nearer than the launch latency ahead of the count
+            as it finds it, a whole tick on. The crossing can be two ticks and a
+            block behind the count by then, so the lead is the latency, two
+            ticks and a block: 83 ms at 48 kHz with a 128 block. With one tick
+            of guard it would have been 63 ms and nearly every start late by
+            whatever part of a tick the crossing fell in - the jitter the lead
+            exists to take away. M92, in Debug, 2026-12-15: with one tick,
+            starts 62.7 to 80.0 ms after their crossings, the median 80.0; with
+            two, 82.7 ms every one of forty, no spread and none late. */
+        constexpr int soundGuardTicks = 2;
+
+        float soundGainOf (double decibels)
+        {
+            return static_cast<float> (std::pow (10.0, decibels / 20.0));
+        }
+
+        //  Levels as the show holds them, never compared with `==` (strict GCC's -Wfloat-equal).
+        bool sameSoundLevel (double a, double b) noexcept
+        {
+            return std::abs (a - b) < 1.0e-9;
+        }
+    }
+
+    std::int64_t Runner::soundLeadSamples() const noexcept
+    {
+        if (audio == nullptr || samplesPerTick <= 0)
+            return 0;
+
+        return static_cast<std::int64_t> (latencyTicks() + soundGuardTicks) * samplesPerTick
+                 + static_cast<std::int64_t> (audio->blockSize());
+    }
+
+    std::string Runner::pressBySound (Engine& engine, std::int64_t tick, const std::string& cueId,
+                                      const std::string& origin, std::int64_t sample)
+    {
+        /*  The press `trigger.fire` makes, with the crossing's sample beside it
+            for as long as it lasts: the run it launches, or restarts, takes it
+            (`pressRun`), and every other press finds -1. */
+        struct Restore
+        {
+            std::int64_t& value;
+            ~Restore() { value = -1; }
+        };
+
+        pressHeardSample = sample;
+        const Restore restore { pressHeardSample };
+
+        return pressMember (engine, tick, cueId, origin);
+    }
+
+    bool Runner::soundBankArmed (const std::string& cueId) const
+    {
+        const auto cue = document.findById (cueId);
+
+        if (! cue.isValid())
+            return false;
+
+        //  A pool's member listens while the pool's bank does: the pool is one member of it (BQT).
+        auto bank = cue.getParent();
+
+        if (bank.isValid() && bank.hasType ("Group") && isPool (groupMode (bank)))
+            bank = bank.getParent();
+
+        if (! bank.isValid() || ! bank.hasType ("Group") || ! isSampler (groupMode (bank)))
+            return false;
+
+        const auto bankId = bank[idProperty].toString().toStdString();
+
+        for (const auto& run : runs.current())
+            if (run.cue == bankId && ! run.isFinished() && ! run.closing && run.state != runState::stopping)
+                return true;
+
+        return false;
+    }
+
+    void Runner::applySoundTriggers()
+    {
+        /*  ONLY WHEN THE SHOW MOVED, OR THE PLAYER DID: a trigger, its source or
+            its levels are the show's, and so is what a source word names - an
+            input, an aux or an output and the channels it spans. A player the
+            slots were never told to knows none of it, and is told every one. */
+        const auto revision = document.showRevision();
+
+        if (audio == nullptr || (revision == soundRevision && audio == soundPlayer))
+            return;
+
+        const auto fresh = audio != soundPlayer;
+        soundRevision = revision;
+        soundPlayer = audio;
+
+        const auto triggers = TriggerIndex::build (document);
+        const auto heard = soundTriggersHeard (*triggers);
+
+        for (std::size_t n = 0; n < soundSlots.size(); ++n)
+        {
+            auto& slot = soundSlots[n];
+            const auto number = static_cast<int> (n);
+
+            if (n >= heard.size())
+            {
+                if (slot.serial != 0 || fresh)
+                    audio->setSoundTrigger (number, {}, 1.0f, 1.0f, 0);
+
+                slot = {};
+                continue;
+            }
+
+            const auto& trigger = *heard[n];
+
+            /*  WHAT IT LISTENS TO, as an effect's key names it (§141): an input,
+                an aux, an output. `self` is no source here - a trigger is no
+                cue's own sound - and a word naming nothing listens to silence
+                (BRN); the show's warnings say both. */
+            const auto listensTo = trigger.source == "self" ? audio::KeySource {} : keySourceOf (trigger.source);
+            const auto packed = listensTo.packed();
+
+            slot.cue = trigger.cue;
+
+            if (! fresh && slot.serial != 0 && slot.trigger == trigger.id && slot.source == packed
+                  && sameSoundLevel (slot.startLevel, trigger.startLevel)
+                  && sameSoundLevel (slot.resetLevel, trigger.resetLevel))
+                continue;
+
+            /*  A NEW SERIAL WHENEVER ANY OF IT MOVED, so a crossing heard under
+                the old levels, or by this slot for the trigger it held before,
+                is let go by its serial rather than acted on. Never nought, which
+                frees a slot. */
+            if (++soundSerialNext == 0)
+                ++soundSerialNext;
+
+            slot.trigger = trigger.id;
+            slot.source = packed;
+            slot.startLevel = trigger.startLevel;
+            slot.resetLevel = trigger.resetLevel;
+            slot.serial = soundSerialNext;
+
+            audio->setSoundTrigger (number, listensTo, soundGainOf (trigger.startLevel),
+                                    soundGainOf (trigger.resetLevel), slot.serial);
+        }
+    }
+
+    void Runner::hearSounds (Engine& engine)
+    {
+        if (audio == nullptr)
+            return;
+
+        applySoundTriggers();
+
+        /*  EVERY METER, ARMED OR NOT (BRJ): what somebody setting the levels
+            watches before the bank is armed. Taken, so each tick reads its own
+            twenty milliseconds, as an input's meter is. */
+        soundMeters.clear();
+
+        for (std::size_t n = 0; n < soundSlots.size(); ++n)
+            if (! soundSlots[n].trigger.empty())
+            {
+                const auto peak = static_cast<double> (audio->takeSoundTriggerPeak (static_cast<int> (n)));
+                soundMeters.emplace_back (soundSlots[n].trigger,
+                                          peak > 0.0 ? std::max (Run::silentDb, 20.0 * std::log10 (peak))
+                                                     : Run::silentDb);
+            }
+
+        audio->takeSoundsHeard (soundsHeard);
+
+        const auto afterHold = std::exchange (soundsHoldOwed, false);
+        const auto held = showPaused();
+
+        for (const auto& crossing : soundsHeard)
+        {
+            if (crossing.slot >= soundSlots.size())
+                continue;
+
+            const auto& slot = soundSlots[crossing.slot];
+
+            /*  HEARD UNDER LEVELS SINCE REPLACED, or for a trigger the slot no
+                longer holds: let go, never acted on. */
+            if (slot.serial == 0 || crossing.serial != slot.serial)
+                continue;
+
+            const auto from = "sound:" + slot.trigger;
+
+            /*  A RISE PRESSES ONLY WHILE ITS BANK IS ARMED AND THE SHOW IS NOT
+                HELD (BRG). One heard otherwise is dropped, and the detector is
+                high all the same - so a source already loud when its bank arms
+                presses once it has fallen and risen again (BRK). The rises held
+                from before a pause are dropped too: Play held the detectors
+                high, so none heard since is a new one. */
+            if (crossing.rise)
+            {
+                if (afterHold || held || ! soundBankArmed (slot.cue))
+                    continue;
+
+                engine.submit (from, "trigger.heard",
+                               { osc::Value::string (slot.trigger), osc::Value::int64 (crossing.sample) });
+                soundPressed.insert (slot.trigger);
+                continue;
+            }
+
+            /*  A FALL LETS GO OF WHAT THIS HOOK PRESSED (BRH), and of nothing
+                else: a source loud at the arm falls with no press behind it. */
+            if (soundPressed.erase (slot.trigger) > 0)
+                engine.submit (from, "trigger.release", { osc::Value::string (slot.trigger) });
+        }
+
+        /*  A BANK THAT STOPS LISTENING WITH A PRESS OUTSTANDING - disarmed,
+            closed, stopped, or the trigger switched off or gone - is let go of
+            then, or a hold clip would play on with nothing left to let it go. */
+        for (auto pressed = soundPressed.begin(); pressed != soundPressed.end();)
+        {
+            const auto holding = std::find_if (soundSlots.begin(), soundSlots.end(),
+                                               [&pressed] (const SoundSlot& slot) { return slot.trigger == *pressed; });
+
+            if (holding != soundSlots.end() && soundBankArmed (holding->cue))
+            {
+                ++pressed;
+                continue;
+            }
+
+            if (document.findById (*pressed).isValid())
+                engine.submit ("sound:" + *pressed, "trigger.release", { osc::Value::string (*pressed) });
+
+            pressed = soundPressed.erase (pressed);
+        }
     }
 
     int Runner::chainChannelsOf (const juce::ValueTree& cue) const
@@ -29885,6 +30387,71 @@ namespace wfg::cue
                                 runner.releaseMember (engine, context.tick, cueId,
                                                       context.origin != nullptr ? *context.origin : std::string {});
 
+                            return Outcome::ok (args);
+                        } });
+
+        /*  A SOUND PRESSED ITS CUE (namespace draft §168, BQO, BRL): the engine's
+            hook heard a sound trigger's source rise through its start level, on
+            this Go.dot sample, and submits it beside `code.heard`, origin
+            `sound:<trigger>` - which a following backup ignores, applying its
+            main's (ST.4). The press `trigger.fire` makes of a sampler member or
+            a pool, with no velocity (BQR), its launch - or a restart's - placed a
+            constant lead after the crossing (`Runner::soundLeadSamples`). The
+            sample is the record's, so a replay holds it. The fall is `trigger.
+            release` from the same origin, so the hand that pressed a hold clip
+            is the one that lets it go (BRH). Refused while the show is held. */
+        registry.add ({ "trigger.heard",
+                        "A sound trigger's source rose through its start level on this Go.dot sample: the sampler"
+                        " member or pool it sits on is pressed, as a trigger presses it, its clip placed a constant"
+                        " lead after that sample. The engine's, origin sound:<trigger>.",
+                        { { "trigger", 's', false }, { "sample", 'h', false } },
+                        true,
+                        [&engine, &runner, &document] (CommandContext& context, const std::vector<osc::Value>& args)
+                        {
+                            const auto triggerId = args[0].getString();
+                            const auto trigger = document.findById (triggerId);
+
+                            if (! trigger.isValid() || trigger.getType().toString() != "Trigger")
+                                return Outcome::rejected (reason::unknownId);
+
+                            //  Read through the document: a trigger nobody touched holds no `enabled`.
+                            if (document.getAttribute ("/godot/trigger/" + triggerId + "/enabled")
+                                  .value_or (std::string ("true")) == "false")
+                                return Outcome::rejected (reason::disabled);
+
+                            if (document.getAttribute ("/godot/trigger/" + triggerId + "/kind")
+                                  .value_or (std::string {}) != triggerKind::sound)
+                                return Outcome::rejected (reason::badValue);
+
+                            const auto sample = args[1].getInt64();
+
+                            if (sample < 0)
+                                return Outcome::rejected (reason::badValue);
+
+                            const auto cue = trigger.getParent();
+
+                            if (! cue.isValid())
+                                return Outcome::rejected (reason::unknownId);
+
+                            if (! runsNow (cue))
+                                return Outcome::rejected (reason::disabled);
+
+                            /*  ONLY A BANK'S MEMBER OR POOL (BRG): anywhere else a
+                                sound trigger is a problem the show's warnings say,
+                                and a press of nothing - refused as a member with no
+                                strip is (BRM). */
+                            const auto cueId = cue[idProperty].toString().toStdString();
+
+                            if (! runner.isSamplerMember (cueId))
+                                return Outcome::rejected (reason::needsStrip);
+
+                            const auto from = context.origin != nullptr ? *context.origin : std::string {};
+                            const auto refusal = runner.pressBySound (engine, context.tick, cueId, from, sample);
+
+                            if (! refusal.empty())
+                                return Outcome::rejected (refusal);
+
+                            runner.noteFireOnList (cueId, from, 0);
                             return Outcome::ok (args);
                         } });
 

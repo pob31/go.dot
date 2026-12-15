@@ -555,6 +555,12 @@ namespace wfg::surface
             std::string dcaId, dcaNameAt, dcaShortAt;
             std::string holderId, timbreAt, envelopeAt, meterAt, soloAt, positionAt, tintAt;
 
+            /*  A POOL ON THE STRIP (namespace draft §168): whether the cue on
+                it is one - its `mode` - and the member its last press started,
+                named beside the pool's own name; that member's name rows, made
+                again when another member is the last started. */
+            std::string cueModeAt, memberAt, memberId, memberNameAt, memberShortAt, memberAutoAt;
+
             /*  WHAT SELECT AIMS THE ROTARIES AT (namespace draft §49, ABG): the
                 cue for a sound, a movie's locked sound - the half with an EQ,
                 sends and inserts - and nothing for any other picture. */
@@ -1563,6 +1569,7 @@ namespace wfg::surface
                 strip.cueFloorAt = under (base, "velocityFloor");
                 strip.cueDurationAt = under (base, "duration");
                 strip.cueStartAt = under (base, "startOffset");
+                strip.cueModeAt = under (base, "mode");
 
                 strip.aimId = aimOf (onStrip);
             }
@@ -1588,7 +1595,37 @@ namespace wfg::surface
                 strip.soloAt = holder.empty() ? std::string {} : "/godot/run/" + holder + "/solo";
                 strip.positionAt = holder.empty() ? std::string {} : "/godot/run/" + holder + "/position";
                 strip.tintAt = holder.empty() ? std::string {} : "/godot/run/" + holder + "/tint";
+                strip.memberAt = holder.empty() ? std::string {} : "/godot/run/" + holder + "/member";
             }
+
+            if (const auto& member = textAt (at, strip.memberAt); member != strip.memberId)
+            {
+                strip.memberId = member;
+                const auto base = member.empty() ? std::string {} : "/godot/cue/" + member + "/";
+                strip.memberNameAt = under (base, "name");
+                strip.memberShortAt = under (base, "shortName");
+                strip.memberAutoAt = under (base, "autoName");
+            }
+        }
+
+        /*  THE CLIP A POOL'S STRIP LAST STARTED, by name (namespace draft
+            §168): its short name, else its name, else what it does - as the
+            strip's own name is chosen - or nothing when the cue on the strip is
+            no pool, or the pool has not been pressed yet. */
+        std::string_view poolMemberName (const Strip& strip) const
+        {
+            const auto* at = published.get();
+
+            if (strip.memberId.empty() || textAt (at, strip.cueModeAt) != "pool")
+                return {};
+
+            if (const auto& shortName = textAt (at, strip.memberShortAt); ! shortName.empty())
+                return shortName;
+
+            if (const auto& longName = textAt (at, strip.memberNameAt); ! longName.empty())
+                return longName;
+
+            return textAt (at, strip.memberAutoAt);
         }
 
         const std::string& targetOf (const Strip& strip) const
@@ -3767,6 +3804,16 @@ namespace wfg::surface
                                       : picked                        ? "picked"
                                                                       : "sampler";
 
+                /*  A POOL'S STRIP NAMES THE CLIP ITS LAST PRESS STARTED in the
+                    row that says what the strip is for (namespace draft §168),
+                    the pool's own name above it: "pool" before any press. */
+                if (! onLane && ! isDca && ! strip.cueId.empty() && ! picked
+                      && textAt (at, strip.cueModeAt) == "pool")
+                {
+                    const auto member = poolMemberName (strip);
+                    role = member.empty() ? std::string_view ("pool") : member;
+                }
+
                 /*  A DCA'S STRIP SAYS WHAT IS ASSIGNED TO IT (§39): "dca A"
                     for sound only, "dca V" for pictures only, "dca AV" for
                     both, plain "dca" for nothing - letters, not a colour (§4.8). */
@@ -3886,9 +3933,20 @@ namespace wfg::surface
                     if (changed (strip.rows[1], levelScratch))
                         send (port, lcdCell (deviceId, 1, element, levelScratch));
                 }
-                else if (changed (strip.rows[1], word))
+                else
                 {
-                    send (port, lcdCell (deviceId, 1, element, word));
+                    /*  A POOL'S STRIP, while its clips play, names the one its
+                        last press started under the pool's own name (namespace
+                        draft §168): MCU has two rows of seven and no row for
+                        what a strip is for, so the clip takes the word's place
+                        while the word would only say "playing" - held,
+                        stopping and closing are still said. */
+                    const auto member = word == "playing" && ! isDca && ! onLane ? poolMemberName (strip)
+                                                                                 : std::string_view {};
+                    const auto shown = member.empty() ? word : member;
+
+                    if (changed (strip.rows[1], shown))
+                        send (port, lcdCell (deviceId, 1, element, shown));
                 }
 
                 //  The knob's ring from its centre, else the clip's progress in MCU's eleven steps.

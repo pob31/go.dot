@@ -40,6 +40,7 @@
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/ShowDocument.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -1139,4 +1140,125 @@ TEST_CASE ("matchMidi: a value may be at least or at most data, for a velocity-s
     CHECK (matchMidi (*index, { "", "noteOn", 1, 32, 20 }).empty());
     CHECK (matchMidi (*index, { "", "noteOn", 1, 32, 19 }) == std::vector<std::string> { release });
     CHECK (matchMidi (*index, { "", "noteOn", 1, 32, 0 }) == std::vector<std::string> { release });
+}
+
+//==============================================================================
+TEST_CASE ("trigger index: a sound trigger carries its source and its two levels, and the first 32 switched on are heard (§168, BRJ)")
+{
+    TriggerRig rig;
+    const auto input = rig.document.createInput (1);
+    REQUIRE (input.ok);
+
+    const auto plain = rig.add (triggerKind::sound);
+    const auto written = rig.add (triggerKind::sound);
+    rig.set (written, "source", input.id);
+    rig.set (written, "startLevel", "-12.5");
+    rig.set (written, "resetLevel", "-40");
+
+    const auto off = rig.add (triggerKind::sound);
+    rig.set (off, "enabled", "false");
+
+    for (int n = 0; n < 31; ++n)
+        rig.add (triggerKind::sound);
+
+    const auto index = rig.index();
+
+    const auto find = [&index] (const std::string& id) -> const Trigger*
+    {
+        for (const auto& trigger : index->triggers)
+            if (trigger.id == id)
+                return &trigger;
+
+        return nullptr;
+    };
+
+    //  Never written: the table's levels, and no source.
+    REQUIRE (find (plain) != nullptr);
+    CHECK (find (plain)->kind == triggerKind::sound);
+    CHECK (find (plain)->source.empty());
+    CHECK (find (plain)->startLevel == doctest::Approx (-20.0));
+    CHECK (find (plain)->resetLevel == doctest::Approx (-30.0));
+
+    //  Written: read back through the locale-safe parser.
+    REQUIRE (find (written) != nullptr);
+    CHECK (find (written)->source == input.id);
+    CHECK (find (written)->startLevel == doctest::Approx (-12.5));
+    CHECK (find (written)->resetLevel == doctest::Approx (-40.0));
+
+    //  Thirty-four made, one switched off: the first thirty-two of the rest, in order.
+    const auto heard = soundTriggersHeard (*index);
+    REQUIRE (heard.size() == static_cast<std::size_t> (soundTriggerSlots));
+    CHECK (heard[0]->id == plain);
+    CHECK (heard[1]->id == written);
+    CHECK (std::none_of (heard.begin(), heard.end(), [&off] (const Trigger* trigger) { return trigger->id == off; }));
+    CHECK (heard.back()->id == index->triggers[index->triggers.size() - 2].id);
+
+    //  And no other matcher answers to one.
+    CHECK (matchOsc (*index, "/anything", noArgs()).empty());
+}
+
+TEST_CASE ("validate: a sound trigger that cannot press is said, and the show still opens (§168, BRF, BRG, BRN)")
+{
+    TriggerRig rig;
+    const auto input = rig.document.createInput (1);
+    REQUIRE (input.ok);
+
+    //  A bank, its member, and a pool in it with a member of its own.
+    const auto bank = rig.document.createCue (rig.listId, 2, "group", "Bank", {}, { { "mode", "sampler" } });
+    REQUIRE (bank.ok);
+    const auto member = rig.document.createCue (bank.id, 0, "media", "Hit");
+    REQUIRE (member.ok);
+    const auto pool = rig.document.createCue (bank.id, 1, "group", "Pool", {}, { { "mode", "pool" } });
+    REQUIRE (pool.ok);
+    const auto inPool = rig.document.createCue (pool.id, 0, "media", "Cheer");
+    REQUIRE (inPool.ok);
+
+    const auto good = rig.add (triggerKind::sound, member.id);
+    rig.set (good, "source", input.id);
+
+    const auto onPool = rig.add (triggerKind::sound, pool.id);
+    rig.set (onPool, "source", input.id);
+
+    const auto onPoolMember = rig.add (triggerKind::sound, inPool.id);
+    rig.set (onPoolMember, "source", input.id);
+
+    const auto nothing = rig.add (triggerKind::sound, member.id);
+
+    const auto gone = rig.add (triggerKind::sound, member.id);
+    rig.set (gone, "source", "NOTHERE1");
+
+    const auto upsideDown = rig.add (triggerKind::sound, member.id);
+    rig.set (upsideDown, "source", input.id);
+    rig.set (upsideDown, "startLevel", "-30");
+    rig.set (upsideDown, "resetLevel", "-20");
+
+    const auto outside = rig.add (triggerKind::sound);
+    rig.set (outside, "source", input.id);
+
+    const auto warnings = rig.document.warnings();
+    const auto about = [&warnings] (const std::string& id)
+    {
+        std::vector<std::string> out;
+
+        for (const auto& line : warnings)
+            if (line.find ("Trigger[" + id + "]") != std::string::npos)
+                out.push_back (line);
+
+        return out;
+    };
+
+    const auto says = [&about] (const std::string& id, const std::string& part)
+    {
+        const auto lines = about (id);
+        return std::any_of (lines.begin(), lines.end(),
+                            [&part] (const std::string& line) { return line.find (part) != std::string::npos; });
+    };
+
+    CHECK (about (good).empty());
+    CHECK (about (onPool).empty());
+    CHECK (about (onPoolMember).empty());
+    CHECK (says (nothing, "listens to nothing"));
+    CHECK (says (gone, "which is not in this show"));
+    CHECK (says (upsideDown, "is above the start level"));
+    CHECK (says (outside, "no member or pool of a sampler group"));
 }

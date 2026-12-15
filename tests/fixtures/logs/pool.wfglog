@@ -1,0 +1,98 @@
+# wfg-log 1
+# fixture pool - a pool on a strip shuffled, pressed, started by a fader's
+# touch, and its bank disarmed by a stop cue and armed again by Doh! (namespace
+# draft 168, P.3 and P.4; 2026-12-15).
+#
+# WHAT IT IS FOR: that what a pool decides is all in records and reproduces
+# exactly under both locales with no audio side: the shuffled rounds the hook
+# draws ahead (run.round, from a seed derived from the session's salt - the
+# press never draws, it takes the next member from the queue the records
+# filled); each press of the pool's strip playing the next member ready, the
+# earlier clip released (earlier=release); a hand landing on the idle pool's
+# fader starting the next, as the engine's own strip.press; and Doh! after a
+# GO on a stop cue aimed at the bank - the bank armed again, its pool a new run
+# at its first member, the pool's clip the GO stopped said and not put back,
+# in list.dohReport. Recorded from a real `wfg serve --hosted` of a copy of
+# tests/fixtures/bundles/pool driven over OSC from one UDP socket, the
+# driver's generated media under the copy's media/ (twenty seconds of bell,
+# a second of each cheer), so the header below is that copy's. Replayed by
+# `wfg replay` on the night it was recorded: 72 records reproduced exactly.
+#
+# bundle pool sha256:77408a22c5453259616d65a82256edd1467f9c823311899f83101efd001f8b9a
+# clock sampleRate=48000 blockSize=128 samplesPerTick=960
+# media bell.wav 3840044 20.000000000
+# media cheer1.wav 192044 1.000000000
+# media cheer2.wav 192044 1.000000000
+# media cheer3.wav 192044 1.000000000
+A 0 0 engine audio.editBuilt s:"hosted" i:6 i:2 i:194
+A 0 1 engine run.prepare s:"PQ000002" s:"X4MWTQVM"
+A 11 2 udp:127.0.0.1:57700 go s:"X4MWTQVM"
+A 13 3 engine run.spawn s:"X4MWTQVM" s:"PQ000003" s:"K3DDQFC7"
+A 13 4 engine run.spawn s:"X4MWTQVM" s:"PQ000004" s:"3HTQZMYB"
+A 14 5 engine audio.armed s:"K3DDQFC7" i:0
+A 14 6 engine run.spawn s:"3HTQZMYB" s:"PQ000005" s:"PFV7J47Z"
+A 14 7 engine run.spawn s:"3HTQZMYB" s:"PQ000006" s:"FF0D7KXT"
+A 14 8 engine run.spawn s:"3HTQZMYB" s:"PQ000007" s:"7Q9T2JST"
+A 14 9 engine run.round s:"3HTQZMYB" i:1163005592 s:"PQ000005" s:"PQ000007" s:"PQ000006"
+A 15 10 engine audio.armed s:"PFV7J47Z" i:1
+A 16 11 engine audio.armed s:"FF0D7KXT" i:2
+A 16 12 engine audio.armed s:"7Q9T2JST" i:3
+A 47 13 udp:127.0.0.1:57701 strip.press s:"PQSTR002"
+A 48 14 engine run.round s:"3HTQZMYB" i:1163005592 s:"PQ000005" s:"PQ000007" s:"PQ000006"
+A 48 15 engine run.started s:"PFV7J47Z"
+A 48 16 engine node.set s:"/godot/audio/patchSettled" T
+A 78 17 udp:127.0.0.1:57702 strip.press s:"PQSTR002"
+A 79 18 engine run.started s:"7Q9T2JST"
+A 82 19 engine run.ended s:"PFV7J47Z"
+A 83 20 engine run.spawn s:"3HTQZMYB" s:"PQ000005" s:"BGMGYRG4"
+A 84 21 engine audio.armed s:"BGMGYRG4" i:1
+A 108 22 udp:127.0.0.1:57703 strip.press s:"PQSTR002"
+A 109 23 engine run.started s:"FF0D7KXT"
+A 112 24 engine run.ended s:"7Q9T2JST"
+A 113 25 engine run.spawn s:"3HTQZMYB" s:"PQ000007" s:"W9Y0PN6P"
+A 114 26 engine audio.armed s:"W9Y0PN6P" i:3
+A 162 27 engine run.ended s:"FF0D7KXT"
+A 163 28 engine run.spawn s:"3HTQZMYB" s:"PQ000006" s:"6NREB2VN"
+A 164 29 engine audio.armed s:"6NREB2VN" i:2
+A 238 30 udp:127.0.0.1:57705 node.touch s:"/godot/run/3HTQZMYB/trim"
+A 239 31 engine strip.press s:"PQSTR002"
+A 240 32 engine run.round s:"3HTQZMYB" i:1163005592 s:"PQ000007" s:"PQ000006" s:"PQ000005"
+A 240 33 engine run.started s:"BGMGYRG4"
+A 248 34 udp:127.0.0.1:57706 node.set s:"/godot/run/3HTQZMYB/trim" f:-6
+A 248 35 udp:127.0.0.1:57707 node.release s:"/godot/run/3HTQZMYB/trim"
+A 259 36 udp:127.0.0.1:57708 strip.press s:"PQSTR002"
+A 260 37 engine run.started s:"W9Y0PN6P"
+A 262 38 engine run.ended s:"BGMGYRG4"
+A 263 39 engine run.spawn s:"3HTQZMYB" s:"PQ000005" s:"31SQBYM4"
+A 264 40 engine audio.armed s:"31SQBYM4" i:1
+A 280 41 udp:127.0.0.1:57709 strip.press s:"PQSTR002"
+A 281 42 engine run.started s:"6NREB2VN"
+A 284 43 engine run.ended s:"W9Y0PN6P"
+A 285 44 engine run.spawn s:"3HTQZMYB" s:"PQ000007" s:"X2ADN3EH"
+A 286 45 engine audio.armed s:"X2ADN3EH" i:3
+A 301 46 udp:127.0.0.1:57710 standby.set s:"PQ000008"
+A 306 47 udp:127.0.0.1:57711 go s:"KK7HMS96"
+A 307 48 engine run.stop s:"K3DDQFC7"
+A 307 49 engine run.stop s:"3HTQZMYB"
+A 307 50 engine run.ended s:"KK7HMS96"
+A 308 51 engine run.stop s:"6NREB2VN"
+A 308 52 engine run.stop s:"31SQBYM4"
+A 308 53 engine run.stop s:"X2ADN3EH"
+A 308 54 engine run.ended s:"K3DDQFC7"
+A 309 55 engine run.ended s:"31SQBYM4"
+A 309 56 engine run.ended s:"X2ADN3EH"
+A 310 57 engine run.ended s:"6NREB2VN"
+A 311 58 engine run.ended s:"3HTQZMYB"
+A 312 59 engine run.ended s:"X4MWTQVM"
+A 323 60 udp:127.0.0.1:57712 go.doh s:"CBV27WSG"
+A 324 61 engine list.dohReport s:"PQ000001" s:"1.2.2 Cheer two: a pool's clip the GO stopped - not put back; 1 Hits: armed again"
+A 325 62 engine run.spawn s:"CBV27WSG" s:"PQ000003" s:"02SPEJYQ"
+A 325 63 engine run.spawn s:"CBV27WSG" s:"PQ000004" s:"R1TGCNKJ"
+A 326 64 engine audio.armed s:"02SPEJYQ" i:0
+A 326 65 engine run.spawn s:"R1TGCNKJ" s:"PQ000005" s:"J248RB9W"
+A 326 66 engine run.spawn s:"R1TGCNKJ" s:"PQ000006" s:"YRA7EN5D"
+A 326 67 engine run.spawn s:"R1TGCNKJ" s:"PQ000007" s:"CB3TSZER"
+A 326 68 engine run.round s:"R1TGCNKJ" i:1604375375 s:"PQ000005" s:"PQ000006" s:"PQ000007"
+A 327 69 engine audio.armed s:"J248RB9W" i:1
+A 327 70 engine audio.armed s:"YRA7EN5D" i:2
+A 328 71 engine audio.armed s:"CB3TSZER" i:3

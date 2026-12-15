@@ -861,7 +861,26 @@ namespace wfg::cue
             bool on = false;                ///< this run is a pool's
             std::size_t next = 0;           ///< the member, by its place among the pool's, the next press plays
             std::string lastStarted;        ///< the member run the last press started, or empty
-            std::vector<std::string> round; ///< P.3's drawn order of a shuffled round; empty while sequential
+            std::string lastStartedCue;     ///< that member's cue, which outlives its run (§168, P.3)
+
+            /*  A SHUFFLED POOL'S QUEUE (§168, BQV): the members its next
+                presses play, in order - what is left of the round in progress
+                and the round drawn after it. Appended to by `run.round`'s
+                handler and taken from by a press, so a replay, which draws
+                nothing, plays the order the night played. Empty while the pool
+                plays its members in their order. */
+            std::vector<std::string> round;
+
+            /*  THE HOOK'S OWN: the round it has asked for, by the run's
+                `iteration` that round will be - so a draw on its way to the
+                handler is not asked for twice. Never read by a handler. */
+            int roundsAsked = 0;
+
+            /*  A READOUT, mirrored by the hook a tick at a time and never
+                logged: every member once, in the order the next presses play
+                them - published as the pool run's `round`, so the run pane
+                says which plays next. */
+            std::vector<std::string> upcoming;
         };
 
         Pool pool {};
@@ -1402,6 +1421,17 @@ namespace wfg::cue
             appearance placed there too (`advanceVideo`), and a movie's locked
             sounds with it. */
         std::int64_t launchNotBefore = 0;
+
+        /*  THE SAMPLE A SOUND CROSSED ITS LEVEL ON, WHEN A SOUND PRESSED IT
+            (namespace draft §168, BQO): the `trigger.heard` record's own, set
+            by the press it made - a launch asked for, or a restart - and -1 for
+            a press of any other kind, which sets it back. `launchIfDue` places
+            the launch a constant lead after it (`Runner::soundLeadSamples`), so
+            the delay from the sound to the clip is the same every time rather
+            than whatever tick the crossing fell in. Handler state, from the
+            record: a replay holds the same sample, and the same lead after it
+            is the same launch. Kept after the launch, as what pressed it. */
+        std::int64_t heardSample = -1;
 
         /*  ON THE BEAT GRID (namespace draft §122, BEB-BEC): the cue's
             `quantise`, copied at the fire as the waits are; `gridBeat` the beat

@@ -2155,3 +2155,63 @@ TEST_CASE ("seat: a text cue's fields ride the position as field lines - read ba
     CHECK (followerFields.all() == leaderFields.all());
     CHECK (followerFields.valueOf ("away").empty());
 }
+
+TEST_CASE ("seat: where a pool is rides the position as a pool line after its run - read back exactly, an older word refused by name (§168, BQW)")
+{
+    /*  A POOL'S PLACE IS RUNTIME ONLY (namespace draft §168, BQW), so a
+        follower seated while the leader's pools have been played is told where
+        each is: the member the next press plays, the clip the last press
+        started, and a shuffled pool's queue. */
+    pair::Position at;
+    at.counter = 7;
+    at.tick = 120;
+
+    pair::SeatedRun pool;
+    pool.id = "POOLRUN1";
+    pool.cue = "POOLCUE1";
+    pool.kind = "group";
+    pool.parent = "BANKRUN1";
+    pool.state = cue::runState::armed;
+    pool.sampler = true;
+    pool.strip = "STRP0001";
+    pool.pool = true;
+    pool.poolNext = 2;
+    pool.poolLastStarted = "HITRUN01";
+    pool.poolLastStartedCue = "HITCUE01";
+    pool.poolRound = { "HITCUE02", "HITCUE03", "HITCUE01" };
+    at.runs.push_back (pool);
+
+    pair::SeatedRun clip;
+    clip.id = "CLIPRUN1";
+    clip.cue = "CLIPCUE1";
+    clip.kind = "media";
+    clip.parent = "BANKRUN1";
+    clip.state = cue::runState::armed;
+    at.runs.push_back (clip);
+
+    const auto text = pair::toText (at);
+    CHECK (text.find ("\npool ") != std::string::npos);
+
+    std::string why;
+    const auto read = pair::readPosition (text, &why);
+    INFO (why);
+    REQUIRE (read.has_value());
+
+    const auto* back = read->runNamed ("POOLRUN1");
+    REQUIRE (back != nullptr);
+    CHECK (back->pool);
+    CHECK (back->poolNext == 2u);
+    CHECK (back->poolLastStarted == "HITRUN01");
+    CHECK (back->poolLastStartedCue == "HITCUE01");
+    CHECK (back->poolRound == std::vector<std::string> { "HITCUE02", "HITCUE03", "HITCUE01" });
+
+    //  A run that is no pool's carries no pool line.
+    const auto* other = read->runNamed ("CLIPRUN1");
+    REQUIRE (other != nullptr);
+    CHECK_FALSE (other->pool);
+    CHECK (pair::toText (*read) == text);
+
+    //  A pool line with no run before it is no position.
+    const auto head = "position i:" + std::to_string (pair::Position::format) + " h:1 h:1\n";
+    CHECK_FALSE (pair::readPosition (head + "pool h:1 s:\"\" s:\"\"\nend\n").has_value());
+}

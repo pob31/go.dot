@@ -74,6 +74,7 @@
 #include <wfg/engine/cue/LaneTable.h>
 #include <wfg/engine/cue/TakeTable.h>
 #include <wfg/engine/cue/TextFields.h>
+#include <wfg/engine/cue/TriggerIndex.h>
 #include <wfg/engine/document/Ids.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/pair/ClockMap.h>
@@ -875,6 +876,29 @@ namespace wfg::cue
             meter. */
         const std::vector<double>& inputMetersDb() const noexcept { return inputMeters; }
         Player* player() const noexcept          { return audio; }
+
+        /*  EACH SOUND TRIGGER THAT HOLDS A DETECTOR, AND ITS METER (namespace
+            draft §168, BRJ): the follower's loudest over the last tick, in
+            decibels, -120 for silence - taken once a tick whether or not its
+            bank is armed, so the meter moves while somebody sets the levels.
+            Empty with no player. What the tree publishes as `trigger/meter`;
+            a sound trigger not here reads -120. */
+        const std::vector<std::pair<std::string, double>>& soundMetersDb() const noexcept { return soundMeters; }
+
+        /*  THE LEAD A SOUND'S CLIP IS PLACED AFTER ITS CROSSING (namespace draft
+            §168.3, BQO), in samples: a constant of the tick and the block, so
+            the delay is the same every time. Long enough that the sample it
+            names is never in the past when the launch is placed - see the
+            definition for the arithmetic. Nought with no player. */
+        std::int64_t soundLeadSamples() const noexcept;
+
+        /*  A SOUND PRESSED ITS CUE (namespace draft §168, BQO, BRL): `trigger.
+            heard`'s, as `trigger.fire` presses a sampler member or a pool -
+            `pressMember`, with no velocity (BQR) - and the launch it asks for,
+            or the restart, placed a lead after `sample`, the crossing's.
+            Answers the refusal word, or empty. */
+        std::string pressBySound (Engine& engine, std::int64_t tick, const std::string& cueId,
+                                  const std::string& origin, std::int64_t sample);
 
         /** How many samples make a tick. Set once, from the tick schedule. */
         void setSamplesPerTick (int samples) noexcept { samplesPerTick = samples; }
@@ -2403,6 +2427,62 @@ namespace wfg::cue
         void takeInputMeters();
         std::vector<double> inputMeters;
 
+        /*  SOUND TRIGGERS (namespace draft §168, ST.2 and ST.3).
+
+            THE SLOTS: what each of the host's detectors was last told - the
+            trigger it hears for, the cue that trigger sits on, what it listens
+            to (packed), its two levels in dB and the serial it was told them
+            under, nought while free. Told again only when one of those moves,
+            under a new serial, so a crossing heard under the old ones is let go
+            by its serial. Machine state, never the document's (PRD §4.10). */
+        struct SoundSlot
+        {
+            std::string trigger;
+            std::string cue;
+            std::uint32_t source = 0;
+            double startLevel = 0.0;
+            double resetLevel = 0.0;
+            std::uint32_t serial = 0;
+        };
+
+        /*  THE HOOK (ST.3), once a tick with a player: the slots brought up to
+            the show (`applySoundTriggers`, only when the show moved or the
+            player did), each slot's meter taken, and every crossing heard
+            turned into `trigger.heard` or `trigger.release` - origin
+            `sound:<trigger>` (BRL) - while the trigger's bank is armed and the
+            show is not paused (BRG). A press it sent is remembered, so a fall
+            lets go only of what it pressed, and a bank that stops listening
+            with one outstanding is let go of then. */
+        void hearSounds (Engine& engine);
+        void applySoundTriggers();
+
+        //  Play after Pause, or a stop that ends one: every detector held high (BRK).
+        void holdSoundsHigh();
+
+        /*  WHETHER A CUE A SOUND TRIGGER SITS ON IS LISTENED FOR NOW (BRG): a
+            member or a pool of a sampler group whose run is armed - a cart's
+            bank all show - and not closing or stopping. */
+        bool soundBankArmed (const std::string& cueId) const;
+
+        std::array<SoundSlot, static_cast<std::size_t> (soundTriggerSlots)> soundSlots {};
+        std::uint64_t soundRevision = ~std::uint64_t { 0 };
+        const Player* soundPlayer = nullptr;
+        std::uint32_t soundSerialNext = 0;
+        std::vector<audio::SoundHeard> soundsHeard;
+        std::set<std::string> soundPressed;
+        std::vector<std::pair<std::string, double>> soundMeters;
+
+        /*  RAISED BY PLAY AFTER PAUSE (BRK): the next take's rises were heard
+            before the hold - the detectors were told to hold high as Play was
+            applied - and are let go; its falls are kept, so a hold clip pressed
+            before the pause is still let go of. */
+        bool soundsHoldOwed = false;
+
+        /*  THE CROSSING'S SAMPLE, for the length of one `pressBySound`: what
+            the press it makes writes into its run's `heardSample`, -1 for every
+            other press. */
+        std::int64_t pressHeardSample = -1;
+
         /*  Recomputes every live run's effective level from its own and its
             ancestors', and hands the media ones to the audio side.
 
@@ -3495,6 +3575,14 @@ namespace wfg::cue
         /*  The run of the pool `cueId` is a member of that holds the pool's
             strip, or empty: not a pool's member, or its pool is on no strip. */
         std::string poolRunOfMember (const std::string& cueId) const;
+
+        /*  A pool's run made again under the same bank run takes up where the
+            last one had got to (§168, BQW): only a new arm starts it afresh. */
+        void carryPoolOn (Run& pool);
+
+        /*  Whether a pool's run, or any of its members, holds a solo (§168): a
+            solo on a pool's clip holds its bank as one on the pool does. */
+        bool poolSoloed (const Run& pool) const;
 
         /*  A pool's members a press can play, in their order: its enabled
             sounds and pictures (namespace draft §168, BQS). */

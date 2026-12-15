@@ -99,6 +99,7 @@
 #include <wfg/engine/pair/ClockMap.h>
 #include <wfg/engine/timecode/CodeMap.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -165,6 +166,16 @@ namespace wfg::pair
 
         /** An OSC cue whose curves are playing: it has a playhead to be sought to. */
         bool curving = false;
+
+        /*  A POOL'S RUN (namespace draft §168, BQW): where it is - the member
+            its next press plays, the clip its last press started and that
+            clip's cue, and a shuffled pool's queue - so a follower's next
+            press plays what the leader's would. */
+        bool pool = false;
+        std::size_t poolNext = 0;
+        std::string poolLastStarted;
+        std::string poolLastStartedCue;
+        std::vector<std::string> poolRound;
 
         bool isFinished() const noexcept    { return state == "done" || state == "failed"; }
     };

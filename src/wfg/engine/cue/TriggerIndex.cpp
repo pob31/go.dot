@@ -59,6 +59,13 @@ namespace wfg::cue
             return value;
         }
 
+        //  A level in decibels, through the locale-safe parser: a show is read under fr_FR as often as C.
+        double levelOf (const doc::ShowDocument& document,
+                        const std::string& id, const char* name, double fallback)
+        {
+            return osc::parseDouble (textOf (document, id, name)).value_or (fallback);
+        }
+
         void collect (const doc::ShowDocument& document, const juce::ValueTree& node,
                       const std::string& cueId, std::vector<Trigger>& out)
         {
@@ -87,6 +94,9 @@ namespace wfg::cue
                     trigger.data = numberOf (document, id, "data", -1);
                     trigger.compare = textOf (document, id, "compare");
                     trigger.secondOfDay = secondOfDayFor (textOf (document, id, "at"));
+                    trigger.source = textOf (document, id, "source");
+                    trigger.startLevel = levelOf (document, id, "startLevel", -20.0);
+                    trigger.resetLevel = levelOf (document, id, "resetLevel", -30.0);
 
                     out.push_back (std::move (trigger));
                     continue;
@@ -245,6 +255,25 @@ namespace wfg::cue
         }
 
         return fired;
+    }
+
+    //==========================================================================
+    std::vector<const Trigger*> soundTriggersHeard (const TriggerIndex& index)
+    {
+        std::vector<const Trigger*> heard;
+
+        for (const auto& trigger : index.triggers)
+        {
+            if (! trigger.enabled || trigger.kind != triggerKind::sound)
+                continue;
+
+            if (static_cast<int> (heard.size()) >= soundTriggerSlots)
+                break;
+
+            heard.push_back (&trigger);
+        }
+
+        return heard;
     }
 
     //==========================================================================

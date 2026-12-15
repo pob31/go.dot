@@ -269,6 +269,13 @@ namespace wfg::cue
             seated.advanceTo = run->advanceTo;
             seated.goSerial = run->goSerial;
             seated.curving = run->kind == "osc" && isCurving (run->id);
+
+            //  Where a pool is (namespace draft §168, BQW): runtime state no show holds.
+            seated.pool = run->pool.on;
+            seated.poolNext = run->pool.next;
+            seated.poolLastStarted = run->pool.lastStarted;
+            seated.poolLastStartedCue = run->pool.lastStartedCue;
+            seated.poolRound = run->pool.round;
             at.runs.push_back (std::move (seated));
         }
 
@@ -894,6 +901,18 @@ namespace wfg::cue
 
                 if (their.state == runState::stopping || their.state == runState::playing)
                     run->state = their.state;
+
+                /*  AND WHERE A POOL IS (namespace draft §168, BQW), so the
+                    follower's next press plays the member the leader's would -
+                    the clip last started by its name here, the leader's members
+                    being seated under their own names. */
+                if (their.pool && run->pool.on)
+                {
+                    run->pool.next = their.poolNext;
+                    run->pool.lastStarted = their.poolLastStarted;
+                    run->pool.lastStartedCue = their.poolLastStartedCue;
+                    run->pool.round = their.poolRound;
+                }
             }
 
             run->ownLevel = their.ownLevel;

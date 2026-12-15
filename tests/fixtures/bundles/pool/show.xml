@@ -1,0 +1,31 @@
+<Show>
+  <Lists dohWindow="10" goDebounce="0">
+    <List id="PQ000001" name="Pools">
+      <Group id="PQ000002" mode="sampler" name="Hits" number="1">
+        <Media id="PQ000003" file="bell.wav" name="Bell" number="1.1"/>
+        <Group earlier="release" id="PQ000004" mode="pool" name="Cheers" number="1.2" selection="shuffle">
+          <Media id="PQ000005" file="cheer1.wav" name="Cheer one" number="1.2.1"/>
+          <Media id="PQ000006" file="cheer2.wav" name="Cheer two" number="1.2.2"/>
+          <Media id="PQ000007" file="cheer3.wav" name="Cheer three" number="1.2.3"/>
+        </Group>
+      </Group>
+      <Transport id="PQ000008" name="Disarm" number="2" target="PQ000002"/>
+      <Cue id="PQ000009" name="After" number="3"/>
+    </List>
+  </Lists>
+  <Mounts/>
+  <Audio tracks="6">
+    <Bus id="PQBX0001" name="Main" width="2"/>
+  </Audio>
+  <MidiPorts/>
+  <Network/>
+  <Surfaces>
+    <Surface id="PQSRF001" name="Panel">
+      <Strip id="PQSTR001"/>
+      <Strip id="PQSTR002"/>
+      <Strip id="PQSTR003"/>
+      <Strip id="PQSTR004"/>
+    </Surface>
+  </Surfaces>
+  <Dcas/>
+</Show>

@@ -9691,6 +9691,9 @@ namespace
                                 state.outputLatency = audioState.outputLatency;
                                 state.inputMetersDb = runner.inputMetersDb();
                                 state.logicalInputs = static_cast<int> (state.inputMetersDb.size());
+
+                                //  And each sound trigger's, armed or not (namespace draft §168, BRJ).
+                                state.soundMetersDb = runner.soundMetersDb();
                                 state.sampleRate = ticks.sampleRate();
                                 state.samplesPerTick = ticks.samplesPerTick();
                                 if (audioState.bufferSize > 0) state.blockSize = audioState.bufferSize;

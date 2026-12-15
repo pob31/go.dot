@@ -66,7 +66,19 @@ namespace wfg::cue
             where the key arrives, in the window and on the page, and so never by
             this index, which answers the inputs the engine itself listens to. */
         inline constexpr const char* key   = "key";
+
+        /*  A sound crossing a level (namespace draft §168, BRF): heard by the
+            audio side's detectors, never matched here - the index carries what
+            each one listens to and its two levels, so the tick hands them to
+            the host and reads the crossings without walking the document. */
+        inline constexpr const char* sound = "sound";
     }
+
+    /*  HOW MANY SOUND TRIGGERS A SHOW HEARS (namespace draft §168, BRJ): the
+        host keeps this many detectors, and a trigger past them, in document
+        order, listens to nothing and is said as a problem. The audio side's
+        `AudioHost::soundTriggerSlots` is the same number. */
+    inline constexpr int soundTriggerSlots = 32;
 
     /** MIDI event types a trigger can listen for - the four a surface sends. */
     namespace triggerType
@@ -101,6 +113,11 @@ namespace wfg::cue
 
         //  clock
         int secondOfDay = -1;       ///< parsed from `at`; -1 when it is unusable
+
+        //  sound (namespace draft §168, BRF)
+        std::string source;         ///< an input's, an aux's or an output's id, as an effect's key names one
+        double startLevel = -20.0;  ///< dB: rising through it presses
+        double resetLevel = -30.0;  ///< dB: falling below it lets go; one above the start reads as the start
     };
 
     /*  A MIDI event, said in the engine's own terms rather than in JUCE's.
@@ -146,6 +163,13 @@ namespace wfg::cue
 
     /** The triggers a MIDI event fires. */
     std::vector<std::string> matchMidi (const TriggerIndex& index, const MidiEvent& event);
+
+    /*  THE SOUND TRIGGERS THE HOST LISTENS FOR (namespace draft §168, BRJ):
+        every enabled one, in document order, the first `soundTriggerSlots` of
+        them - slot n is the n-th. One switched off holds no slot, so the slots
+        after it close up; one past the last slot is left out, and is a
+        problem the show's warnings say. Pointers into `index`. */
+    std::vector<const Trigger*> soundTriggersHeard (const TriggerIndex& index);
 
     /*  ONE READING OF THE WALL CLOCK, WITH THE STEADY CLOCK BESIDE IT
         (namespace draft §60, AIY).

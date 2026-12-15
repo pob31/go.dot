@@ -2283,6 +2283,97 @@ TEST_CASE ("surface bridge: a sampler strip's meter is what left its run after t
     CHECK (stepsSent().empty());
 }
 
+TEST_CASE ("surface bridge: a pool's strip names the pool and the clip its last press started, and meters what sounds under it (§168)")
+{
+    /*  A POOL ON A STRIP (namespace draft §168): the strip holds the pool's
+        run, whose meter the engine makes the loudest of its clips, and whose
+        `member` row is the clip its last press started. */
+    for (const auto* profile : { "d700", "mcu" })
+    {
+        INFO (profile);
+        const auto d700 = std::string (profile) == "d700";
+
+        RecordingSink sink;
+        surface::SurfaceTable table;
+        surface::SurfaceBridge bridge { sink, table };
+        tree::TouchTable touches;
+
+        FakeTree fake;
+        fake.text ("/godot/slot/STRIP001/role", "sampler");
+        fake.text ("/godot/slot/STRIP001/word", "armed");
+        fake.text ("/godot/slot/STRIP001/target", "/godot/run/RUN00001/trim");
+        fake.text ("/godot/slot/STRIP001/cue", "POOL0001");
+        fake.text ("/godot/slot/STRIP001/holder", "RUN00001");
+        fake.text ("/godot/cue/POOL0001/name", "Cheers");
+        fake.text ("/godot/cue/POOL0001/mode", "pool");
+        fake.text ("/godot/cue/HIT00001/name", "Big one");
+        fake.number ("/godot/run/RUN00001/trim", 0.0);
+        fake.number ("/godot/run/RUN00001/meter", -120.0);
+
+        surface::SurfaceSpec spec;
+        spec.id = "SURF0001";
+        spec.profile = profile;
+        spec.ports = { "PORTBNK1" };
+        spec.strips = { "STRIP001" };
+        bridge.declare ({ spec }, [] (const std::string&) { return plugged ("Desk"); });
+
+        std::int64_t tick = 1;
+        bridge.afterTick (fake.publish (tick), touches, tick);
+
+        auto sent = sentOn (sink, "PORTBNK1");
+
+        //  ARMED, NOT PRESSED: the pool's name, and "pool" where a D700 says what the strip is for.
+        if (d700)
+        {
+            CHECK (contains (sent, surface::d700DisplayRow (0, 0, "Cheers")));
+            CHECK (contains (sent, surface::d700DisplayRow3 (0, "pool")));
+        }
+        else
+        {
+            CHECK (contains (sent, surface::lcdCell (0x14, 0, 0, "Cheers")));
+            CHECK (contains (sent, surface::lcdCell (0x14, 1, 0, "armed")));
+        }
+
+        //  PRESSED: the clip it started is named beside the pool, and its meter lights.
+        sink.sent.clear();
+        fake.text ("/godot/slot/STRIP001/word", "playing");
+        fake.text ("/godot/run/RUN00001/member", "HIT00001");
+        fake.number ("/godot/run/RUN00001/meter", -8.0);
+        ++tick;
+        bridge.afterTick (fake.publish (tick), touches, tick);
+        sent = sentOn (sink, "PORTBNK1");
+
+        if (d700)
+            CHECK (contains (sent, surface::d700DisplayRow3 (0, "Big one")));
+        else
+            CHECK (contains (sent, surface::lcdCell (0x14, 1, 0, "Big one")));
+
+        const auto metered = std::any_of (sent.begin(), sent.end(), [] (const midi::Bytes& message)
+                                          {
+                                              return message.size() == 2u && message[0] == 0xd0 && message[1] == 8;
+                                          });
+        CHECK (metered);
+
+        //  The pool's own name stays on the first row: nothing sent there again.
+        if (d700)
+            CHECK_FALSE (contains (sent, surface::d700DisplayRow (0, 0, "Big one")));
+        else
+            CHECK_FALSE (contains (sent, surface::lcdCell (0x14, 0, 0, "Big one")));
+
+        //  A cue on the strip that is no pool is named as ever, whatever a `member` row says.
+        sink.sent.clear();
+        fake.text ("/godot/cue/POOL0001/mode", "sampler");
+        ++tick;
+        bridge.afterTick (fake.publish (tick), touches, tick);
+        sent = sentOn (sink, "PORTBNK1");
+
+        if (d700)
+            CHECK (contains (sent, surface::d700DisplayRow3 (0, "sampler")));
+        else
+            CHECK (contains (sent, surface::lcdCell (0x14, 1, 0, "playing")));
+    }
+}
+
 TEST_CASE ("surface bridge: SOLO solos the strip's clip and says where the solo is; REC sets where its fader starts")
 {
     /*  The author, 2026-09-25: "The solo switch blink before the sample is

@@ -651,7 +651,19 @@ namespace wfg::client::model
             row.pending = at (snapshot, id, "pending");
 
             if (const auto strip = at (snapshot, id, "strip"); ! strip.empty())
+            {
                 row.samplerWords = memberWords (snapshot, id, strip, row.pending);
+
+                /*  A POOL SAYS HOW MANY CLIPS IT HOLDS AND WHICH PLAYS NEXT
+                    (namespace draft §168): its run's `round` is every member
+                    once, the next first, as the engine reads it. */
+                if (row.kind == "group" && ! row.cueId.empty()
+                     && cue::isPool (cue::GroupMode { text (snapshot, "/godot/cue/" + row.cueId + "/mode"), {} }))
+                    if (const auto upcoming = words (row.round); ! upcoming.empty())
+                        row.samplerWords += std::string (separator) + std::to_string (upcoming.size())
+                                            + (upcoming.size() == 1 ? " clip" : " clips") + separator
+                                            + "next: " + shownCueName (snapshot, upcoming.front());
+            }
 
             if (row.kind == "mic")
                 row.liveWords = micWords (snapshot, row);

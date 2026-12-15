@@ -796,6 +796,20 @@ add_test(NAME wfg.replay.sampler.fr_FR
          COMMAND wfg replay "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/logs/sampler.wfglog"
                  --bundle=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/bundles/sampler
                  --wfg-locale=${WFG_LOCALE_FR})
+# A POOL ON A STRIP (namespace draft 168, P.3 and P.4): shuffled rounds drawn
+# ahead by the hook and read back from run.round, presses taking the next
+# member, a fader's touch starting one, and Doh! arming the bank again with its
+# pool at its first member and the pool's clip said, not put back.
+add_test(NAME wfg.replay.pool.C
+         COMMAND wfg replay "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/logs/pool.wfglog"
+                 --bundle=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/bundles/pool
+                 --out=${CMAKE_CURRENT_BINARY_DIR}/replayed/pool-C
+                 --wfg-locale=C)
+add_test(NAME wfg.replay.pool.fr_FR
+         COMMAND wfg replay "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/logs/pool.wfglog"
+                 --bundle=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/bundles/pool
+                 --out=${CMAKE_CURRENT_BINARY_DIR}/replayed/pool-fr_FR
+                 --wfg-locale=${WFG_LOCALE_FR})
 # PHASE 9a'S EQ AS RECORDS: a band written to a media cue while it sounds,
 # eq.reset, and an undo - decisions about the show, logged as node.set and
 # replayed through the document door under both locales (§17.9).
@@ -2223,6 +2237,23 @@ set_tests_properties(blackbox.key-input.C PROPERTIES
 add_test(NAME blackbox.key-input.fr_FR
          COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/key_input.py" --wfg-locale=${WFG_LOCALE_FR})
 set_tests_properties(blackbox.key-input.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+
+# A sound presses a sampler member (namespace draft 168, ST.3): a bank of two
+# members, each with a sound trigger on a named input, the hosted interface fed
+# clicks on one input and a pedal held down twice on the other. Nothing pressed
+# before GO arms the bank; then one start per click, one only for a stretch that
+# stays loud, each the constant lead after the crossing its trigger.heard record
+# carries; the held clip sounds while the pedal is down; the session replays.
+# (M92, the delay measured, is tests/blackbox/m92_sound_trigger.py - an
+# instrument, not registered, as M26 and M80 are not.)
+add_test(NAME blackbox.sound-trigger.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/sound_trigger.py" --wfg-locale=C)
+set_tests_properties(blackbox.sound-trigger.C PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
+add_test(NAME blackbox.sound-trigger.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/sound_trigger.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.sound-trigger.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 300)
 
 # An aux keys a plugin (namespace draft 141, SC.3): a bed through the test

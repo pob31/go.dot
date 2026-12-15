@@ -1,0 +1,32 @@
+<Show>
+  <Lists goDebounce="0">
+    <List id="SND00001" name="Sound">
+      <Group id="SND00002" mode="sampler" name="Hits" number="1">
+        <Media id="SND00003" channels="1" directOut="SND00011" file="hit.wav" name="Hit" number="1.1">
+          <Trigger id="SND00021" kind="sound" source="SND00031"/>
+        </Media>
+        <Media id="SND00004" channels="1" directOut="SND00012" file="held.wav" name="Held" number="1.2" release="hold">
+          <Trigger id="SND00022" kind="sound" source="SND00032"/>
+        </Media>
+      </Group>
+    </List>
+  </Lists>
+  <Mounts/>
+  <Audio tracks="2">
+    <Bus id="SND00011" name="Left"/>
+    <Bus id="SND00012" firstChannel="1" name="Right"/>
+    <Inputs>
+      <Input id="SND00031" name="Hits"/>
+      <Input id="SND00032" firstChannel="1" name="Pedal"/>
+    </Inputs>
+  </Audio>
+  <MidiPorts/>
+  <Network/>
+  <Surfaces>
+    <Surface id="SND00041" name="Panel">
+      <Strip id="SND00042"/>
+      <Strip id="SND00043"/>
+    </Surface>
+  </Surfaces>
+  <Dcas/>
+</Show>

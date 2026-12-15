@@ -241,6 +241,12 @@ namespace wfg::tree
         int inputLatency = 0, outputLatency = 0;
         std::vector<double> inputMetersDb;
 
+        /*  EACH SOUND TRIGGER'S METER (namespace draft §168, BRJ): the trigger,
+            and its detector's loudest over the last tick in decibels - only
+            those that hold a detector; every other sound trigger reads -120.
+            The Runner's `soundMetersDb`, copied once a tick. */
+        std::vector<std::pair<std::string, double>> soundMetersDb;
+
         std::uint64_t errorCount = 0;
         std::string lastError;
 
@@ -921,6 +927,10 @@ namespace wfg::tree
         };
 
         std::vector<DeclaredInput> declaredInputs;
+
+        /*  Every sound trigger, in document order (namespace draft §168): the
+            runtime half publishes each one's `meter`, which moves every tick. */
+        std::vector<std::string> declaredSoundTriggers;
 
         /*  Every strip, in document order, with the two decisions its live rows
             are read against - its role, and the DCA a dca strip rides. The

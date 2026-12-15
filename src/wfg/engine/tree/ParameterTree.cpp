@@ -66,6 +66,7 @@ namespace wfg::tree
 #include <wfg/engine/cue/AutoName.h>
 #include <wfg/engine/cue/PlayedMedia.h>
 #include <wfg/engine/cue/Preparedness.h>
+#include <wfg/engine/cue/TriggerIndex.h>
 
 #include <wfg/engine/midi/MidiService.h>
 #include <wfg/engine/midi/PortTable.h>
@@ -1185,6 +1186,10 @@ namespace wfg::tree
             {
                 const doc::Attribute attribute { "Trigger", row };
                 const auto name = std::string (row->name);
+
+                //  A sound trigger's meter moves every tick: the runtime half's (§168, BRJ).
+                if (row->persist == doc::Persist::none && name != "cue")
+                    continue;
 
                 const auto text = name == "cue" ? cueId : storedText (attribute, node);
                 out.push_back (makeLeaf (base + "/" + name, *row, text));
@@ -3870,6 +3875,14 @@ namespace wfg::tree
         declaredMounts = std::move (mountOrder);
         declaredLaneKeys = cue::flippedLanes (document);
 
+        declaredSoundTriggers.clear();
+
+        //  Held for the loop: a range over a temporary's member outlives the temporary.
+        if (const auto triggerIndex = cue::TriggerIndex::build (document))
+            for (const auto& trigger : triggerIndex->triggers)
+                if (trigger.kind == cue::triggerKind::sound)
+                    declaredSoundTriggers.push_back (trigger.id);
+
         /*  THE INSTALLED DEVICE PRESETS (namespace draft §57, AFN): what the
             Network tab's ADD menu offers, read once from the folder beside
             the binary. IN THIS HALF SINCE DP.11, though runtime rows: the
@@ -4379,7 +4392,7 @@ namespace wfg::tree
             warning, asserted, seekable, roundFrom, roundLength, strip, held, solo, error,
             processState, processLate, processDropped, said, ports, iteration, iterations,
             round, pruned, seed, range, rangeIteration, timecode, chaseError, chaseState,
-            launchSample, joinDb, lineUp, reduction,
+            launchSample, joinDb, lineUp, reduction, member,
 
             /*  A row this publish does not know, which reads its default - a
                 row added to the table before anybody wrote its reading. */
@@ -4424,7 +4437,8 @@ namespace wfg::tree
                     { "rangeIteration", RunRow::rangeIteration }, { "timecode", RunRow::timecode },
                     { "chaseError", RunRow::chaseError }, { "chaseState", RunRow::chaseState },
                     { "launchSample", RunRow::launchSample }, { "joinDb", RunRow::joinDb },
-                    { "lineUp", RunRow::lineUp }, { "reduction", RunRow::reduction }
+                    { "lineUp", RunRow::lineUp }, { "reduction", RunRow::reduction },
+                    { "member", RunRow::member }
                 };
 
                 std::vector<RunRowEntry> entries;
@@ -4846,6 +4860,25 @@ namespace wfg::tree
                 runtime.push_back (makeLeaf (base + "/" + name, *row, text));
             }
         }
+
+        /*  EACH SOUND TRIGGER'S METER (namespace draft §168, BRJ): its
+            detector's loudest over the last tick, whether or not its bank is
+            armed - what somebody setting the two levels watches. -120 for one
+            that holds no detector: switched off, past the thirty-second, or no
+            audio side. Here and not in the cached half, as an input's is. */
+        if (! declaredSoundTriggers.empty())
+            if (const auto* meterRow = rowNamed ("trigger", "meter"))
+                for (const auto& id : declaredSoundTriggers)
+                {
+                    auto level = -120.0;
+
+                    for (const auto& [trigger, db] : state.soundMetersDb)
+                        if (trigger == id)
+                            level = db;
+
+                    runtime.push_back (makeLeaf (std::string (godot) + "/trigger/" + id + "/meter", *meterRow,
+                                                 osc::formatDouble (level)));
+                }
 
         /*  WHAT THIS MACHINE HAS TO PLUG A PORT INTO.
 
@@ -5654,8 +5687,34 @@ namespace wfg::tree
                                                            group->lostStrips.end(), strip.id)
                                                   != group->lostStrips.end());
 
+                /*  A POOL'S STRIP SAYS WHAT ITS CLIPS ARE DOING (namespace draft
+                    §168, BQT): the pool's run holds the strip and is never
+                    launched itself, so its own state is armed for as long as
+                    the bank is - held while a hand holds any of its clips, then
+                    playing while any sounds or is on its way, stopping while
+                    the last of them goes out over its release. */
+                auto poolHeld = false, poolPlaying = false, poolStopping = false;
+
+                if (holder->pool.on)
+                    for (const auto* member : runs.childrenOf (holder->id))
+                    {
+                        if (member->isFinished())
+                            continue;
+
+                        poolHeld = poolHeld || member->held;
+                        poolStopping = poolStopping || member->state == cue::runState::stopping;
+                        poolPlaying = poolPlaying || member->state == cue::runState::playing
+                                        || member->state == cue::runState::waiting
+                                        || (member->state == cue::runState::armed && member->launchRequested);
+                    }
+
                 if (closing)
                     word = "closing";
+                else if (holder->pool.on)
+                    word = poolHeld                                                             ? "held"
+                         : poolPlaying                                                          ? "playing"
+                         : poolStopping || holder->state == cue::runState::stopping             ? "stopping"
+                                                                                                : "armed";
                 else if (holder->held)
                     word = "held";
                 else if (holder->state == cue::runState::stopping)
@@ -5935,6 +5994,19 @@ namespace wfg::tree
 
             const auto base = std::string (godot) + "/run/" + run.id;
 
+            /*  A POOL'S STRIP READS THE CLIP ITS LAST PRESS STARTED (namespace
+                draft §168, BQT): the pool's run holds the strip and plays
+                nothing of its own, so what the strip pulses with, its colours
+                and a picture's tint are that member's while it is going -
+                nothing once it has ended, as a single clip's. Its meter and
+                position the Runner has copied onto the pool's run already. */
+            const auto* readFrom = &run;
+
+            if (run.pool.on)
+                if (const auto* last = runs.find (run.pool.lastStarted);
+                    last != nullptr && ! last->isFinished() && last->parent == run.id)
+                    readFrom = last;
+
             for (const auto& entry : runRows())
             {
                 std::string text;
@@ -5966,13 +6038,13 @@ namespace wfg::tree
                     /*  A table lookup at that same position, every tick: the 10 in
                         the row is what a surface is told to draw it at, and nothing
                         here throttles it (§14.5). */
-                    case RunRow::timbre:    text = timbreText (run, mediaRecords.get()); break;
-                    case RunRow::envelope:  text = envelopeText (run, mediaRecords.get()); break;
+                    case RunRow::timbre:    text = timbreText (*readFrom, mediaRecords.get()); break;
+                    case RunRow::envelope:  text = envelopeText (*readFrom, mediaRecords.get()); break;
 
                     //  A picture's colour, from the renderer (namespace draft §38, WR).
                     case RunRow::tint:
                         for (const auto& [layerId, rgb] : pictureTints)
-                            if (layerId == run.id)
+                            if (layerId == readFrom->id)
                                 text = video::tintText (rgb);
                         break;
 
@@ -6012,7 +6084,13 @@ namespace wfg::tree
                     case RunRow::ports:          text = run.processPorts; break;
                     case RunRow::iteration:  text = std::to_string (run.iteration); break;
                     case RunRow::iterations: text = std::to_string (run.iterations); break;
-                    case RunRow::round:      text = joinIds (run.round); break;
+                    /*  A POOL'S, THE ORDER ITS NEXT PRESSES PLAY (namespace draft
+                        §168): every member once, the next first - the Runner's
+                        readout. A shuffled pool's drawn round is in the log. */
+                    case RunRow::round:      text = joinIds (run.pool.on ? run.pool.upcoming : run.round); break;
+
+                    //  The member a pool's last press started, by its cue (namespace draft §168).
+                    case RunRow::member:     text = run.pool.lastStartedCue; break;
                     case RunRow::pruned:     text = joinIds (run.pruned); break;
                     case RunRow::seed:       text = std::to_string (run.seed); break;
                     case RunRow::range:      text = std::to_string (run.range); break;

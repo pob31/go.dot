@@ -5958,7 +5958,9 @@ namespace wfg::doc
         if (ownerForElement (cue.getType().toString().toStdString()) != "cue")
             return EditResult::failed (reason::typeMismatch);
 
-        if (kind != "osc" && kind != "midi" && kind != "clock" && kind != "key" && kind != "deck")
+        //  And a sound crossing a level (namespace draft §168, BRF), on any cue: off a bank it is said, not refused (BRG).
+        if (kind != "osc" && kind != "midi" && kind != "clock" && kind != "key" && kind != "deck"
+              && kind != cue::triggerKind::sound)
             return EditResult::failed (reason::badValue);
 
         /*  BORN WITH ITS SETTINGS (namespace draft §74), as a cue is: a key
@@ -8201,6 +8203,64 @@ namespace wfg::doc
         };
 
         Keys { problems, *this }.visit (showNode);
+
+        /*  A SOUND TRIGGER THAT CANNOT DO WHAT IT SAYS (namespace draft §168).
+            Its source names nothing it could hear - empty, gone, or not an
+            input, an aux or an output (BRN, BRF) - and it listens to silence;
+            its reset is above its start, and is read as the start (BRF); its
+            cue is no member or pool of a sampler group, where nothing presses
+            it (BRG); or it is past the thirty-two the host hears, in document
+            order among those switched on, and listens to nothing (BRJ). A
+            warning each, as a key's are: the show opens, and the trigger is
+            silence until somebody puts it right. */
+        {
+            auto heard = 0;
+
+            //  Held for the loop: a range over a temporary's member outlives the temporary.
+            const auto index = cue::TriggerIndex::build (*this);
+
+            for (const auto& trigger : index->triggers)
+            {
+                if (trigger.kind != cue::triggerKind::sound)
+                    continue;
+
+                const auto here = "/Show/.../Trigger[" + trigger.id + "]";
+
+                if (trigger.source.empty() || trigger.source == "self")
+                    problems.push_back (here + "/@source: listens to nothing - a sound trigger needs an input,"
+                                               " an aux or an output");
+                else if (const auto target = findById (trigger.source); ! target.isValid())
+                    problems.push_back (here + "/@source: names \"" + trigger.source + "\", which is not in this show");
+                else if (! target.hasType ("Input") && ! target.hasType ("Bus")
+                          && ! (target.hasType ("Channel") && target["access"].toString() == "shared"))
+                    problems.push_back (here + "/@source: names \"" + trigger.source
+                                        + "\", which is not an aux, an input or an output");
+
+                if (trigger.resetLevel > trigger.startLevel)
+                    problems.push_back (here + "/@resetLevel: " + osc::formatDouble (trigger.resetLevel)
+                                        + " dB is above the start level, " + osc::formatDouble (trigger.startLevel)
+                                        + " dB, and is read as the start level");
+
+                const auto modeOf = [this] (const juce::ValueTree& node)
+                {
+                    return cue::GroupMode { getAttribute ("/godot/cue/" + node[idProperty].toString().toStdString() + "/mode")
+                                              .value_or (std::string {}), {} };
+                };
+
+                auto bank = findById (trigger.cue).getParent();
+
+                if (bank.isValid() && bank.hasType ("Group") && cue::isPool (modeOf (bank)))
+                    bank = bank.getParent();
+
+                if (! bank.isValid() || ! bank.hasType ("Group") || ! cue::isSampler (modeOf (bank)))
+                    problems.push_back (here + ": its cue is no member or pool of a sampler group,"
+                                               " and a sound presses nothing there");
+
+                if (trigger.enabled && ++heard > cue::soundTriggerSlots)
+                    problems.push_back (here + ": sound trigger " + std::to_string (heard) + " of the show, past the "
+                                        + std::to_string (cue::soundTriggerSlots) + " Go.dot hears - it listens to nothing");
+            }
+        }
 
         /*  A PRESET THAT NAMES A GROUP THE CUE IS NOT INSIDE.
 
