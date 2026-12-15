@@ -318,7 +318,7 @@ the code.
   reproduce a session record for record. A replay fixture per phase runs in CI.
 - **Every serialising test runs twice**, under `C` and under `fr_FR`, because a
   number written with a decimal comma is a premiere-night bug.
-- **Measurements, numbered M1 to M91 so far**, report rather than gate: where a
+- **Measurements, numbered M1 to M92 so far**, report rather than gate: where a
   launch lands to the sample, how closely a rendered fade follows its curve, what
   a D700 refresh costs a tick, how long a Pd patch takes. They sit in the
   namespace draft beside the design they tested, and several changed a decision.
@@ -379,6 +379,7 @@ and says afterwards what was built against what was drawn.
 | Redundancy | A main and a backup playing one show, measured over Dante | §58 |
 | The operator's window | Show settings in sections; flags; what is missing, said where it is used | §39.14, §63, §64 |
 | Carts, keys and bindings | A list GO never meets, fired by triggers, keys and the remote's Cart tab; a MIDI control or an OSC address bound to any number, learned by moving it; a binding as a button for GO, Esc, Doh! and a GO from a cue; the wheel over a number | §74, §162 |
+| Pools and sound triggers | Several clips on one fader or pad of a sampler group, played one per press in order or shuffled, made by giving clips the same strip or dropping one on another; a sound on an input, an aux or an output pressing a clip or a pool, placed a constant 65 ms after it (M92) | §168 |
 | The web console by touch | The Android remote's gestures on the page: PANIC and Doh!, swipe to kill, a run's sheet, pills, the playhead, a cue's sheet, Pick several, numbers dragged and held | §75 |
 | The web console tidied | Laid out as the desktop: GO and the standby's name left, the stops right, the rest behind ⋯ and *details*; the pointer column, heads and colours of the desktop's list | §144 |
 | Pause / Play | Everything Go.dot runs held where it stands and let go - the graph not run, the tick standing - on the desktop, the console, a Stream Deck and the remote; F8 | §120 |

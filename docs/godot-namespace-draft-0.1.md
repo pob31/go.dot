@@ -39074,3 +39074,84 @@ window; P.7 the deck, the panel, the page, a driver. ST.0 the detector; ST.1 the
 **M92 - a sound to the sound it starts**: a click fed as an input (`--input-wav`), a member pressed by it, the
 render read for the member's first sample; reported as the median and the spread of crossing to heard, and the
 starts that came late.
+
+### 168.6 Asked again, the same day
+
+Seen in the window, two more answers (the author, 2026-12-15; options and their words mine):
+
+- **BRO - A clip dropped on the middle of another clip's row makes them a pool** (offered as "Pool them"): a drop
+  on the line between two rows still reorders; on a pool's row or a pool's clip, the dropped clip joins it.
+- **BRP - A pool hides the group rows it can never use** (offered as "Hide them on a pool"): the When block,
+  takeover, follows, advance, the join and its length and curve, the line-up, items to play, loops, starts at,
+  chase, the folds and the Timeline button. Every other group keeps "greyed, never hidden".
+- **BRQ - Sequence groups keep their shuffle** (offered as "Leave sequence groups"): see 168.8.
+
+### 168.7 As built
+
+P.0 8aac76fc this section and the rows; ST.0 and ST.1 8b54d012 the detector and the host's table; P.1 and P.2
+bf49e10a the document and the engine in order; ea1784da the pool in the window; 440c8d5b P.3, P.4, ST.2 and ST.3
+(the stages' edits sit within lines of each other); 4a6c77e3 the launch placed in the tick that heard it; 41ea1ad5
+ST.4, the backup; af431948 P.5, pools made and dissolved; 9d4bd68f ST.5, the sound trigger on screen; b5a9debb P.7,
+the other faces; b890a493 a pool's rounds hashed apart; 2628ec10 the drop and the hidden rows (BRO, BRP).
+
+**The pool.** `<Group mode="pool">` directly in a sampler group, list or cart; sounds and pictures without locked
+sounds; refused anywhere else at every door. Its run holds the strip (BQT); its members are armed under it, a voice
+each (BQX). A press takes the next member ready, read from records so a replay takes the same (BQY); with `earlier`
+release, the clip it started before fades over its own release fade (BQP). Shuffled, rounds are drawn ahead by the
+sampler hook as `run.round` records and a press only takes the next. Its fader is a trim over its members' levels;
+a touch from parked starts the next clip, a touch while it sounds rides it. Its strip's word, meter, tint and
+scribble come from the clip it last started (`run/member`, new). A refresh keeps its place; a new arm starts it at
+its first clip (BQW); a backup's seat carries its place and queue. Doh! arms it again and says each of its clips a
+GO stopped, not put back (BRD). `cue.pool`, `cue.unpool`; `node.set` of a strip forms and leaves pools (BQQ); a pool
+left with one clip dissolves into it at every door (BRB).
+
+**The sound trigger.** `trigger/kind` sound: `source`, `startLevel`, `resetLevel`, `meter`. Thirty-two detectors
+(`SoundDetector`, a peak follower instant up and 20 ms down) run after the whole graph, so an input, an aux and an
+output are each placed on the sample of their own block. The hook in `Runner::beforeTick` takes the crossings: a
+rise presses only while its bank is armed and the show not paused, as `trigger.heard <trigger> <sample>` from
+`sound:<trigger>`; a fall is `trigger.release`; a press still out when its bank stops listening is released; Play
+holds every detector high (BRK). The handler places the launch itself, at the crossing plus the launch latency, one
+tick and two blocks. A follower ignores its own `sound:` and applies the main's, its sample mapped.
+
+**Calls made while building** (proposed, the author's to overrule):
+- A member already fading out is passed over as one not ready; a hand's release lets go of every hold clip it holds
+  in the pool; a pool's meter is the loudest of its sounding clips.
+- A shuffled pool's skipped clip stays at the head of its queue; a press in the very tick the pool is made plays
+  nothing (its first round is not drawn yet).
+- A hold clip started by the pool's fader is let go by the fader at the bottom; a pad's is not.
+- A stop cue aimed at a pool fades its clips and the bank arms the pool again where it was.
+- A new pool is named "<the clip's name> pool"; a pool given a clip's strip takes the clip in, one given another
+  pool's strip is refused, never merged; choosing a strip for several cues at once (`node.setMany`) pools nothing.
+- Slots go to the first 32 enabled sound triggers in document order, wherever they sit; `self` is no source.
+- Dragging a meter mark snaps to half a decibel and keeps the reset at or under the start.
+- The window's door to a sound trigger is a "sound trigger" drawer on a bank's clip or pool.
+
+### 168.8 Measured, and found
+
+**M92**, Debug, 128 samples at 48 kHz, 40 clicks 0.4 s apart: first 82.67 ms from every crossing to its clip -
+the launch was left to the next tick, two ticks of guard - against the 40 to 70 ms the author chose (BQO). Placed
+from `trigger.heard`'s own handler with one tick and one block of guard, 62.67 ms median but 7 of 40 late by up to
+64 samples (the tick thread's own lateness); with a second block, **65.33 ms from every one of 40, no spread, none
+late**. **Release, on the Mac mini** (the farm, 2026-12-15, b890a493): 65.33 ms from every one of 40 clicks on each of three
+passes, no spread, none late (the tick thread at most 64 samples behind after the first pass); at a 256 block the
+lead is 3 392 samples, **70.67 ms**, every one of 40 alike - the top of the author's range. Owed: the author's
+interface, by ear.
+
+**The shuffle.** A served driver saw a pool's first two rounds alike. `roundFor` starts round k at the seed XORed
+with k times the very step SplitMix adds at each draw, so with a small seed round k+1's stream is round k's one
+draw on. Over 4 000 seeds, though, a round repeats the one before as often as a fair shuffle (24 % on three
+members, 5 % on four): the twelve first seeds were a cluster, and the author was first told otherwise, then
+corrected. Pools hash seed and round apart (b890a493); sequence groups keep their arithmetic (BRQ).
+
+**Also found:** `declareSurfaces` (Console.cpp) looped over a member of the index `build` hands back, freed before
+the loop's first step under C++20 (00a3cbc1).
+
+### 168.9 Owed
+
+The author's words: pool, earlier, playOut and release, listens to, presses above, ready again below, hears,
+"pool it with X", "into the pool X",
+"N clips · next:", "going · <clip>", "playing · <clip>", "pools with", "takes in", "<name> pool", and the problem
+words. His tries: a pool on the D700 and on a pad surface; a clap into a mic pressing a clip; an aux with an EQ as a
+trigger's filter. M92 on his own interface. A takeover while a hold clip is held by the main's sound (the new main's hook
+never pressed it, so its fall does not let it go). Doh! putting a pool's clips back. The Android remote lighting a
+pool's pad and naming its clip (`run/member`). Loudness as level (BQR).
