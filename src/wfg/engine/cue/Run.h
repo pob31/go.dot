@@ -849,6 +849,23 @@ namespace wfg::cue
             group again - claims them back. */
         std::vector<std::string> lostStrips;
 
+        /*  ON A POOL'S RUN (namespace draft §168, BQT): the run that holds the
+            pool's strip, its members armed under it - one holder a strip, as
+            for a single clip. Where the pool is in its members and the clip
+            its last press started, so the next press plays the next member
+            and `earlier` knows what to take out. RUNTIME ONLY (§4.10, BQW): a
+            bank armed afresh makes a fresh pool run, at its first member; the
+            document never holds where a pool had got to. */
+        struct Pool
+        {
+            bool on = false;                ///< this run is a pool's
+            std::size_t next = 0;           ///< the member, by its place among the pool's, the next press plays
+            std::string lastStarted;        ///< the member run the last press started, or empty
+            std::vector<std::string> round; ///< P.3's drawn order of a shuffled round; empty while sequential
+        };
+
+        Pool pool {};
+
         /*  How many blocks the launch was late by, when GO arrived before the
             arm had finished. Zero is the ordinary case and the number is worth
             having: it is the difference between "GO is instant" as a claim and

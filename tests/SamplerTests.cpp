@@ -100,7 +100,7 @@ namespace
         }
 
         bool stopAtSample (int, int, std::int64_t) override    { return true; }
-        void setLevelDb (int, double) override                  {}
+        void setLevelDb (int track, double db) override         { levels[track] = db; }
         void setRouting (int, const std::vector<cue::Coefficient>&) override {}
         bool isPlaying (int track) const override               { return playing.count (track) > 0; }
         bool isArmReady (int track) const override              { return ready.count (track) > 0; }
@@ -144,6 +144,9 @@ namespace
         std::set<int> playing;
         std::set<int> ready;
         std::map<int, float> peaks;
+
+        //  The level each track was last given, in dB (namespace draft §168, BQZ).
+        std::map<int, double> levels;
 
         std::vector<cue::ArmRequest> everyArm;
         std::map<int, audio::DynSettings> dynSet;
@@ -3342,4 +3345,426 @@ TEST_CASE ("dyn: a cue's own dynamics ride its arm, follow an edit while it soun
 
     //  And dyn.reset refuses what has no stage.
     CHECK (rig.send ("dyn.reset", { osc::Value::string (rig.bankA) }).rejected == 1);
+}
+
+//==============================================================================
+/*  A POOL ON A STRIP (namespace draft §168, BQS-BRE): a group of mode `pool`
+    inside a bank, several clips on the one strip it takes. Its own run holds
+    the strip, its members wait armed under it, and each press plays the next.
+    Sequential only here: a shuffled pool is P.3's. */
+namespace
+{
+    struct PoolBank
+    {
+        /*  A bank at the end of the list - `before` ordinary members, then the
+            pool of `count` sounds - so the pool is on the strip after theirs. */
+        PoolBank (Rig& rigToUse, int count, int before = 0) : rig (rigToUse)
+        {
+            bank = rig.group ("Hits", 3, before);
+
+            const auto made = rig.document.createCue (bank, before, "group", "Pool", {}, { { "mode", "pool" } });
+            REQUIRE (made.ok);
+            id = made.id;
+            strip = rig.strips[static_cast<std::size_t> (before)];
+
+            for (int i = 0; i < count; ++i)
+            {
+                const auto member = rig.document.createCue (id, i, "media", "Hit " + std::to_string (i));
+                REQUIRE (member.ok);
+                rig.set ("/godot/cue/" + member.id + "/file", "hit" + std::to_string (i) + ".wav");
+                members.push_back (member.id);
+            }
+        }
+
+        /*  GO on the bank, and every member of the pool armed under its run -
+            their arms landed unless the case wants them still on the way. */
+        void arm (bool land = true)
+        {
+            REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), bank).ok);
+            rig.tickOnce();
+            rig.send ("go");
+
+            REQUIRE (rig.tickUntil ([this]
+                                    {
+                                        return std::all_of (members.begin(), members.end(),
+                                                            [this] (const std::string& m)
+                                                            { return rig.liveRunOf (m) != nullptr; });
+                                    }));
+
+            if (land)
+                rig.audio.completeArms (rig.engine);
+
+            rig.tickOnce();
+            rig.tickOnce();
+        }
+
+        const cue::Run* run() const { return rig.liveRunOf (id); }
+
+        const cue::Run* member (std::size_t i) const { return rig.liveRunOf (members[i]); }
+
+        bool asked (std::size_t i) const
+        {
+            const auto* found = member (i);
+            return found != nullptr && found->launchRequested;
+        }
+
+        Engine::TickResult press (const std::string& from = "cli")
+        {
+            return rig.send ("strip.press", { osc::Value::string (strip) }, from);
+        }
+
+        Engine::TickResult release (const std::string& from)
+        {
+            return rig.send ("strip.release", { osc::Value::string (strip) }, from);
+        }
+
+        /*  Its clip reaches its end, and the member is armed again under the
+            pool for the next round. */
+        void playedOut (std::size_t i)
+        {
+            const auto old = member (i)->id;
+            rig.silence (members[i]);
+
+            REQUIRE (rig.tickUntil ([this, i, &old]
+                                    {
+                                        const auto* again = member (i);
+                                        return again != nullptr && again->id != old;
+                                    }));
+
+            rig.audio.completeArms (rig.engine);
+            rig.tickOnce();
+            rig.tickOnce();
+        }
+
+        Rig& rig;
+        std::string bank;
+        std::string id;
+        std::string strip;
+        std::vector<std::string> members;
+    };
+}
+
+TEST_CASE ("sampler: a pool takes one strip in its place among the members, and its members take none (§168, BQT)")
+{
+    Rig rig;
+    PoolBank pool { rig, 3, 1 };
+    const auto single = rig.membersOf[pool.bank][0];
+
+    //  Placed before the bank is armed: the member first, the pool on the strip after it; the pool's own, none.
+    CHECK (rig.published ("/godot/cue/" + single + "/stripNow") == rig.strips[0]);
+    CHECK (rig.published ("/godot/cue/" + pool.id + "/stripNow") == rig.strips[1]);
+
+    for (const auto& member : pool.members)
+        CHECK (rig.published ("/godot/cue/" + member + "/stripNow").empty());
+
+    pool.arm();
+
+    //  THE POOL'S RUN HOLDS THE STRIP, at nought, and is never fired: armed, no job, nothing launched.
+    const auto* holder = pool.run();
+    REQUIRE (holder != nullptr);
+    CHECK (holder->pool.on);
+    CHECK (holder->sampler);
+    CHECK (rig.holds (holder, rig.strips[1]));
+    CHECK (holder->state == cue::runState::armed);
+    CHECK (std::abs (holder->trim) < 1.0e-9);
+    CHECK (rig.holds (rig.liveRunOf (single), rig.strips[0]));
+    CHECK (rig.published ("/godot/slot/" + rig.strips[1] + "/cue") == pool.id);
+    CHECK (rig.published ("/godot/slot/" + rig.strips[1] + "/holder") == holder->id);
+
+    //  EVERY MEMBER ARMED UNDER IT, a voice each and no strip (BQX).
+    for (std::size_t i = 0; i < pool.members.size(); ++i)
+    {
+        INFO ("member " << i);
+        const auto* member = pool.member (i);
+        REQUIRE (member != nullptr);
+        CHECK (member->parent == holder->id);
+        CHECK (member->sampler);
+        CHECK (member->strip.empty());
+        CHECK_FALSE (rig.holds (member, rig.strips[1]));
+        CHECK (member->track >= 0);
+        CHECK (member->state == cue::runState::armed);
+    }
+
+    //  A pin on the pool moves it; a pin on a member of it is not read.
+    rig.set ("/godot/cue/" + pool.id + "/strip", rig.strips[5]);
+    rig.set ("/godot/cue/" + pool.members[0] + "/strip", rig.strips[6]);
+    CHECK (rig.published ("/godot/cue/" + pool.id + "/stripNow") == rig.strips[5]);
+    CHECK (rig.published ("/godot/cue/" + pool.members[0] + "/stripNow").empty());
+
+    //  And nothing launched itself.
+    for (int n = 0; n < 20; ++n)
+        rig.tickOnce();
+
+    CHECK (rig.audio.launched.empty());
+}
+
+TEST_CASE ("sampler: each press of a pool's strip plays its next member, and after the last the first again (§168, BQT)")
+{
+    Rig rig;
+    PoolBank pool { rig, 3 };
+    pool.arm();
+
+    for (const std::size_t expected : { 0u, 1u, 2u, 0u })
+    {
+        INFO ("press for member " << expected);
+        pool.press();
+
+        for (std::size_t i = 0; i < pool.members.size(); ++i)
+            CHECK (pool.asked (i) == (i == expected));
+
+        rig.sound (pool.members[expected]);
+        pool.playedOut (expected);
+    }
+
+    //  The pool's run is the same one throughout: its members come and go under it.
+    CHECK (rig.runsOf (pool.id) == 1u);
+    CHECK (rig.runsOf (pool.members[0]) == 3u);
+}
+
+TEST_CASE ("sampler: a pool's earlier clip plays out under the next, or goes out over its release fade (§168, BQP)")
+{
+    SUBCASE ("playOut, the default: both sound")
+    {
+        Rig rig;
+        PoolBank pool { rig, 3 };
+        pool.arm();
+
+        pool.press();
+        rig.sound (pool.members[0]);
+        pool.press();
+        rig.sound (pool.members[1]);
+
+        CHECK (pool.member (0)->state == cue::runState::playing);
+        CHECK (pool.member (1)->state == cue::runState::playing);
+    }
+
+    SUBCASE ("release: the earlier one fades as the next starts")
+    {
+        Rig rig;
+        PoolBank pool { rig, 3 };
+        rig.set ("/godot/cue/" + pool.id + "/earlier", "release");
+        pool.arm();
+
+        pool.press();
+        rig.sound (pool.members[0]);
+        const auto first = pool.member (0)->id;
+
+        pool.press();
+        CHECK (rig.runs.find (first)->state == cue::runState::stopping);
+        CHECK (pool.asked (1));
+
+        //  Over its fade, and then gone - and armed again under the pool.
+        REQUIRE (rig.tickUntil ([&rig, &first] { return rig.runs.find (first)->isFinished(); }));
+        REQUIRE (rig.tickUntil ([&pool, &first]
+                                {
+                                    const auto* again = pool.member (0);
+                                    return again != nullptr && again->id != first;
+                                }));
+    }
+}
+
+TEST_CASE ("sampler: a pool's member picked while it still sounds answers its own second press (§168, BRE)")
+{
+    Rig rig;
+    PoolBank pool { rig, 3 };
+    rig.set ("/godot/cue/" + pool.members[1] + "/secondPress", "noop");
+    rig.set ("/godot/cue/" + pool.members[2] + "/secondPress", "stop");
+    pool.arm();
+
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        pool.press();
+        rig.sound (pool.members[i]);
+    }
+
+    const auto restartRun = pool.member (0)->id;
+    const auto stopsBefore = rig.audio.stopped.size();
+
+    //  restart, the default: the same run, from the top.
+    pool.press();
+    CHECK (pool.member (0)->id == restartRun);
+    CHECK (rig.audio.stopped.size() == stopsBefore + 1);
+
+    //  noop: nothing.
+    pool.press();
+    CHECK (pool.member (1)->state == cue::runState::playing);
+
+    //  stop: its release fade, and the clip goes.
+    pool.press();
+    CHECK (pool.member (2)->state == cue::runState::stopping);
+}
+
+TEST_CASE ("sampler: a pool's hold member is let go by the hand that pressed it, and a play-out member is not (§168)")
+{
+    Rig rig;
+    PoolBank pool { rig, 2 };
+    rig.set ("/godot/cue/" + pool.members[0] + "/release", "hold");
+    pool.arm();
+
+    pool.press ("window");
+    rig.sound (pool.members[0]);
+    const auto held = pool.member (0)->id;
+    CHECK (rig.runs.find (held)->held);
+    CHECK (rig.runs.find (held)->heldBy == "window");
+
+    //  Another hand's release lets go of nothing.
+    pool.release ("surface:OTHER");
+    CHECK (rig.runs.find (held)->held);
+    CHECK (rig.runs.find (held)->state == cue::runState::playing);
+
+    //  The hand that pressed it: its release fade.
+    pool.release ("window");
+    CHECK (rig.runs.find (held)->state == cue::runState::stopping);
+
+    //  The next press plays the play-out member, and its hand coming up leaves it sounding.
+    pool.press ("window");
+    rig.sound (pool.members[1]);
+    pool.release ("window");
+    CHECK (pool.member (1)->state == cue::runState::playing);
+    CHECK_FALSE (pool.member (1)->held);
+}
+
+TEST_CASE ("sampler: a pool is pressed by name and by its trigger, and its member's own press leaves the pool where it was (§168, BRA)")
+{
+    Rig rig;
+    PoolBank pool { rig, 3 };
+
+    const auto trigger = rig.document.createTrigger (pool.id, "osc");
+    REQUIRE (trigger.ok);
+
+    //  No bank armed, no strip: both refused as a member is.
+    CHECK (rig.send ("cue.press", { osc::Value::string (pool.id) }).rejected == 1);
+    CHECK (rig.engine.lastError().find ("needs-strip") != std::string::npos);
+    CHECK (rig.send ("cue.press", { osc::Value::string (pool.members[0]) }).rejected == 1);
+    CHECK (rig.engine.lastError().find ("needs-strip") != std::string::npos);
+
+    pool.arm();
+
+    //  A MEMBER'S OWN PRESS PLAYS THAT MEMBER, and the pool does not move on.
+    CHECK (rig.send ("cue.press", { osc::Value::string (pool.members[2]) }).rejected == 0);
+    CHECK (pool.asked (2));
+    CHECK_FALSE (pool.asked (0));
+    CHECK (pool.run()->pool.next == 0u);
+
+    //  The pool by name: its next member, the first.
+    CHECK (rig.send ("cue.press", { osc::Value::string (pool.id) }).rejected == 0);
+    CHECK (pool.asked (0));
+    CHECK_FALSE (pool.asked (1));
+
+    //  A trigger on the pool's row: the next after that.
+    CHECK (rig.send ("trigger.fire", { osc::Value::string (trigger.id) }).rejected == 0);
+    CHECK (pool.asked (1));
+
+    //  Fired by name, the same press: one run each, nothing fired as a macro.
+    CHECK (rig.runsOf (pool.id) == 1u);
+    CHECK (pool.run()->state == cue::runState::armed);
+}
+
+TEST_CASE ("sampler: a pool's strip is a trim over every member it sounds, each at its own level (§168, BQZ)")
+{
+    Rig rig;
+    PoolBank pool { rig, 2 };
+    rig.set ("/godot/cue/" + pool.members[0] + "/initialLevel", "-6");
+    rig.set ("/godot/cue/" + pool.members[1] + "/initialLevel", "-3");
+    pool.arm();
+
+    pool.press ("window");
+    rig.sound (pool.members[0]);
+    pool.press ("window");
+    rig.sound (pool.members[1]);
+
+    rig.send ("node.set", { osc::Value::string ("/godot/run/" + pool.run()->id + "/trim"), osc::Value::float64 (-10.0) },
+              "window");
+    rig.tickOnce();
+
+    const auto* first = pool.member (0);
+    const auto* second = pool.member (1);
+    REQUIRE (first != nullptr);
+    REQUIRE (second != nullptr);
+
+    CHECK (first->level == doctest::Approx (-16.0));
+    CHECK (second->level == doctest::Approx (-13.0));
+    CHECK (rig.audio.levels[first->track] == doctest::Approx (-16.0));
+    CHECK (rig.audio.levels[second->track] == doctest::Approx (-13.0));
+
+    //  And the strip's meter is the loudest of what sounds under it.
+    rig.audio.peaks[second->track] = 0.5f;
+    rig.tickOnce();
+    CHECK (pool.run()->meter == doctest::Approx (-6.0206).epsilon (1e-3));
+}
+
+TEST_CASE ("sampler: a pool's press passes over a member still waiting for its voice or its arm (§168, BQY)")
+{
+    SUBCASE ("no arm landed yet: the press plays nothing")
+    {
+        Rig rig;
+        PoolBank pool { rig, 2 };
+        pool.arm (false);
+
+        CHECK (pool.press().rejected == 0);
+        CHECK_FALSE (pool.asked (0));
+        CHECK_FALSE (pool.asked (1));
+        CHECK (pool.run()->pool.next == 0u);
+    }
+
+    SUBCASE ("one track: the second member waits, and its turn goes to the first")
+    {
+        Rig rig { 1 };
+        PoolBank pool { rig, 2 };
+        pool.arm();
+
+        const auto* waiting = pool.member (1);
+        REQUIRE (waiting != nullptr);
+        CHECK (waiting->track < 0);
+        CHECK (std::find (waiting->pending.begin(), waiting->pending.end(), "voice") != waiting->pending.end());
+
+        pool.press();
+        rig.sound (pool.members[0]);
+        const auto first = pool.member (0)->id;
+        const auto stopsBefore = rig.audio.stopped.size();
+
+        //  Its turn: passed over to the one that can sound, which answers its second press - a restart.
+        pool.press();
+        CHECK_FALSE (pool.asked (1));
+        CHECK (pool.member (0)->id == first);
+        CHECK (rig.audio.stopped.size() == stopsBefore + 1);
+    }
+}
+
+TEST_CASE ("sampler: a bank holding a pool stops, or is killed, with nothing of the pool left behind (§168)")
+{
+    Rig rig;
+    PoolBank pool { rig, 3 };
+    pool.arm();
+
+    pool.press();
+    rig.sound (pool.members[0]);
+    pool.press();
+    rig.sound (pool.members[1]);
+
+    const auto poolRun = pool.run()->id;
+
+    SUBCASE ("a stop cue aimed at the bank")
+    {
+        const auto stop = rig.document.createCue (rig.listId, 4, "transport", "Disarm").id;
+        rig.set ("/godot/cue/" + stop + "/target", pool.bank);
+        rig.send ("cue.fire", { osc::Value::string (stop) });
+    }
+
+    SUBCASE ("the bank killed")
+    {
+        rig.send ("run.kill", { osc::Value::string (rig.liveRunOf (pool.bank)->id) });
+    }
+
+    REQUIRE (rig.tickUntil ([&rig, &pool] { return rig.liveRunOf (pool.bank) == nullptr; }));
+    CHECK (rig.runs.find (poolRun)->isFinished());
+
+    for (const auto& member : pool.members)
+        CHECK (rig.liveRunOf (member) == nullptr);
+
+    for (int n = 0; n < 10; ++n)
+        rig.tickOnce();
+
+    CHECK (rig.published ("/godot/slot/" + pool.strip + "/word") == "free");
+    CHECK (rig.liveRunOf (pool.id) == nullptr);
 }

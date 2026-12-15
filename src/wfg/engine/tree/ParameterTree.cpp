@@ -1865,13 +1865,17 @@ namespace wfg::tree
                         the list put on each strip before it (author,
                         2026-09-25), from a cache keyed like the analysis above -
                         the menu's words, computed where the placement rule
-                        lives. */
+                        lives. AND A POOL'S (namespace draft §168, BQU): it is
+                        one member of its bank, placed by the same rule, so a
+                        group asks the same cache - a group that is no pool is
+                        placed nowhere and reads empty. */
                     case CueRow::stripNow:
-                        text = isMedia || isVideo ? layout.stripOf (id) : storedText (attribute, node);
+                        text = isMedia || isVideo || isGroup ? layout.stripOf (id) : storedText (attribute, node);
                         break;
 
                     case CueRow::stripsBefore:
-                        text = isMedia || isVideo ? layout.stripsBeforeOf (id) : storedText (attribute, node);
+                        text = isMedia || isVideo || isGroup ? layout.stripsBeforeOf (id)
+                                                             : storedText (attribute, node);
                         break;
 
                     /*  WHAT A LOCKED SHOW IS RIDING on this cue (2026-09-25): the

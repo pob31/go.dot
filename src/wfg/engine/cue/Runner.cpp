@@ -9374,9 +9374,15 @@ namespace wfg::cue
                               const Run& groupRun)
     {
         /*  IDLE IS ARMED AND NOT ASKED FOR: nothing has been launched, so
-            ending it loses no sound and hands its strip over at once. */
-        const auto idle = [] (const Run& child)
+            ending it loses no sound and hands its strip over at once. A POOL
+            is idle when none of its members is going (namespace draft §168,
+            BQT): its own run is never launched, and ending it while a member
+            sounds would cut that member. */
+        const auto idle = [this] (const Run& child)
         {
+            if (child.pool.on)
+                return child.state == runState::armed && ! poolSounding (child.id);
+
             return child.state == runState::armed && ! child.launchRequested;
         };
 
@@ -9468,6 +9474,22 @@ namespace wfg::cue
                     continue;
                 }
 
+                /*  A POOL'S MEMBERS TAKE VOICES OF THEIR OWN, under it and in
+                    its place in the order, while it holds its strip (namespace
+                    draft §168, BQX) - as a movie's sounds do under it. */
+                if (! child->isFinished() && child->pool.on && holdsItsStrip (*child) && ! lost (child->strip))
+                {
+                    for (const auto* member : runs.childrenOf (child->id))
+                        if (freeTracks > 0 && member->sampler && ! member->isFinished() && member->track < 0
+                              && member->state == runState::armed && member->kind == "media")
+                        {
+                            engine.submit (origin::engine, "run.arm", one (member->id));
+                            --freeTracks;
+                        }
+
+                    continue;
+                }
+
                 /*  A PICTURE HAS NO VOICE (namespace draft §49): it would take a
                     track for its file and spend one a sound is waiting for. */
                 if (child->isFinished() || ! child->sampler || child->track >= 0
@@ -9502,6 +9524,13 @@ namespace wfg::cue
                 engine.submit (origin::engine, "run.spawn",
                                { osc::Value::string (job.run), osc::Value::string (member.cue) });
         }
+
+        /*  AND A POOL'S MEMBERS, armed under it once it holds its strip, and
+            each again the tick after its run ends (namespace draft §168, BQT,
+            BQX) - as the bank's own members above. */
+        for (const auto& entry : live)
+            if (entry.second->pool.on && holdsItsStrip (*entry.second) && ! lost (entry.second->strip))
+                poolTick (engine, *entry.second);
 
         /*  A GROUP WITH NO STRIP LEFT AND NOTHING SOUNDING COMPLETES (PRD
             §3.27): it has nothing left to offer, as an emptied round completes
@@ -9571,9 +9600,13 @@ namespace wfg::cue
 
             edge.touchedTicks = touched ? edge.touchedTicks + 1 : 0;
 
-            const auto launched = holder->launchRequested
-                                    || holder->state == runState::playing
-                                    || holder->state == runState::waiting;
+            /*  A POOL IS GOING WHILE ANYTHING OF IT IS (namespace draft §168,
+                BQZ): a touch then rides, and starts nothing. */
+            const auto launched = holder->pool.on
+                                    ? poolSounding (holder->id)
+                                    : (holder->launchRequested
+                                         || holder->state == runState::playing
+                                         || holder->state == runState::waiting);
 
             const auto hold = textOf (document.findById (holder->cue), "release") == "hold";
 
@@ -15542,15 +15575,31 @@ namespace wfg::cue
 
         /*  NOTHING ON IT IS APPLIED AND DOES NOTHING: a pad hit between banks,
             or while the member on it waits, is not a mistake. */
+        auto* run = pressableHolder (stripId);
+
+        if (run == nullptr)
+            return {};
+
+        /*  A POOL PLAYS ITS NEXT MEMBER (namespace draft §168, BQT): its run
+            holds the strip, and what the press starts is one of the runs
+            under it. */
+        if (run->pool.on)
+            return pressPool (engine, tick, *run, velocity, origin);
+
+        return pressRun (engine, tick, *run, velocity, origin);
+    }
+
+    Run* Runner::pressableHolder (const std::string& stripId)
+    {
         const auto* holding = runs.holderOf (stripId);
 
         if (holding == nullptr)
-            return {};
+            return nullptr;
 
         auto* run = runs.find (holding->id);
 
         if (run == nullptr || run->isFinished() || ! run->sampler)
-            return {};
+            return nullptr;
 
         /*  A CLOSING GROUP LAUNCHES NOTHING NEW, and nor does a group on a strip
             another group has taken: the clip it holds may finish, and that is
@@ -15560,12 +15609,7 @@ namespace wfg::cue
               && (group->closing
                     || std::find (group->lostStrips.begin(), group->lostStrips.end(), stripId)
                          != group->lostStrips.end()))
-            return {};
-
-        /*  THE HAND THAT HOLDS IT OWNS IT (PRD §3.27): a press from anywhere
-            else is a no-op while a hold clip is down. */
-        if (run->held && run->heldBy != origin)
-            return {};
+            return nullptr;
 
         /*  A SOLO IN THE BANK HOLDS THE OTHERS (author, 2026-09-25: "The solo
             switch could be engaged on a track to prevent other faders in the
@@ -15574,6 +15618,19 @@ namespace wfg::cue
             by name, and the fader's own touch, whose edge is spent by it, so a
             finger resting there starts nothing when the solo lets go either. */
         if (! run->solo && bankSoloed (run->parent))
+            return nullptr;
+
+        return run;
+    }
+
+    std::string Runner::pressRun (Engine& engine, std::int64_t tick, Run& target, int velocity,
+                                  const std::string& origin)
+    {
+        auto* run = &target;
+
+        /*  THE HAND THAT HOLDS IT OWNS IT (PRD §3.27): a press from anywhere
+            else is a no-op while a hold clip is down. */
+        if (run->held && run->heldBy != origin)
             return {};
 
         const auto cue = document.findById (run->cue);
@@ -15707,6 +15764,192 @@ namespace wfg::cue
         return {};
     }
 
+    std::vector<std::string> Runner::poolMembersOf (const juce::ValueTree& pool) const
+    {
+        /*  WHAT A POOL'S PRESS CAN PLAY (namespace draft §168, BQS): its
+            enabled sounds and pictures, in member order. Not a sound locked to
+            a movie, which its movie plays, nor a movie with locked sounds -
+            not a pool member in this round (BRC), and the document refuses
+            both; a show written by hand that has one is played without it
+            rather than with a movie that waits for sounds nothing arms. */
+        std::vector<std::string> out;
+
+        for (const auto& child : pool)
+        {
+            if (! child.hasType ("Media") && ! child.hasType ("Video"))
+                continue;
+
+            const auto id = child[idProperty].toString().toStdString();
+
+            if (id.empty() || ! runsNow (child) || followsAMovie (child)
+                  || (child.hasType ("Video") && ! soundsLockedTo (id).empty()))
+                continue;
+
+            out.push_back (id);
+        }
+
+        return out;
+    }
+
+    bool Runner::poolSounding (const std::string& poolRun) const
+    {
+        for (const auto* member : runs.childrenOf (poolRun))
+            if (! member->isFinished() && (member->state != runState::armed || member->launchRequested))
+                return true;
+
+        return false;
+    }
+
+    void Runner::poolTick (Engine& engine, const Run& pool)
+    {
+        const auto poolCue = document.findById (pool.cue);
+
+        if (! poolCue.isValid() || pool.isFinished() || pool.state == runState::stopping)
+            return;
+
+        std::set<std::string> live;
+
+        for (const auto* member : runs.childrenOf (pool.id))
+            if (! member->isFinished())
+                live.insert (member->cue);
+
+        /*  EVERY MEMBER ARMED (BQX), each a voice, so a press is a launch and
+            nothing else - and again the tick after its run ends, however it
+            ended, as a bank's member is: a pool plays its members any number
+            of times. */
+        for (const auto& member : poolMembersOf (poolCue))
+            if (live.count (member) == 0)
+                engine.submit (origin::engine, "run.spawn",
+                               { osc::Value::string (pool.id), osc::Value::string (member) });
+    }
+
+    void Runner::advancePools (Engine& engine)
+    {
+        /*  A POOL'S RUN ON ITS WAY OUT (namespace draft §168): its bank closing
+            it, stopping it or killing it, or Esc. It was never fired and has no
+            job, so nothing else ends its members: each is ended the way the
+            pool is ending - stopped, a sounding clip let ring, or killed when a
+            kill is above it - and the pool ends once they all have, so its
+            bank waits for what it still sounds, as for a clip. */
+        for (const auto& pool : runs.current())
+        {
+            if (! pool.pool.on || pool.state != runState::stopping)
+                continue;
+
+            const auto graceful = ! pool.skipFooter && ! underAKill (pool);
+
+            for (const auto* member : runs.childrenOf (pool.id))
+                endMember (engine, *member, graceful);
+
+            if (runs.allChildrenFinished (pool.id))
+                engine.submit (origin::engine, "run.ended", one (pool.id));
+        }
+    }
+
+    std::string Runner::pressPool (Engine& engine, std::int64_t tick, Run& pool, int velocity,
+                                   const std::string& origin)
+    {
+        const auto poolId = pool.id;
+        const auto poolCue = document.findById (pool.cue);
+
+        if (! poolCue.isValid())
+            return {};
+
+        const auto members = poolMembersOf (poolCue);
+
+        if (members.empty())
+            return {};
+
+        std::map<std::string, std::string> runOfMember;
+
+        for (const auto* child : runs.childrenOf (poolId))
+            if (! child->isFinished())
+                runOfMember[child->cue] = child->id;
+
+        /*  READY TO BE PLAYED (BQY): armed with its voice confirmed and nothing
+            outstanding - a picture needs no voice - or already going, when its
+            own `secondPress` answers. NOT ONE ON ITS WAY OUT, faded by an
+            earlier press or let go: it is armed again the tick after it ends.
+            Read from what handlers write, never from the player, so a replay
+            picks the same member. */
+        const auto ready = [] (const Run& member)
+        {
+            if (member.state == runState::stopping)
+                return false;
+
+            if (member.state != runState::armed || member.launchRequested || member.kind == "video")
+                return true;
+
+            return member.track >= 0 && member.armConfirmed && member.pending.empty();
+        };
+
+        /*  THE NEXT ONE READY, FROM WHERE THE POOL IS (BQY): one still waiting
+            for its voice or its arm is passed over, so a hit always sounds
+            when anything of the pool can. None ready, the press does nothing,
+            as a press on a member still arming would not yet sound. */
+        const auto count = members.size();
+        const auto from = pool.pool.next % count;
+        Run* picked = nullptr;
+        auto at = from;
+
+        for (std::size_t step = 0; step < count && picked == nullptr; ++step)
+        {
+            at = (from + step) % count;
+
+            if (const auto found = runOfMember.find (members[at]); found != runOfMember.end())
+                if (auto* candidate = runs.find (found->second); candidate != nullptr && ready (*candidate))
+                    picked = candidate;
+        }
+
+        if (picked == nullptr)
+            return {};
+
+        /*  A FADER SOMEBODY PULLED TO THE BOTTOM, lifted for a press that is not
+            the touch, as a single clip's is (`liftParkedFader`): the pool's
+            trim back to nought (BQZ), or the clip a hand asked to hear plays
+            under a closed fader. */
+        if (origin != origin::engine && pool.trim <= FaderEdge::parkedDb
+              && picked->state == runState::armed && ! picked->launchRequested)
+            pool.trim = 0.0;
+
+        /*  THE EARLIER CLIP GOES OUT AS THE NEW ONE STARTS when the pool says
+            so (BQP, `earlier=release`), over its own release fade - unless it
+            is the one picked, whose `secondPress` answers instead (BRE). One
+            asked for and not yet placed is simply not placed: nothing of it
+            was heard. */
+        if (textOf (poolCue, "earlier") == "release" && ! pool.pool.lastStarted.empty()
+              && pool.pool.lastStarted != picked->id)
+            if (auto* earlier = runs.find (pool.pool.lastStarted);
+                earlier != nullptr && earlier->parent == poolId && ! earlier->isFinished()
+                  && earlier->state != runState::stopping)
+            {
+                const auto earlierCue = document.findById (earlier->cue);
+
+                if (earlier->state == runState::armed)
+                {
+                    earlier->launchRequested = false;
+                    earlier->held = false;
+                    earlier->heldBy.clear();
+                }
+                else if (earlier->kind == "video")
+                    releaseVideo (earlier->id, numberOf (earlierCue, "releaseFade"), tick);
+                else
+                    beginReleaseFade (earlier->id, numberOf (earlierCue, "releaseFade"), tick);
+            }
+
+        const auto pickedId = picked->id;
+        const auto refusal = pressRun (engine, tick, *picked, velocity, origin);
+
+        //  Found again: what the press did may have moved the table.
+        if (auto* again = runs.find (poolId))
+        {
+            again->pool.lastStarted = pickedId;
+            again->pool.next = (at + 1) % count;
+        }
+
+        return refusal;
+    }
+
     void Runner::liftParkedFader (Run& run, const juce::ValueTree& cue) const
     {
         if (run.trim > FaderEdge::parkedDb)
@@ -15776,9 +16019,40 @@ namespace wfg::cue
         if (run == nullptr || run->isFinished() || ! run->sampler)
             return {};
 
+        /*  A POOL LETS GO OF WHAT THIS HAND HOLDS THERE (namespace draft §168):
+            the hold members its presses started, and nothing it plays out. */
+        if (run->pool.on)
+            releasePool (tick, *run, origin);
+        else
+            releaseRun (tick, *run, origin);
+
+        return {};
+    }
+
+    void Runner::releasePool (std::int64_t tick, const Run& pool, const std::string& origin)
+    {
+        /*  EVERY ONE THIS HAND STILL HOLDS, and not only the last: a hand's
+            presses and releases come in pairs, so two held at once means a
+            release went missing, and a clip left held by nobody's hand would
+            play until its end. Collected first - letting go changes the runs. */
+        std::vector<std::string> heldHere;
+
+        for (const auto* member : runs.childrenOf (pool.id))
+            if (! member->isFinished() && member->held && member->heldBy == origin)
+                heldHere.push_back (member->id);
+
+        for (const auto& id : heldHere)
+            if (auto* member = runs.find (id))
+                releaseRun (tick, *member, origin);
+    }
+
+    void Runner::releaseRun (std::int64_t tick, Run& target, const std::string& origin)
+    {
+        auto* run = &target;
+
         /*  ONLY THE HAND THAT PRESSED IT LETS GO OF IT (PRD §3.27). */
         if (run->held && run->heldBy != origin)
-            return {};
+            return;
 
         run->held = false;
         run->heldBy.clear();
@@ -15786,7 +16060,7 @@ namespace wfg::cue
         const auto cue = document.findById (run->cue);
 
         if (! cue.isValid() || textOf (cue, "release") != "hold")
-            return {};
+            return;
 
         /*  LET GO BEFORE IT SOUNDED: the launch had been asked for and not yet
             placed, so it is simply not placed - the member stays armed for the
@@ -15794,11 +16068,11 @@ namespace wfg::cue
         if (run->state == runState::armed && run->launchRequested)
         {
             run->launchRequested = false;
-            return {};
+            return;
         }
 
         if (run->state == runState::armed)
-            return {};
+            return;
 
         //  A picture let go goes down to black over its release fade (namespace draft §49).
         if (run->kind == "video")
@@ -15807,8 +16081,6 @@ namespace wfg::cue
             run->askStop (0);          // a group, a message with its curves, a script (§74, AQV)
         else
             beginReleaseFade (run->id, numberOf (cue, "releaseFade"), tick);
-
-        return {};
     }
 
     void Runner::armAgain (Engine& engine, const std::string& runId)
@@ -15843,11 +16115,27 @@ namespace wfg::cue
             return false;
 
         const auto parent = cue.getParent();
+        const auto kind = kindOfCue (cue);
+
+        /*  A POOL'S OWN MEMBER (namespace draft §168, BRA): a sound or a
+            picture of a pool that stands in a bank - pressed by name or by its
+            own trigger, it plays itself, and the pool stays where it was. */
+        if (parent.isValid() && parent.hasType ("Group") && isPool (groupMode (parent)))
+        {
+            const auto bank = parent.getParent();
+
+            return (kind == "media" || kind == "video") && bank.isValid() && bank.hasType ("Group")
+                     && isSampler (groupMode (bank));
+        }
 
         if (! parent.isValid() || parent.getType().toString() != "Group" || ! isSampler (groupMode (parent)))
             return false;
 
-        const auto kind = kindOfCue (cue);
+        /*  A POOL IS ONE MEMBER OF ITS BANK (§168, BQT), on a list's bank as on
+            a cart's: pressed by name or by a trigger on its row, it plays its
+            next member. */
+        if (cue.hasType ("Group") && isPool (groupMode (cue)))
+            return true;
 
         /*  IN A CART'S BANK, ANY CUE A PRESS CAN START (namespace draft §74,
             AQN) - not a memo, which starts nothing, nor a timecode cue, which a
@@ -15899,6 +16187,31 @@ namespace wfg::cue
     std::string Runner::pressMember (Engine& engine, std::int64_t tick, const std::string& cueId,
                                      const std::string& origin, int velocity)
     {
+        /*  A POOL'S OWN MEMBER PLAYS ITSELF (namespace draft §168, BRA): through
+            the strip its pool holds, past the same guards a press on that
+            strip passes, and the pool's place left where it was. Its run is
+            the one under the pool's; a member between two runs - ended, armed
+            again next tick - is not ready, and the press does nothing. */
+        if (const auto pool = poolRunOfMember (cueId); ! pool.empty())
+        {
+            const auto* holder = runs.find (pool);
+
+            if (holder == nullptr)
+                return reason::needsStrip;
+
+            auto* guarded = pressableHolder (holder->strip);
+
+            if (guarded == nullptr || guarded->id != pool)
+                return {};
+
+            for (const auto* member : runs.childrenOf (pool))
+                if (member->cue == cueId && ! member->isFinished())
+                    if (auto* run = runs.find (member->id))
+                        return pressRun (engine, tick, *run, velocity, origin);
+
+            return {};
+        }
+
         /*  THE STRIP THE MEMBER HOLDS, through its live run. A member waiting
             for its strip holds none yet, and a member of a group nobody armed
             has no run at all: both are `needs-strip`. */
@@ -15918,9 +16231,54 @@ namespace wfg::cue
         return reason::needsStrip;
     }
 
+    std::string Runner::poolRunOfMember (const std::string& cueId) const
+    {
+        const auto cue = document.findById (cueId);
+
+        if (! cue.isValid())
+            return {};
+
+        const auto poolCue = cue.getParent();
+
+        if (! poolCue.isValid() || ! poolCue.hasType ("Group") || ! isPool (groupMode (poolCue)))
+            return {};
+
+        /*  The pool's run that holds its strip: a pool waiting for its strip,
+            or in a bank nobody armed, has none to be played from, and its
+            member is then `needs-strip`, as a bank's member is. */
+        const auto poolId = poolCue[idProperty].toString().toStdString();
+
+        for (const auto& candidate : runs.all())
+            if (candidate.cue == poolId && ! candidate.isFinished() && candidate.pool.on && ! candidate.strip.empty()
+                  && std::find (candidate.claims.begin(), candidate.claims.end(), candidate.strip)
+                       != candidate.claims.end())
+                return candidate.id;
+
+        return {};
+    }
+
     void Runner::releaseMember (Engine& engine, std::int64_t tick, const std::string& cueId,
                                 const std::string& origin)
     {
+        //  A pool's own member let go of by name or by its own trigger (§168, BRA).
+        if (const auto pool = poolRunOfMember (cueId); ! pool.empty())
+        {
+            if (const auto* holder = runs.find (pool))
+                lettingGo[{ holder->strip, origin }] = tick;
+
+            std::vector<std::string> heldHere;
+
+            for (const auto* member : runs.childrenOf (pool))
+                if (member->cue == cueId && ! member->isFinished())
+                    heldHere.push_back (member->id);
+
+            for (const auto& id : heldHere)
+                if (auto* member = runs.find (id))
+                    releaseRun (tick, *member, origin);
+
+            return;
+        }
+
         for (const auto& candidate : runs.all())
         {
             if (candidate.cue != cueId || candidate.isFinished() || ! candidate.sampler
@@ -18952,6 +19310,11 @@ namespace wfg::cue
                     `done` with its whole scene still playing underneath it. */
                 || std::any_of (scheduled.begin(), scheduled.end(),
                                 [&snapshot] (const GroupJob& job) { return job.run == snapshot.id; })
+                /*  A POOL'S RUN (namespace draft §168) has no job and holds no
+                    voice, and owns its ending all the same: `advancePools`
+                    ends it once its members have ended, or they would play on
+                    under nothing. */
+                || snapshot.pool.on
                 /*  A PICTURE ESC IS TAKING DOWN (Phase 8a): ended when it is
                     black, not on the press. */
                 || std::any_of (showing.begin(), showing.end(),
@@ -19510,11 +19873,13 @@ namespace wfg::cue
                 if (const auto* parent = runs.find (parentRun))
                     if (const auto parentCue = document.findById (parent->cue);
                         parentCue.isValid() && isSampler (groupMode (parentCue))
-                          && (kind == "media" || kind == "video" || isCartBank (parent->cue)))
+                          && (kind == "media" || kind == "video" || isPool (groupMode (cue))
+                                || isCartBank (parent->cue)))
                     {
                         adopted->sampler = true;
+                        adopted->pool.on = isPool (groupMode (cue));
                         const auto stripId = stripForMember (parentCue, cueId);
-                        adopted->trim = numberOf (cue, "initialLevel");
+                        adopted->trim = adopted->pool.on ? 0.0 : numberOf (cue, "initialLevel");
                         claimStripFor (*adopted, stripId);
                     }
 
@@ -19595,20 +19960,40 @@ namespace wfg::cue
 
             AND IN A CART'S BANK, ANY CUE A PRESS CAN START (namespace draft
             §74, AQN): its strip, and nothing to make ready - pressed, it is
-            fired. */
+            fired.
+
+            AND A POOL (namespace draft §168, BQT): its own run takes the strip,
+            as a single clip's does, with its trim at nought - the strip's
+            fader is a trim over its members' own levels (BQZ). It is never
+            fired: it has no job, and its bank's tick arms its members under
+            it. */
         if (const auto* parent = runs.find (parentRun))
             if (const auto parentCue = document.findById (parent->cue);
                 parentCue.isValid() && isSampler (groupMode (parentCue))
-                  && (kind == "media" || kind == "video" || isCartBank (parent->cue)))
+                  && (kind == "media" || kind == "video" || isPool (groupMode (cue)) || isCartBank (parent->cue)))
             {
                 run->sampler = true;
+                run->pool.on = isPool (groupMode (cue));
                 const auto stripId = stripForMember (parentCue, cueId);
-                run->trim = numberOf (cue, "initialLevel");
+                run->trim = run->pool.on ? 0.0 : numberOf (cue, "initialLevel");
                 claimStripFor (*run, stripId);
 
                 if (std::find (run->claims.begin(), run->claims.end(), stripId)
                       == run->claims.end())
                     return id;
+            }
+
+        /*  A POOL'S MEMBER (namespace draft §168, BQT, BQX): armed under its
+            pool's run, a voice of its own and its trim at its `initialLevel`,
+            as a bank's member is - and NO strip: its pool holds that, and the
+            pool's trim reaches it through the sum a group already is. A
+            sampler run all the same, so it waits for a voice rather than
+            failing `no-track`. */
+        if (kind == "media" || kind == "video")
+            if (const auto* parent = runs.find (parentRun); parent != nullptr && parent->pool.on)
+            {
+                run->sampler = true;
+                run->trim = numberOf (cue, "initialLevel");
             }
 
         /*  A SOUND INSIDE A RUNNING ACT THAT A DOH PAUSED, made ready again by
@@ -21701,8 +22086,11 @@ namespace wfg::cue
             NOR A TIME GROUP (namespace draft §60): GO arms it and its code
             starts the members, each at its own time - which may be an hour
             away - so the horizon prepares nothing inside it; the read-ahead
-            for the code is TG.7's, about two seconds before each time. */
-        if (armedUntilStopped (groupMode (cue)))
+            for the code is TG.7's, about two seconds before each time.
+
+            NOR A POOL (namespace draft §168, BQS): its bank arms it, and a
+            hand plays it, one member a press. */
+        if (armedUntilStopped (groupMode (cue)) || isPool (groupMode (cue)))
             return {};
 
         const auto timeline = isTimeline (groupMode (cue));
@@ -21864,6 +22252,7 @@ namespace wfg::cue
             theatre. */
         gridTick (tick);
         advanceWaits (engine, tick);
+        advancePools (engine);
         advanceGroups (engine);
         mirrorSeekable();
         mirrorRound();
@@ -22222,7 +22611,17 @@ namespace wfg::cue
             for (const auto& member : placeMembers (document, group, samplerStrips()))
                 if (! member.strip.empty()
                       && std::find (bank.lostStrips.begin(), bank.lostStrips.end(), member.strip) == bank.lostStrips.end())
-                    readAhead (document.findById (member.cue));
+                {
+                    const auto placed = document.findById (member.cue);
+
+                    /*  A POOL'S PICTURES (namespace draft §168, BQX): any of them
+                        may be the next press's, so all are made ready. */
+                    if (placed.hasType ("Group") && isPool (groupMode (placed)))
+                        for (const auto& pooled : poolMembersOf (placed))
+                            readAhead (document.findById (pooled));
+                    else
+                        readAhead (placed);
+                }
         }
 
         /*  A TIME GROUP'S PICTURES THE CODE HAS LOADED (namespace draft §60,
@@ -24328,6 +24727,37 @@ namespace wfg::cue
 
             if (auto* movie = runs.find (snapshot.id))
                 movie->meter = loudest;
+        }
+
+        /*  A POOL'S STRIP READS ITS MEMBERS (namespace draft §168, BQT): the
+            pool's run holds the strip, so the strip's meter is the loudest of
+            what sounds under it - an earlier clip playing out is on that fader
+            too - and its position the clip the last press started, read after
+            theirs as a movie's meter is. */
+        for (const auto& snapshot : runs.current())
+        {
+            if (! snapshot.pool.on || snapshot.isFinished())
+                continue;
+
+            auto loudest = Run::silentDb;
+            auto position = 0.0;
+
+            for (const auto* member : runs.childrenOf (snapshot.id))
+            {
+                if (member->isFinished())
+                    continue;
+
+                loudest = std::max (loudest, member->meter);
+
+                if (member->id == snapshot.pool.lastStarted)
+                    position = member->position;
+            }
+
+            if (auto* pool = runs.find (snapshot.id))
+            {
+                pool->meter = loudest;
+                pool->position = position;
+            }
         }
     }
 

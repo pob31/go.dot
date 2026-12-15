@@ -87,13 +87,69 @@ namespace wfg::doc
             return parent.hasType ("Group") && cue::isSampler (groupModeOf (parent));
         }
 
-        bool samplerRefuses (const juce::ValueTree& parent, std::string_view element, const juce::String& lockedTo,
+        /*  A POOL (namespace draft §168, BQS): several clips on one strip of a
+            sampler group, one per press - a group of mode `pool`. */
+        bool isPool (const juce::ValueTree& group)
+        {
+            return group.hasType ("Group") && cue::isPool (groupModeOf (group));
+        }
+
+        /*  A MOVIE THAT CARRIES SOUNDS LOCKED TO IT (namespace draft 37.5): a
+            media cue beside it whose `lockedTo` names it. A node not yet in the
+            show - a paste's - has no parent and carries none here; its sounds
+            arrive beside it and answer for themselves. */
+        bool carriesLockedSounds (const juce::ValueTree& movie)
+        {
+            if (! movie.hasType ("Video"))
+                return false;
+
+            for (const auto& sibling : movie.getParent())
+                if (sibling.hasType ("Media") && sibling["lockedTo"] == movie[idProperty])
+                    return true;
+
+            return false;
+        }
+
+        /*  WHAT A POOL HOLDS (namespace draft §168, BQS, BRC): sounds and
+            pictures, each one clip a press can start - so not a sound locked to
+            a movie, which its movie plays, and not a movie with locked sounds,
+            which is not a pool member in this round. No group, so no pool in a
+            pool, and no other kind of cue: a strip plays each member as a clip.
+            No header and no footer either: a pool is never entered as a
+            sequence is, and what they would run has no moment to run at. Its
+            own triggers are the pool's, not members, and stay free. */
+        bool poolTakes (std::string_view element, const juce::String& lockedTo, bool carriesSounds)
+        {
+            if (element == "Media")
+                return lockedTo.isEmpty();
+
+            if (element == "Video")
+                return ! carriesSounds;
+
+            return ShowDocument::ownerForElement (element) != "cue" && element != "Header" && element != "Footer";
+        }
+
+        /*  `member` is the arriving node's two words when it is a group - what
+            it is born with, or off the node that moves - and is read only then:
+            a pool may stand only directly inside a sampler group (§168, BQS). */
+        bool samplerRefuses (const juce::ValueTree& parent, std::string_view element, const cue::GroupMode& member,
+                             const juce::String& lockedTo, bool carriesSounds,
                              const std::vector<juce::String>& moviesArriving = {})
         {
+            const auto aPool = element == "Group" && cue::isPool (member);
+
+            if (aPool && ! isSampler (parent))
+                return true;
+
+            if (isPool (parent))
+                return ! poolTakes (element, lockedTo, carriesSounds);
+
             if (! isSampler (parent))
                 return false;
 
-            if (element == "Video")
+            /*  A POOL IS ONE MEMBER OF ITS BANK (§168, BQT), on a list's
+                sampler as on a cart's. */
+            if (element == "Video" || aPool)
                 return false;
 
             /*  IN A CART'S BANK, ANY CUE A PRESS CAN START (namespace draft §74,
@@ -121,8 +177,8 @@ namespace wfg::doc
         bool samplerRefuses (const juce::ValueTree& parent, const juce::ValueTree& node,
                              const std::vector<juce::String>& moviesArriving = {})
         {
-            return samplerRefuses (parent, node.getType().toString().toStdString(), node["lockedTo"].toString(),
-                                   moviesArriving);
+            return samplerRefuses (parent, node.getType().toString().toStdString(), groupModeOf (node),
+                                   node["lockedTo"].toString(), carriesLockedSounds (node), moviesArriving);
         }
 
         /*  A TIME GROUP (namespace draft §60, AIE): its members start when a
@@ -2203,6 +2259,26 @@ namespace wfg::doc
                 for (const auto& member : target.node)
                     if (! timeGroupTakes (member.getType().toString().toStdString(), groupModeOf (member)))
                         return EditResult::failed (reason::badValue);
+
+            /*  AND WHAT A POOL IS, FROM BOTH SIDES (namespace draft §168, BQS).
+                A group made a pool must stand directly in a sampler group and
+                hold only what a pool may; a pool made anything else in a list's
+                sampler would be a group that sampler refuses; and a sampler
+                made anything else while it holds a pool would leave the pool
+                outside a bank. */
+            if (samplerRefuses (target.node.getParent(), "Group", after, {}, false))
+                return EditResult::failed (reason::badValue);
+
+            if (cue::isPool (after))
+                for (const auto& member : target.node)
+                    if (! poolTakes (member.getType().toString().toStdString(), member["lockedTo"].toString(),
+                                     carriesLockedSounds (member)))
+                        return EditResult::failed (reason::badValue);
+
+            if (! cue::isSampler (after))
+                for (const auto& member : target.node)
+                    if (isPool (member))
+                        return EditResult::failed (reason::badValue);
         }
 
         if (target.attribute->element == "Trigger" && target.attribute->name() == "key" && ! isLegalKey (text))
@@ -2687,7 +2763,7 @@ namespace wfg::doc
                     born.advance = value;
             }
 
-            if (samplerRefuses (parent, elementName, lockedTo) || timeGroupRefuses (parent, elementName, born))
+            if (samplerRefuses (parent, elementName, born, lockedTo, false) || timeGroupRefuses (parent, elementName, born))
                 return EditResult::failed (reason::badAddress);
         }
 
@@ -2958,12 +3034,28 @@ namespace wfg::doc
                         continue;
                     }
 
-                    if (! node.hasType ("Video")
+                    //  A pool is one member of a bank (§168, BQT).
+                    if (! node.hasType ("Video") && ! isPool (node)
                           && (! node.hasType ("Media")
                                 || (lockedTo.isNotEmpty()
                                       && std::find (moviesPicked.begin(), moviesPicked.end(), lockedTo) == moviesPicked.end())))
                         return EditResult::failed (reason::typeMismatch);
                 }
+
+        /*  A NEW POOL (namespace draft §168, BQS) stands directly in a sampler
+            group and takes only what a pool may hold, asked before anything is
+            made, as the two above are. */
+        for (const auto& [name, value] : attributes)
+            if (name == "mode" && cue::isPool (cue::GroupMode { value, {} }))
+            {
+                if (! isSampler (parent))
+                    return EditResult::failed (reason::typeMismatch);
+
+                for (const auto& node : ordered)
+                    if (! poolTakes (node.getType().toString().toStdString(), node["lockedTo"].toString(),
+                                     carriesLockedSounds (node)))
+                        return EditResult::failed (reason::typeMismatch);
+            }
 
         /*  And a new time group only what a time group may hold (namespace
             draft §60, AIK): sounds, pictures, timelines and automatic

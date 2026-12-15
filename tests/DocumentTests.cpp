@@ -3477,6 +3477,140 @@ TEST_CASE ("timecode cue: refused in a sampler group, and the schema's container
 }
 
 //==============================================================================
+/*  A POOL (namespace draft §168, BQS): a group of mode `pool`, several clips on
+    one strip of a sampler group. It stands only directly in a sampler group -
+    a list's bank or a cart's - and holds sounds and pictures only: no pool in a
+    pool, no sound locked to a movie and no movie with locked sounds (BRC), no
+    header or footer. Every door that puts a cue somewhere asks: a create, a
+    move, a paste, a wrap, and a `mode` written either way. */
+TEST_CASE ("pool: stands only directly in a sampler group, and holds only sounds and pictures (§168, BQS)")
+{
+    ShowDocument document;
+    const auto listId = document.createList ("Main").id;
+    const auto pads = document.createCue (listId, 0, "group", "Pads", {}, { { "mode", "sampler" } });
+    REQUIRE (pads.ok);
+
+    //  Born in a bank, it is let in; a group that is no pool still is not.
+    const auto pool = document.createCue (pads.id, 0, "group", "Hits", {}, { { "mode", "pool" } });
+    REQUIRE (pool.ok);
+    CHECK (document.createCue (pads.id, 1, "group", "Scene").reason == reason::badAddress);
+
+    //  Born anywhere else, refused: a list, a sequence, a timeline, a time group, a pool.
+    const auto scene = document.createCue (listId, 1, "group", "Scene", {}, { { "mode", "timeline" } }).id;
+    const auto steps = document.createCue (listId, 2, "group", "Steps").id;
+    const auto clock = document.createCue (listId, 3, "group", "Clock", {}, { { "mode", "time" } }).id;
+    REQUIRE_FALSE (scene.empty());
+    REQUIRE_FALSE (steps.empty());
+    REQUIRE_FALSE (clock.empty());
+
+    for (const auto& parent : { listId, scene, steps, clock, pool.id })
+    {
+        INFO ("parent " << parent);
+        CHECK (document.createCue (parent, 0, "group", "Pool", {}, { { "mode", "pool" } }).reason
+                 == reason::badAddress);
+    }
+
+    //  What it holds: a sound and a picture.
+    const auto hit = document.createCue (pool.id, 0, "media", "Hit 1");
+    REQUIRE (hit.ok);
+    CHECK (document.createCue (pool.id, 1, "video", "Flash").ok);
+
+    //  What it refuses, nothing made.
+    const auto before = document.findById (pool.id).getNumChildren();
+
+    const std::vector<std::pair<std::string, ShowDocument::Attributes>> refused {
+        { "group", {} }, { "group", { { "mode", "sampler" } } }, { "group", { { "mode", "timeline" } } },
+        { "timecode", {} }, { "memo", {} }, { "fade", {} }, { "transport", {} }, { "osc", {} },
+        { "midi", {} }, { "start", {} }, { "process", {} }, { "script", {} }, { "mic", {} } };
+
+    for (const auto& [kind, born] : refused)
+    {
+        INFO ("kind " << kind << (born.empty() ? std::string {} : " " + born.front().second));
+        const auto made = document.createCue (pool.id, 0, kind, {}, {}, born);
+        CHECK_FALSE (made.ok);
+        CHECK (made.reason == reason::badAddress);
+    }
+
+    //  No header and no footer: a pool is never entered as a sequence is. Its triggers are its own.
+    CHECK_FALSE (document.createRole (pool.id, "header").ok);
+    CHECK_FALSE (document.createRole (pool.id, "footer").ok);
+    CHECK (document.findById (pool.id).getNumChildren() == before);
+    CHECK (document.createTrigger (pool.id, "osc").ok);
+
+    //  A move: a memo refused, a sound let in, a movie carrying its locked sound refused (BRC).
+    const auto memo = document.createCue (listId, 4, "memo", "Note").id;
+    const auto sound = document.createCue (listId, 5, "media", "Thunder").id;
+    const auto movie = document.createCue (listId, 6, "video", "Clip", {}, { { "source", "movie" } }).id;
+    const auto itsSound = document.createCue (listId, 7, "media", "Clip sound").id;
+    REQUIRE (document.setAttribute ("/godot/cue/" + itsSound + "/lockedTo", movie).ok);
+
+    CHECK (document.move (memo, pool.id, 0).reason == reason::badAddress);
+    CHECK (document.move (movie, pool.id, 0).reason == reason::badAddress);
+    CHECK (document.move (itsSound, pool.id, 0).reason == reason::badAddress);
+    CHECK (document.findById (movie).getParent() == document.findById (listId));
+    CHECK (document.move (sound, pool.id, 0).ok);
+    CHECK (document.findById (sound).getParent() == document.findById (pool.id));
+
+    //  The pool out of its bank: refused. Into another bank: let in.
+    const auto others = document.createCue (listId, 8, "group", "Others", {}, { { "mode", "sampler" } }).id;
+    REQUIRE_FALSE (others.empty());
+    CHECK (document.move (pool.id, listId, 0).reason == reason::badAddress);
+    CHECK (document.move (pool.id, steps, 0).reason == reason::badAddress);
+    CHECK (document.move (pool.id, others, 0).ok);
+    CHECK (document.findById (pool.id).getParent() == document.findById (others));
+
+    //  A paste: the same rules, both ways.
+    const auto members = document.findById (pool.id).getNumChildren();
+    CHECK_FALSE (document.paste (pool.id, 0, document.fragmentOf ({ memo }), {}).ok);
+    CHECK (document.findById (pool.id).getNumChildren() == members);
+    CHECK (document.paste (pool.id, 0, document.fragmentOf ({ sound }), {}).ok);
+    CHECK_FALSE (document.paste (listId, 0, document.fragmentOf ({ pool.id }), {}).ok);
+    CHECK (document.paste (pads.id, 0, document.fragmentOf ({ pool.id }), {}).ok);
+
+    //  A mode written: made a pool outside a bank, refused; a pool made a sequence in a list's bank, refused.
+    REQUIRE (document.createCue (steps, 0, "media", "Rain").ok);
+    CHECK (document.setAttribute ("/godot/cue/" + steps + "/mode", "pool").reason == reason::badValue);
+    CHECK (document.setAttribute ("/godot/cue/" + pool.id + "/mode", "sequence").reason == reason::badValue);
+    CHECK (document.getAttribute ("/godot/cue/" + pool.id + "/mode") == std::optional<std::string> ("pool"));
+
+    //  And a bank made anything else while it holds a pool, refused: the pool would stand outside a bank.
+    CHECK (document.setAttribute ("/godot/cue/" + others + "/mode", "sequence").reason == reason::badValue);
+    CHECK (document.getAttribute ("/godot/cue/" + others + "/mode") == std::optional<std::string> ("sampler"));
+
+    //  In a cart's bank, a macro made a pool: only over sounds and pictures.
+    const auto cart = document.createList ("Cart", {}, { { "kind", "cart" } }).id;
+    REQUIRE_FALSE (cart.empty());
+    const auto cartBank = document.createCue (cart, 0, "group", "Cart pads", {}, { { "mode", "sampler" } }).id;
+    REQUIRE_FALSE (cartBank.empty());
+    const auto macro = document.createCue (cartBank, 0, "group", "Macro").id;
+    REQUIRE_FALSE (macro.empty());
+    REQUIRE (document.createCue (macro, 0, "osc", "Lights").ok);
+    CHECK (document.setAttribute ("/godot/cue/" + macro + "/mode", "pool").reason == reason::badValue);
+
+    const auto clips = document.createCue (cartBank, 1, "group", "Clips").id;
+    REQUIRE_FALSE (clips.empty());
+    REQUIRE (document.createCue (clips, 0, "media", "Clap").ok);
+    CHECK (document.setAttribute ("/godot/cue/" + clips + "/mode", "pool").ok);
+
+    //  A wrap into a new pool: in a bank, of sounds and pictures, asked before anything is made.
+    const auto one = document.createCue (pads.id, 1, "media", "One").id;
+    const auto two = document.createCue (pads.id, 2, "media", "Two").id;
+    const auto loose = document.createCue (listId, 9, "media", "Loose").id;
+    const auto inList = document.findById (listId).getNumChildren();
+
+    CHECK (document.groupSelection ({ loose }, {}, { { "mode", "pool" } }).reason == reason::typeMismatch);
+    CHECK (document.findById (listId).getNumChildren() == inList);
+
+    const auto wrapped = document.groupSelection ({ one, two }, {}, { { "mode", "pool" } });
+    REQUIRE (wrapped.ok);
+    CHECK (document.findById (wrapped.id).getParent() == document.findById (pads.id));
+    CHECK (document.findById (one).getParent() == document.findById (wrapped.id));
+    CHECK (document.findById (two).getParent() == document.findById (wrapped.id));
+
+    CHECK (document.validate().empty());
+}
+
+//==============================================================================
 /*  TIME GROUPS (namespace draft §60, TG.2): the rows, what a time group may
     hold, the one judge of a member's time and what `wfg validate` says about a
     time group that will not hear its code. Nothing here runs: TimeGroupTests

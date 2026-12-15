@@ -47,6 +47,14 @@ namespace wfg::cue
                 && isSampler (GroupMode { cueRow (document, idOf (node), "mode"), {} });
         }
 
+        /*  A POOL (namespace draft §168, BQS): a group of mode `pool`, which
+            the document lets stand only directly inside a sampler group. */
+        bool isPoolGroup (const doc::ShowDocument& document, const juce::ValueTree& node)
+        {
+            return node.getType().toString() == "Group"
+                && isPool (GroupMode { cueRow (document, idOf (node), "mode"), {} });
+        }
+
         /*  A SOUND LOCKED TO A MOVIE (namespace draft 37.5, WJ): its `lockedTo`
             names a video cue that is there. */
         bool followsAMovie (const doc::ShowDocument& document, const juce::ValueTree& node)
@@ -111,14 +119,23 @@ namespace wfg::cue
             AQN): an OSC or MIDI message, a script, a group, a fade - fired
             when its pad is pressed. Not a memo, which starts nothing, nor a
             timecode cue, which a press would locate; and only cues - the
-            group's own triggers and sections are children too. */
+            group's own triggers and sections are children too.
+
+            AND A POOL, IN EITHER (namespace draft §168, BQS, BQT): several
+            clips on one strip, one per press. It is ONE member here, in its
+            place in member order and pinned by its own `strip` row, as a
+            single clip is; its own members are placed nowhere - they are
+            not children of the bank, so this loop never sees them, and
+            whatever their own `strip` rows say is not read. Told apart from
+            a cart's macro by its mode, though both are groups and both are
+            placed. */
         const auto inACart = isCart (group.getParent());
 
         for (const auto& child : group)
         {
             const auto element = child.getType().toString();
 
-            const auto plays = element == "Media" || element == "Video"
+            const auto plays = element == "Media" || element == "Video" || isPoolGroup (document, child)
                                  || (inACart && (element == "Group" || element == "Mic" || element == "Fade"
                                                    || element == "Transport" || element == "Osc"
                                                    || element == "Midi" || element == "Start"

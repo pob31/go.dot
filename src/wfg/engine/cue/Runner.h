@@ -1091,10 +1091,12 @@ namespace wfg::cue
         /*  WHETHER A STRIP MEMBER IS A CUE THAT NEITHER SOUNDS NOR SHOWS - an
             OSC, MIDI or script cue, a group, a fade - which only a cart's bank
             holds (namespace draft §74, AQN): pressed, it is fired; its fader
-            rides nothing and starts nothing. */
+            rides nothing and starts nothing. NOT A POOL (namespace draft §168,
+            BQT): a group too, but one whose press plays its next member - fired
+            as a macro, it would be a sequence nobody steps. */
         static bool firedFromAStrip (const Run& run) noexcept
         {
-            return run.kind != "media" && run.kind != "video";
+            return run.kind != "media" && run.kind != "video" && ! run.pool.on;
         }
 
         /*  A TIME GROUP'S MEMBER (namespace draft §60): a cue whose parent is a
@@ -3466,6 +3468,52 @@ namespace wfg::cue
             `run.fire` - once each is ready to start on the picture's sample.
             Records, so a replay has the same spawns and the same fire. */
         void movieMemberTick (Engine& engine, const Run& movie, bool stripHeld);
+
+        /*  A POOL ON A STRIP (namespace draft §168, BQS-BRE). The pool's run
+            holds the strip; its members wait armed under it.
+
+            `pressRun` and `releaseRun` are the bodies a press and a release
+            on one member's run always were - start it, or answer its
+            `secondPress`; let a hold clip go - asked by a strip's holder, by
+            a pool for the member it picked, and by a pool member's own
+            trigger. `pressPool` picks the pool's next ready member (BQY),
+            takes the one it started before out when `earlier` says so (BQP),
+            presses the pick and moves the pool on. `releasePool` lets go of
+            what that hand holds there. */
+        std::string pressRun (Engine& engine, std::int64_t tick, Run& run, int velocity,
+                              const std::string& origin);
+        std::string pressPool (Engine& engine, std::int64_t tick, Run& pool, int velocity,
+                               const std::string& origin);
+        void releaseRun (std::int64_t tick, Run& run, const std::string& origin);
+        void releasePool (std::int64_t tick, const Run& pool, const std::string& origin);
+
+        /*  The strip's holder a press may play, or null - the guards every
+            press passes first, whatever then plays: a closing bank, a strip
+            another bank took, a solo held elsewhere in the bank. */
+        Run* pressableHolder (const std::string& stripId);
+
+        /*  The run of the pool `cueId` is a member of that holds the pool's
+            strip, or empty: not a pool's member, or its pool is on no strip. */
+        std::string poolRunOfMember (const std::string& cueId) const;
+
+        /*  A pool's members a press can play, in their order: its enabled
+            sounds and pictures (namespace draft §168, BQS). */
+        std::vector<std::string> poolMembersOf (const juce::ValueTree& pool) const;
+
+        /*  Whether anything of a pool's is going: a member asked for,
+            playing, waiting or on its way out. A pool that is not is idle, as
+            an armed clip nobody pressed is. */
+        bool poolSounding (const std::string& poolRun) const;
+
+        /*  A POOL'S MEMBERS IN ITS BANK'S TICK (§168, BQT, BQX): each armed
+            under the pool's run while it holds its strip, and again the tick
+            after its run ends. Their voices are handed out with the bank's. */
+        void poolTick (Engine& engine, const Run& pool);
+
+        /*  A POOL'S RUN THAT IS STOPPING ends its members the way it is
+            ending, and itself once they have: it has no job to do that for it,
+            never having been fired (§168). Every tick, before the groups. */
+        void advancePools (Engine& engine);
 
         /*  Whether a press on this movie member waits for its sounds rather than
             bringing it up at once: it has sounds locked to it. The document's
