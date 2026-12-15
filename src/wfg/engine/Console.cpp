@@ -6759,12 +6759,19 @@ namespace
                 whose strips fill the pads left. Switched-off ones take none. */
             std::vector<wfg::surface::PadClaim> padClaims;
 
-            for (const auto& binding : wfg::binding::BindingIndex::build (document)->bindings)
+            /*  EACH INDEX HELD FOR ITS LOOP: a range over a member of the
+                temporary `build` hands back outlives that temporary only from
+                C++23 on - under C++20 the index is freed before the first
+                binding is read (found 2026-12-15, §168's sound triggers). */
+            const auto boundNow = wfg::binding::BindingIndex::build (document);
+            const auto triggersNow = wfg::cue::TriggerIndex::build (document);
+
+            for (const auto& binding : boundNow->bindings)
                 if (binding.enabled && binding.source == wfg::binding::Source::midi
                       && binding.type == wfg::binding::MidiType::noteVelocity)
                     padClaims.push_back ({ binding.port, binding.channel, binding.number });
 
-            for (const auto& trigger : wfg::cue::TriggerIndex::build (document)->triggers)
+            for (const auto& trigger : triggersNow->triggers)
                 if (trigger.enabled && trigger.kind == wfg::cue::triggerKind::midi
                       && (trigger.type == wfg::cue::triggerType::noteOn || trigger.type == wfg::cue::triggerType::noteOff))
                     padClaims.push_back ({ trigger.port, trigger.channel, trigger.number });
