@@ -248,6 +248,43 @@ namespace wfg::doc
             from the start. */
         EditResult groupSelection (const std::vector<std::string>& ids, const std::string& id = {},
                                    const Attributes& attributes = {});
+
+        /*  POOLS FORMED AND DISSOLVED (namespace draft §168, BQQ, BRB), each
+            one step to undo, since a command is one transaction.
+
+            `poolCue` puts `cueId` on the strip of `ontoId`, a member of the
+            same sampler group: into it, at its end, when `ontoId` is a pool;
+            otherwise into a new pool made in `ontoId`'s place, named after
+            it, holding `ontoId` and then `cueId`, and taking `ontoId`'s strip
+            pin. Inside a pool a member's own `strip` is not read, so both
+            members' rows are cleared. Triggers stay on the cue they are on: a
+            member's own trigger plays that member (BRA). `cueId` may be a
+            member of another pool of the same bank, which it leaves. The new
+            pool is `id` when a log hands it back, otherwise a name drawn from
+            the two cues' own (`derivedIdFor`), so a replay makes the same one;
+            the result's id is the pool's. Refused: `unknown-id`; `bad-address`
+            for two banks, a cue that is not a bank's member or a pool put into
+            a pool; `type-mismatch` for a cue a pool does not hold - a sound
+            locked to a movie, a movie with locked sounds (BRC), a cart's macro.
+
+            `unpoolCue` takes a member out of its pool, into the bank straight
+            after it, with no pin; a pool left with one member is dissolved
+            (BRB). Given a pool, it dissolves the whole pool. `bad-address` for
+            a cue in no pool.
+
+            `stripWrite` is `node.set`'s door for a cue's `strip` row: the
+            window's strip menu, a script, the MCP server. A bank member given
+            the strip another member or pool of its bank holds is pooled with
+            it (BQQ), the pool then pinned on that strip; a pool member given
+            another strip, or none, leaves its pool first; a pool given a strip
+            another member holds is refused `bad-value` - two pools are not
+            merged by a menu. Nothing when the address is no cue's `strip`, and
+            the plain write goes on. `setAttribute` itself never pools: a show
+            loaded, or a fixture written row by row, keeps first-wins. */
+        EditResult poolCue (const std::string& cueId, const std::string& ontoId, const std::string& id = {});
+        EditResult unpoolCue (const std::string& cueId);
+        std::optional<EditResult> stripWrite (const std::string& address, std::string_view text);
+
         /** Import convenience: explicitly route an unassigned cue to the first
             output bus. Existing routes and processor feeds are preserved. */
         /*  A MULTICHANNEL CUE'S MIXDOWN, FROM A PRESET (namespace draft 156,
@@ -1563,6 +1600,34 @@ namespace wfg::doc
         EditResult carryLanes (juce::ValueTree cue, const std::vector<TimeRun>& runs);
         std::string derivedIdFor (const std::string& joined);
         bool carryingSections = false;
+
+        /*  A POOL LEFT THIN (namespace draft §168, BRB): `remove` and `move`
+            note a pool a cue has left, and it is settled - dissolved with one
+            member, deleted with none - once the door's edit is done. While
+            `poolHold` is above nought the notes wait: `moveMany` moves several
+            members out one by one and settles after the last, and a dissolve
+            moving members out of its own pool must not settle it twice.
+            `stripHolder` is the member or pool of `bank` played from `strip`
+            now - the layout's answer, else the first whose own row names it -
+            other than `besides`; nothing when none is. */
+        void notePoolLeft (const juce::ValueTree& parent, const juce::ValueTree& left);
+        void settlePools();
+        EditResult dissolvePool (juce::ValueTree pool);
+        juce::ValueTree stripHolder (const juce::ValueTree& bank, const std::string& strip,
+                                     const juce::ValueTree& besides) const;
+        int poolHold = 0;
+        std::vector<juce::ValueTree> poolsLeft;
+
+        //  Held for an edit of several moves; the last let go settles.
+        struct PoolHold
+        {
+            explicit PoolHold (ShowDocument& held) : document (held) { ++document.poolHold; }
+            ~PoolHold() { if (--document.poolHold == 0) document.settlePools(); }
+            PoolHold (const PoolHold&) = delete;
+            PoolHold& operator= (const PoolHold&) = delete;
+
+            ShowDocument& document;
+        };
 
         /*  A NAME THAT WAS ONLY EVER THE DEFAULT FOLLOWS ITS CUE (namespace
             draft §53, the author, 2026-10-10: "as long as the name is a default

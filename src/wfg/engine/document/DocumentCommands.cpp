@@ -424,6 +424,31 @@ namespace wfg::doc
                             return fromEdit (edit, withId (args, 1, edit.id));
                         } });
 
+        /*  POOLS FORMED AND DISSOLVED BY NAME (namespace draft §168, BRB; PRD
+            §4.11): a cue dropped onto another member of its bank, and a member
+            taken out, each one step to undo. The strip menu reaches the same
+            two through `node.set` (BQQ). The pool `cue.pool` makes is named in
+            the record, so a replay makes the same one. */
+        registry.add ({ "cue.pool", "Puts a sampler group's member on the strip of another of its members: into it"
+                                    " when that is a pool, otherwise into a new pool made in its place, named after"
+                                    " it, which takes its strip. The record carries the pool's id.",
+                        { { "cue", 's', false }, { "onto", 's', false }, { "id", 's', true } }, true,
+                        [&document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            const auto edit = document.poolCue (args[0].getString(), args[1].getString(),
+                                                                stringArg (args, 2));
+                            return fromEdit (edit, withId (args, 2, edit.id));
+                        } });
+
+        registry.add ({ "cue.unpool", "Takes a member out of its pool, into its sampler group straight after the pool"
+                                      " and on no strip of its own; a pool left with one member is dissolved, that"
+                                      " member taking its place, strip and triggers. Given a pool, dissolves it whole.",
+                        { { "cue", 's', false } }, true,
+                        [&document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            return fromEdit (document.unpoolCue (args[0].getString()), args);
+                        } });
+
         registry.add ({ "route.default", "Route an imported media cue to the first output bus, preserving existing assignments.",
                         { { "cue", 's', false }, { "channels", 'i', false }, { "id", 's', true } }, true,
                         [&document] (CommandContext&, const std::vector<osc::Value>& args)
@@ -1524,6 +1549,16 @@ namespace wfg::doc
                 if (toLive)
                     if (auto outcome = toLive (address, *text, args))
                         return std::move (*outcome);
+
+                /*  A CUE'S STRIP, GIVEN BY A HAND (namespace draft §168, BQQ):
+                    the strip another member of its bank has makes a pool with
+                    it, and a pool's member given another strip leaves its
+                    pool - here, the door the window's menu, a script and the
+                    MCP server all write through, and not in `setAttribute`:
+                    a pin written there, as a door's own edit writes one, keeps
+                    first-wins (§16.5), as a show opened does. */
+                if (auto pooled = document.stripWrite (address, *text))
+                    return fromEdit (*pooled, args);
 
                 return fromEdit (document.setAttribute (address, *text), args);
             });

@@ -3610,6 +3610,48 @@ TEST_CASE ("pool: stands only directly in a sampler group, and holds only sounds
     CHECK (document.validate().empty());
 }
 
+/*  A POOL OF ONE CLIP, OR NONE (namespace draft §168, BRB): no door leaves one,
+    so it was written by hand - a warning `wfg validate` says, never a refusal. */
+TEST_CASE ("pool: one of one clip or none is warned, not refused (§168, BRB)")
+{
+    ShowDocument document;
+    const auto listId = document.createList ("Main").id;
+    const auto pads = document.createCue (listId, 0, "group", "Pads", {}, { { "mode", "sampler" } }).id;
+    REQUIRE_FALSE (pads.empty());
+
+    const auto empty = document.createCue (pads, 0, "group", "Empty", {}, { { "mode", "pool" } }).id;
+    const auto single = document.createCue (pads, 1, "group", "Single", {}, { { "mode", "pool" } }).id;
+    const auto pair = document.createCue (pads, 2, "group", "Pair", {}, { { "mode", "pool" } }).id;
+    REQUIRE_FALSE (empty.empty());
+    REQUIRE_FALSE (single.empty());
+    REQUIRE_FALSE (pair.empty());
+    REQUIRE (document.createCue (single, 0, "media", "Hit").ok);
+    REQUIRE (document.createCue (pair, 0, "media", "Hit 1").ok);
+    REQUIRE (document.createCue (pair, 1, "media", "Hit 2").ok);
+    REQUIRE (document.createTrigger (pair, "osc").ok);
+
+    const auto said = [&document] (const std::string& id)
+    {
+        std::string out;
+
+        for (const auto& warning : document.warnings())
+            if (warning.find ("Group[" + id + "]: a pool of") != std::string::npos)
+                out = warning;
+
+        return out;
+    };
+
+    CHECK (said (empty).find ("a pool of no clip") != std::string::npos);
+    CHECK (said (single).find ("a pool of one clip") != std::string::npos);
+    CHECK (said (pair).empty());
+    CHECK (document.validate().empty());
+
+    //  Through the file and back: it opens.
+    ShowDocument reopened;
+    REQUIRE (CanonicalXml::read (CanonicalXml::write (document), reopened).ok);
+    CHECK (reopened.findById (single).isValid());
+}
+
 //==============================================================================
 /*  TIME GROUPS (namespace draft §60, TG.2): the rows, what a time group may
     hold, the one judge of a member's time and what `wfg validate` says about a

@@ -16,6 +16,7 @@
 
 #include <wfg/client/model/Surfaces.h>
 
+#include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/ParamLanes.h>
 
 #include <wfg/client/model/Text.h>
@@ -1183,27 +1184,56 @@ namespace wfg::client::model
                 before[pairs[at]] = pairs[at + 1];
         }
 
-        //  Where the other members of this group are played from now.
-        std::map<std::string, std::string> sibling;
+        const auto isPoolCue = [&snapshot] (const std::string& id)
         {
-            const auto parent = text (snapshot, base + "parent");
+            return cue::isPool (cue::GroupMode { text (snapshot, "/godot/cue/" + id + "/mode"), {} });
+        };
 
-            if (! parent.empty())
-                for (const auto& member : words (text (snapshot, "/godot/cue/" + parent + "/order")))
-                    if (member != cueId)
-                        if (const auto on = text (snapshot, "/godot/cue/" + member + "/stripNow");
-                            ! on.empty())
-                            sibling[on] = member;
-        }
+        /*  Where the other members of this group are played from now - of its
+            bank, for a pool's member, whose own siblings are on no strip
+            (namespace draft §168, BQT); its own pool among them. And the
+            movies a sound is locked to, which a pool does not hold (BRC). */
+        const auto parent = text (snapshot, base + "parent");
+        const auto inPool = ! parent.empty() && isPoolCue (parent);
+        const auto bank = inPool ? text (snapshot, "/godot/cue/" + parent + "/parent") : parent;
+
+        std::map<std::string, std::string> sibling;
+        std::set<std::string> carrying;
+
+        if (! bank.empty())
+            for (const auto& member : words (text (snapshot, "/godot/cue/" + bank + "/order")))
+            {
+                if (const auto movie = text (snapshot, "/godot/cue/" + member + "/lockedTo"); ! movie.empty())
+                    carrying.insert (movie);
+
+                if (member != cueId)
+                    if (const auto on = text (snapshot, "/godot/cue/" + member + "/stripNow"); ! on.empty())
+                        sibling[on] = member;
+            }
+
+        /*  A STRIP ANOTHER MEMBER HAS MAKES A POOL WITH IT (§168, BQQ), when a
+            pool may hold both: a sound or a picture on its own, or a pool. */
+        const auto poolable = [&snapshot, &carrying] (const std::string& id)
+        {
+            const auto kind = text (snapshot, "/godot/cue/" + id + "/kind");
+
+            return (kind == "media" || kind == "video") && text (snapshot, "/godot/cue/" + id + "/lockedTo").empty()
+                     && carrying.count (id) == 0;
+        };
+
+        const auto pools = ! isPoolCue (cueId) && poolable (cueId);
 
         std::vector<std::pair<std::string, std::string>> choices;
 
         /*  AUTOMATIC FIRST, AND IT SAYS WHERE THAT IS: a member on no pin is
             on the next strip free in member order, and the menu names it so
-            the choice between "wherever" and "here" is made knowing both. */
+            the choice between "wherever" and "here" is made knowing both. A
+            pool's member chosen automatic leaves its pool. */
         std::string automatic = "automatic";
 
-        if (! pin.empty())
+        if (inPool)
+            automatic += ", out of " + cueWords (parent);
+        else if (! pin.empty())
             automatic += ", on the next strip free";
         else if (now.empty())
             automatic += " \xe2\x80\x94 no strip left";
@@ -1229,7 +1259,16 @@ namespace wfg::client::model
             auto label = stripWords (strip) + " \xe2\x80\x94 ";
 
             if (const auto found = sibling.find (strip.id); found != sibling.end())
-                label += cueWords (found->second) + " in this group";
+            {
+                if (found->second == parent)
+                    label += cueWords (parent) + ", its pool";
+                else if (pools && (isPoolCue (found->second) || poolable (found->second)))
+                    label += "pools with " + cueWords (found->second);
+                else if (isPoolCue (cueId) && poolable (found->second))
+                    label += "takes in " + cueWords (found->second);
+                else
+                    label += cueWords (found->second) + " in this group";
+            }
             else if (const auto earlier = before.find (strip.id); earlier != before.end())
                 label += "previously " + cueWords (earlier->second);
             else

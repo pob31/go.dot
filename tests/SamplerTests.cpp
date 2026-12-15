@@ -45,6 +45,7 @@
 #include <wfg/engine/cue/Run.h>
 #include <wfg/engine/cue/RunCommands.h>
 #include <wfg/engine/cue/Runner.h>
+#include <wfg/engine/cue/SamplerLayout.h>
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -1382,7 +1383,8 @@ TEST_CASE ("sampler: the strip menu says what each strip carries - this group, t
     CHECK (choices[1].first == rig.strips[0]);
     CHECK (choices[1].second == "Panel · fader 1 " + dash + " previously \"Bank A 0\"");
     CHECK (choices[3].first == rig.strips[2]);
-    CHECK (choices[3].second == "Panel · fader 3 " + dash + " \"Bank B 0\" in this group");
+    //  Another sound of this group is on it: choosing it makes a pool with it (namespace draft §168, BQQ).
+    CHECK (choices[3].second == "Panel · fader 3 " + dash + " pools with \"Bank B 0\"");
     CHECK (choices[5].second == "Panel · fader 5 " + dash + " free");
 
     /*  PINNED, "automatic" says what choosing it would do rather than where it
@@ -4449,6 +4451,191 @@ TEST_CASE ("sampler: a bank holding a pool stops, or is killed, with nothing of 
 
     CHECK (rig.published ("/godot/slot/" + pool.strip + "/word") == "free");
     CHECK (rig.liveRunOf (pool.id) == nullptr);
+}
+
+//==============================================================================
+/*  A POOL MADE BY A STRIP GIVEN (namespace draft §168, BQQ): `node.set` on a
+    member's `strip` - the window's menu, a script, the MCP server - is the
+    door. Bank A's four members sit on strips one to four, automatically. The
+    rig's `set` writes past the door, as a show opened does, and keeps
+    first-wins: the cases above it are P.1's. (One step of the history each:
+    UndoTests.) */
+namespace
+{
+    std::string pinOf (Rig& rig, const std::string& cue, const char* row = "strip")
+    {
+        return rig.document.getAttribute ("/godot/cue/" + cue + "/" + row).value_or ("?");
+    }
+
+    std::vector<std::string> cuesIn (Rig& rig, const std::string& parent)
+    {
+        std::vector<std::string> ids;
+
+        for (const auto& child : rig.document.findById (parent))
+            if (child.hasProperty ("id") && ! child.hasType ("Trigger"))
+                ids.push_back (child["id"].toString().toStdString());
+
+        return ids;
+    }
+
+    Engine::TickResult giveStrip (Rig& rig, const std::string& cue, const std::string& stripId)
+    {
+        return rig.send ("node.set", { osc::Value::string ("/godot/cue/" + cue + "/strip"),
+                                       osc::Value::string (stripId) });
+    }
+}
+
+TEST_CASE ("sampler: a member given the strip another member is on makes a pool with it, pinned there, and it plays (§168, BQQ)")
+{
+    Rig rig;
+    const auto a = rig.membersOf[rig.bankA];
+
+    //  Strip one is A 0's by automatic placement, not by a pin: where it is played from is what counts.
+    REQUIRE (pinOf (rig, a[0]).empty());
+
+    //  And the menu says so before it is chosen.
+    rig.published ("/godot/cue/" + a[2] + "/stripNow");
+    const std::string dash = "\xe2\x80\x94";
+    const auto offered = client::model::stripChoices (*rig.snapshot, a[2]);
+    REQUIRE (offered.size() > 1u);
+    CHECK (offered[1].first == rig.strips[0]);
+    CHECK (offered[1].second == "Panel · fader 1 " + dash + " pools with \"Bank A 0\"");
+
+    REQUIRE (giveStrip (rig, a[2], rig.strips[0]).applied == 1);
+
+    const auto pool = rig.document.findById (a[0]).getParent()["id"].toString().toStdString();
+    REQUIRE (pool != rig.bankA);
+    CHECK (pinOf (rig, pool, "mode") == "pool");
+    CHECK (cuesIn (rig, rig.bankA) == std::vector<std::string> { pool, a[1], a[3] });
+    CHECK (cuesIn (rig, pool) == std::vector<std::string> { a[0], a[2] });
+    CHECK (pinOf (rig, pool) == rig.strips[0]);
+    CHECK (pinOf (rig, a[2]).empty());
+
+    //  The layout: the pool on strip one, the rest after it, the pool's members on none.
+    CHECK (rig.published ("/godot/cue/" + pool + "/stripNow") == rig.strips[0]);
+    CHECK (rig.published ("/godot/cue/" + a[1] + "/stripNow") == rig.strips[1]);
+    CHECK (rig.published ("/godot/cue/" + a[3] + "/stripNow") == rig.strips[2]);
+    CHECK (rig.published ("/godot/cue/" + a[2] + "/stripNow").empty());
+
+    //  Armed, strip one plays A 0, then A 2.
+    rig.arm (rig.bankA);
+    rig.send ("strip.press", { osc::Value::string (rig.strips[0]) });
+    CHECK (rig.liveRunOf (a[0])->launchRequested);
+    CHECK_FALSE (rig.liveRunOf (a[2])->launchRequested);
+    rig.sound (a[0]);
+    rig.send ("strip.press", { osc::Value::string (rig.strips[0]) });
+    CHECK (rig.liveRunOf (a[2])->launchRequested);
+}
+
+TEST_CASE ("sampler: a pool's member given another strip leaves its pool, which dissolves at one; given its pool's, stays (§168, BQQ, BRB)")
+{
+    Rig rig;
+    const auto a = rig.membersOf[rig.bankA];
+
+    REQUIRE (giveStrip (rig, a[1], rig.strips[0]).applied == 1);
+    const auto pool = rig.document.findById (a[0]).getParent()["id"].toString().toStdString();
+    REQUIRE (cuesIn (rig, pool) == std::vector<std::string> { a[0], a[1] });
+
+    //  Its menu: automatic takes it out, and strip one is its own pool's.
+    rig.published ("/godot/cue/" + a[1] + "/stripNow");
+    const auto inside = client::model::stripChoices (*rig.snapshot, a[1]);
+    REQUIRE (inside.size() > 1u);
+    CHECK (inside[0].second == "automatic, out of \"Bank A 0 pool\"");
+    CHECK (inside[1].second == "Panel · fader 1 \xe2\x80\x94 \"Bank A 0 pool\", its pool");
+
+    //  Its own pool's strip: where it is already.
+    CHECK (giveStrip (rig, a[1], rig.strips[0]).applied == 1);
+    CHECK (cuesIn (rig, pool) == std::vector<std::string> { a[0], a[1] });
+
+    /*  NONE, AUTOMATIC: A 0 leaves, straight after the pool; the pool, left
+        with A 1, is dissolved - A 1 in its place, on its strip. */
+    REQUIRE (giveStrip (rig, a[0], "").applied == 1);
+    CHECK_FALSE (rig.document.findById (pool).isValid());
+    CHECK (cuesIn (rig, rig.bankA) == std::vector<std::string> { a[1], a[0], a[2], a[3] });
+    CHECK (pinOf (rig, a[1]) == rig.strips[0]);
+    CHECK (pinOf (rig, a[0]).empty());
+
+    //  A 2 onto A 1's strip, then onto A 3's: out of the first pool, which dissolves, into a new one with A 3.
+    REQUIRE (giveStrip (rig, a[2], rig.strips[0]).applied == 1);
+    const auto first = rig.document.findById (a[2]).getParent()["id"].toString().toStdString();
+    REQUIRE (cuesIn (rig, first) == std::vector<std::string> { a[1], a[2] });
+
+    const auto onA3 = rig.published ("/godot/cue/" + a[3] + "/stripNow");
+    REQUIRE_FALSE (onA3.empty());
+    REQUIRE (giveStrip (rig, a[2], onA3).applied == 1);
+
+    const auto second = rig.document.findById (a[2]).getParent()["id"].toString().toStdString();
+    CHECK_FALSE (rig.document.findById (first).isValid());
+    CHECK (pinOf (rig, a[1]) == rig.strips[0]);
+    CHECK (cuesIn (rig, second) == std::vector<std::string> { a[3], a[2] });
+    CHECK (pinOf (rig, second) == onA3);
+    CHECK (cuesIn (rig, rig.bankA) == std::vector<std::string> { a[1], a[0], second });
+}
+
+TEST_CASE ("sampler: a pool given a member's strip takes it in, and one another pool holds is refused (§168, BQQ)")
+{
+    Rig rig;
+    const auto a = rig.membersOf[rig.bankA];
+
+    REQUIRE (giveStrip (rig, a[1], rig.strips[0]).applied == 1);
+    const auto pool = rig.document.findById (a[0]).getParent()["id"].toString().toStdString();
+    REQUIRE (rig.published ("/godot/cue/" + a[2] + "/stripNow") == rig.strips[1]);
+
+    //  A 2's strip given to the pool: A 2 joins it, and the pool is pinned there.
+    REQUIRE (giveStrip (rig, pool, rig.strips[1]).applied == 1);
+    CHECK (cuesIn (rig, pool) == std::vector<std::string> { a[0], a[1], a[2] });
+    CHECK (pinOf (rig, pool) == rig.strips[1]);
+
+    //  A second pool: a new sound given A 3's strip.
+    const auto lone = rig.document.createCue (rig.bankA, 2, "media", "Lone").id;
+    REQUIRE_FALSE (lone.empty());
+    const auto onA3 = rig.published ("/godot/cue/" + a[3] + "/stripNow");
+    REQUIRE (giveStrip (rig, lone, onA3).applied == 1);
+    const auto other = rig.document.findById (lone).getParent()["id"].toString().toStdString();
+    REQUIRE (cuesIn (rig, other) == std::vector<std::string> { a[3], lone });
+
+    //  The first pool onto the second's strip: refused, nothing moved. Onto a free strip: a pin.
+    const auto before = doc::CanonicalXml::write (rig.document);
+    const auto refused = giveStrip (rig, pool, onA3);
+    CHECK (refused.rejected == 1);
+    CHECK (doc::CanonicalXml::write (rig.document) == before);
+
+    REQUIRE (giveStrip (rig, pool, rig.strips[6]).applied == 1);
+    CHECK (pinOf (rig, pool) == rig.strips[6]);
+    CHECK (cuesIn (rig, pool) == std::vector<std::string> { a[0], a[1], a[2] });
+}
+
+TEST_CASE ("sampler: a strip given past the door, or in a set, keeps first-wins and makes no pool (§168, BQQ, §16.5)")
+{
+    Rig rig;
+    const auto a = rig.membersOf[rig.bankA];
+
+    //  Several values as one edit: its keeping puts back values, never a cue moved, so it pins as before pools.
+    REQUIRE (rig.send ("node.setMany", { osc::Value::string ("/godot/cue/" + a[1] + "/strip"),
+                                         osc::Value::string (rig.strips[0]) }).applied == 1);
+    CHECK (cuesIn (rig, rig.bankA) == a);
+    CHECK (rig.published ("/godot/cue/" + a[1] + "/stripNow") == rig.strips[0]);
+    CHECK (rig.published ("/godot/cue/" + a[0] + "/stripNow") == rig.strips[1]);
+
+    //  And a sound given a strip a cart's macro is on: a pool cannot hold the macro, so first-wins.
+    const auto cart = rig.document.createList ("Cart", {}, { { "kind", "cart" } }).id;
+    REQUIRE_FALSE (cart.empty());
+    const auto pads = rig.document.createCue (cart, 0, "group", "Pads", {}, { { "mode", "sampler" } }).id;
+    REQUIRE_FALSE (pads.empty());
+    const auto macro = rig.document.createCue (pads, 0, "osc", "Lights").id;
+    const auto clap = rig.document.createCue (pads, 1, "media", "Clap").id;
+    REQUIRE_FALSE (macro.empty());
+    REQUIRE_FALSE (clap.empty());
+
+    //  A macro has no `strip` row and publishes no `stripNow`: the layout says where it is.
+    const auto placed = cue::placeMembers (rig.document, rig.document.findById (pads), cue::samplerStripsOf (rig.document));
+    REQUIRE (placed.size() == 2u);
+    REQUIRE (placed[0].cue == macro);
+    const auto onMacro = placed[0].strip;
+    REQUIRE_FALSE (onMacro.empty());
+    REQUIRE (giveStrip (rig, clap, onMacro).rejected == 0);
+    CHECK (cuesIn (rig, pads) == std::vector<std::string> { macro, clap });
+    CHECK (pinOf (rig, clap) == onMacro);
 }
 
 //==============================================================================

@@ -42,6 +42,8 @@ namespace wfg
             { "cue.create", C::edit },
             { "cue.createFrom", C::edit },
             { "group.wrap", C::edit },
+            { "cue.pool", C::edit },
+            { "cue.unpool", C::edit },
             { "group.role", C::edit },
             { "list.persistent", C::edit },
             { "object.delete", C::edit },

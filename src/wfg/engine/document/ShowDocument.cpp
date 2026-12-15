@@ -25,6 +25,7 @@
 #include <wfg/engine/cue/Mixdown.h>
 #include <wfg/engine/cue/Override.h>
 #include <wfg/engine/cue/ParamLanes.h>
+#include <wfg/engine/cue/SamplerLayout.h>
 #include <wfg/engine/cue/TriggerIndex.h>
 #include <wfg/engine/command/Command.h>
 #include <wfg/engine/command/Event.h>
@@ -920,6 +921,8 @@ namespace wfg::doc
         machineEditing = false;
         engineStepPending = false;
         keeping = nullptr;
+        poolHold = 0;
+        poolsLeft.clear();
 
         //  The index is about the tree, which has just changed hands (§88, AVB).
         other.byId.clear();
@@ -6946,6 +6949,10 @@ namespace wfg::doc
         if ((node.hasType ("Range") || node.hasType ("Section")) && parent.hasType ("Video"))
             keepSoundsAfter (parent, "startOffset");
 
+        /*  A POOL'S MEMBER DELETED (namespace draft §168, BRB): a pool left
+            with one is dissolved, with none deleted, in this same step. */
+        notePoolLeft (parent, node);
+
         return EditResult::succeeded (id);
     }
 
@@ -7140,6 +7147,12 @@ namespace wfg::doc
                 if (movie.hasType ("Video"))
                     keepSoundsAfter (movie, "startOffset");
 
+        /*  A POOL'S MEMBER MOVED OUT, by a drag, a wrap or a script
+            (namespace draft §168, BRB): the pool it left is settled in this
+            same step. A reorder inside the pool leaves nothing. */
+        if (oldParent != newParent)
+            notePoolLeft (oldParent, node);
+
         return EditResult::succeeded (id);
     }
 
@@ -7199,6 +7212,12 @@ namespace wfg::doc
 
         juce::ValueTree before;
 
+        /*  POOLS LEFT THIN ARE SETTLED AFTER THE LAST MOVE (namespace draft
+            §168, BRB), not between two: the member `before` names may be the
+            very pool two of them are leaving, and a dissolve halfway would take
+            it away under the positions still to come. */
+        const PoolHold holding { *this };
+
         {
             const auto members = membersOf();
 
@@ -7232,6 +7251,375 @@ namespace wfg::doc
         }
 
         return EditResult::succeeded (ids.front());
+    }
+
+    //==============================================================================
+    /*  POOLS FORMED AND DISSOLVED (namespace draft §168, BQQ, BRB). */
+    namespace
+    {
+        const juce::Identifier stripProperty { "strip" };
+
+        std::string idOf (const juce::ValueTree& node)
+        {
+            return node[idProperty].toString().toStdString();
+        }
+
+        bool isCueNode (const juce::ValueTree& node)
+        {
+            return ShowDocument::ownerForElement (node.getType().toString().toStdString()) == "cue";
+        }
+
+        //  A pool's members: its cues, and not its triggers, which are its own.
+        std::vector<juce::ValueTree> cuesOf (const juce::ValueTree& group)
+        {
+            std::vector<juce::ValueTree> out;
+
+            for (const auto& child : group)
+                if (isCueNode (child))
+                    out.push_back (child);
+
+            return out;
+        }
+
+        //  Its member position, the number `move` and `createCue` take.
+        int positionOf (const juce::ValueTree& node)
+        {
+            auto position = 0;
+
+            for (const auto& sibling : node.getParent())
+            {
+                if (sibling == node)
+                    break;
+
+                if (isSequenceChild (sibling))
+                    ++position;
+            }
+
+            return position;
+        }
+
+        //  A cue a pool may hold, asked of a node where it stands (BQS, BRC).
+        bool aPoolTakes (const juce::ValueTree& node)
+        {
+            return isCueNode (node)
+                && poolTakes (node.getType().toString().toStdString(), node["lockedTo"].toString(),
+                              carriesLockedSounds (node));
+        }
+    }
+
+    void ShowDocument::notePoolLeft (const juce::ValueTree& parent, const juce::ValueTree& left)
+    {
+        //  A trigger taken off a pool leaves its members as they were.
+        if (! isPool (parent) || ! isCueNode (left))
+            return;
+
+        poolsLeft.push_back (parent);
+
+        if (poolHold == 0)
+            settlePools();
+    }
+
+    void ShowDocument::settlePools()
+    {
+        /*  Held while it settles, so a dissolve's own moves out of the pool it
+            is dissolving note it and wait, and the loop finds it gone. */
+        ++poolHold;
+
+        while (! poolsLeft.empty())
+        {
+            const auto pool = poolsLeft.back();
+            poolsLeft.pop_back();
+
+            if (isInShow (pool) && isPool (pool) && cuesOf (pool).size() <= 1)
+                dissolvePool (pool);
+        }
+
+        --poolHold;
+    }
+
+    EditResult ShowDocument::dissolvePool (juce::ValueTree pool)
+    {
+        const PoolHold holding { *this };
+
+        const auto poolId = idOf (pool);
+        const auto bankId = idOf (pool.getParent());
+        const auto members = cuesOf (pool);
+
+        if (! members.empty())
+        {
+            /*  ITS MEMBERS IN ITS PLACE, IN ITS ORDER, each on no pin of its
+                own - a pool did not read them - and the first on the pool's
+                own pin, with every trigger the pool carried, moved and not
+                copied (BRB): what pressed the pool presses what is left. */
+            auto at = positionOf (pool);
+
+            for (const auto& member : members)
+            {
+                if (const auto moved = move (idOf (member), bankId, at++); ! moved.ok)
+                    return moved;
+
+                if (member.hasProperty (stripProperty))
+                    setAttribute ("/godot/cue/" + idOf (member) + "/strip", "");
+            }
+
+            const auto firstId = idOf (members.front());
+
+            if (const auto pin = pool[stripProperty].toString().toStdString(); ! pin.empty())
+                setAttribute ("/godot/cue/" + firstId + "/strip", pin);
+
+            std::vector<juce::ValueTree> triggers;
+
+            for (const auto& child : pool)
+                if (child.hasType ("Trigger"))
+                    triggers.push_back (child);
+
+            for (const auto& trigger : triggers)
+                if (const auto moved = move (idOf (trigger), firstId, endOfSequence); ! moved.ok)
+                    return moved;
+        }
+
+        return remove (poolId);
+    }
+
+    juce::ValueTree ShowDocument::stripHolder (const juce::ValueTree& bank, const std::string& strip,
+                                               const juce::ValueTree& besides) const
+    {
+        const auto roster = cue::samplerStripsOf (*this);
+
+        //  A strip that is no sampler strip holds nothing: a pin on it is no pin.
+        if (strip.empty() || std::find (roster.begin(), roster.end(), strip) == roster.end())
+            return {};
+
+        const auto besidesId = idOf (besides);
+
+        for (const auto& placed : cue::placeMembers (*this, bank, roster))
+            if (placed.strip == strip && placed.cue != besidesId)
+                return findById (placed.cue);
+
+        /*  AND ONE THAT NAMES IT AND IS PLACED NOWHERE - switched off, or
+            second to a pin on the same strip: it has the strip as soon as it
+            plays, so it is the strip's as much as anyone's. */
+        for (const auto& child : bank)
+            if (child != besides && isCueNode (child) && child[stripProperty].toString().toStdString() == strip)
+                return child;
+
+        return {};
+    }
+
+    EditResult ShowDocument::poolCue (const std::string& cueId, const std::string& ontoId, const std::string& id)
+    {
+        if (auto refusal = refuseIfLocked())
+            return *refusal;
+
+        const auto node = findById (cueId);
+        const auto onto = findById (ontoId);
+
+        if (! node.isValid() || ! onto.isValid())
+            return EditResult::failed (reason::unknownId);
+
+        if (! isCueNode (node) || ! isCueNode (onto) || node == onto)
+            return EditResult::failed (reason::badAddress);
+
+        /*  `onto` A MEMBER OR A POOL OF A BANK, `cueId` a member of the same
+            bank or of one of its pools, and no pool into a pool (BQS). */
+        const auto bank = onto.getParent();
+        const auto from = node.getParent();
+
+        if (! isSampler (bank) || isPool (node)
+              || (from != bank && ! (isPool (from) && from.getParent() == bank)))
+            return EditResult::failed (reason::badAddress);
+
+        //  Already there.
+        if (from == onto)
+            return EditResult::succeeded (ontoId);
+
+        /*  WHAT A POOL HOLDS, both of them: a sound or a picture, not a sound
+            locked to a movie, not a movie with locked sounds (BRC), not a
+            cart's macro - asked before anything is made. */
+        if (! aPoolTakes (node) || (! isPool (onto) && ! aPoolTakes (onto)))
+            return EditResult::failed (reason::typeMismatch);
+
+        /*  The pool `cueId` leaves, if it was in one, is settled once it has
+            landed - not before, while positions are still being read. */
+        const PoolHold holding { *this };
+
+        auto poolId = ontoId;
+
+        if (! isPool (onto))
+        {
+            /*  A NEW POOL IN `onto`'S PLACE, CALLED AFTER IT (the words owed to
+                the author): "<its name> pool", its automatic name when it has
+                none. It takes `onto`'s pin, so the strip stays where it was. */
+            auto called = onto["name"].toString().toStdString();
+
+            if (called.empty())
+                called = cue::AutoNames { showNode }.of (onto);
+
+            Attributes born { { "mode", std::string (cue::poolMode) } };
+
+            if (const auto pin = onto[stripProperty].toString().toStdString(); ! pin.empty())
+                born.emplace_back ("strip", pin);
+
+            const auto made = createCue (idOf (bank), positionOf (onto), "group",
+                                         called.empty() ? std::string ("Pool") : called + " pool",
+                                         id.empty() ? derivedIdFor ("pool " + ontoId + " " + cueId) : id, born);
+
+            if (! made.ok)
+                return made;
+
+            poolId = made.id;
+
+            if (const auto moved = move (ontoId, poolId, 0); ! moved.ok)
+                return moved;
+        }
+
+        if (const auto moved = move (cueId, poolId, endOfSequence); ! moved.ok)
+            return moved;
+
+        //  Inside a pool a member's own strip is not read, so none is kept (BQT).
+        for (const auto& member : { node, onto })
+            if (member.getParent() == findById (poolId) && member.hasProperty (stripProperty))
+                setAttribute ("/godot/cue/" + idOf (member) + "/strip", "");
+
+        return EditResult::succeeded (poolId);
+    }
+
+    EditResult ShowDocument::unpoolCue (const std::string& cueId)
+    {
+        if (auto refusal = refuseIfLocked())
+            return *refusal;
+
+        const auto node = findById (cueId);
+
+        if (! node.isValid())
+            return EditResult::failed (reason::unknownId);
+
+        //  A pool: dissolved whole, its members in its place, the first on its strip.
+        if (isPool (node))
+            return dissolvePool (node);
+
+        const auto pool = node.getParent();
+
+        if (! isCueNode (node) || ! isPool (pool))
+            return EditResult::failed (reason::badAddress);
+
+        /*  STRAIGHT AFTER THE POOL, on no pin: placed automatically, as a new
+            member is. The pool left with one is dissolved by the move. */
+        const auto moved = move (cueId, idOf (pool.getParent()), positionOf (pool) + 1);
+
+        if (! moved.ok)
+            return moved;
+
+        if (node.hasProperty (stripProperty))
+            setAttribute ("/godot/cue/" + cueId + "/strip", "");
+
+        return EditResult::succeeded (cueId);
+    }
+
+    std::optional<EditResult> ShowDocument::stripWrite (const std::string& address, std::string_view text)
+    {
+        /*  Asked of every value `node.set` writes, so the cheap question first:
+            a fader's ride is no strip. And not inside a `node.setMany`, whose
+            keeping puts back values and never a cue moved (ScopedKeep): a set
+            writes its pins first-wins, as before pools. */
+        constexpr std::string_view tail { "/strip" };
+
+        if (keeping != nullptr || address.size() <= tail.size()
+              || address.compare (address.size() - tail.size(), tail.size(), tail) != 0)
+            return std::nullopt;
+
+        const auto target = resolve (address);
+
+        if (! target.isValid() || target.isDerived || target.attribute->name() != "strip" || ! isCueNode (target.node))
+            return std::nullopt;
+
+        if (auto refusal = refuseIfLocked())
+            return *refusal;
+
+        const auto strip = std::string (text);
+        const auto cueId = idOf (target.node);
+        auto node = target.node;
+
+        /*  A POOL GIVEN A STRIP moves whole. One another pool holds is
+            refused: two pools are two orders and two `earlier`s, and which
+            would survive is not a menu's to guess. A sound or a picture
+            holding it joins the pool, as it would dropped onto it; anything
+            else, a cart's macro, keeps first-wins. */
+        if (isPool (node))
+        {
+            const auto holder = stripHolder (node.getParent(), strip, node);
+
+            if (! holder.isValid() || ! isSampler (node.getParent()))
+                return std::nullopt;
+
+            if (isPool (holder))
+                return EditResult::failed (reason::badValue);
+
+            if (aPoolTakes (holder))
+                if (const auto joined = poolCue (idOf (holder), cueId); ! joined.ok)
+                    return joined;
+
+            return std::nullopt;
+        }
+
+        /*  A POOL'S MEMBER: its pool's own strip is where it is already;
+            another, or none, takes it out first - and a pool left with one is
+            dissolved (BRB) - and then it is a member like any other.
+
+            WHO HAS THE STRIP IS ASKED BEFORE IT LEAVES: what the menu showed.
+            Out of its pool it is a member again, in a place of its own, and the
+            members after it placed automatically slide one strip on - the one
+            asked for would then be its neighbour's. */
+        juce::ValueTree holder;
+        auto asked = false;
+
+        if (const auto pool = node.getParent(); isPool (pool))
+        {
+            auto poolOn = pool[stripProperty].toString().toStdString();
+
+            for (const auto& placed : cue::placeMembers (*this, pool.getParent(), cue::samplerStripsOf (*this)))
+                if (placed.cue == idOf (pool) && ! placed.strip.empty())
+                    poolOn = placed.strip;
+
+            if (! strip.empty() && strip == poolOn)
+                return EditResult::succeeded (cueId);
+
+            holder = stripHolder (pool.getParent(), strip, pool);
+            asked = true;
+
+            const auto out = unpoolCue (cueId);
+
+            if (! out.ok || strip.empty())
+                return out;
+
+            node = findById (cueId);
+        }
+
+        const auto bank = node.getParent();
+
+        if (! isSampler (bank) || strip.empty() || node[stripProperty].toString().toStdString() == strip)
+            return std::nullopt;
+
+        /*  THE STRIP ANOTHER MEMBER OF ITS BANK HAS (BQQ): where it is played
+            from now, not only a pin. A cue a pool cannot hold, on either side,
+            keeps first-wins as before pools. */
+        if (! asked)
+            holder = stripHolder (bank, strip, node);
+
+        if (! holder.isValid() || ! aPoolTakes (node) || (! isPool (holder) && ! aPoolTakes (holder)))
+            return std::nullopt;
+
+        const auto pooled = poolCue (cueId, idOf (holder));
+
+        if (! pooled.ok)
+            return pooled;
+
+        /*  AND THE POOL PINNED WHERE THE HAND ASKED: a holder placed there
+            automatically could otherwise slide when the cue left its place. */
+        if (const auto pinned = setAttribute ("/godot/cue/" + pooled.id + "/strip", strip); ! pinned.ok)
+            return pinned;
+
+        return pooled;
     }
 
     //==============================================================================
@@ -8203,6 +8591,42 @@ namespace wfg::doc
         };
 
         Keys { problems, *this }.visit (showNode);
+
+        /*  A POOL OF ONE CLIP, OR NONE (namespace draft §168, BRB): no door
+            leaves one - a pool left with one member is dissolved - so it was
+            written by hand. A warning and not a refusal: it plays its one clip
+            as a member would, or nothing, and `cue.unpool` puts it right. */
+        {
+            const std::function<void (const juce::ValueTree&)> visit = [&] (const juce::ValueTree& node)
+            {
+                for (const auto& child : node)
+                {
+                    //  Lists, groups and their sections hold cues; a cue of any other kind holds none.
+                    if (! child.hasType ("Group") && ! child.hasType ("List") && ! child.hasType ("Header")
+                          && ! child.hasType ("Footer") && ! child.hasType ("Persistent"))
+                        continue;
+
+                    if (isPool (child))
+                    {
+                        auto clips = 0;
+
+                        for (const auto& member : child)
+                            if (ownerForElement (member.getType().toString().toStdString()) == "cue")
+                                ++clips;
+
+                        if (clips < 2)
+                            problems.push_back ("/Show/.../Group[" + child[idProperty].toString().toStdString() + "]: a pool of "
+                                                + (clips == 0 ? std::string ("no clip - its strip plays nothing")
+                                                              : std::string ("one clip - it plays as that clip would alone"))
+                                                + "; a pool holds two or more");
+                    }
+
+                    visit (child);
+                }
+            };
+
+            visit (showNode.getChildWithName ("Lists"));
+        }
 
         /*  A SOUND TRIGGER THAT CANNOT DO WHAT IT SAYS (namespace draft §168).
             Its source names nothing it could hear - empty, gone, or not an

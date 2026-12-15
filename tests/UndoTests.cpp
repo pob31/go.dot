@@ -568,6 +568,176 @@ TEST_CASE ("undo: several cues moved at once land together in their order, all o
     }
 }
 
+//==============================================================================
+/*  POOLS FORMED AND DISSOLVED (namespace draft §168, BRB): `cue.pool` and
+    `cue.unpool` are a step each, and so is a delete, a move or a set moved that
+    leaves a pool with one member, which dissolves it inside that same step.
+    A sampler group of four sounds, A, B, C and D, B pinned to a strip and
+    carrying a trigger of its own. */
+TEST_CASE ("undo: a pool formed, left and dissolved - by name, a delete, a move or several moved - is one step each (§168, BRB)")
+{
+    Rig rig;
+
+    REQUIRE (rig.apply (0, "list.create", { text ("Main"), text (mainList) }).applied == 1);
+
+    const auto make = [&rig] (std::int64_t tick, const std::string& parent, int at, const char* kind, const char* name)
+    {
+        REQUIRE (rig.apply (tick, "cue.create", { text (parent), osc::Value::int32 (at), text (kind), text (name) }).applied == 1);
+        return rig.lastAppliedArg (4);
+    };
+
+    //  The cues of a group or list, in order - not the triggers it carries.
+    const auto cuesOf = [&rig] (const std::string& parent)
+    {
+        std::vector<std::string> ids;
+
+        for (const auto& child : rig.document.findById (parent))
+            if (child.hasProperty ("id") && ! child.hasType ("Trigger"))
+                ids.push_back (child["id"].toString().toStdString());
+
+        return ids;
+    };
+
+    const auto triggersOn = [&rig] (const std::string& cue)
+    {
+        auto count = 0;
+
+        for (const auto& child : rig.document.findById (cue))
+            if (child.hasType ("Trigger"))
+                ++count;
+
+        return count;
+    };
+
+    const auto row = [&rig] (const std::string& cue, const char* name)
+    {
+        return rig.document.getAttribute ("/godot/cue/" + cue + "/" + name).value_or ("?");
+    };
+
+    const auto bank = make (1, mainList, 0, "group", "Bank");
+    REQUIRE (rig.apply (2, "node.set", { text ("/godot/cue/" + bank + "/mode"), text ("sampler") }).applied == 1);
+
+    const auto a = make (3, bank, 0, "media", "A");
+    const auto b = make (4, bank, 1, "media", "B");
+    const auto c = make (5, bank, 2, "media", "C");
+    const auto d = make (6, bank, 3, "media", "D");
+    REQUIRE (cuesOf (bank) == std::vector<std::string> { a, b, c, d });
+
+    //  No surface in this show: the strip is a row and nothing holds it, so the write is a plain pin.
+    const std::string pin = "W5T8R3ZB";
+    REQUIRE (rig.apply (7, "node.set", { text ("/godot/cue/" + b + "/strip"), text (pin) }).applied == 1);
+    REQUIRE (rig.apply (8, "trigger.create", { text (b), text ("osc") }).applied == 1);
+    REQUIRE (cuesOf (bank) == std::vector<std::string> { a, b, c, d });
+
+    //  C dropped onto B: a pool in B's place, called after it, on B's strip; B, then C, on no pin of their own.
+    const auto unpooled = doc::CanonicalXml::write (rig.document);
+    REQUIRE (rig.apply (10, "cue.pool", { text (c), text (b) }).applied == 1);
+
+    const auto pool = rig.lastAppliedArg (2);
+    REQUIRE (rig.document.findById (pool).isValid());
+    CHECK (cuesOf (bank) == std::vector<std::string> { a, pool, d });
+    CHECK (cuesOf (pool) == std::vector<std::string> { b, c });
+    CHECK (row (pool, "mode") == "pool");
+    CHECK (row (pool, "name") == "B pool");
+    CHECK (row (pool, "strip") == pin);
+    CHECK (row (b, "strip").empty());
+    CHECK (row (c, "strip").empty());
+    CHECK (triggersOn (b) == 1);         // a member's own trigger plays that member (BRA)
+    CHECK (rig.undoName() == "cue.pool");
+
+    const auto pooled = doc::CanonicalXml::write (rig.document);
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("cue.pool"));
+    CHECK (doc::CanonicalXml::write (rig.document) == unpooled);
+    REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
+    CHECK (doc::CanonicalXml::write (rig.document) == pooled);
+
+    //  D dropped onto the pool: at its end.
+    REQUIRE (rig.apply (20, "cue.pool", { text (d), text (pool) }).applied == 1);
+    CHECK (rig.lastAppliedArg (2) == pool);
+    CHECK (cuesOf (pool) == std::vector<std::string> { b, c, d });
+    CHECK (cuesOf (bank) == std::vector<std::string> { a, pool });
+
+    //  C taken out: straight after the pool, which keeps two.
+    const auto ofThree = doc::CanonicalXml::write (rig.document);
+    REQUIRE (rig.apply (30, "cue.unpool", { text (c) }).applied == 1);
+    CHECK (cuesOf (bank) == std::vector<std::string> { a, pool, c });
+    CHECK (cuesOf (pool) == std::vector<std::string> { b, d });
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("cue.unpool"));
+    CHECK (doc::CanonicalXml::write (rig.document) == ofThree);
+    REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
+
+    /*  D DELETED: the pool left with B alone is dissolved in the same step - B
+        in its place, on its strip, with the trigger the pool carried. */
+    REQUIRE (rig.apply (40, "trigger.create", { text (pool), text ("osc") }).applied == 1);
+    const auto ofTwo = doc::CanonicalXml::write (rig.document);
+    REQUIRE (rig.apply (41, "object.delete", { text (d) }).applied == 1);
+    CHECK_FALSE (rig.document.findById (pool).isValid());
+    CHECK (cuesOf (bank) == std::vector<std::string> { a, b, c });
+    CHECK (row (b, "strip") == pin);
+    CHECK (triggersOn (b) == 2);
+    CHECK (rig.undoName() == "object.delete");
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("object.delete"));
+    CHECK (doc::CanonicalXml::write (rig.document) == ofTwo);
+    REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
+    REQUIRE (cuesOf (bank) == std::vector<std::string> { a, b, c });
+
+    //  A onto C, and A moved out by a drag: the pool of C alone is dissolved, C where it stood.
+    REQUIRE (rig.apply (50, "cue.pool", { text (a), text (c) }).applied == 1);
+    const auto second = rig.lastAppliedArg (2);
+    CHECK (cuesOf (bank) == std::vector<std::string> { b, second });
+    CHECK (cuesOf (second) == std::vector<std::string> { c, a });
+    CHECK (row (second, "name") == "C pool");
+
+    const auto beforeMove = doc::CanonicalXml::write (rig.document);
+    REQUIRE (rig.apply (51, "object.move", { text (a), text (bank), osc::Value::int32 (0) }).applied == 1);
+    CHECK_FALSE (rig.document.findById (second).isValid());
+    CHECK (cuesOf (bank) == std::vector<std::string> { a, b, c });
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("object.move"));
+    CHECK (doc::CanonicalXml::write (rig.document) == beforeMove);
+    REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
+
+    /*  B onto A, then both dragged out together in front of their pool: it is
+        settled after the last of them, and goes, empty. */
+    REQUIRE (rig.apply (60, "cue.pool", { text (b), text (a) }).applied == 1);
+    const auto third = rig.lastAppliedArg (2);
+    REQUIRE (cuesOf (bank) == std::vector<std::string> { third, c });
+
+    const auto beforeMany = doc::CanonicalXml::write (rig.document);
+    REQUIRE (rig.apply (61, "object.moveMany", { text (a + " " + b), text (bank), osc::Value::int32 (0) }).applied == 1);
+    CHECK_FALSE (rig.document.findById (third).isValid());
+    CHECK (cuesOf (bank) == std::vector<std::string> { a, b, c });
+    REQUIRE (rig.document.undo (doc::UndoDomain::document) == std::string ("object.moveMany"));
+    CHECK (doc::CanonicalXml::write (rig.document) == beforeMany);
+    REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
+
+    //  A pool dissolved whole by name: its members in its place, in order.
+    REQUIRE (rig.apply (70, "cue.pool", { text (c), text (b) }).applied == 1);
+    const auto fourth = rig.lastAppliedArg (2);
+    REQUIRE (rig.apply (71, "cue.pool", { text (a), text (fourth) }).applied == 1);
+    REQUIRE (cuesOf (fourth) == std::vector<std::string> { b, c, a });
+    REQUIRE (rig.apply (72, "cue.unpool", { text (fourth) }).applied == 1);
+    CHECK_FALSE (rig.document.findById (fourth).isValid());
+    CHECK (cuesOf (bank) == std::vector<std::string> { b, c, a });
+
+    //  Refused, nothing changed: itself, a pool into a pool, another bank, out of no pool, a memo, nobody.
+    const auto other = make (80, mainList, 1, "group", "Other");
+    REQUIRE (rig.apply (81, "node.set", { text ("/godot/cue/" + other + "/mode"), text ("sampler") }).applied == 1);
+    const auto x = make (82, other, 0, "media", "X");
+    const auto loose = make (83, mainList, 2, "media", "Loose");
+    REQUIRE (rig.apply (84, "cue.pool", { text (c), text (b) }).applied == 1);
+    const auto fifth = rig.lastAppliedArg (2);
+
+    const auto settled = doc::CanonicalXml::write (rig.document);
+    CHECK (rig.apply (90, "cue.pool", { text (a), text (a) }).rejected == 1);
+    CHECK (rig.apply (91, "cue.pool", { text (fifth), text (a) }).rejected == 1);
+    CHECK (rig.apply (92, "cue.pool", { text (x), text (a) }).rejected == 1);
+    CHECK (rig.apply (93, "cue.pool", { text (loose), text (a) }).rejected == 1);
+    CHECK (rig.apply (94, "cue.pool", { text (a), text (loose) }).rejected == 1);
+    CHECK (rig.apply (95, "cue.unpool", { text (a) }).rejected == 1);
+    CHECK (rig.apply (96, "cue.pool", { text ("ZZZZZZZZ"), text (a) }).rejected == 1);
+    CHECK (doc::CanonicalXml::write (rig.document) == settled);
+}
+
 TEST_CASE ("undo: one drag is one step")
 {
     /*  What a client emits when a number field is dragged: one `node.set` per
