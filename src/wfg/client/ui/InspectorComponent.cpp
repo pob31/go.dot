@@ -653,20 +653,41 @@ namespace wfg::client::ui
         if (std::exchange (wheelTaken, false))
             return;
 
-        scrolledAtMs = juce::Time::getMillisecondCounterHiRes();
+        scrolledUnder (event.getScreenPosition().toFloat(), juce::Time::getMillisecondCounterHiRes());
         juce::Component::mouseWheelMove (event, wheel);
     }
 
-    bool InspectorComponent::wheeledOn (const juce::Component* hit, float deltaY, bool fine)
+    void InspectorComponent::scrolledUnder (juce::Point<float> pointer, double atMs)
+    {
+        scrolledAtMs = atMs;
+        scrolledWhere = pointer;
+    }
+
+    bool InspectorComponent::wheeledOn (const juce::Component* hit, float deltaY, bool fine,
+                                        std::optional<juce::Point<float>> pointer)
     {
         const auto now = juce::Time::getMillisecondCounterHiRes();
 
         /*  A SCROLL PASSING OVER A BOX KEEPS SCROLLING. A wheel that moved the
             panel a moment ago is somebody reading down it, and a number it
-            happens to cross on the way must not move. Mine, the author's to
-            overrule (namespace draft §74). */
+            happens to cross on the way must not move. */
         if (now - scrolledAtMs < scrollLatchMs)
             return false;
+
+        /*  ONLY A NUMBER THE POINTER WAS PUT ON TURNS (the author, 2026-12-17:
+            "Can the values change only when the scroll is initiated on a
+            value box?"). A box the panel brought under a pointer that has not
+            moved since is one the scroll reached, not one somebody chose, so a
+            scroll read a notch at a time - pauses longer than the latch above
+            between notches - goes on scrolling. A nudge of the pointer, a few
+            pixels, hands the wheel back to the box under it. */
+        if (pointer.has_value() && scrolledWhere.has_value())
+        {
+            if (pointer->getDistanceFrom (*scrolledWhere) < pointerStillPx)
+                return false;
+
+            scrolledWhere.reset();      // moved: coming back to that spot is a choice too
+        }
 
         for (auto& line : lines)
         {
@@ -1526,7 +1547,8 @@ namespace wfg::client::ui
             line->box.onWheel = [this, raw = line.get()] (const juce::MouseEvent& event,
                                                           const juce::MouseWheelDetails& wheel)
             {
-                return wheeledOn (&raw->box, wheel.deltaY, event.mods.isShiftDown());
+                return wheeledOn (&raw->box, wheel.deltaY, event.mods.isShiftDown(),
+                                  event.getScreenPosition().toFloat());
             };
 
             line->name.setText (nameOf (field), juce::dontSendNotification);

@@ -3193,6 +3193,31 @@ TEST_CASE ("inspector: the wheel over a number turns it by the dial's law, and o
     //  A word is not turned, and the panel scrolls.
     CHECK_FALSE (inspector.wheeledOn (name, 0.25f, false));
     CHECK (written.size() == 5);
+
+    /*  ONLY A NUMBER THE POINTER WAS PUT ON TURNS (the author, 2026-12-17).
+        The panel scrolled long enough ago that the latch has let go - a
+        scroll read a notch at a time - and the box now under the pointer
+        came there by scrolling: it scrolls on, a jitter of the hand too. */
+    const juce::Point<float> still { 400.0f, 300.0f };
+    inspector.scrolledUnder (still, juce::Time::getMillisecondCounterHiRes() - 10000.0);
+    CHECK_FALSE (inspector.wheeledOn (wait, 0.25f, false, still));
+    CHECK_FALSE (inspector.wheeledOn (wait, 0.25f, false, still + juce::Point<float> { 0.0f, 2.0f }));
+    CHECK (written.size() == 5);
+
+    //  The pointer moved onto it: the wheel is the box's again.
+    CHECK (inspector.wheeledOn (wait, 0.25f, false, still + juce::Point<float> { 12.0f, 0.0f }));
+    REQUIRE (written.size() == 6);
+    CHECK (written.back() == std::pair<std::string, std::string> { "/godot/cue/CUE00001/preWait", "0.6" });
+
+    //  And once it has moved, coming back to the spot is a choice too.
+    CHECK (inspector.wheeledOn (wait, 0.25f, false, still));
+    REQUIRE (written.size() == 7);
+    CHECK (written.back().second == "0.7");
+
+    //  Within the latch it scrolls whatever the pointer did.
+    inspector.scrolledUnder (still, juce::Time::getMillisecondCounterHiRes());
+    CHECK_FALSE (inspector.wheeledOn (wait, 0.25f, false, still + juce::Point<float> { 40.0f, 0.0f }));
+    CHECK (written.size() == 7);
 }
 
 TEST_CASE ("send mixer: a strip per mix channel, and raising a silent one makes the send first")

@@ -270,8 +270,16 @@ namespace wfg::client::ui
             box forwards its wheel to, and what a test drives. `deltaY` in
             JUCE's units, `fine` with Shift held. True when the box keeps the
             wheel - it turned the number, or holds part of a notch towards it -
-            and false when the panel should scroll instead. */
-        bool wheeledOn (const juce::Component* hit, float deltaY, bool fine);
+            and false when the panel should scroll instead. `pointer` is where
+            the pointer is on the screen; given, a box the panel scrolled under
+            a pointer that has not moved since is passed by. */
+        bool wheeledOn (const juce::Component* hit, float deltaY, bool fine,
+                        std::optional<juce::Point<float>> pointer = std::nullopt);
+
+        /*  THE PANEL SCROLLED, with the pointer at `pointer` on the screen and
+            at `atMs` on the millisecond counter: what a wheel no box took
+            records, and what a test drives to stand for a scroll. */
+        void scrolledUnder (juce::Point<float> pointer, double atMs);
 
         /*  THE SOUND DRAWER'S METER (namespace draft §168), the `which`-th of
             those drawn, or null - for the suite, which drags its marks. */
@@ -283,14 +291,17 @@ namespace wfg::client::ui
 
         /*  THE WHEEL'S OWN STATE. What it last wrote and when, so a notch
             builds on the one before it while the poll has not yet brought that
-            back; what is left of a notch; and when the panel last scrolled,
-            so a scroll passing over a box keeps scrolling. */
+            back; what is left of a notch; and when and under which point of
+            the screen the panel last scrolled, so a scroll passing over a box
+            keeps scrolling, however long it pauses, until the pointer moves. */
         static constexpr double wheelHoldMs = 1000.0;
         static constexpr double scrollLatchMs = 400.0;
+        static constexpr float pointerStillPx = 4.0f;
         std::string wheelAddress;
         double wheelValue = 0.0;
         double wheelAtMs = -1.0e9;
         double scrolledAtMs = -1.0e9;
+        std::optional<juce::Point<float>> scrolledWhere;
         float wheelCarried = 0.0f;
         bool wheelTaken = false;
 
