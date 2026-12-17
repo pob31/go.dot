@@ -902,6 +902,79 @@ TEST_CASE ("cue list: a group's first place is under its header's empty band and
     CHECK (moved == std::vector<std::string> { after + " " + group + " 0" });
 }
 
+TEST_CASE ("cue list: a locked show lifts no row, and a drag already in the air finds nowhere to land")
+{
+    /*  The author, 2026-12-17: "a locked show would still allow moving cues in
+        the cue list." The engine and the client both refused the move, but
+        only at the drop; until then the row lifted and the landing line said
+        where it would go. */
+    wfg::doc::ShowDocument document;
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto first = document.createCue (list.id, 0, "memo", "Doors").id;
+    REQUIRE (document.createCue (list.id, 1, "memo", "Preshow").ok);
+
+    wfg::Engine engine;
+    wfg::cue::RunTable runs;
+    wfg::tree::MountTable mounts;
+    wfg::tree::ParameterTree parameters { document, engine.commands(), mounts, runs };
+    parameters.markStale();
+    wfg::tree::EngineState state;
+    const auto snapshot = parameters.publish (0, state);
+    REQUIRE (snapshot != nullptr);
+
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, list.id));
+
+    int firstRow = -1;
+
+    for (std::size_t at = 0; at < show.rows().size(); ++at)
+        if (show.rows()[at].id == first && show.rows()[at].rowKind == model::RowKind::cue)
+            firstRow = static_cast<int> (at);
+
+    REQUIRE (firstRow >= 0);
+
+    std::vector<std::string> moved;
+    ui::CueListComponent::Actions actions;
+    actions.move = [&] (const std::string& id, const std::string&, int) { moved.push_back (id); };
+
+    const model::Theme theme;
+    ui::CueListComponent cues (theme, actions);
+    cues.setSize (900, 300);
+    cues.show (show, {}, {});
+
+    juce::ListBox* box = nullptr;
+
+    for (auto* child : cues.getChildren())
+        if (auto* found = dynamic_cast<juce::ListBox*> (child))
+            box = found;
+
+    REQUIRE (box != nullptr);
+    auto* rows = box->getListBoxModel();
+    REQUIRE (rows != nullptr);
+    auto& target = static_cast<juce::DragAndDropTarget&> (cues);
+
+    juce::SparseSet<int> picked;
+    picked.addRange ({ firstRow, firstRow + 1 });
+    const juce::DragAndDropTarget::SourceDetails carried (juce::var (juce::String (first)), nullptr,
+                                                         juce::Point<int> (300, box->getY() + 4));
+
+    //  Open: the row lifts, and the list will take it.
+    CHECK (rows->getDragSourceDescription (picked).toString() == juce::String (first));
+    CHECK (target.isInterestedInDragSource (carried));
+
+    //  Locked: nothing lifts, and a drag lifted before the lock lands nowhere.
+    cues.setEditable (false);
+    CHECK (rows->getDragSourceDescription (picked).isVoid());
+    CHECK_FALSE (target.isInterestedInDragSource (carried));
+    CHECK (moved.empty());
+
+    //  Unlocked, it lifts again.
+    cues.setEditable (true);
+    CHECK (rows->getDragSourceDescription (picked).toString() == juce::String (first));
+    CHECK (target.isInterestedInDragSource (carried));
+}
+
 TEST_CASE ("cue list: a drag anywhere inside a group keeps its footer's band to drop on, and its title shows the header's too")
 {
     /*  The author, 2026-10-17: the footer "disappears if you move away from

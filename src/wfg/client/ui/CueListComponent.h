@@ -186,7 +186,8 @@ namespace wfg::client::ui
         void applyTheme (const model::Theme& theme);
         void revealCue (const std::string& id);
 
-        /** Whether a double-click may open a cell for editing: not while the show is locked. */
+        /** Whether a double-click may open a cell for editing, and a row may be
+            picked up and dragged: neither while the show is locked. */
         void setEditable (bool editable);
 
         /*  THE STEPS UNDER THE AIMED CUE, while the window is loading to time

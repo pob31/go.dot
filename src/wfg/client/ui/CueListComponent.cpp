@@ -1915,6 +1915,16 @@ namespace wfg::client::ui
         if (at < 0 || at >= static_cast<int> (rows.size()))
             return {};
 
+        /*  NOTHING IS PICKED UP FROM A LOCKED SHOW (the author, 2026-12-17: "a
+            locked show would still allow moving cues in the cue list"). The
+            engine refused the move and the client refused it before sending,
+            but only at the drop: until then the row lifted, the bands opened
+            and the landing line said where it would go, which reads as a move
+            being made. Every place a row can be let go - this list, a patch,
+            a script - is an edit, so under the lock there is nothing to carry. */
+        if (! editable)
+            return {};
+
         const auto& entry = rows[static_cast<std::size_t> (at)];
 
         //  Only a cue can be picked up. A band is a heading, not a thing.
@@ -1961,8 +1971,11 @@ namespace wfg::client::ui
 
     bool CueListComponent::isInterestedInDragSource (const SourceDetails& details)
     {
-        //  One of this list's own rows, and still one of them.
-        return details.description.isString()
+        /*  One of this list's own rows, and still one of them - and not once
+            the show is locked, so a drag already in the air when the lock
+            lands loses its bands and its line at the next move. */
+        return editable
+            && details.description.isString()
             && rowById (draggedIdOf (details)) != nullptr;
     }
 
