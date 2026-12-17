@@ -530,13 +530,16 @@ namespace wfg::surface
 
                 going.emplace (textAt (at(), base + "cue"), std::string (word));
 
-                const auto& parent = textAt (at(), base + "parent");
+                /*  COPIES, NOT REFERENCES: textAt answers out of the snapshot,
+                    but GCC 14 cannot tell, sees an address made on the spot,
+                    and the strict job refuses -Wdangling-reference. */
+                const auto parent = textAt (at(), base + "parent");
 
                 if (parent.empty())
                     continue;
 
                 const auto parentBase = "/godot/run/" + parent + "/";
-                const auto& pool = textAt (at(), parentBase + "cue");
+                const auto pool = textAt (at(), parentBase + "cue");
 
                 if (pool.empty() || textAt (at(), "/godot/cue/" + pool + "/mode") != "pool")
                     continue;
@@ -548,7 +551,7 @@ namespace wfg::surface
 
                 poolRank[pool] = rank;
 
-                const auto& last = textAt (at(), parentBase + "member");
+                const auto last = textAt (at(), parentBase + "member");
                 const auto clip = word == "playing" && ! last.empty() ? cueLabel (last) : std::string {};
                 going[pool] = clip.empty() ? std::string (word) : clip;
             }
