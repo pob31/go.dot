@@ -17,6 +17,7 @@
 #include <wfg/client/model/Video.h>
 #include <wfg/client/model/OutputList.h>
 #include <wfg/engine/video/DeviceNames.h>
+#include <wfg/engine/video/Displays.h>
 
 #include <wfg/client/model/Text.h>
 #include <wfg/engine/video/SendNames.h>
@@ -396,7 +397,8 @@ namespace wfg::client::model
             if (name == "name")                 row.name = text (node);
             else if (name == "canvas")          row.canvas = text (node);
             else if (name == "display")         row.display = text (node);
-            else if (name == "enabled")         row.enabled = truthOf (node, true);
+            else if (name == "displayId")       row.displayId = text (node);
+            else if (name == "enabled")        row.enabled = truthOf (node, true);
             else if (name == "bound")           row.bound = truthOf (node, false);
             else if (name == "problem")         row.problem = text (node);
             else if (name == "testPattern")     row.testPattern = truthOf (node, false);
@@ -420,6 +422,44 @@ namespace wfg::client::model
         }
 
         return inOrder (found, words (order));
+    }
+
+    bool landsOnMainDisplay (const VideoOutputRow& output, const std::vector<video::DisplayInfo>& displays)
+    {
+        if (output.sends() || output.toCard())
+            return false;
+
+        std::string why;
+        const auto at = video::findDisplay (displays, output.display, output.displayId, why);
+
+        return at >= 0 && displays[static_cast<std::size_t> (at)].isMain;
+    }
+
+    std::vector<VideoOutputRow> outputsOnMainDisplay (const std::vector<VideoOutputRow>& outputs,
+                                                      const std::vector<video::DisplayInfo>& displays)
+    {
+        std::vector<VideoOutputRow> out;
+
+        for (const auto& output : outputs)
+            if (landsOnMainDisplay (output, displays))
+                out.push_back (output);
+
+        return out;
+    }
+
+    std::vector<std::pair<std::string, std::string>> mainDisplaySwitch (const std::vector<VideoOutputRow>& outputs,
+                                                                        const std::vector<video::DisplayInfo>& displays)
+    {
+        const auto onMain = outputsOnMainDisplay (outputs, displays);
+        const auto anyOn = std::any_of (onMain.begin(), onMain.end(), [] (const VideoOutputRow& o) { return o.enabled; });
+
+        std::vector<std::pair<std::string, std::string>> writes;
+
+        for (const auto& output : onMain)
+            if (output.enabled == anyOn)
+                writes.push_back ({ "/godot/videoOutput/" + output.id + "/enabled", anyOn ? "false" : "true" });
+
+        return writes;
     }
 
     std::vector<std::string> readDisplays (const tree::TreeSnapshot& snapshot)

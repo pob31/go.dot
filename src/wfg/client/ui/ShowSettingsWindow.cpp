@@ -7994,8 +7994,39 @@ namespace wfg::client::ui
                 /*  WITH THIS MACHINE'S OWN, as last looked for: the menu's
                     answer is a place in this list, so it is the same list on
                     every pass until the menu looks again. */
+                /*  WHICH OUTPUTS LAND ON THE MAIN DISPLAY, the displays looked
+                    for again only when the engine's list of them moves. */
+                if (! displaysLooked || displaysNow != displaysFoundFor)
+                {
+                    displaysFoundFor = displaysNow;
+                    lookAtDisplays();
+                }
+
+                {
+                    auto onMainNow = model::outputsOnMainDisplay (outputs, displaysFound);
+                    const auto sameNote = onMainNow.size() == onMainDisplay.size()
+                                            && std::equal (onMainNow.begin(), onMainNow.end(), onMainDisplay.begin(),
+                                                           [] (const model::VideoOutputRow& a, const model::VideoOutputRow& b)
+                                                           { return a.id == b.id && a.name == b.name && a.enabled == b.enabled; });
+
+                    if (! sameNote)
+                    {
+                        const auto hadNote = ! onMainDisplay.empty();
+                        onMainDisplay = std::move (onMainNow);
+
+                        if (hadNote != ! onMainDisplay.empty())
+                            resized();
+
+                        repaint();
+                    }
+                }
+
                 displays = model::mergedDisplays (displaysNow, displaysHere);
                 locked = ! editable;
+
+                //  The note says whether the key works, which the lock decides.
+                if (! sameLock && ! onMainDisplay.empty())
+                    repaint (mainNote);
 
                 addCanvas.setVisible (editable);
                 addOutput.setVisible (editable);
@@ -8055,6 +8086,13 @@ namespace wfg::client::ui
                 canvasList.setBounds (area.removeFromTop (juce::jmax (70, share / 5)));
                 area.removeFromTop (8);
                 outputHeading = area.removeFromTop (20);
+
+                //  The main display's note, between the heading and its outputs, while there is one.
+                mainNote = onMainDisplay.empty() ? juce::Rectangle<int>() : area.removeFromTop (46);
+
+                if (! mainNote.isEmpty())
+                    area.removeFromTop (4);
+
                 outputList.setBounds (area.removeFromTop (juce::jmax (80, share * 3 / 10)));
                 area.removeFromTop (8);
                 inputHeading = area.removeFromTop (20);
@@ -8097,6 +8135,38 @@ namespace wfg::client::ui
 
                 for (auto at = 0; at < 5; ++at)
                     g.drawText (insertNames[at], insertCells[static_cast<std::size_t> (at)], juce::Justification::centredLeft);
+
+                /*  THE MAIN DISPLAY'S NOTE, meant to be seen: framed in the
+                    standby's amber, a warning sign drawn beside it, and the
+                    whole of it said in words (§4.8) - which outputs, what they
+                    cover, the key that switches them. */
+                if (! mainNote.isEmpty())
+                {
+                    const auto box = mainNote.toFloat().withWidth (static_cast<float> (outputList.getWidth()))
+                                                       .withX (static_cast<float> (outputList.getX()));
+                    const auto amber = Look::colour (theme, "standby");
+
+                    g.setColour (Look::colour (theme, "panel-high"));
+                    g.fillRoundedRectangle (box, 4.0f);
+                    g.setColour (amber);
+                    g.drawRoundedRectangle (box.reduced (1.0f), 4.0f, 2.0f);
+
+                    auto inside = box.toNearestInt().reduced (10, 4);
+                    const auto sign = inside.removeFromLeft (26).withSizeKeepingCentre (22, 20).toFloat();
+                    inside.removeFromLeft (8);
+
+                    juce::Path triangle;
+                    triangle.addTriangle (sign.getCentreX(), sign.getY(), sign.getRight(), sign.getBottom(),
+                                          sign.getX(), sign.getBottom());
+                    g.fillPath (triangle);
+                    g.setColour (Look::colour (theme, "ground"));
+                    g.setFont (Look::font (theme, 13.0f).boldened());
+                    g.drawText ("!", sign.withTrimmedTop (5.0f), juce::Justification::centred);
+
+                    g.setColour (Look::colour (theme, "ink"));
+                    g.setFont (Look::font (theme, 12.0f));
+                    g.drawFittedText (mainNoteWords(), inside, juce::Justification::centredLeft, 2);
+                }
             }
 
         private:
@@ -8291,8 +8361,16 @@ namespace wfg::client::ui
                     }
                     else
                     {
-                        g.setColour (Look::colour (page.theme, entry.display.empty() ? "ink-off" : "ink-dim"));
-                        g.drawText (entry.display.empty() ? dash : juce::String (entry.display),
+                        /*  ON THE MAIN DISPLAY, said on its row too (2026-12-17),
+                            as the note above the list says it. */
+                        const auto onMain = std::any_of (page.onMainDisplay.begin(), page.onMainDisplay.end(),
+                                                         [&entry] (const model::VideoOutputRow& o) { return o.id == entry.id; });
+
+                        g.setColour (Look::colour (page.theme, entry.display.empty() ? "ink-off" : onMain ? "ink" : "ink-dim"));
+                        g.drawText (entry.display.empty() ? dash
+                                                          : juce::String (entry.display)
+                                                              + (onMain ? juce::String::fromUTF8 ("  \xc2\xb7  main display")
+                                                                        : juce::String()),
                                     cells[2], juce::Justification::centredLeft, true);
                     }
 
@@ -8705,8 +8783,9 @@ namespace wfg::client::ui
                     this process - a screen plugged in a moment ago is offered
                     whether or not the renderer is running to see it. */
                 displaysHere.clear();
+                lookAtDisplays();
 
-                for (const auto& display : video::listDisplays())
+                for (const auto& display : displaysFound)
                     displaysHere.push_back (display.name);
 
                 displays = model::mergedDisplays (displays, displaysHere);
@@ -9040,36 +9119,78 @@ namespace wfg::client::ui
 
                 const auto chosen = at >= 0 ? displays[static_cast<std::size_t> (at)] : std::string {};
 
-                const auto choose = [this, base, chosen]
+                /*  ONE STEP: the display, and the remembered identifier gone, as
+                    a port's goes - it names the display that was there before.
+                    Over Go.dot, switched off with them (below). */
+                const auto choose = [this, base, chosen] (bool switchedOff)
                 {
-                    send (gesture::setNode (base + "display", chosen));
+                    std::vector<std::pair<std::string, std::string>> writes { { base + "display", chosen },
+                                                                              { base + "displayId", {} } };
 
-                    /*  AND THE REMEMBERED IDENTIFIER GOES, as a port's does: it
-                        names the display that was there before. */
-                    send (gesture::setNode (base + "displayId", {}));
+                    if (switchedOff)
+                        writes.push_back ({ base + "enabled", "false" });
+
+                    send (gesture::setNodes (writes));
                 };
 
-                if (! chosen.empty() && chosen == displayUnderThisWindow())
+                /*  THE MAIN DISPLAY, OR THE ONE THIS WINDOW IS ON (the author,
+                    2026-12-17: "a warning when the user selects the main
+                    desktop output for a video display. In this case set it to
+                    off by default and make an obvious note about this"): asked
+                    first, and chosen SWITCHED OFF, so that choosing it never
+                    covers the desktop and the GO button there and then. It is
+                    switched on when somebody means it - the On column, or the
+                    key the note on this page names. */
+                const auto onMain = [&chosen]
                 {
+                    model::VideoOutputRow trial;
+                    trial.display = chosen;
+                    return model::landsOnMainDisplay (trial, video::listDisplays());
+                }();
+
+                if (! chosen.empty() && (onMain || chosen == displayUnderThisWindow()))
+                {
+                    const auto key = mainDisplayKeyWords();
+
                     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                                     .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                                    .withTitle ("This display shows Go.dot")
+                                                    .withTitle (onMain ? "This is the main display" : "This display shows Go.dot")
                                                     .withMessage (juce::String ("An output on ") + juce::String (chosen)
-                                                                    + " covers this window - the GO button with it - for as"
-                                                                      " long as the output is switched on. Choose it anyway?")
-                                                    .withButton ("Choose it", 1)
+                                                                    + " covers " + (onMain ? "the desktop and Go.dot's window"
+                                                                                           : "Go.dot's window")
+                                                                    + " - the GO button with it - for as long as the output"
+                                                                      " is switched on.\n\nIt is chosen switched OFF. Switch it"
+                                                                      " on in the On column"
+                                                                    + (onMain ? juce::String (", or with ") + key
+                                                                                  + " in Go.dot's window, which switches it off"
+                                                                                    " again from there while it covers the screen."
+                                                                              : juce::String ("."))
+                                                                    + "\n\nChoose it?")
+                                                    .withButton ("Choose it, switched off", 1)
                                                     .withButton ("Cancel", 0)
                                                     .withAssociatedComponent (this),
                                                   [choose] (int result)
                                                   {
                                                       if (result != 0)
-                                                          choose();
+                                                          choose (true);
                                                   });
                     return;
                 }
 
-                choose();
+                choose (false);
             }
+
+        public:
+            /*  THE KEY'S NAME as this system prints it: Ctrl+Shift+V, or the
+                Mac's symbols - the menu's own spelling of the same key. */
+            static juce::String mainDisplayKeyWords()
+            {
+                return juce::KeyPress (model::mainDisplayKey,
+                                       juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)
+                         .getTextDescriptionWithIcons();
+            }
+
+        private:
 
             /*  THE DISPLAY GO.DOT'S OWN WINDOW IS ON, by the name the renderer
                 would give it - asked of the same lister, here, in the same
@@ -9158,6 +9279,43 @@ namespace wfg::client::ui
             //  This machine's displays when a menu last looked (§64), merged into `displays` on every pass.
             std::vector<std::string> displaysHere;
             bool locked = false;
+
+            /*  THE MAIN DISPLAY'S NOTE (2026-12-17): this machine's displays
+                whole, looked for when the engine's list changes or the menu
+                opens - never on every pass - and the outputs that land on the
+                main display among them; the note above the outputs while there
+                is one. */
+            std::vector<video::DisplayInfo> displaysFound;
+            std::vector<std::string> displaysFoundFor;
+            bool displaysLooked = false;
+            std::vector<model::VideoOutputRow> onMainDisplay;
+            juce::Rectangle<int> mainNote;
+
+            void lookAtDisplays()
+            {
+                displaysFound = video::listDisplays();
+                displaysLooked = true;
+            }
+
+            /*  The note's words: which outputs, what they cover, and the key. */
+            juce::String mainNoteWords() const
+            {
+                juce::String names;
+
+                for (std::size_t at = 0; at < onMainDisplay.size(); ++at)
+                    names << (at == 0 ? "" : at + 1 == onMainDisplay.size() ? " and " : ", ")
+                          << juce::String (onMainDisplay[at].label());
+
+                const auto several = onMainDisplay.size() > 1;
+                const auto anyOn = std::any_of (onMainDisplay.begin(), onMainDisplay.end(),
+                                                [] (const model::VideoOutputRow& o) { return o.enabled; });
+
+                return names + (several ? " are" : " is") + " on the main display: switched on, "
+                       + (several ? "they cover" : "it covers") + " the desktop and Go.dot's window, the GO button"
+                       " with them. " + mainDisplayKeyWords() + " in Go.dot's window switches "
+                       + (several ? "them" : "it") + (anyOn ? " off (now on)" : " on (now off)")
+                       + (locked ? ", once the show is unlocked." : ". Also in the Show menu.");
+            }
 
             /** The show's DCAs as a canvas's menu offers them, "(none)" first. */
             std::vector<std::pair<std::string, std::string>> dcaChoices;

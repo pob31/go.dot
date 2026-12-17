@@ -33,6 +33,7 @@
 #include <vector>
 
 namespace wfg::tree { class TreeSnapshot; }
+namespace wfg::video { struct DisplayInfo; }
 
 namespace wfg::client::model
 {
@@ -62,6 +63,7 @@ namespace wfg::client::model
         std::string name;
         std::string canvas;
         std::string display;
+        std::string displayId;      ///< the display it was last bound to, as this machine calls it
         bool enabled = true;
         bool bound = false;
         std::string problem;
@@ -260,6 +262,35 @@ namespace wfg::client::model
 
     /** Every video output, in /godot/videoOutput/order. */
     std::vector<VideoOutputRow> readVideoOutputs (const tree::TreeSnapshot&);
+
+    /*  ON THE MAIN DISPLAY (the author, 2026-12-17: "a warning when the user
+        selects the main desktop output for a video display ... set it to off
+        by default and make an obvious note about this ... a keyboard shortcut
+        to disable and enable the video output"). The main display holds the
+        desktop, and as a rule Go.dot's own window: an output switched on there
+        covers both, the GO button with them.
+
+        Whether a display output lands on the main display among `displays`,
+        found as the renderer finds it (video::findDisplay: the identifier it
+        was last bound to, then a name no other display shares) - so two
+        monitors of one make are told apart as the renderer tells them. Sent
+        and card outputs never do. */
+    bool landsOnMainDisplay (const VideoOutputRow&, const std::vector<video::DisplayInfo>& displays);
+
+    /** The outputs that do, in the show's order. */
+    std::vector<VideoOutputRow> outputsOnMainDisplay (const std::vector<VideoOutputRow>& outputs,
+                                                      const std::vector<video::DisplayInfo>& displays);
+
+    /*  THE KEY'S EDIT, one step: every output on the main display switched off
+        when any of them is on - the desktop given back - and every one on when
+        all are off. Empty when there is none. */
+    std::vector<std::pair<std::string, std::string>> mainDisplaySwitch (const std::vector<VideoOutputRow>& outputs,
+                                                                        const std::vector<video::DisplayInfo>& displays);
+
+    /*  The key that makes it, with the command key (Ctrl, ⌘) and Shift: V for
+        video. Spelled once, for the menu that answers it and the Video tab's
+        note that names it. */
+    inline constexpr char mainDisplayKey = 'v';
 
     //==============================================================================
     /*  A WARP AS THE WINDOW HOLDS IT (namespace draft 40): its grid of control

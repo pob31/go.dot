@@ -151,6 +151,7 @@
 #include <wfg/engine/surface/SurfaceCommands.h>
 #include <wfg/engine/surface/SurfaceTable.h>
 #include <wfg/engine/tree/Mount.h>
+#include <wfg/engine/video/Displays.h>
 #include <wfg/engine/video/VideoCommands.h>
 #include <wfg/engine/tree/ParameterTree.h>
 #include <wfg/engine/tree/TreeCommands.h>
@@ -14133,6 +14134,59 @@ TEST_CASE ("client: a new insert is numbered by kind and given both its names on
 
     const auto own = model::ownSendNames ({ sending, display }, inserts);
     CHECK (own == std::vector<std::string> { "Go.dot - Face", "Go.dot - Spout insert 1 (send)", "Go.dot - insert Blur" });
+}
+
+TEST_CASE ("client: the outputs on the main display are found as the renderer finds them, and one key switches them all (2026-12-17)")
+{
+    //  A laptop's panel (main), and two monitors of one make beside it.
+    std::vector<video::DisplayInfo> displays (3);
+    displays[0].name = "Main display 1"; displays[0].id = "panel";  displays[0].isMain = true;
+    displays[1].name = "VG27A";          displays[1].id = "left";
+    displays[2].name = "VG27A";          displays[2].id = "right";
+
+    model::VideoOutputRow onPanel;
+    onPanel.id = "OUT00001"; onPanel.name = "Front"; onPanel.display = "Main display 1";
+
+    model::VideoOutputRow onLeft;
+    onLeft.id = "OUT00002"; onLeft.name = "Left"; onLeft.display = "VG27A"; onLeft.displayId = "left";
+
+    //  Bound to the panel last time though named for a monitor: the renderer goes by the identifier.
+    model::VideoOutputRow movedHere;
+    movedHere.id = "OUT00003"; movedHere.name = "Wall"; movedHere.display = "VG27A"; movedHere.displayId = "panel";
+
+    //  A name two displays share, and no identifier: the renderer opens it nowhere.
+    model::VideoOutputRow ambiguous;
+    ambiguous.id = "OUT00004"; ambiguous.display = "VG27A";
+
+    //  Sent to another program, though its display row still names the panel.
+    model::VideoOutputRow sending;
+    sending.id = "OUT00005"; sending.kind = "spout"; sending.display = "Main display 1";
+
+    CHECK (model::landsOnMainDisplay (onPanel, displays));
+    CHECK_FALSE (model::landsOnMainDisplay (onLeft, displays));
+    CHECK (model::landsOnMainDisplay (movedHere, displays));
+    CHECK_FALSE (model::landsOnMainDisplay (ambiguous, displays));
+    CHECK_FALSE (model::landsOnMainDisplay (sending, displays));
+
+    const std::vector<model::VideoOutputRow> outputs { onPanel, onLeft, movedHere, ambiguous, sending };
+    const auto onMain = model::outputsOnMainDisplay (outputs, displays);
+    REQUIRE (onMain.size() == 2);
+    CHECK (onMain[0].id == "OUT00001");
+    CHECK (onMain[1].id == "OUT00003");
+
+    //  Either on: every one off, the others left alone.
+    auto mixed = outputs;
+    mixed[2].enabled = false;
+    using Writes = std::vector<std::pair<std::string, std::string>>;
+    CHECK (model::mainDisplaySwitch (mixed, displays) == Writes { { "/godot/videoOutput/OUT00001/enabled", "false" } });
+
+    //  All off: every one on.
+    mixed[0].enabled = false;
+    CHECK (model::mainDisplaySwitch (mixed, displays)
+             == Writes { { "/godot/videoOutput/OUT00001/enabled", "true" }, { "/godot/videoOutput/OUT00003/enabled", "true" } });
+
+    //  None on the main display: nothing to switch.
+    CHECK (model::mainDisplaySwitch ({ onLeft, sending }, displays).empty());
 }
 
 TEST_CASE ("client: every warp of the show is offered to copy onto, and a copy writes the shape alone in one step (§47.12)")

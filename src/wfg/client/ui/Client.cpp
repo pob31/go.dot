@@ -115,6 +115,7 @@
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/import/FileSearch.h>
 #include <wfg/engine/tree/ParameterTree.h>
+#include <wfg/engine/video/Displays.h>
 #include <wfg/engine/video/Ffmpeg.h>
 #include <wfg/engine/process/PatchEditor.h>
 #include <wfg/engine/video/FfmpegInstall.h>
@@ -195,6 +196,11 @@ namespace wfg::client
                 the foot, opened and shut - the title line's button, in the
                 menu too (§4.11). */
             menuRadios,
+
+            /*  THE OUTPUTS ON THE MAIN DISPLAY SWITCHED (the author, 2026-12-17:
+                "could there be a keyboard shortcut to disable and enable the
+                video output?"), under Show beside the projectors' hiding. */
+            menuMainDisplayOutputs,
 
             /*  THE SHOWS OPEN RECENT OFFERS, newest first, numbered from here
                 (§106): ten at most (app/RecentShows.h), so well short of 1000. */
@@ -1269,6 +1275,13 @@ namespace wfg::client
                         first: it holds the latch that makes a held F one flag. */
                     case menuFlagPicked: return { 'f', 0, 0 };
                     case menuFlagLastGo: return { 'f', shift, 0 };
+
+                    /*  CTRL/⌘+SHIFT+V FOR THE OUTPUTS ON THE MAIN DISPLAY (the
+                        author, 2026-12-17): V for video, and with both keys
+                        held so that no paste is ever taken for it. Answered
+                        while the output covers the window - the projector's
+                        window never takes the keyboard (VideoRenderChild). */
+                    case menuMainDisplayOutputs: return { model::mainDisplayKey, mod | shift, 0 };
                     /*  No accelerator: these are reached through the menu only.
                         The surfaces window takes the number keys for its pads
                         once it is open, and needs no key of its own to open. */
@@ -1321,7 +1334,8 @@ namespace wfg::client
             static int menuItemForKey (const juce::KeyPress& key)
             {
                 for (const auto item : { menuNew, menuOpen, menuSaveAs, menuCut, menuCopy, menuPaste, menuLock,
-                                         menuLoadToTime, menuUndoHistory, menuRecord, menuWaveform })
+                                         menuLoadToTime, menuUndoHistory, menuRecord, menuWaveform,
+                                         menuMainDisplayOutputs })
                     if (key == keyFor (item))
                         return item;
 
@@ -1427,6 +1441,12 @@ namespace wfg::client
                     /*  Whenever there is an engine to ask; under the lock too,
                         where it waits for the unlock rather than acting (§39). */
                     case menuHideProjectors: return latest != nullptr;
+
+                    /*  Whenever an output lands on the main display, and never
+                        under the lock (the author, 2026-12-17: "Can the lock
+                        show prevent the shortcut?"): a locked show keeps its
+                        outputs as they were set, and the key does nothing. */
+                    case menuMainDisplayOutputs: return unlocked && ! mainDisplaySwitch().empty();
 
                     //  Linux's, where the console gives one (Console.h, `associate`).
                     case menuAssociate: return host.associate != nullptr;
@@ -1749,6 +1769,17 @@ namespace wfg::client
                         hide.isTicked = projectorsHidden();
                         menu.addItem (hide);
                     }
+
+                    /*  AND THE OUTPUTS ON THE MAIN DISPLAY, switched with their
+                        key (2026-12-17): ticked while one of them is on. */
+                    {
+                        juce::PopupMenu::Item onMain { "Outputs on the main display" };
+                        onMain.itemID = menuMainDisplayOutputs;
+                        onMain.isEnabled = menuItemEnabled (menuMainDisplayOutputs);
+                        onMain.isTicked = mainDisplayOutputsOn();
+                        onMain.shortcutKeyDescription = keyFor (menuMainDisplayOutputs).getTextDescription();
+                        menu.addItem (onMain);
+                    }
                 }
                 else if (index == 3)
                 {
@@ -1853,6 +1884,9 @@ namespace wfg::client
                         break;
                     case menuHideProjectors:
                         send (gesture::hideProjectors (! projectorsHidden()));
+                        break;
+                    case menuMainDisplayOutputs:
+                        switchMainDisplayOutputs();
                         break;
                     case menuAssociate:
                         if (host.associate)
@@ -5052,6 +5086,66 @@ namespace wfg::client
             }
 
             //  Whether the engine holds the projectors away while unlocked (§39).
+            /*  THE OUTPUTS ON THE MAIN DISPLAY (2026-12-17): this machine's
+                displays, looked for when the engine's list of them moves and
+                never on every key or menu, and the edit the key makes. */
+            std::vector<std::pair<std::string, std::string>> mainDisplaySwitch() const
+            {
+                if (latest == nullptr)
+                    return {};
+
+                const auto listed = model::text (*latest, "/godot/videoOutputs/displays");
+
+                if (! displaysLooked || listed != displaysListed)
+                {
+                    displaysListed = listed;
+                    displaysFound = video::listDisplays();
+                    displaysLooked = true;
+                }
+
+                return model::mainDisplaySwitch (model::readVideoOutputs (*latest), displaysFound);
+            }
+
+            bool mainDisplayOutputsOn() const
+            {
+                if (latest == nullptr)
+                    return false;
+
+                mainDisplaySwitch();    // the displays, looked for when they moved
+                const auto onMain = model::outputsOnMainDisplay (model::readVideoOutputs (*latest), displaysFound);
+                return std::any_of (onMain.begin(), onMain.end(), [] (const model::VideoOutputRow& o) { return o.enabled; });
+            }
+
+            /*  ONE STEP, and said on the transport: what the key did, by name,
+                since the outputs it switched are the ones covering this window
+                or about to. */
+            void switchMainDisplayOutputs()
+            {
+                const auto writes = mainDisplaySwitch();
+
+                if (writes.empty() || latest == nullptr)
+                    return;
+
+                const auto on = writes.front().second == "true";
+                const auto onMain = model::outputsOnMainDisplay (model::readVideoOutputs (*latest), displaysFound);
+                juce::String names;
+
+                for (std::size_t at = 0; at < onMain.size(); ++at)
+                    names << (at == 0 ? "" : at + 1 == onMain.size() ? " and " : ", ") << juce::String (onMain[at].label());
+
+                const auto key = keyFor (menuMainDisplayOutputs).getTextDescriptionWithIcons();
+                const juce::String them = onMain.size() > 1 ? "them" : "it";
+
+                send (gesture::setNodes (writes));
+                shell->transport.setNotice (on ? names + " switched on, over the main display. " + key + " switches " + them + " off."
+                                               : names + " switched off: the main display is given back. " + key + " switches "
+                                                   + them + " on.");
+            }
+
+            mutable std::vector<video::DisplayInfo> displaysFound;
+            mutable std::string displaysListed;
+            mutable bool displaysLooked = false;
+
             bool projectorsHidden() const
             {
                 return latest != nullptr && model::isYes (model::flag (*latest, "/godot/videoOutput/projectorsHidden"));
