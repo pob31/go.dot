@@ -2053,16 +2053,20 @@ TEST_CASE ("waveform: an EQ row's lane is picked, drawn on its own range, and wr
     CHECK (parsed.points[0].levelDb == doctest::Approx (-6.0));
 }
 
-TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - saying which")
+TEST_CASE ("waveform: Autom. is a switch, the transport plays and records, and the head row says the next step (169)")
 {
-    /*  Namespace draft §34 (after §20.9): one button, three states read from
-        the tree at every click, and the transport's stop ending a pass
-        rather than killing it (a kill drops the ride). "Autom.", "● Rec",
-        "■ Stop" - the implementer's since the flip, kept by the author - each
-        one whole on a button as wide as the longest. */
+    /*  Namespace draft 169, after §34's one button of three states ("Autom.",
+        "● Rec", "■ Stop"). The author could not show a recording on
+        2026-12-17: a pass started by "● Rec" was ended by the next click, and
+        the faders were then ridden while the cue only played. Since
+        2026-12-18 Autom. is on or off, playing the cue is what records -
+        the transport sends the pass itself - and the head row counts the
+        steps. The transport's stop still ends a pass rather than killing it
+        (a kill drops the ride). */
     std::vector<std::string> said;
 
     ui::WaveformEditorComponent::Actions actions;
+    actions.play = [&said] (const std::string& cue) { said.push_back ("play " + cue); };
     actions.laneArm = [&said] (const std::string& cue) { said.push_back ("arm " + cue); };
     actions.laneFree = [&said] { said.push_back ("free"); };
     actions.laneRecord = [&said] (double from) { said.push_back ("record " + std::to_string (static_cast<int> (from))); };
@@ -2080,21 +2084,38 @@ TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - sayin
     reading.fileLength = 10.0;
     reading.lane = { { 1.0, 0.0 }, { 6.0, -20.0 } };
 
+    //  The walk through the states clicks faster than a hand: no guard until the guard is what is tried.
+    editor.setClickGuard (0);
+
     const auto rec = [&editor]
     {
         juce::Button* found = nullptr;
 
         for (auto* button : buttonsUnder (editor))
-            for (const auto* word : { "Autom.", "Rec", "Stop" })
-                if (button->getButtonText().contains (juce::String::fromUTF8 (word)))
+            if (button->getButtonText() == "Autom.")
+                found = button;
+
+        REQUIRE (found != nullptr);
+        return found;
+    };
+
+    /*  THE TRANSPORT, by what its tooltip says it does next: play, stop, or
+        that the cue it started has not sounded yet. */
+    const auto transport = [&editor]
+    {
+        juce::Button* found = nullptr;
+
+        for (auto* button : buttonsUnder (editor))
+            for (const auto* word : { "Play", "Stop", "Starting" })
+                if (button->getTooltip().startsWith (word))
                     found = button;
 
         REQUIRE (found != nullptr);
         return found;
     };
 
-    /*  WHOLE ON THE BUTTON, in the font it is drawn in: no state is cut to
-        an ellipsis (QY widened the button). */
+    /*  WHOLE ON THE BUTTON, in the font it is drawn in: never cut to an
+        ellipsis. */
     const auto fits = [&rec]
     {
         auto* button = dynamic_cast<juce::TextButton*> (rec());
@@ -2104,40 +2125,118 @@ TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - sayin
         return juce::GlyphArrangement::getStringWidthInt (font, button->getButtonText()) < button->getWidth();
     };
 
-    //  IDLE: "Autom." flips the faders to this cue (§34).
+    //  The cue the transport started has sounded and stopped: its press is free again.
+    const auto soundedAndStopped = [&editor, &reading]
+    {
+        reading.running = true;
+        reading.runId = "RN000009";
+        editor.show (reading, nullptr);
+        reading.running = false;
+        reading.runId.clear();
+        editor.show (reading, nullptr);
+    };
+
+    //  OFF: "Autom." flips the faders to this cue, and the transport only plays.
     editor.show (reading, nullptr);
     CHECK (rec()->getButtonText() == "Autom.");
     CHECK (rec()->getTooltip().startsWith ("Autom."));
+    CHECK_FALSE (rec()->getToggleState());
     CHECK (fits());
+    CHECK (editor.laneStepWords().isEmpty());
+
+    transport()->onClick();
+    CHECK (said.back() == "play CUE00001");
+    soundedAndStopped();
+
     rec()->onClick();
     CHECK (said.back() == "arm CUE00001");
 
-    //  FLIPPED: Rec starts a pass from the playhead, and a cross flips the faders back.
+    //  ON, NOTHING ARMED: the same word, lit, and step one said where it will be seen.
     reading.laneRecord.cue = "CUE00001";
     reading.laneRecord.flipped = true;
-    reading.laneRecord.faders = { { "level", "Level", true, true, 0.0 } };
+    reading.laneRecord.faders = { { "level", "Level", false, true, 0.0 } };
     editor.show (reading, nullptr);
 
-    CHECK (rec()->getButtonText() == juce::String::fromUTF8 ("\xe2\x97\x8f Rec"));
-    CHECK (rec()->getTooltip().contains ("REC"));
+    CHECK (rec()->getButtonText() == "Autom.");
     CHECK (rec()->getToggleState());
+    CHECK (rec()->getTooltip().contains ("REC"));
     CHECK (fits());
-    rec()->onClick();
-    CHECK (said.back() == "record 0");
+    CHECK (editor.laneStepWords().startsWith ("1"));
+    CHECK (editor.laneStepWords().contains ("REC"));
+    CHECK (editor.laneStepWarns());
 
-    juce::Button* cross = nullptr;
-
+    //  No "● Rec", no "■ Stop", no cross: one switch, and a "?" beside it.
     for (auto* button : buttonsUnder (editor))
-        if (button->getButtonText() == juce::String::fromUTF8 ("\xe2\x9c\x95"))
-            cross = button;
+    {
+        CHECK_FALSE (button->getButtonText().contains ("Rec"));
+        CHECK_FALSE (button->getButtonText().contains ("Stop"));
+        CHECK (button->getButtonText() != juce::String::fromUTF8 ("\xe2\x9c\x95"));
+    }
 
-    REQUIRE (cross != nullptr);
-    CHECK (cross->isVisible());
-    cross->onClick();
-    CHECK (said.back() == "free");
+    auto* help = buttonTipped (editor, "How to record");
+    REQUIRE (help != nullptr);
+    CHECK (help->isVisible());
+    CHECK (help->getButtonText() == "?");
+    CHECK (ui::WaveformEditorComponent::helpText().contains ("RECORDING A CURVE"));
+    CHECK (ui::WaveformEditorComponent::helpText().contains ("CHANGING A CURVE"));
+    CHECK (ui::WaveformEditorComponent::helpText().contains ("Double-click"));
 
-    //  RECORDING: the button stops the pass, and so does the transport - ending it, not killing it.
+    //  THE CARD, whole: as wide as its longest line, and the picture to read it by.
+    {
+        const auto card = editor.makeHelpCard();
+        REQUIRE (card != nullptr);
+        CHECK (card->getWidth() > 400);
+        CHECK (card->getHeight() > 200);
+
+        if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+        {
+            const juce::File file { juce::File (dir).getChildFile ("waveform-lane-help.png") };
+            file.getParentDirectory().createDirectory();
+            file.deleteFile();
+
+            juce::FileOutputStream out { file };
+            REQUIRE (out.openedOk());
+
+            juce::PNGImageFormat png;
+            CHECK (png.writeImageToStream (card->createComponentSnapshot (card->getLocalBounds()), out));
+
+            //  And the row as it stands with nothing armed: step one, in yellow.
+            const juce::File row { juce::File (dir).getChildFile ("waveform-lane-step1.png") };
+            row.deleteFile();
+
+            juce::FileOutputStream rowOut { row };
+            REQUIRE (rowOut.openedOk());
+            CHECK (png.writeImageToStream (editor.createComponentSnapshot (editor.getLocalBounds()), rowOut));
+        }
+    }
+
+    //  ARMED: steps two and three, and which lanes.
+    reading.laneRecord.faders[0].armed = true;
+    editor.show (reading, nullptr);
+    CHECK (editor.laneStepWords().startsWith ("REC on Level"));
+    CHECK (editor.laneStepWords().contains ("2"));
+    CHECK (editor.laneStepWords().contains ("3"));
+    CHECK_FALSE (editor.laneStepWarns());
+
+    //  THE TRANSPORT IS WHAT RECORDS: one command, the pass from the playhead - never a plain play.
+    CHECK (transport()->getTooltip().contains ("REC"));
+    transport()->onClick();
+    CHECK (said.back() == "record 0");
+    CHECK (std::count (said.begin(), said.end(), "play CUE00001") == 1);
+
+    /*  THE CUE HAS NOT SOUNDED YET - a file to open, plugins to build, 1.7 s
+        for the author's - and the pass is running: until it sounds a press
+        does nothing, where on 2026-12-17 it ended the pass. */
     reading.laneRecord.recording = true;
+    editor.show (reading, nullptr);
+    CHECK (transport()->getTooltip().startsWith ("Starting"));
+
+    const auto before = said.size();
+    transport()->onClick();
+    transport()->onClick();
+    CHECK (said.size() == before);
+
+    //  PLAYING: the row says what is recorded, and the transport ends the pass - ending it, not killing it.
     reading.running = true;
     reading.runId = "RN000001";
 
@@ -2148,17 +2247,43 @@ TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - sayin
         editor.show (reading, nullptr);
     }
 
-    CHECK (rec()->getButtonText() == juce::String::fromUTF8 ("\xe2\x96\xa0 Stop"));
-    CHECK (fits());
-    rec()->onClick();
-    CHECK (said.back() == "stop");
+    CHECK (rec()->getButtonText() == "Autom.");
+    CHECK (editor.laneStepWords().startsWith ("recording Level"));
+    CHECK (editor.laneStepWords().contains ("stop the cue"));
+    CHECK (transport()->getTooltip().startsWith ("Stop"));
 
-    for (auto* button : buttonsUnder (editor))
-        if (button->getTooltip().startsWith ("Stop") || button->getTooltip().startsWith ("Play"))
-            button->onClick();
-
+    transport()->onClick();
     CHECK (said.back() == "stop");
     CHECK (std::find (said.begin(), said.end(), "kill RN000001") == said.end());
+
+    //  Playing with nothing armed says so, to be seen.
+    reading.laneRecord.faders[0].armed = false;
+    editor.show (reading, nullptr);
+    CHECK (editor.laneStepWords().startsWith ("playing - nothing is armed"));
+    CHECK (editor.laneStepWarns());
+    reading.laneRecord.faders[0].armed = true;
+    editor.show (reading, nullptr);
+
+    //  AUTOM. AGAIN GIVES THE FADERS BACK, while the cue plays too: never a stop, never a kill.
+    rec()->onClick();
+    CHECK (said.back() == "free");
+
+    /*  ONE PRESS IS ONE COMMAND, AND THE NEXT WAITS HALF A SECOND: the log of
+        2026-12-17 holds a stop and a play each twice inside one tick. */
+    //  (Thirty milliseconds here, and a wait longer than that, so the case does not sit out half a second.)
+    editor.setClickGuard (30);
+    juce::Thread::sleep (45);
+
+    const auto guarded = said.size();
+    transport()->onClick();
+    transport()->onClick();
+    transport()->onClick();
+    CHECK (said.size() == guarded + 1);
+
+    rec()->onClick();
+    rec()->onClick();
+    CHECK (said.size() == guarded + 2);
+    editor.setClickGuard (0);
 
     //  AND IT DRAWS, the ride's trail over the lane - the picture to judge by.
     juce::Image canvas (juce::Image::ARGB, 1000, 220, true);
@@ -2182,12 +2307,194 @@ TEST_CASE ("waveform: the lanes' Rec flips the faders, records and stops - sayin
         MESSAGE ("wrote " << file.getFullPathName().toStdString());
     }
 
-    //  UNDER THE LOCK, a lane not recording offers nothing.
+    //  UNDER THE LOCK, with the faders elsewhere, Autom. offers nothing.
     reading.laneRecord = {};
     reading.running = false;
     reading.locked = true;
     editor.show (reading, nullptr);
     CHECK_FALSE (rec()->isEnabled());
+}
+
+namespace wfg::test
+{
+    //  The system's own message queue, emptied, then a pause (UiPump.cpp), declared again below.
+    void pumpWindowMessages (int milliseconds);
+}
+
+TEST_CASE ("waveform: one click of the mouse on the transport, or on Autom., is one command (169)")
+{
+    /*  THE QUESTION THE LOG OF 2026-12-17 LEFT: `lane.stop` twice and
+        `cue.fire` twice, each pair inside one tick. Either one click reached
+        the button twice, or two clicks came within twenty milliseconds. Here
+        the whole path is driven - the editor on the desktop, a press and a
+        release handed to its peer as the system hands them - and counted,
+        with the guard off so that it is the path that answers. */
+    std::vector<std::string> said;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.play = [&said] (const std::string& cue) { said.push_back ("play " + cue); };
+    actions.laneArm = [&said] (const std::string& cue) { said.push_back ("arm " + cue); };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setSize (1000, 220);
+    editor.setClickGuard (0);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 10.0;
+    editor.show (reading, nullptr);
+
+    auto* transport = buttonTipped (editor, "Play");
+    juce::Button* rec = nullptr;
+
+    for (auto* button : buttonsUnder (editor))
+        if (button->getButtonText() == "Autom.")
+            rec = button;
+
+    REQUIRE (transport != nullptr);
+    REQUIRE (rec != nullptr);
+
+    editor.setVisible (true);
+    editor.setAlwaysOnTop (true);
+    editor.addToDesktop (juce::ComponentPeer::windowIsTemporary);
+
+    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        editor.setCentrePosition (display->userBounds.getCentre().roundToInt());
+
+    editor.toFront (false);
+    auto* peer = editor.getPeer();
+    REQUIRE (peer != nullptr);
+
+    const auto onTransport = transport->getBounds().getCentre();
+    const auto onRec = rec->getBounds().getCentre();
+
+    for (int frame = 0; frame < 25 && ! peer->contains (onTransport, true); ++frame)
+        wfg::test::pumpWindowMessages (20);
+
+    //  A locked screen, or a session with no desktop: said, not failed (as the touches' case).
+    if (! peer->contains (onTransport, true))
+    {
+        MESSAGE ("the test window never came under the point (a locked screen?): a real click not tried");
+        editor.removeFromDesktop();
+        return;
+    }
+
+    const auto click = [peer] (juce::Point<int> at)
+    {
+        const auto down = juce::ModifierKeys().withFlags (juce::ModifierKeys::leftButtonModifier);
+
+        juce::ModifierKeys::currentModifiers = down;
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, at.toFloat(), down,
+                                juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                juce::Time::currentTimeMillis());
+
+        juce::ModifierKeys::currentModifiers = juce::ModifierKeys();
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, at.toFloat(), juce::ModifierKeys(),
+                                0.0f, juce::MouseInputSource::defaultOrientation, juce::Time::currentTimeMillis());
+
+        wfg::test::pumpWindowMessages (20);
+    };
+
+    click (onTransport);
+    CHECK (said == std::vector<std::string> { "play CUE00001" });
+
+    click (onRec);
+    CHECK (said == std::vector<std::string> { "play CUE00001", "arm CUE00001" });
+
+    juce::ModifierKeys::currentModifiers = juce::ModifierKeys();
+    editor.removeFromDesktop();
+}
+
+TEST_CASE ("waveform: a pass that wrote another curve than the one drawn draws the first it wrote, and a listen says nothing (169)")
+{
+    /*  The author, 2026-11-29: "sends automation didn't draw the curves" -
+        they were written, and the picture was still the level's. And since
+        any playing of the flipped cue is a pass, one that ends with nothing
+        armed was a listen: "nothing written" after each would be a remark on
+        every audition. */
+    std::vector<juce::String> notes;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.say = [&notes] (const juce::String& sentence) { notes.push_back (sentence); };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setSize (1200, 240);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 30.0;
+    reading.sendLanes = { { "SND00001", "Loin", {}, "MIX00001", 0.0, {}, "pan", 0.0 } };
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.faders = { { "level", "Level", false, true, 0.0 },
+                                  { "MIX00001", "Loin", true, true, -6.0, true, 0.0 } };
+    editor.show (reading, nullptr);
+
+    const auto picker = [&editor]
+    {
+        juce::String found;
+
+        for (auto* button : buttonsUnder (editor))
+            if (button->getTooltip().startsWith ("Which lane is drawn"))
+                found = button->getButtonText();
+
+        return found;
+    };
+
+    REQUIRE (picker().startsWith ("Level"));
+
+    //  A pass that wrote the send's lane: the send's curve is the one drawn.
+    reading.laneRecord.pass.tick = 400;
+    reading.laneRecord.pass.cue = "CUE00001";
+    reading.laneRecord.pass.how = "kept";
+    reading.laneRecord.pass.points = 5;
+    reading.laneRecord.pass.from = 2.0;
+    reading.laneRecord.pass.to = 9.0;
+    reading.laneRecord.pass.spans = true;
+    reading.laneRecord.pass.lanes = { "Loin" };
+    reading.laneRecord.pass.keys = { "MIX00001" };
+    editor.show (reading, nullptr);
+
+    CHECK (picker().startsWith ("Send to Loin"));
+    REQUIRE (notes.size() == 1u);
+    CHECK (notes.back().startsWith ("Autom.: Loin - 5 points"));
+    CHECK (notes.back().endsWith ("Ctrl+Z takes it back"));
+
+    //  One that wrote the lane already drawn leaves the picture alone.
+    reading.laneRecord.pass.tick = 500;
+    reading.laneRecord.pass.lanes = { "Level", "Loin" };
+    reading.laneRecord.pass.keys = { "level", "MIX00001" };
+    editor.show (reading, nullptr);
+    CHECK (picker().startsWith ("Send to Loin"));
+
+    //  And one that wrote the level only goes back to it.
+    reading.laneRecord.pass.tick = 600;
+    reading.laneRecord.pass.lanes = { "Level" };
+    reading.laneRecord.pass.keys = { "level" };
+    editor.show (reading, nullptr);
+    CHECK (picker().startsWith ("Level"));
+    CHECK (notes.size() == 3u);
+
+    //  A REC lit and no fader touched: said, that is the surprise.
+    reading.laneRecord.pass = {};
+    reading.laneRecord.pass.tick = 700;
+    reading.laneRecord.pass.cue = "CUE00001";
+    reading.laneRecord.pass.how = "untouched";
+    editor.show (reading, nullptr);
+    REQUIRE (notes.size() == 4u);
+    CHECK (notes.back().startsWith ("Autom.: nothing written"));
+
+    //  Nothing armed: the cue was listened to, and nothing is said.
+    reading.laneRecord.faders[1].armed = false;
+    reading.laneRecord.pass.tick = 800;
+    editor.show (reading, nullptr);
+    CHECK (notes.size() == 4u);
 }
 
 TEST_CASE ("waveform: a pass follows the playhead at a readable scale, and its end frames what it wrote and says so, once")
@@ -2265,7 +2572,7 @@ TEST_CASE ("waveform: a pass follows the playhead at a readable scale, and its e
     editor.show (reading, nullptr);
 
     REQUIRE (notes.size() == 1u);
-    CHECK (notes.back() == juce::String::fromUTF8 ("Autom.: 7 points, 12.0\xe2\x80\x93" "21.5 s"));
+    CHECK (notes.back() == juce::String::fromUTF8 ("Autom.: 7 points, 12.0\xe2\x80\x93" "21.5 s - Ctrl+Z takes it back"));
 
     //  Framed: the stretch spans most of the bar, both its ends on the picture.
     const auto from = editor.pointPosition ({ 12.0, 0.0 }).x;
@@ -2284,7 +2591,10 @@ TEST_CASE ("waveform: a pass follows the playhead at a readable scale, and its e
     editor.show (reading, nullptr);
     CHECK (notes.size() == 1u);
 
-    //  A pass that wrote nothing says why.
+    //  A pass that wrote nothing, a REC lit, says why.
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.faders = { { "level", "Level", true, true, 0.0 } };
     reading.laneRecord.pass.tick = 990;
     reading.laneRecord.pass.cue = "CUE00001";
     reading.laneRecord.pass.how = "untouched";

@@ -3157,6 +3157,31 @@ namespace wfg::surface
             return (tick / blinkHalfTicks) % 2 == 0 ? Led::on : Led::off;
         }
 
+        /*  THE FLASH OF A LANE'S REC THAT IS NOT ARMED (namespace draft 169):
+            lit a quarter of a second in every second - mostly dark, so it is
+            never taken for the steady light of an armed one. */
+        static Led unarmedFlash (std::int64_t tick) noexcept
+        {
+            return tick % unarmedPeriodTicks < unarmedLitTicks ? Led::on : Led::off;
+        }
+
+        /*  WHAT A FLIPPED STRIP'S SCREEN SAYS OF ITS LANE (namespace draft 169;
+            the author, 2026-12-18: "can the displays of the controler show
+            ARMED/unarmed?"). The tree's words are `lane`, `rec`, `recording`
+            and `off`, and until 169 the screens showed them as they were -
+            "lane" for a lane not armed and "rec" for one that was, which named
+            the strip and not its state. Seven characters at most, for an MCU
+            scribble strip's row; capitals for the two states that can write
+            and lower case for the two that cannot, so the case says it too
+            (PRD §4.8). */
+        static std::string_view laneWords (std::string_view word) noexcept
+        {
+            return word == "recording" ? std::string_view ("WRITING")
+                 : word == "rec"       ? std::string_view ("ARMED")
+                 : word == "off"       ? std::string_view ("off")
+                                       : std::string_view ("unarmed");
+        }
+
         static bool changed (Row& row, std::string_view source)
         {
             if (row.known && row.source == source)
@@ -3665,13 +3690,16 @@ namespace wfg::surface
                 switches on the controller can flash when ready, steady on when
                 armed while the automation recording is on"; namespace draft
                 §87, it was §34 UR's steady-when-armed, blinking-while-written).
-                A send switched off stays dark: nothing there to ride. The
-                strip's screen says "lane", "rec" or "REC" (§4.8). */
+                A send switched off stays dark: nothing there to ride. AND THE
+                FLASH OF ONE NOT ARMED IS ITS OWN, mostly dark (namespace draft
+                169, the author, 2026-12-18: "slightly slower (longer off gaps)
+                so it's unmistakenably not armed"). The strip's screen says
+                "unarmed", "ARMED" or "WRITING" (§4.8, `laneWords`). */
             const auto onLane = isLaneRide (target);
             const auto armed = word == "rec" || word == "recording";
             const auto recLit = tick < strip.recLitUntil ? Led::on
                               : onLane && armed           ? Led::on
-                              : onLane && word == "lane"  ? blinked (Led::flash, tick)
+                              : onLane && word == "lane"  ? unarmedFlash (tick)
                                                           : Led::off;
 
             if (static_cast<int> (recLit) != strip.recLed)
@@ -3793,12 +3821,11 @@ namespace wfg::surface
                     the lane, whatever its role says it rides otherwise. Since
                     2026-10-06 the faders flip to a cue (§34): "lane", "rec"
                     when its REC is armed, "REC" while a pass writes it, and
-                    "off" for a send switched off. */
+                    "off" for a send switched off - and since 2026-12-18
+                    (namespace draft 169) in the words the author asked for:
+                    "unarmed", "ARMED", "WRITING", "off" (`laneWords`). */
                 const auto onLane = isLaneRide (textAt (at, strip.targetAt));
-                std::string_view role = onLane && word == "recording" ? "REC"
-                                      : onLane && word == "rec"       ? "rec"
-                                      : onLane && word == "off"       ? "off"
-                                      : onLane                        ? "lane"
+                std::string_view role = onLane                        ? laneWords (word)
                                       : isDca                         ? "dca"
                                       : strip.cueId.empty()           ? "free"
                                       : picked                        ? "picked"
@@ -3943,7 +3970,9 @@ namespace wfg::surface
                         stopping and closing are still said. */
                     const auto member = word == "playing" && ! isDca && ! onLane ? poolMemberName (strip)
                                                                                  : std::string_view {};
-                    const auto shown = member.empty() ? word : member;
+
+                    //  A flipped strip says its lane's state in the D700's words (169).
+                    const auto shown = onLane ? laneWords (word) : member.empty() ? word : member;
 
                     if (changed (strip.rows[1], shown))
                         send (port, lcdCell (deviceId, 1, element, shown));

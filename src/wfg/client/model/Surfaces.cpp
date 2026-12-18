@@ -566,7 +566,10 @@ namespace wfg::client::model
                     }
 
                     for (std::size_t at = 6; at < fields.size(); ++at)
+                    {
                         out.pass.lanes.push_back (nameOf (fields[at]));
+                        out.pass.keys.push_back (fields[at]);
+                    }
                 }
             }
         }

@@ -1087,6 +1087,19 @@ latched from its first touch, in one step of undo, and the faders stay flipped
 until the window flips them back. It replaces taking one fader by touch
 (namespace draft §34).
 
+*Added in 0.8, at the author's direction (2026-12-18).* **A fader whose REC is
+lit is recorded whenever its cue plays.** There is no pass to start: with the
+faders flipped to a cue, playing it - from the waveform, by a GO, from a
+surface - is the pass, an armed fader is written from its first touch, and the
+cue stopping writes the curves, in one step of undo. No lane starts armed. The
+faders given back while the cue plays keep what was ridden and leave the cue
+playing. A REC that is not armed flashes slowly, mostly dark, and a surface's
+screen says `unarmed`, `ARMED` or `WRITING`; the waveform's head row counts the
+steps, and a card beside its automation switch gives them whole, for recording
+a curve and for changing one by hand. It replaces the separate pass of
+2026-10-06, after three sessions in which a recording could not be shown
+(namespace draft §169).
+
 *Added in 0.8, at the author's direction (2026-10-08).* **An OSC cue carries
 curves.** Every number in its messages may follow a curve drawn, or recorded,
 over the cue's own time - counted from the moment it begins sending - and the
@@ -4599,7 +4612,8 @@ Added 2026-09-27 *(proposed)*, with §3.10's level lane:
 
 - ~~**A lane recorded from a fader**~~ — *decided 2026-09-28*: latch, from a fader taken by touch
   (§3.10, namespace draft §20.9). Touch and write modes stay proposed. *2026-10-06:* the faders flip to a cue
-  and record its level and its sends in one pass (namespace draft §34).
+  and record its level and its sends in one pass (namespace draft §34). *2026-12-18:* any playing of the flipped
+  cue is that pass (namespace draft §169).
 - **The master dial on a lane point's level**, which §17.18's rule against a handle's two numbers
   keeps out today.
 - **Lanes on other numbers** — pan, a send, a plugin's parameter — each a row beside the number it

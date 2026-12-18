@@ -1118,13 +1118,37 @@ TEST_CASE ("surface bridge: with the faders flipped a strip's REC arms its lane,
                 recLight = message.bytes[2];
     };
 
+    //  ITS SCREEN SAYS IT IS NOT ARMED, in the words the author asked for (169).
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::lcdCell (0x14, 1, 0, "unarmed")));
+
     /*  FLIPPED AND NOTHING ARMED, ITS REC BLINKS for a hand to press it (the
         author, 2026-10-18, namespace draft §87). */
     desk.clear();
-    desk.ticks (40);
+    desk.ticks (60);
     CHECK (lit (0x00));
     CHECK (dark (0x00));
     followRec();
+
+    /*  AND MOSTLY DARK (namespace draft 169; the author, 2026-12-18: "slightly
+        slower (longer off gaps) so it's unmistakenably not armed"): a quarter
+        of a second lit in every second, counted over two whole seconds so
+        where the count begins does not matter. The even quarter-second flash
+        every other light keeps would be lit half of them. */
+    {
+        int litTicks = 0, darkTicks = 0;
+
+        for (std::int64_t n = 0; n < 2 * surface::unarmedPeriodTicks; ++n)
+        {
+            desk.clear();
+            desk.tickOnce();
+            followRec();
+            ++(recLight == 0x7f ? litTicks : darkTicks);
+        }
+
+        CHECK (litTicks == 2 * surface::unarmedLitTicks);
+        CHECK (darkTicks == 2 * (surface::unarmedPeriodTicks - surface::unarmedLitTicks));
+        CHECK (darkTicks >= 3 * litTicks);
+    }
 
     //  ITS REC ARMS THE LANE - and no starting level is set.
     desk.clear();
@@ -1141,13 +1165,14 @@ TEST_CASE ("surface bridge: with the faders flipped a strip's REC arms its lane,
     for (const auto& event : desk.submitted)
         CHECK (event.command != "node.set");
 
-    //  ARMED: its REC light is steady, and pressed again it asks to disarm.
+    //  ARMED: its REC light is steady, its screen says so, and pressed again it asks to disarm.
     lanes.setArmed ("level", true);
     desk.clear();
-    desk.ticks (40);
+    desk.ticks (60);
     followRec();
     CHECK (recLight == 0x7f);
     CHECK_FALSE (dark (0x00));
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::lcdCell (0x14, 1, 0, "ARMED")));
 
     desk.clear();
     desk.arrive ("PORTMCU1", { 0x90, 0x00, 0x7f });
@@ -1191,6 +1216,9 @@ TEST_CASE ("surface bridge: with the faders flipped a strip's REC arms its lane,
     followRec();
     CHECK (recLight == 0x7f);
     CHECK_FALSE (dark (0x00));
+
+    //  And the screen says it is being written, whole - the tree's word cut to seven was "recordi".
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::lcdCell (0x14, 1, 0, "WRITING")));
 
     //  AND REC AGAIN STOPS IT.
     desk.clear();
@@ -5241,13 +5269,16 @@ TEST_CASE ("surface bridge: a Mackie's jog wheel turns the dial's number, and it
     CHECK (desk.submitted.empty());
 }
 
-TEST_CASE ("surface bridge: a D700 strip flipped to a lane says lane, rec or REC on its third row, and its role again once the faders flip back")
+TEST_CASE ("surface bridge: a D700 strip flipped to a lane says unarmed, ARMED or WRITING on its third row, and its role again once the faders flip back")
 {
     /*  §20.9 drew it - "the strip's screen reads `lane`" - and §30.4 built it;
         since §34 every fader flips. Strip one rides the level's lane: "lane",
-        "rec" while armed, "REC" while a pass writes it; past the last lane a
-        strip is dark - "free". The pass over, the faders stay flipped (UM),
-        and once flipped back the strip says its role again. */
+        "rec" while armed, "REC" while a pass writes it, until 2026-12-18 -
+        and since, in the author's words (namespace draft 169: "can the
+        displays of the controler show ARMED/unarmed?"), "unarmed", "ARMED"
+        and "WRITING". Past the last lane a strip is dark - "free". The pass
+        over, the faders stay flipped (UM), and once flipped back the strip
+        says its role again. */
     Stage stage { "d700" };
     cue::LaneTable lanes;
     stage.parameters.setLanes (&lanes);
@@ -5266,33 +5297,33 @@ TEST_CASE ("surface bridge: a D700 strip flipped to a lane says lane, rec or REC
     const auto lanesShown = cue::flippedLanes (stage.document).size();
     REQUIRE (lanesShown < 8u);
 
-    //  Flipped: "lane" on the level's strip, and the name row says "Level".
+    //  Flipped: "unarmed" on the level's strip, and the name row says "Level".
     lanes.flip (stage.members[0]);
     stage.sink.sent.clear();
     stage.ticks (2);
-    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "lane")));
+    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "unarmed")));
     CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow (0, 0, "Level")));
     CHECK (contains (sentOn (stage.sink, "PORTBNK1"),
                      surface::d700DisplayRow3 (static_cast<int> (lanesShown), "free")));
 
-    //  Armed: "rec".
+    //  Armed: "ARMED".
     lanes.setArmed ("level", true);
     stage.sink.sent.clear();
     stage.ticks (2);
-    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "rec")));
+    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "ARMED")));
 
-    //  Written in a pass: "REC".
+    //  Written in a pass: "WRITING".
     lanes.startPass ("RN000001");
     lanes.rideOf ("level").touched = true;
     stage.sink.sent.clear();
     stage.ticks (2);
-    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "REC")));
+    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "WRITING")));
 
     //  The pass over: still flipped, still armed.
     lanes.endPass ("12 " + stage.members[0] + " untouched");
     stage.sink.sent.clear();
     stage.ticks (2);
-    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "rec")));
+    CHECK (contains (sentOn (stage.sink, "PORTBNK1"), surface::d700DisplayRow3 (0, "ARMED")));
 
     //  Flipped back: its role again.
     lanes.free();

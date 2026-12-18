@@ -215,6 +215,16 @@ namespace wfg::cue
         bool stopping = false;
         std::string run;
 
+        /*  A PASS ENDED BY THE FADERS LEAVING ITS CUE (namespace draft 169):
+            `lane.free` or a `lane.arm` of another cue while the cue plays. The
+            pass is asked to end as a hand asks (`stopping`), what it rode is
+            kept, and THE CUE PLAYS ON - the faders are what is leaving, not
+            the sound. `next` is the cue they go to, empty for flipped back.
+            The Runner's hook reads both when it ends the pass, and follows
+            the pass's `lane.stop` with the `lane.free` or `lane.arm` asked. */
+        bool leaving = false;
+        std::string next;
+
         void startPass (const std::string& runId)
         {
             clearPass();
@@ -226,6 +236,8 @@ namespace wfg::cue
         {
             recording = false;
             stopping = false;
+            leaving = false;
+            next.clear();
             run.clear();
 
             for (auto& [key, ride] : rides)

@@ -24,6 +24,8 @@
       lane.free             the faders flip back to what they rode
       lane.rec <lane> <on>  a strip's REC: arms or disarms one lane, by its key
       lane.record [from]    a pass: the cue plays, from `from` when given
+      lane.join <run>       a pass on a run already playing, where it is (169):
+                            the Runner's, whenever the flipped cue plays
       lane.write <cue> ...  the Runner's: every lane a pass rode, in one step
       lane.stop [how]       the hand's, no argument: end the pass; the Runner's,
                             `kept`, `untouched`, `locked` or `dropped`, once the

@@ -184,6 +184,15 @@ namespace wfg::surface
         sample is started to show which one should be triggered"). */
     inline constexpr std::int64_t blinkHalfTicks = TickClock::rateHz / 4;
 
+    /*  A FLIPPED STRIP'S REC THAT IS NOT ARMED flashes slower, and is dark for
+        most of it (namespace draft 169; the author, 2026-12-18: "Can the
+        flashing of the unarmed Rec buttons be slightly slower (longer off
+        gaps) so it's unmistakenably not armed"): a quarter of a second lit in
+        every second. The even flash above read, across a desk, too much like
+        the steady light of an armed lane beside it. */
+    inline constexpr std::int64_t unarmedLitTicks = TickClock::rateHz / 4;
+    inline constexpr std::int64_t unarmedPeriodTicks = TickClock::rateHz;
+
     /** What a button means on a surface of this profile. `none` for every
         button a profile does not use, and for every button of a profile that
         has none (the virtual panel, a pad controller). */

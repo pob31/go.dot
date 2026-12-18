@@ -280,6 +280,13 @@ namespace wfg::client::model
             that does not start writes nothing, and that is said rather than
             left to a code - under the recorder's own name, the button's (QY),
             and with what to do about it where there is something. */
+        /*  THE ENGINE'S OWN JOIN, REFUSED, IS NOTHING ANYBODY ASKED FOR (namespace
+            draft 169): the flipped cue played, the Runner asked for its pass,
+            and by the time the command was read the run had gone or a hand's
+            own pass had begun. Nothing was lost and nothing is said. */
+        if (fields[4] == "lane.join")
+            return {};
+
         if (fields[4] == "lane.record" || fields[4] == "lane.arm" || fields[4] == "lane.free"
               || fields[4] == "lane.rec")
         {

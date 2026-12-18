@@ -179,6 +179,11 @@ namespace wfg::client::model
         double to = 0.0;
         bool spans = false;
         std::vector<std::string> lanes;
+
+        /*  The same lanes by key, as the engine spells them - `level`, a mix's
+            identifier, `<mix>/pan`, an EQ's or dynamics' row - for the
+            waveform to draw the first one written (namespace draft 169). */
+        std::vector<std::string> keys;
     };
 
     /*  ONE FLIPPED FADER (namespace draft §34): the lane it shows - `level`,

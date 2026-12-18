@@ -5794,6 +5794,14 @@ TEST_CASE ("client: the lanes' refusals read as sentences under the recorder's n
     reading.lastError = "5411 26 window busy lane.free";
     CHECK (reading.errorLine() == "Autom.: a pass is running - stop it first");
 
+    /*  The engine's own join, refused - its run gone, or a hand's pass begun
+        first - is nothing anybody asked for, and nothing is said (169). */
+    reading.lastError = "5411 26 engine bad-value lane.join";
+    CHECK (reading.errorLine().empty());
+
+    reading.lastError = "5411 26 engine busy lane.join";
+    CHECK (reading.errorLine().empty());
+
     //  Anything else on the lanes is the engine's words, as before.
     reading.lastError = "5411 26 window bad-value lane.rec";
     CHECK (reading.errorLine() == "lane.rec refused: bad-value");

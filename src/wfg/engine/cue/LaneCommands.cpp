@@ -122,15 +122,19 @@ namespace wfg::cue
                         {
                             const auto id = args[0].getString();
 
-                            /*  A PASS IS A DECISION HALF MADE: the lanes it ends
-                                in are written when it stops, and moving the
-                                faders to another cue under it would leave that
-                                half nowhere. */
-                            if (lanes.recording)
-                                return Outcome::rejected (reason::busy);
-
                             if (id.empty())
                             {
+                                /*  FLIPPED BACK UNDER A PASS (namespace draft 169):
+                                    the pass ends first, keeping what it rode, and
+                                    the faders go once it has - as `lane.free`. */
+                                if (lanes.recording)
+                                {
+                                    lanes.stopping = true;
+                                    lanes.leaving = true;
+                                    lanes.next.clear();
+                                    return Outcome::ok (args);
+                                }
+
                                 lanes.free();
                                 return Outcome::ok (args);
                             }
@@ -149,6 +153,26 @@ namespace wfg::cue
                             if (document.isLocked())
                                 return Outcome::rejected (reason::locked);
 
+                            /*  A PASS IS A DECISION HALF MADE: the lanes it ends
+                                in are written when it stops. Since any playing of
+                                the flipped cue is a pass (namespace draft 169),
+                                the faders asked onto ANOTHER cue under one are no
+                                longer refused: the pass is asked to end, what it
+                                rode is kept, its cue plays on, and the Runner
+                                sends this command again once the pass is over.
+                                The same cue again changes nothing. */
+                            if (lanes.recording)
+                            {
+                                if (id != lanes.cue())
+                                {
+                                    lanes.stopping = true;
+                                    lanes.leaving = true;
+                                    lanes.next = id;
+                                }
+
+                                return Outcome::ok (args);
+                            }
+
                             lanes.flip (id);
                             return Outcome::ok (args);
                         } });
@@ -159,8 +183,21 @@ namespace wfg::cue
                         true,
                         [&lanes] (CommandContext&, const std::vector<osc::Value>& args)
                         {
+                            /*  UNDER A PASS (namespace draft 169): the pass is
+                                asked to end and keeps what it rode, its cue
+                                plays on, and the Runner sends this command
+                                again once the pass is over - which is when the
+                                faders go. Until 169 this was refused `busy`,
+                                which was right while a pass was a thing somebody
+                                had started and is wrong now that playing the
+                                cue is one. */
                             if (lanes.recording)
-                                return Outcome::rejected (reason::busy);
+                            {
+                                lanes.stopping = true;
+                                lanes.leaving = true;
+                                lanes.next.clear();
+                                return Outcome::ok (args);
+                            }
 
                             lanes.free();
                             return Outcome::ok (args);
@@ -236,6 +273,40 @@ namespace wfg::cue
                             lanes.startPass (runId);
 
                             return Outcome::ok ({ osc::Value::float64 (from), osc::Value::string (runId) });
+                        } });
+
+        /*  A PASS ON A RUN ALREADY PLAYING, WHERE IT IS (namespace draft 169;
+            the author, 2026-12-18, asked when a REC-lit fader should be
+            recorded: "Whenever the cue plays"). No fire and no seek: the cue
+            was started by something else - the window's play, a GO, a surface
+            - and the pass takes it as it finds it. The Runner's own, each tick
+            its hook finds the flipped cue playing outside a pass, and any
+            hand's too (PRD §4.11). Logged, so a replay joins on the same
+            record. */
+        registry.add ({ "lane.join",
+                        "Starts a pass on a run of the cue the faders are flipped to that is already"
+                        " playing, where it is: every armed lane is written from its fader's first"
+                        " touch until the run stops or the faders leave the cue.",
+                        { { "run", 's', false } },
+                        true,
+                        [&runner, &document, &lanes] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            if (! lanes.flipped())
+                                return Outcome::rejected (reason::notFlipped);
+
+                            if (lanes.recording)
+                                return Outcome::rejected (reason::busy);
+
+                            if (document.isLocked())
+                                return Outcome::rejected (reason::locked);
+
+                            const auto runId = args[0].getString();
+
+                            if (! runner.joinsLanePass (runId, lanes.cue()))
+                                return Outcome::rejected (reason::badValue);
+
+                            lanes.startPass (runId);
+                            return Outcome::ok (args);
                         } });
 
         /*  WHAT A PASS ENDS IN, ONE STEP OF UNDO (namespace draft §34, UQ): the

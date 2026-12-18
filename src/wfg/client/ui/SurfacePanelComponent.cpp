@@ -693,7 +693,9 @@ namespace wfg::client::ui
 
         /*  ON A FLIPPED FADER THE PAD IS ITS LANE'S REC (namespace draft §34,
             the hardware's strip REC): lit while the lane is armed, in the
-            recording colour while a pass writes it, and saying so in words. */
+            recording colour while a pass writes it, and saying so in words -
+            the words a D700's screen says since 2026-12-18 (namespace draft
+            169, the author's "ARMED/unarmed"): what the pad's press changes. */
         if (lane != nullptr)
         {
             const auto writing = strip.word == "recording";
@@ -705,7 +707,7 @@ namespace wfg::client::ui
             g.drawRoundedRectangle (recPad, 5.0f, 1.0f);
             g.setFont (Look::font (theme, 10.0f));
             g.setColour (Look::colour (theme, lane->armed ? "ink" : "ink-off"));
-            g.drawFittedText (writing ? juce::String::fromUTF8 ("REC \xe2\x97\x8f") : juce::String ("REC"),
+            g.drawFittedText (writing ? "WRITING" : lane->armed ? "ARMED" : "unarmed",
                               parts.pad.reduced (scaled (3)), juce::Justification::centred, 1, 0.7f);
             return;
         }

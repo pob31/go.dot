@@ -4861,6 +4861,14 @@ namespace wfg::cue
         return made;
     }
 
+    bool Runner::joinsLanePass (const std::string& runId, const std::string& cueId) const
+    {
+        const auto* run = runs.find (runId);
+
+        return run != nullptr && run->cue == cueId && run->kind == "media" && ! run->isFinished()
+                 && run->state != runState::preparing && ! run->takenBack;
+    }
+
     std::vector<std::string> Runner::seekGroup (Engine& engine, std::int64_t tick,
                                                 const std::string& runId, double seconds,
                                                 const std::vector<std::string>& supplied)
@@ -26744,6 +26752,7 @@ namespace wfg::cue
         laneBooks.clear();
         heldBuses.clear();
         heldParams.clear();
+        joinAsked.clear();
     }
 
     void Runner::recordLane (Engine& engine)
@@ -26762,15 +26771,19 @@ namespace wfg::cue
             laneBooks.clear();
             heldBuses.clear();
             heldParams.clear();
+            joinAsked.clear();
             engine.submit (origin::engine, "lane.free", {});
             return;
         }
 
+        /*  Flipped back, the run a pass was asked of is forgotten (169): the
+            faders flipped to the cue again while it still plays is a new pass. */
         if (! lanes->flipped())
         {
             laneBooks.clear();
             heldBuses.clear();
             heldParams.clear();
+            joinAsked.clear();
             return;
         }
 
@@ -26956,8 +26969,34 @@ namespace wfg::cue
                                                                 : heardAt (book, start);
             }
 
+            /*  AND A FLIPPED CUE THAT PLAYS IS A PASS (namespace draft 169; the
+                author, 2026-12-18, asked when a fader whose REC is lit should
+                be recorded: "Whenever the cue plays"). On 2026-12-17 he flipped
+                the faders, armed two, and rode them for fifteen seconds while
+                the cue played from the window's own play button - outside a
+                pass, so nothing was written and nothing said so. However the
+                cue was started - the window, a GO, a surface - the pass is
+                asked for here, by a command of its own so the log holds it,
+                ONCE A RUN: a pass that ended while its cue played on is over.
+                NOT A CLIP PLAYING OUT UNDER A FADER AT THE BOTTOM, which is
+                sounding for the engine and for nobody's ears (play-out mutes,
+                it does not stop): that one waits for `lane.record`, which moves
+                it to its start and lifts it (§30.4), or for a press. */
+            if (playing == nullptr)
+            {
+                joinAsked.clear();
+            }
+            else if (joinAsked != playing->id && playing->trim > FaderEdge::parkedDb)
+            {
+                joinAsked = playing->id;
+                engine.submit (origin::engine, "lane.join", one (playing->id));
+            }
+
             return;
         }
+
+        //  A pass on this run, however it began: never asked for again (169).
+        joinAsked = lanes->run;
 
         //  Written already, and waiting for the `lane.stop` that says so.
         if (lanes->run == rideWritten)
@@ -26994,10 +27033,31 @@ namespace wfg::cue
                 }
             };
 
+            /*  THE FADERS LEAVING THE CUE UNDER THE PASS (namespace draft 169):
+                `lane.free`, or `lane.arm` of another cue, asked while the cue
+                played. The pass ends as a hand's does, keeping what it rode,
+                but ITS CUE PLAYS ON, and the command that was asked is sent
+                again behind the pass's own end - read here, before that end
+                clears them. */
+            const auto leaving = lanes->leaving;
+            const auto nextCue = lanes->next;
+
+            const auto leave = [&engine, leaving, &nextCue]
+            {
+                if (! leaving)
+                    return;
+
+                if (nextCue.empty())
+                    engine.submit (origin::engine, "lane.free", {});
+                else
+                    engine.submit (origin::engine, "lane.arm", one (nextCue));
+            };
+
             if (killed || ! cue.isValid())
             {
                 forget();
                 engine.submit (origin::engine, "lane.stop", one ("dropped"));
+                leave();
                 return;
             }
 
@@ -27158,10 +27218,11 @@ namespace wfg::cue
                 stop - an abort, which owes no post-wait (§23.13, JX) - so the
                 cue's EQ and insert tail rings out as any stopped cue's does,
                 and the run is not marked killed. */
-            if (handAsked && run != nullptr && ! gone && ! stopped)
+            if (handAsked && ! leaving && run != nullptr && ! gone && ! stopped)
                 engine.submit (origin::engine, "run.stop", one (run->id));
 
             engine.submit (origin::engine, "lane.stop", std::move (said));
+            leave();
             return;
         }
 

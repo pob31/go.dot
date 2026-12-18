@@ -37,9 +37,13 @@ R 101 5 udp:127.0.0.1:54590 bad-value lane.rec s:"VR000007" T
 A 116 6 udp:127.0.0.1:54591 node.set s:"/godot/surface/laneRide" f:-3
 #
 # THE PASS: the cue fired as `cue.fire` fires it, the run's drawn identifier in
-# the record; the faders cannot be flipped back under it.
+# the record; a second pass cannot be started under it.
+# (EDITED BY HAND ON 2026-12-18, namespace draft 169: the refusal here was
+# `busy lane.free` - the faders could not be flipped back under a pass. Since
+# any playing of the flipped cue is a pass, `lane.free` under one is applied
+# and ends it, so the refusal that still holds is asked instead.)
 A 131 7 udp:127.0.0.1:54592 lane.record d:0 s:"Y63KSHEK"
-R 146 8 udp:127.0.0.1:54593 busy lane.free
+R 146 8 udp:127.0.0.1:54593 busy lane.record
 #
 # The ride: touched, set, let go - latched - and the hand's stop.
 A 161 9 udp:127.0.0.1:54594 node.touch s:"/godot/surface/laneRide"

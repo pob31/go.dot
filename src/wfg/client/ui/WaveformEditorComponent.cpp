@@ -26,20 +26,54 @@ namespace wfg::client::ui
             on a trackpad is not. */
         constexpr int grabRadius = 7;
 
-        /*  THE LANE RECORDER'S THREE WORDS: at rest, with the faders flipped to
-            this cue, and recording. QY's four were the author's (2026-10-05);
-            the flip took the touch away (2026-10-06, §34), and these are the
-            implementer's, which the author kept when asked. The first is the
-            model's, so the sentences that report a pass open with the same
-            name. */
-        const char* const recAtRest    = model::laneRecorderName;
-        const char* const recReady     = "\xe2\x97\x8f Rec";
-        const char* const recRecording = "\xe2\x96\xa0 Stop";
+        /*  THE LANE RECORDER'S ONE WORD, the model's, so the sentences that
+            report a pass open with the same name. Until 2026-12-18 the button
+            had three - "Autom.", "● Rec", "■ Stop" - one for each thing a
+            click did next; since any playing of the flipped cue records
+            (namespace draft 169) it is a switch, on or off, and the transport
+            beside it is what plays. */
+        const char* const recAtRest = model::laneRecorderName;
 
         juce::String said (const char* utf8)
         {
             return juce::String::fromUTF8 (utf8);
         }
+
+        /*  A CLICK THAT CANNOT UNDO THE ONE BEFORE IT (namespace draft 169):
+            half a second between two on one button, GO's own debounce (§21.2)
+            - `clickGuardMs`, the header's. The author's log of 2026-12-17
+            holds a pass started, then stopped, then a plain play, the last
+            two each twice inside one tick - two presses in twenty
+            milliseconds, which no hand means. And here, how long the
+            transport waits for a cue it started to sound before a click may
+            stop it: his first start took 1.7 s, the cursor still, and the
+            click that came next ended the pass. */
+        constexpr juce::uint32 startHoldMs = 3000;
+
+        /*  HOW TO RECORD A CURVE AND HOW TO CHANGE ONE, the card the "?" opens
+            (namespace draft 169; the author, 2026-12-18: "More guidance is
+            needed in the steps to record and edit automation"). The words are
+            the implementer's, the author's to change. */
+        const char* const helpWords =
+            "RECORDING A CURVE FROM THE FADERS\n"
+            "1  Autom. puts this cue's level and its sends on the faders of every surface.\n"
+            "2  Press REC on each fader to record - or click its \xe2\x97\x8b in this panel.\n"
+            "    Flashing slowly, \"unarmed\": not recorded.  Steady, \"ARMED\": recorded.\n"
+            "3  Play the cue: \xe2\x96\xb6 here, a GO, or the surface's Rec key.\n"
+            "4  Move an armed fader. It is written from the moment you touch it,\n"
+            "    and stays where you leave it until the cue stops.\n"
+            "5  Stop the cue. Every curve you rode is kept, in one step of undo.\n"
+            "    Autom. again gives the faders back.\n"
+            "\n"
+            "The knob above a send's fader records its pan. EQ and Dyn on the REC row\n"
+            "arm the cue's EQ and dynamics, ridden by the knobs of those pages.\n"
+            "\n"
+            "CHANGING A CURVE BY HAND\n"
+            "\xe2\x80\xa2  The menu beside Autom. picks the curve drawn: Level, a send, an EQ or dynamics number.\n"
+            "\xe2\x80\xa2  Double-click the line to add a point. Drag a point to move it.\n"
+            "\xe2\x80\xa2  Click a point, then type its time or its level in the two boxes.\n"
+            "\xe2\x80\xa2  Double-click a point to take it away.\n"
+            "\xe2\x80\xa2  Ctrl+Z (Cmd+Z) takes back a point, or a whole recording.";
 
         /*  What the head row says of a media cue's speed: nothing when it plays
             at one in varispeed, its speed and its mode otherwise. */
@@ -129,10 +163,24 @@ namespace wfg::client::ui
         transport.setWantsKeyboardFocus (false);
         transport.onClick = [this]
         {
+            /*  A PRESS TOO SOON AFTER THE LAST IS NOT ONE (namespace draft 169),
+                and neither is one while the cue this button just started has
+                not sounded yet: either would stop what the press before it
+                began. */
+            if (startHeld() || ! clickCounts (transportClickedAt))
+                return;
+
             /*  A PASS IS ENDED, NOT KILLED: a kill drops the ride (§20.9, DM),
-                and the transport's stop is a hand that has heard enough. */
+                and the transport's stop is a hand that has heard enough. The
+                playhead stays where it was heard to, as after any stop here. */
             if (laneIsMine() && reading.laneRecord.recording)
             {
+                if (reading.running)
+                    point = reading.position;
+
+                askedToPlay = false;
+                startAskedAt = 0;
+
                 if (actions.laneStop)
                     actions.laneStop();
 
@@ -151,55 +199,72 @@ namespace wfg::client::ui
             }
 
             //  A sound, or a movie (§47, AAC): what has a playhead to play from.
-            if ((reading.cueKind != "media" && ! reading.movie) || actions.play == nullptr)
+            if (reading.cueKind != "media" && ! reading.movie)
+                return;
+
+            /*  WITH THE FADERS ON THIS CUE, PLAYING IT IS RECORDING IT (namespace
+                draft 169; the author, 2026-12-18: a REC-lit fader is recorded
+                "Whenever the cue plays"). One command, the pass from the
+                playhead - what "● Rec" sent until then - so there is no second
+                button to press after this one, and none whose press this one
+                could undo. A cue started any other way is joined by the
+                engine (`lane.join`). */
+            if (laneIsMine() && reading.cueKind == "media" && ! reading.locked && actions.laneRecord != nullptr)
+            {
+                startAskedAt = nowMs();
+                actions.laneRecord (headSeconds());
+                sayWhichWayTheTransportGoes();
+                return;
+            }
+
+            if (actions.play == nullptr)
                 return;
 
             askedToPlay = true;
             playingRun = reading.runId;
+            startAskedAt = nowMs();
             actions.play (reading.subject.objectId);
+            sayWhichWayTheTransportGoes();
         };
 
         addAndMakeVisible (transport);
         sayWhichWayTheTransportGoes();
 
-        /*  THE LANES' REC (§34): what a click does is decided by what the tree
-            says the faders are doing, read again at every click - never by
-            what the button last showed. At rest it flips the faders to this
-            cue; flipped, it starts a pass; recording, it ends it. */
+        /*  AUTOM. IS A SWITCH (namespace draft 169): off, a click flips the
+            faders of every surface to this cue; on, a click flips them back -
+            while the cue plays too, when what was ridden is kept and the cue
+            plays on (`lane.free` under a pass). What a click does is decided
+            by what the tree says the faders are doing, read again at every
+            click - never by what the button last showed. Until 2026-12-18 a
+            second click started a pass and a third stopped it (§34); playing
+            the cue is the pass now, and the transport is what plays. */
         rec.setWantsKeyboardFocus (false);
         rec.onClick = [this]
         {
-            const auto& lane = reading.laneRecord;
-            const auto cue = reading.subject.objectId;
+            if (! clickCounts (recClickedAt))
+                return;
 
-            if (laneIsMine() && lane.recording)
+            if (laneIsMine())
             {
-                if (actions.laneStop)
-                    actions.laneStop();
-            }
-            else if (laneIsMine())
-            {
-                if (actions.laneRecord)
-                    actions.laneRecord (headSeconds());
+                if (actions.laneFree)
+                    actions.laneFree();
             }
             else if (actions.laneArm)
             {
-                actions.laneArm (cue);
+                actions.laneArm (reading.subject.objectId);
             }
         };
 
         addAndMakeVisible (rec);
 
-        freeFader.setButtonText (juce::String::fromUTF8 ("\xe2\x9c\x95"));
-        freeFader.setTooltip ("Flip the faders back to what they rode");
-        freeFader.setWantsKeyboardFocus (false);
-        freeFader.onClick = [this]
-        {
-            if (actions.laneFree)
-                actions.laneFree();
-        };
+        /*  THE STEPS, ON A CARD (namespace draft 169): how a curve is recorded
+            and how one is changed, a click away from where it is done. */
+        help.setButtonText ("?");
+        help.setTooltip ("How to record a curve from the faders, and how to change one by hand");
+        help.setWantsKeyboardFocus (false);
+        help.onClick = [this] { showHelp(); };
+        addChildComponent (help);
 
-        addChildComponent (freeFader);
         sayWhatRecDoes();
 
         lanePick.setWantsKeyboardFocus (false);
@@ -507,23 +572,108 @@ namespace wfg::client::ui
     int WaveformEditorComponent::recWidth() const
     {
         const auto height = headArea().getHeight();
-        return recWide + (freeFader.isVisible() ? height : 0);
+        return recWide + (help.isVisible() ? height : 0);
     }
 
-    /*  WIDE ENOUGH FOR THE LONGEST OF ITS FOUR WORDS (QY), in the font the
-        button draws them in, and a row's height of margin - so "Touch a
-        fader…" is never cut to "Touch a f…" while "■ Stop" sits in a button
-        twice its size. Measured on every layout, the font following the row. */
+    /*  WIDE ENOUGH FOR ITS WORD, in the font the button draws it in, and a
+        row's height of margin. Measured on every layout, the font following
+        the row. */
     void WaveformEditorComponent::measureRec()
     {
         const auto height = headArea().getHeight();
         const auto font = rec.getLookAndFeel().getTextButtonFont (rec, height);
+
+        recWide = juce::jmax (height * 3, juce::GlyphArrangement::getStringWidthInt (font, said (recAtRest)) + height);
+    }
+
+    juce::uint32 WaveformEditorComponent::nowMs()
+    {
+        //  Never nought, which is "no click yet".
+        return juce::jmax (juce::uint32 { 1 }, juce::Time::getMillisecondCounter());
+    }
+
+    bool WaveformEditorComponent::clickCounts (juce::uint32& lastAt) const
+    {
+        const auto now = nowMs();
+
+        if (lastAt != 0 && now - lastAt < clickGuardMs)
+            return false;
+
+        lastAt = now;
+        return true;
+    }
+
+    void WaveformEditorComponent::setClickGuard (int milliseconds)
+    {
+        clickGuardMs = static_cast<juce::uint32> (juce::jmax (0, milliseconds));
+    }
+
+    /*  WHILE THE CUE THIS TRANSPORT STARTED HAS NOT SOUNDED (namespace draft
+        169): a file to open, a chain of plugins to build - 1.7 s for the
+        author's on 2026-12-17 - and until it sounds the next press would stop
+        it. Held until the tree says it plays, or `startHoldMs` at most, after
+        which a press is a hand that has waited long enough. */
+    bool WaveformEditorComponent::startHeld() const
+    {
+        return startAskedAt != 0 && ! reading.running && nowMs() - startAskedAt < startHoldMs;
+    }
+
+    void WaveformEditorComponent::showHelp()
+    {
+        juce::CallOutBox::launchAsynchronously (makeHelpCard(), help.getScreenBounds(), nullptr);
+    }
+
+    std::unique_ptr<juce::Component> WaveformEditorComponent::makeHelpCard() const
+    {
+        /*  As wide as its longest line and as tall as its lines, in the font it
+            is drawn in - never squeezed, never wrapped into a different list. */
+        const auto text = said (helpWords);
+        const auto font = Look::font (theme, 13.0f);
+        const auto lines = juce::StringArray::fromLines (text);
         auto widest = 0;
 
-        for (const auto* label : { recAtRest, recReady, recRecording })
-            widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidthInt (font, said (label)));
+        for (const auto& line : lines)
+            widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidthInt (font, line));
 
-        recWide = juce::jmax (height * 3, widest + height);
+        auto words = std::make_unique<juce::Label> (juce::String(), text);
+        words->setFont (font);
+        words->setMinimumHorizontalScale (1.0f);
+        words->setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
+        words->setColour (juce::Label::backgroundColourId, Look::colour (theme, "panel-in"));
+        words->setJustificationType (juce::Justification::topLeft);
+        words->setBorderSize (juce::BorderSize<int> (10));
+        words->setSize (widest + 28, juce::roundToInt (font.getHeight() * 1.2f * static_cast<float> (lines.size())) + 24);
+
+        return words;
+    }
+
+    juce::String WaveformEditorComponent::helpText()
+    {
+        return said (helpWords);
+    }
+
+    void WaveformEditorComponent::showWritten (const std::vector<std::string>& keys)
+    {
+        if (keys.empty() || std::find (keys.begin(), keys.end(), pickedKey()) != keys.end())
+            return;
+
+        const auto& key = keys.front();
+
+        if (key == "level")
+            return pickLaneAt (-1, false);
+
+        for (const auto& param : reading.paramLanes)
+            if (param.row == key)
+                return pickParam (param.row);
+
+        constexpr std::string_view pan = "/pan";
+        const auto isPan = key.size() > pan.size() && key.compare (key.size() - pan.size(), pan.size(), pan) == 0;
+        const auto mix = isPan ? key.substr (0, key.size() - pan.size()) : key;
+
+        //  A send the pass itself made is in the reading that brought the pass's end.
+        for (std::size_t at = 0; at < reading.sendLanes.size(); ++at)
+            if (reading.sendLanes[at].busId == mix)
+                return pickLaneAt (static_cast<int> (at), isPan);
     }
 
     int WaveformEditorComponent::pickWidth() const
@@ -686,62 +836,111 @@ namespace wfg::client::ui
         return reading.movie && strip != nullptr && showCuts.getToggleState() && snapCuts.getToggleState();
     }
 
-    /*  WHAT THE LANE'S REC DOES NEXT, on the button in words (§4.8), the
-        author's (2026-10-05, QY): "Level autom." to arm this cue's lane;
-        "Touch a fader…" while it waits for one, a click cancelling; "● Rec
-        level" to start a pass once a fader is taken; "■ Stop" to end it. The
-        tooltip and the head row's line name the same four, so what the
-        button says and what the row says are one vocabulary. The ✕ is up
-        while this cue's lane has a fader and no pass runs. Nothing under the
-        lock but the stop - a lane is the show's. */
+    /*  WHAT AUTOM. IS, on the button and in its tooltip (§4.8): one word, lit
+        while the faders show this cue - in the recording colour once an armed
+        lane is being written, the head row's line saying which in words - and
+        a tooltip that says what the next click does. It was three words, one
+        a state, until 2026-12-18 (namespace draft 169). Nothing under the
+        lock - a lane is the show's - but the way back, while the faders are
+        still here. */
     void WaveformEditorComponent::sayWhatRecDoes()
     {
         const auto& lane = reading.laneRecord;
         const auto mine = laneIsMine();
-        const auto recording = mine && lane.recording;
+        const auto recording = mine && lane.recording && ! lane.armedNames().empty();
 
-        if (recording)
-        {
-            rec.setButtonText (said (recRecording));
-            rec.setTooltip (said (recRecording) + ": end the pass and write every lane its armed faders rode"
-                              " - the faders stay on this cue");
-        }
-        else if (mine)
-        {
-            rec.setButtonText (said (recReady));
-            rec.setTooltip (said (recReady) + ": play the cue from the playhead and record each fader whose REC"
-                              " is lit, from its first touch, held until " + said (recRecording));
-        }
-        else
-        {
-            rec.setButtonText (said (recAtRest));
-            rec.setTooltip (said (recAtRest) + ": put this cue's level and sends on the faders of every surface"
-                              " - then a fader's REC arms its lane");
-        }
+        rec.setButtonText (said (recAtRest));
+        rec.setTooltip (mine ? said (recAtRest) + " is on: the faders of every surface show this cue, and a fader whose"
+                                 " REC is lit is recorded whenever the cue plays. Click to give the faders back"
+                                 " - what was ridden is kept"
+                             : said (recAtRest) + ": put this cue's level and sends on the faders of every surface."
+                                 " Then press REC on a fader, play the cue, and move the fader");
 
         rec.setToggleState (mine, juce::dontSendNotification);
         rec.setColour (juce::TextButton::buttonOnColourId,
                        Look::colour (theme, recording ? "failed" : "standby"));
-        rec.setEnabled (recording || (reading.cueKind == "media" && ! reading.locked && reading.notice.empty()));
+        rec.setEnabled (mine || (reading.cueKind == "media" && ! reading.locked && reading.notice.empty()));
 
-        const auto freeable = mine && ! recording;
+        const auto helped = reading.cueKind == "media" && reading.notice.empty();
 
-        if (freeFader.isVisible() != freeable)
+        if (help.isVisible() != helped)
         {
-            freeFader.setVisible (freeable);
+            help.setVisible (helped);
             resized();
         }
     }
 
+    /*  WHAT THE BUTTON DOES NEXT, on the button - a triangle to start it and
+        two bars to hold it, and three dots while a cue it started has not
+        sounded yet, when a press does nothing (namespace draft 169). With the
+        faders on this cue the tooltip says the other thing a play does. */
     void WaveformEditorComponent::sayWhichWayTheTransportGoes()
     {
         const auto sounding = reading.running && ! reading.runId.empty();
+        const auto starting = ! sounding && startHeld();
+        const auto records = laneIsMine() && reading.cueKind == "media";
 
-        transport.setButtonText (juce::String::fromUTF8 (sounding ? "\xe2\x96\x8e\xe2\x96\x8e"
-                                                                  : "\xe2\x96\xb6"));
-        transport.setTooltip (sounding ? "Stop, and keep the playhead where it is"
-                                       : "Play this cue from the playhead");
+        transport.setButtonText (juce::String::fromUTF8 (sounding   ? "\xe2\x96\x8e\xe2\x96\x8e"
+                                                         : starting ? "\xe2\x80\xa6"
+                                                                    : "\xe2\x96\xb6"));
+        transport.setTooltip (starting ? juce::String ("Starting - the cue has not sounded yet")
+                              : sounding ? juce::String (records ? "Stop, keep what the armed faders rode, and keep the playhead where it is"
+                                                                 : "Stop, and keep the playhead where it is")
+                                         : juce::String (records ? "Play this cue from the playhead - every fader whose REC is lit is"
+                                                                   " recorded from its first touch"
+                                                                 : "Play this cue from the playhead"));
         transport.setEnabled (sounding || reading.cueKind == "media" || reading.movie);
+    }
+
+    /*  THE NEXT STEP, SAID BEFORE IT IS NEEDED (namespace draft 169; the
+        author, 2026-12-18: "More guidance is needed in the steps to record and
+        edit automation"). On 2026-12-17 the row said, in grey, which button
+        would record - after the button had been pressed twice more and the
+        faders ridden for nothing. Now it counts the steps: arm, play, move;
+        and while the cue plays it says what is being written, or that
+        nothing is armed. Empty while the faders are not on this cue. */
+    juce::String WaveformEditorComponent::laneStepWords() const
+    {
+        if (! laneIsMine())
+            return {};
+
+        const auto& record = reading.laneRecord;
+        const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+        juce::String armed;
+
+        for (const auto& name : record.armedNames())
+            armed += (armed.isEmpty() ? "" : ", ") + juce::String::fromUTF8 (name.c_str());
+
+        //  Short enough to stand whole beside the REC toggles of a narrow window.
+        if (record.recording)
+            return armed.isEmpty() ? juce::String ("playing - nothing is armed: press REC on a fader to record it")
+                                   : "recording " + armed + " from the first touch - stop the cue to keep it";
+
+        //  The ring is the toggles' own mark for "not armed" (§152), which is what there is to click.
+        return armed.isEmpty() ? "1" + dot + "press REC on a fader - or click its " + juce::String::fromUTF8 ("\xe2\x97\x8b")
+                                   + " here - to arm its curve"
+                               : "REC on " + armed + " - 2" + dot + "play the cue - 3" + dot + "move a fader";
+    }
+
+    /*  WHERE THE STEPS ARE SAID (namespace draft 169): on the head row while
+        the REC toggles are there too - which they are only when there is room
+        for a line beside them (`recTogglesOnHead`) - and beside the toggles on
+        their own row otherwise, where the head row had a hundred pixels left
+        and the line was cut to "1 · press REC on a fade…". Empty when the
+        head row is where it goes. */
+    juce::Rectangle<int> WaveformEditorComponent::laneStepArea() const
+    {
+        const auto row = recRowArea();
+
+        if (row.isEmpty())
+            return {};
+
+        return row.withTrimmedLeft (recTogglesWidth() + 10).reduced (0, 1);
+    }
+
+    bool WaveformEditorComponent::laneStepWarns() const
+    {
+        return laneIsMine() && reading.laneRecord.armedNames().empty();
     }
 
     std::string WaveformEditorComponent::heldEdgeWord() const
@@ -990,6 +1189,10 @@ namespace wfg::client::ui
         if (! reading.running)
             playingRun.clear();
 
+        //  The cue the transport started sounds, or never did: its press is free again (169).
+        if (startAskedAt != 0 && (reading.running || nowMs() - startAskedAt >= startHoldMs))
+            startAskedAt = 0;
+
         sayWhichWayTheTransportGoes();
         sayWhatRecDoes();
 
@@ -1040,8 +1243,24 @@ namespace wfg::client::ui
                 if (pass.how == "kept" && pass.spans)
                     view.frame (pass.from, pass.to);
 
-                if (actions.say != nullptr)
-                    actions.say (said (model::lanePassWords (pass).c_str()));
+                /*  WHAT WAS WRITTEN IS WHAT IS DRAWN (namespace draft 169): a
+                    pass that wrote a curve other than the one on the picture
+                    draws the first it wrote. The author, 2026-11-29: "sends
+                    automation didn't draw the curves" - they were written, and
+                    the picture was still the level's. */
+                if (pass.how == "kept" && ! pass.keys.empty())
+                    showWritten (pass.keys);
+
+                /*  A CUE PLAYED WITH NOTHING ARMED WAS A LISTEN, and says
+                    nothing: since any playing of the flipped cue is a pass
+                    (169), "nothing written" after each would be a remark on
+                    every audition. With a REC lit and no fader touched it is
+                    still said - that is the surprise. */
+                const auto listen = pass.how == "untouched" && reading.laneRecord.armedNames().empty();
+
+                if (actions.say != nullptr && ! listen)
+                    actions.say (said (model::lanePassWords (pass).c_str())
+                                   + (pass.how == "kept" ? said (" - Ctrl+Z takes it back") : juce::String()));
             }
         }
 
@@ -1268,7 +1487,8 @@ namespace wfg::client::ui
         if (recToggles.isEmpty())
             return false;
 
-        constexpr int roomForWords = 260;
+        //  Room for the clock and the line that counts the steps, whole (169): it was 260.
+        constexpr int roomForWords = 520;
         return leftBlockWidth() + recTogglesWidth() + roomForWords + cutsWidth() <= headArea().getWidth();
     }
 
@@ -1310,7 +1530,9 @@ namespace wfg::client::ui
                 names.push_back (fader.name);
             }
 
-        if (keys != recKeys || names != recNames)
+        const auto rebuilt = keys != recKeys || names != recNames;
+
+        if (rebuilt)
         {
             recToggles.clear();
             recKeys = keys;
@@ -1327,8 +1549,6 @@ namespace wfg::client::ui
                 };
                 addAndMakeVisible (toggle);
             }
-
-            resized();
         }
 
         for (std::size_t at = 0; at < recKeys.size(); ++at)
@@ -1349,6 +1569,13 @@ namespace wfg::client::ui
                                                                              : juce::String (": arms this send's level lane and its pan lane"))
                                 + " - only what a hand moves is written");
         }
+
+        /*  LAID OUT ONCE THEY HAVE THEIR WORDS (namespace draft 169): a toggle
+            is as wide as its word, and laid out when it was made - before it
+            had one - it was a square with its dot cut off. Until 169 the ✕
+            that came up with the flip happened to lay the row out again. */
+        if (rebuilt)
+            resized();
     }
 
     juce::Rectangle<int> WaveformEditorComponent::barArea() const
@@ -2048,6 +2275,20 @@ namespace wfg::client::ui
         auto area = head.withTrimmedLeft (leftBlockWidth() + (recTogglesOnHead() ? recTogglesWidth() : 0) + 8)
                         .withTrimmedRight (cutsWidth());
 
+        /*  THE STEPS BESIDE THE REC TOGGLES, when those have a row of their own
+            (namespace draft 169, `laneStepArea`) - drawn first, whatever this
+            row goes on to say, a picked point's numbers included. */
+        const auto stepsBeside = laneIsMine() && ! laneStepArea().isEmpty();
+
+        if (stepsBeside)
+        {
+            g.setColour (Look::colour (theme, laneStepWarns()                ? "go"
+                                              : reading.laneRecord.recording ? "failed"
+                                                                             : "ink"));
+            g.setFont (Look::font (theme, 12.0f));
+            g.drawText (laneStepWords(), laneStepArea(), juce::Justification::centredLeft, true);
+        }
+
         g.setFont (Look::font (theme, 12.0f));
         g.setColour (Look::colour (theme, reading.running ? "ink" : "ink-dim"));
         g.drawText (clockText (headSeconds()), area.removeFromLeft (70),
@@ -2090,29 +2331,23 @@ namespace wfg::client::ui
 
         if (laneIsMine())
         {
-            juce::String armed;
-
-            for (const auto& name : laneRecord.armedNames())
-                armed += (armed.isEmpty() ? "" : ", ") + juce::String::fromUTF8 (name.c_str());
-
-            /*  NOTHING ARMED IS SAID IN GO'S YELLOW, before a pass or during
-                one (the author, 2026-10-18, who recorded with nothing armed:
-                "should be in yellow to make it jump out"; namespace draft §87):
-                the words say it, the colour makes them seen. */
-            g.setColour (Look::colour (theme, armed.isEmpty()          ? "go"
-                                              : laneRecord.recording ? "failed"
-                                                                     : "ink-dim"));
-            g.drawText (laneRecord.recording
-                          ? (armed.isEmpty() ? juce::String ("playing back - a fader's REC joins the pass")
-                                             : "recording " + armed + ", each from its first touch - a fader's"
-                                                 " REC joins or leaves - " + said (recRecording) + " ends the pass")
-                          : (armed.isEmpty() ? "the faders show this cue - a fader's REC arms its lane, then "
-                                                 + said (recReady)
-                                             : "REC on " + armed + " - " + said (recReady)
-                                                 + " plays the cue from the playhead and records each from its"
-                                                   " first touch"),
-                        area, juce::Justification::centredLeft, true);
-            return;
+            /*  NOTHING ARMED IS SAID IN GO'S YELLOW, before the cue plays or
+                while it does (the author, 2026-10-18, who recorded with
+                nothing armed: "should be in yellow to make it jump out";
+                namespace draft §87): the words say it, the colour makes them
+                seen. And the steps are in the ink a line is read in, not the
+                grey of a remark (namespace draft 169) - here, or beside the
+                REC toggles when those have a row of their own, where there is
+                room for the line whole and this row keeps its own words. */
+            if (! stepsBeside)
+            {
+                g.setColour (Look::colour (theme, laneStepWarns()        ? "go"
+                                                  : laneRecord.recording ? "failed"
+                                                                         : "ink"));
+                g.setFont (Look::font (theme, 12.0f));
+                g.drawText (laneStepWords(), area, juce::Justification::centredLeft, true);
+                return;
+            }
         }
 
         const auto lanes = reading.cueKind == "media" && ! reading.locked
@@ -2821,8 +3056,8 @@ namespace wfg::client::ui
         transport.setBounds (head.removeFromLeft (head.getHeight() * 2).reduced (2, 1));
         rec.setBounds (head.removeFromLeft (recWide).reduced (2, 1));
 
-        if (freeFader.isVisible())
-            freeFader.setBounds (head.removeFromLeft (head.getHeight()).reduced (2, 1));
+        if (help.isVisible())
+            help.setBounds (head.removeFromLeft (head.getHeight()).reduced (2, 1));
 
         if (lanePick.isVisible())
             lanePick.setBounds (head.removeFromLeft (pickWidth()).reduced (2, 1));

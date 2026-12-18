@@ -611,12 +611,15 @@ TEST_CASE ("lane record: the faders flip to the cue's level and its mixes, each 
 }
 
 //==============================================================================
-TEST_CASE ("lane record: outside a pass the flipped faders follow the cue playing, and go back to its start when it stops")
+TEST_CASE ("lane record: the flipped faders follow the cue playing with nothing armed, and go back to its start when it stops")
 {
     /*  The author, 2026-10-17: "When playing a file from the waveform editor
         with the Autom. toggle engaged the faders don't follow the existing
-        curve." The editor's play is a `cue.fire`, not a pass; the faders sat
-        at the lane's start (DG) for as long as it played. */
+        curve." The editor's play is a `cue.fire`; the faders sat at the
+        lane's start (DG) for as long as it played. Since 2026-12-18 (namespace
+        draft 169) that play is a pass too - joined by the Runner - and with
+        nothing armed it is this same thing: the faders follow, a hand on one
+        is heard by nobody, and nothing is written. */
     Rig rig;
     const auto face = rig.mix ("Face");
     rig.set ("/godot/cue/" + rig.mediaId + "/levelLane", "0 0 20 -20");
@@ -640,7 +643,9 @@ TEST_CASE ("lane record: outside a pass the flipped faders follow the cue playin
     rig.land (runId);
     rig.play (50);
 
-    CHECK_FALSE (rig.lanes.recording);
+    //  A pass, on the run the fire made (169).
+    CHECK (rig.lanes.recording);
+    CHECK (rig.lanes.run == runId);
     CHECK (rig.rideDb ("level") < -0.5);
     CHECK (rig.rideDb ("level") > -1.5);
     CHECK (rig.rideDb (face) < -6.5);
@@ -656,9 +661,252 @@ TEST_CASE ("lane record: outside a pass the flipped faders follow the cue playin
     REQUIRE (rig.send ("run.kill", { osc::Value::string (runId) }).applied == 1);
     rig.play (5);
 
+    CHECK_FALSE (rig.lanes.recording);
+    CHECK (rig.lanes.flipped());
     CHECK (rig.rideDb ("level") == doctest::Approx (0.0));
     CHECK (rig.rideDb (face) == doctest::Approx (-6.0));
     CHECK (rig.laneOfCue().size() == 2u);
+}
+
+//==============================================================================
+//  Any playing of the flipped cue is a pass (namespace draft 169).
+
+namespace
+{
+    /** How many accepted records of one command a session's log holds. */
+    int recordsOf (Rig& rig, const std::string& command)
+    {
+        const auto parsed = LogFile::parse (rig.engine.log().contents());
+        REQUIRE (parsed.errors.empty());
+
+        return static_cast<int> (std::count_if (parsed.records.begin(), parsed.records.end(),
+                                                [&command] (const LogRecord& record)
+                                                {
+                                                    return record.kind == LogRecord::Kind::applied
+                                                             && record.command == command;
+                                                }));
+    }
+}
+
+TEST_CASE ("lane record: a flipped cue that plays is a pass - an armed fader ridden while it plays is written when it stops (169)")
+{
+    /*  The author's session of 2026-12-17: the faders flipped, two lanes
+        armed, the cue played by the window's own play button - a `cue.fire` -
+        and ridden for fifteen seconds. Nothing was written: a pass was a
+        thing to start by another button. Asked when a REC-lit fader should be
+        recorded, 2026-12-18: "Whenever the cue plays". */
+    Rig rig;
+    rig.set ("/godot/cue/" + rig.mediaId + "/levelLane", "0 0 20 -20");
+
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }, "window").applied >= 1);
+    REQUIRE (rig.send ("lane.rec", { osc::Value::string ("level"), osc::Value::boolean (true) }, "surface:PANEL")
+               .applied >= 1);
+
+    std::string runId;
+
+    SUBCASE ("played by the window, as its transport plays a cue the faders are not on")
+    {
+        REQUIRE (rig.send ("cue.fire", { osc::Value::string (rig.mediaId) }, "window").applied >= 1);
+    }
+
+    SUBCASE ("played by a GO")
+    {
+        rig.set ("/godot/list/goDebounce", "0");
+        REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), rig.mediaId).ok);
+        rig.tickOnce();
+        REQUIRE (rig.send ("go").applied >= 1);
+
+        for (int n = 0; n < 20 && rig.liveRunOf (rig.mediaId) == nullptr; ++n)
+            rig.tickOnce();
+    }
+
+    const auto* fired = rig.liveRunOf (rig.mediaId);
+    REQUIRE (fired != nullptr);
+    runId = fired->id;
+
+    //  Not before it sounds: a run still opening its file is not a pass yet.
+    CHECK_FALSE (rig.lanes.recording);
+
+    rig.land (runId);
+    rig.play (50);
+
+    REQUIRE (rig.lanes.recording);
+    CHECK (rig.lanes.run == runId);
+    CHECK (rig.published ("/godot/surface/laneRecording") == "true");
+    CHECK (recordsOf (rig, "lane.join") == 1);
+
+    //  THE TOUCH, a second in: latched, heard at once.
+    rig.send ("node.touch", { osc::Value::string (ride) }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string (ride), osc::Value::float64 (-6.0) }, "surface:PANEL");
+    rig.play (50);
+
+    CHECK (rig.lanes.rides["level"].touched);
+    CHECK (rig.runs.find (runId)->laneDb == doctest::Approx (-6.0));
+    CHECK (rig.laneOfCue().size() == 2u);
+
+    //  THE CUE STOPS, by a stop that is no pass's own: the ride is kept.
+    REQUIRE (rig.send ("run.stop", { osc::Value::string (runId) }, "window").applied >= 1);
+    rig.play (3);
+
+    CHECK_FALSE (rig.lanes.recording);
+    CHECK (rig.lanes.flipped());
+    CHECK (rig.lanes.isArmed ("level"));
+
+    const auto lane = rig.laneOfCue();
+    REQUIRE (lane.size() > 2u);
+    CHECK (doc::laneLevelDb (lane, 0.5) == doctest::Approx (-0.5).epsilon (0.05));
+    CHECK (doc::laneLevelDb (lane, 1.8) == doctest::Approx (-6.0));
+
+    const auto pass = fieldsOf (rig.published ("/godot/surface/lanePass"));
+    REQUIRE (pass.size() >= 3u);
+    CHECK (pass[1] == rig.mediaId);
+    CHECK (pass[2] == "kept");
+
+    //  One join a run: the pass over, the run on its way out is not joined again.
+    CHECK (recordsOf (rig, "lane.join") == 1);
+    CHECK (recordsOf (rig, "lane.write") == 1);
+}
+
+TEST_CASE ("lane record: the faders given back, or put on another cue, while the cue plays keep what was ridden and leave the cue playing (169)")
+{
+    /*  Until 169 `lane.free` and `lane.arm` under a pass were refused `busy` -
+        right while a pass was something somebody had started, and a dead end
+        once playing the cue is one: Autom. could not be switched off until
+        the cue had stopped. */
+    Rig rig;
+    rig.set ("/godot/cue/" + rig.mediaId + "/levelLane", "0 0 20 -20");
+
+    const auto other = rig.document.createCue (rig.listId, 2, "media", "Other").id;
+    rig.set ("/godot/cue/" + other + "/file", "other.wav");
+
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }, "window").applied >= 1);
+    REQUIRE (rig.send ("lane.rec", { osc::Value::string ("level"), osc::Value::boolean (true) }, "window").applied >= 1);
+    REQUIRE (rig.send ("cue.fire", { osc::Value::string (rig.mediaId) }, "window").applied >= 1);
+
+    const auto* fired = rig.liveRunOf (rig.mediaId);
+    REQUIRE (fired != nullptr);
+    const auto runId = fired->id;
+
+    rig.land (runId);
+    rig.play (50);
+    REQUIRE (rig.lanes.recording);
+
+    rig.send ("node.touch", { osc::Value::string (ride) }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string (ride), osc::Value::float64 (-6.0) }, "surface:PANEL");
+    rig.play (50);
+    rig.send ("node.release", { osc::Value::string (ride) }, "surface:PANEL");
+
+    const auto stopsBefore = rig.audio.stops;
+
+    SUBCASE ("given back: lane.free")
+    {
+        REQUIRE (rig.send ("lane.free", {}, "window").applied >= 1);
+        rig.play (3);
+
+        CHECK_FALSE (rig.lanes.flipped());
+        CHECK (rig.published ("/godot/surface/lane").empty());
+    }
+
+    SUBCASE ("given back: lane.arm with no cue")
+    {
+        REQUIRE (rig.send ("lane.arm", { osc::Value::string ("") }, "window").applied >= 1);
+        rig.play (3);
+
+        CHECK_FALSE (rig.lanes.flipped());
+    }
+
+    SUBCASE ("put on another cue")
+    {
+        REQUIRE (rig.send ("lane.arm", { osc::Value::string (other) }, "window").applied >= 1);
+        rig.play (3);
+
+        CHECK (rig.lanes.flipped());
+        CHECK (rig.lanes.cue() == other);
+        CHECK_FALSE (rig.lanes.isArmed ("level"));      // another cue starts with nothing armed
+    }
+
+    //  The pass is over and what it rode is the cue's lane...
+    CHECK_FALSE (rig.lanes.recording);
+
+    const auto lane = rig.laneOfCue();
+    REQUIRE (lane.size() > 2u);
+    CHECK (doc::laneLevelDb (lane, 1.8) == doctest::Approx (-6.0));
+
+    const auto pass = fieldsOf (rig.published ("/godot/surface/lanePass"));
+    REQUIRE (pass.size() >= 3u);
+    CHECK (pass[1] == rig.mediaId);
+    CHECK (pass[2] == "kept");
+
+    //  ...and the cue plays on: nobody stopped it.
+    const auto* run = rig.runs.find (runId);
+    REQUIRE (run != nullptr);
+    CHECK (run->state == cue::runState::playing);
+    CHECK (rig.audio.stops == stopsBefore);
+    CHECK (recordsOf (rig, "run.stop") == 0);
+
+    //  Flipped to it again while it still plays: a new pass, on the same run.
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }, "window").applied >= 1);
+    rig.play (3);
+
+    CHECK (rig.lanes.recording);
+    CHECK (rig.lanes.run == runId);
+    CHECK (recordsOf (rig, "lane.join") == 2);
+}
+
+TEST_CASE ("lane record: a session where the cue was played, ridden and the faders given back replays record for record (169)")
+{
+    /*  `lane.join` is the Runner's own, and a replay runs no hook: the join,
+        the lanes and the end of the pass are read from the log, in the order
+        they happened, and the faders leave when the log says. */
+    Rig rig;
+    rig.set ("/godot/cue/" + rig.mediaId + "/levelLane", "0 0 20 -20");
+
+    const auto show = doc::CanonicalXml::write (rig.document);
+
+    rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }, "window");
+    rig.send ("lane.rec", { osc::Value::string ("level"), osc::Value::boolean (true) }, "window");
+    rig.send ("cue.fire", { osc::Value::string (rig.mediaId) }, "window");
+
+    const auto* fired = rig.liveRunOf (rig.mediaId);
+    REQUIRE (fired != nullptr);
+    const auto runId = fired->id;
+
+    rig.land (runId);
+    rig.play (20);
+    REQUIRE (rig.lanes.recording);
+
+    rig.send ("node.touch", { osc::Value::string (ride) }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string (ride), osc::Value::float64 (-9.0) }, "surface:PANEL");
+    rig.play (30);
+    rig.send ("lane.free", {}, "window");
+    rig.play (5);
+
+    REQUIRE_FALSE (rig.lanes.flipped());
+    REQUIRE (rig.laneOfCue().size() > 2u);
+
+    const auto original = LogFile::parse (rig.engine.log().contents());
+    REQUIRE (original.errors.empty());
+
+    //  The show as it was before the session: the lane the pass wrote comes from the log.
+    Rig fresh { false };
+    const auto read = doc::CanonicalXml::read (show, fresh.document);
+
+    for (const auto& problem : read.problems)
+        MESSAGE (problem);
+
+    REQUIRE (read.ok);
+    REQUIRE (fresh.laneOf (rig.mediaId).size() == 2u);
+
+    const auto result = replay (fresh.engine, original);
+
+    for (const auto& mismatch : result.mismatches)
+        MESSAGE (mismatch);
+
+    CHECK (result.ok);
+    CHECK (result.recordsReplayed == result.recordsExpected);
+    CHECK_FALSE (fresh.lanes.flipped());
+    CHECK_FALSE (fresh.lanes.recording);
+    CHECK (fresh.laneOf (rig.mediaId).size() == rig.laneOfCue().size());
 }
 
 //==============================================================================
@@ -1313,6 +1561,10 @@ TEST_CASE ("lane record: a sampler member sounding under a pulled-down fader is 
     REQUIRE (rig.send ("lane.arm", { osc::Value::string (member) }).applied == 1);
     REQUIRE (rig.send ("lane.rec", { osc::Value::string ("level"), osc::Value::boolean (true) }, "surface:PANEL")
                .applied == 1);
+
+    //  No pass yet: a clip playing out under a fader at the bottom is heard by nobody, and not joined (169).
+    rig.play (3);
+    REQUIRE_FALSE (rig.lanes.recording);
     REQUIRE (rig.send ("lane.record").applied == 1);
 
     //  The same run, moved to the cue's start, and its fader lifted to the member's initial level.

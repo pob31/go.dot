@@ -279,10 +279,51 @@ def run(locale: "str | None") -> int:
             send(server, "/godot/cmd/redo", ["document", "lane.write"])
             common.wait_until(lambda: len(lane_of(server)) > 0, timeout=10.0)
 
+            # --- a cue played any other way is a pass too (namespace draft 169) ---
+            # The author's session of 2026-12-17: the faders flipped, lanes armed,
+            # the cue played by the window's own play - a cue.fire - and ridden
+            # for nothing. Now the engine joins a pass on the run (lane.join).
+            # Not before the stop above has been heard: the render is read
+            # 0.6 s after it, further down.
+            wait_frames(render, marks["stop"] + RATE)
+            before_join = len(lane_of(server))
+
+            send(server, "/godot/cmd/lane/rec", [FACE, False])
+            report.equal(first_sound.wait_for(server, "/godot/surface/laneRec", "level"), "level",
+                         "Face disarmed: the level alone is armed")
+
+            send(server, "/godot/cmd/cue/fire", [CUE])
+            report.equal(first_sound.wait_for(server, "/godot/surface/laneRecording", True), True,
+                         "cue.fire on the flipped cue: a pass is joined, nobody having asked for one (169)")
+
+            marks["join"] = lane_level.clock_frame(server)
+            send(server, "/godot/cmd/node/touch", [RIDE])
+            send(server, "/godot/cmd/node/set", [RIDE, -9.0])
+            report.check(held_for_a_second(server, render, marks["join"], {RIDE: -9.0}),
+                         "a second at -9 while the cue only plays")
+            send(server, "/godot/cmd/node/release", [RIDE])
+
+            # The faders given back under the pass: what was ridden is kept, and
+            # the cue plays on (it was refused `busy` until 169).
             send(server, "/godot/cmd/lane/free")
             report.equal(first_sound.wait_for(server, f"/godot/slot/{LEVEL_STRIP}/target", ""), "",
-                         "lane.free: the faders flip back")
+                         "lane.free under the pass: the faders flip back")
+            report.equal(first_sound.wait_for(server, "/godot/surface/laneRecording", False), False,
+                         "and the pass is over")
 
+            joined_said = str(first_sound.value_of(server, "/godot/surface/lanePass") or "").split()
+            report.check(len(joined_said) >= 7 and joined_said[1] == CUE and joined_said[2] == "kept"
+                         and joined_said[6:] == ["level"],
+                         "the pass it joined kept the level's ride", f"{joined_said}")
+
+            joined = lane_of(server)
+            report.check(len(joined) > before_join and any(abs(level - (-9.0)) <= 0.05 for _, level in joined),
+                         "the -9 ridden while the cue played is in the cue's lane", f"{joined}")
+
+            playing_on = lane_level.clock_frame(server)
+            report.check(wait_frames(render, playing_on + RATE // 2), "the cue plays on after the faders left it")
+
+            send(server, "/godot/cmd/run/stopAll")
             first_sound.wait_for_render_tail(render)
 
         # --- what was written ----------------------------------------------------

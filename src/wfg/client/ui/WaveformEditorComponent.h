@@ -187,6 +187,24 @@ namespace wfg::client::ui
         /** Whether the toggles found room on the first row, or took the row under it. */
         bool recTogglesOnHead() const;
 
+        /*  THE HEAD ROW'S LINE WHILE THE FADERS SHOW THIS CUE (namespace draft
+            169): the next step, numbered, said before it is needed - empty
+            when the faders are elsewhere. And whether it is the line that
+            wants seeing: nothing armed. Public for a test to read. */
+        juce::String laneStepWords() const;
+        bool laneStepWarns() const;
+
+        /** Where that line is drawn when not on the head row: beside the REC toggles on their own row. */
+        juce::Rectangle<int> laneStepArea() const;
+
+        /** The card the "?" opens, as text, and as the component a call-out shows. */
+        static juce::String helpText();
+        std::unique_ptr<juce::Component> makeHelpCard() const;
+
+        /*  HOW LONG AFTER A CLICK THE SAME BUTTON TAKES NO OTHER (namespace
+            draft 169), half a second unless a test says nought. */
+        void setClickGuard (int milliseconds);
+
         void mouseMove (const juce::MouseEvent&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDoubleClick (const juce::MouseEvent&) override;
@@ -371,7 +389,35 @@ namespace wfg::client::ui
             of the four (`recWide`, measured in the button's own font), so no
             state is cut short. */
         juce::TextButton rec;
-        juce::TextButton freeFader;
+
+        /*  SINCE 2026-12-18 (namespace draft 169) "Autom." IS A SWITCH - on,
+            the faders show this cue; off, they are given back - and playing
+            the cue is what records, by the transport or by anything else. The
+            three states above and the ✕ went with it. Beside it a "?" opens
+            the steps, to record a curve and to change one (the author:
+            "More guidance is needed in the steps to record and edit
+            automation"). */
+        juce::TextButton help;
+        void showHelp();
+
+        /*  THE CURVE DRAWN FOLLOWS WHAT A PASS WROTE (namespace draft 169):
+            given the keys of the lanes written, nothing when the one on the
+            picture is among them, else the first of them is picked. */
+        void showWritten (const std::vector<std::string>& keys);
+
+        /*  A PRESS THAT CANNOT UNDO THE ONE BEFORE IT (namespace draft 169):
+            when each of the two buttons last took a click, `clickGuardMs`
+            apart at least; and when the transport last started the cue, held
+            until it sounds (`startHeld`). Milliseconds of the system's
+            counter, nought for never. */
+        mutable juce::uint32 transportClickedAt = 0;
+        mutable juce::uint32 recClickedAt = 0;
+        juce::uint32 startAskedAt = 0;
+        juce::uint32 clickGuardMs = 500;
+        static juce::uint32 nowMs();
+        bool clickCounts (juce::uint32& lastAt) const;
+        bool startHeld() const;
+
         void sayWhatRecDoes();
         bool laneIsMine() const;
         std::string pickedKey() const;

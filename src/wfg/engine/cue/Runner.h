@@ -1460,6 +1460,14 @@ namespace wfg::cue
             the run, empty when the cue does not play. */
         std::string startLanePass (Engine& engine, std::int64_t tick, const std::string& cueId,
                                    double from, const std::string& runId);
+
+        /*  WHETHER A RUN CAN CARRY A PASS IT DID NOT START (namespace draft
+            169): what `lane.join` asks. A live media run of that cue that
+            nothing has taken back - not whether it sounds this very tick,
+            which the hook that sends the command has looked at, and which a
+            replay need not reproduce to the tick. */
+        bool joinsLanePass (const std::string& runId, const std::string& cueId) const;
+
         std::vector<std::string> seekGroup (Engine& engine, std::int64_t tick,
                                             const std::string& runId, double seconds,
                                             const std::vector<std::string>& supplied);
@@ -4589,6 +4597,13 @@ namespace wfg::cue
         std::string rideLaneCue;
         std::uint64_t rideLaneRevision = 0;
         std::string rideWritten;
+
+        /*  THE RUN A PASS HAS BEEN ASKED OF, OR HAS HAD (namespace draft 169):
+            a flipped cue that plays is a pass, asked for once a run by the
+            hook's `lane.join`, and never again for the same run - a pass that
+            ended while its cue played on (the faders left it, its lanes were
+            refused) is over. Empty again once nothing of the cue plays. */
+        std::string joinAsked;
 
         /*  THE MIXES A HAND HOLDS in the pass's run (§34): `applyLanes` leaves
             their offsets alone, so the hand's stays the one heard and the

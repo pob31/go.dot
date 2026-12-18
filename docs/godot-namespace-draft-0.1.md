@@ -39156,3 +39156,120 @@ words. His tries: a pool on the D700 and on a pad surface; a clap into a mic pre
 trigger's filter. M92 on his own interface. A takeover while a hold clip is held by the main's sound (the new main's hook
 never pressed it, so its fall does not let it go). Doh! putting a pool's clips back. The Android remote lighting a
 pool's pad and naming its clip (`run/member`). Loudness as level (BQR).
+
+## 169. A curve recorded whenever its cue plays, and the steps said
+
+### 169.1 What happened, read from the log
+
+The author, 2026-12-18: *"Can you check the procedure for recording automation tracks on the DAW controler.
+Yesterday I was once again not able to show it. I clicked Automation. The D700 snapped to this mode. I pressed Rec
+on some fader tracks. Then pressed the Rec play button next to the automation toggle on the foot panel. The cursor
+started, but I was not able to record anything."* It was the third time (25 November, 27 November, §152's
+diagnosis).
+
+His command log of 2026-12-17 holds it, twice over. `lane.arm` flipped the faders. Nine `lane.rec` followed, from
+the window and from the D700: the level was armed in the window and then switched off by its own REC on the surface
+(REC is a toggle), so two sends were armed when the pass began. `lane.record` started the pass, and the cue took
+1.7 s to sound (`run.late 78`): the cursor stood still. Eighty-four ticks later the window sent `lane.stop` -
+twice inside one tick - and the pass ended `untouched`. Eighty-five ticks after that it sent `cue.fire`, twice
+inside one tick: a plain play. The cursor ran and the faders were ridden for fifteen seconds, outside a pass, where
+nothing is written (§34) and nothing said so in more than a grey line. Then the same three steps again.
+
+The engine did what §34 says. The procedure is what failed: a pass was a thing to start with a second button, the
+transport beside that button ENDED a pass (so "Rec, then Play", every DAW's habit, cancelled the recording), a cue
+slow to start left a press with nothing to show for it, and riding an armed fader while the cue merely played was
+silence.
+
+Not established: whether the stop was his press of the transport or of the button itself, and why two presses
+arrived within twenty milliseconds. A click driven through the window's own peer gives one command (169.5), so the
+path does not double; a guard now makes the question moot.
+
+### 169.2 Decisions
+
+The author's, 2026-12-18 (options and their words mine, unless quoted):
+
+- **BRR - A fader whose REC is lit is recorded whenever the cue plays** (offered as "Whenever the cue plays",
+  against keeping the pass with protections, and against better words only): no pass to start. Autom. on, REC the
+  faders, play the cue any way - the window, a GO, a surface - and the first touch of an armed fader starts
+  writing; the cue stopping writes the curves.
+- **BRS - No lane starts armed** (offered as "None, as today"): every REC waits to be pressed.
+- **BRT - The steps are said**: *"More guidance is needed in the steps to record and edit automation."*
+- **BRU - The REC of a lane that is not armed flashes slower, mostly dark**: *"Can the flashing of the unarmed
+  Rec buttons be slightly slower (longer off gaps) so it's unmistakenably not armed."* It amends §87's even flash
+  for this light alone.
+- **BRV - The surface's screens say it**: *"can the displays of the controler show ARMED/unarmed?"*
+
+Mine (proposed):
+
+- **BRW - `lane.join <run>`**: a pass on a run already playing, where it is, with no fire and no seek. The Runner's
+  own, sent once a run by the hook that finds the flipped cue playing outside a pass, and any hand's too (PRD
+  §4.11). Logged, so a replay - which runs no hook - joins on the same record. Refused `not-flipped`, `busy`,
+  `locked`, and `bad-value` unless the run is a live media run of the flipped cue that nothing took back.
+- **BRX - Not a clip playing out under a fader at the bottom**: sounding for the engine and for nobody's ears
+  (play-out mutes). It waits for `lane.record`, which moves it to its start and lifts it (§30.4), or for a press.
+- **BRY - The faders leaving the cue under a pass end the pass and leave the cue playing.** `lane.free`, and
+  `lane.arm` of another cue or of none, were refused `busy` under a pass - right while a pass was something
+  somebody had started, a dead end once playing the cue is one. Now they ask the pass to end as a hand does, what
+  it rode is kept, no `run.stop` is sent, and the Runner sends the command again behind the pass's own `lane.stop`.
+  Flipped to the cue again while it still plays is a new pass on the same run.
+- **BRZ - "Autom." is a switch.** On, the faders show this cue; off, they are given back. "● Rec", "■ Stop" and
+  the ✕ are gone (they were mine, §34).
+- **BSA - The transport is what plays, and with the faders on the cue it sends the pass**: `lane.record` from the
+  playhead, one command, where it sent `cue.fire`. Playing, it sends `lane.stop` - the ride kept, the cue stopped
+  gracefully, the playhead where it was heard to.
+- **BSB - A press cannot undo the one before it.** The transport and Autom. each take no second click for half a
+  second (GO's debounce, §21.2), and the transport takes none until the cue it started sounds, three seconds at
+  most; it shows "…" and says "Starting" meanwhile.
+- **BSC - The waveform counts the steps**, in the ink a line is read in, yellow while nothing is armed (§87):
+  "1 · press REC on a fader - or click its ○ here - to arm its curve"; "REC on Level, Face - 2 · play the cue - 3 · move a
+  fader"; "playing - nothing is armed: press REC on a fader to record it"; "recording Level, Face from the first
+  touch - stop the cue to keep it". On the head row while the REC toggles are there too, and beside the toggles
+  when those take the row under it - where the head row of a narrow window had a hundred pixels left and cut the
+  line to "1 · press REC on a fade…". The toggles go to their own row sooner for it (520 pixels kept for words on
+  the head row, where 260 were).
+- **BSE - A "?" beside Autom. opens the steps on a card**: recording a curve, five steps, then changing one by
+  hand - the picker, a double-click on the line to add a point, a drag, the two boxes, a double-click on a point
+  to take it away, undo. (BSD is not used: it reads as a licence.)
+- **BSF - What a pass wrote is what is drawn**: a pass that wrote a curve other than the one on the picture draws
+  the first it wrote. The author, 2026-11-29: *"sends automation didn't draw the curves"* - they were written.
+- **BSG - A cue played with nothing armed was a listen and says nothing.** With a REC lit and no fader touched,
+  "nothing written" is still said. What a pass kept ends "- Ctrl+Z takes it back".
+- **BSH - The flash**: a quarter of a second lit in every second (`unarmedLitTicks`, `unarmedPeriodTicks`). Solo,
+  the bank arrows and an overdub keep §87's quarter-second each way.
+- **BSI - The words**: `unarmed`, `ARMED`, `WRITING`, `off` - on a D700's third row, where they were `lane`,
+  `rec`, `REC`, `off`, on a Mackie's second row, where the tree's word was shown raw (`recording` cut to
+  `recordi`), and on the window's panel pad, which said `REC`. Seven characters at most; capitals for the two
+  states that can write. The tree's words do not change.
+
+### 169.3 What follows from BRR
+
+With Autom. left on, a GO of that cue records too. That is the decision, and it is bounded: the surfaces show the
+flip on every strip, only a fader whose REC was pressed and which a hand then touches is written, one undo takes a
+pass back, and the lock flips the faders back (§30.4). §34's "nothing is written outside a pass" still holds; what
+changed is that playing the cue is a pass.
+
+`lane.record` stays: the surface's Rec key, and the window's transport, play the cue from a second as a pass. A
+hand's `lane.stop` still stops the cue gracefully and keeps the ride; Esc keeps it; a kill, or a double Esc, drops
+it (DM).
+
+### 169.4 As built
+
+`LaneTable`: `leaving`, `next`. `LaneCommands`: `lane.join`; `lane.arm` and `lane.free` under a pass (BRY).
+`Runner::recordLane`: the join, `joinAsked` (a run's pass is asked for once, forgotten when the faders flip back),
+BRX, and the leave behind the pass's end; `Runner::joinsLanePass`. `SurfaceBridge`: `unarmedFlash`, `laneWords`.
+`WaveformEditorComponent`: the switch, the transport, the guard and the hold, `laneStepWords`, the card,
+`showWritten`; `LanePass::keys`. The window's refusal line says nothing of a `lane.join` the engine was refused.
+
+### 169.5 Tested, and owed
+
+Lane cases, C and fr_FR: a flipped cue played by `cue.fire` and by a GO is joined once and its armed, touched
+fader written when it stops; nothing armed follows the curve and writes nothing; the faders given back, or put on
+another cue, keep the ride and leave the cue playing, and flipped back join again; such a session replays record
+for record; a clip parked at the bottom is not joined. Surface cases: the flash counted over two seconds, the
+three words on a D700 and on a Mackie. Window cases: the switch, the transport's `lane.record`, the hold, the
+guard, the head row's lines, the curve drawn after a pass, and one click through the window's own peer giving one
+command.
+
+Owed: the author's try on the D700 and on the X-Touch; his reading of every word of BSC, BSE and BSI; the
+virtual panel's pad seen on screen; why that cue's first start took 1.7 s at 1 024 frames (`run.late 78`, `81`),
+which is its own question and was what made a second press likely.
