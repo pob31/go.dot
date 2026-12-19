@@ -4845,7 +4845,10 @@ namespace wfg::client::ui
                 addSurfaceButton.setTooltip ("Declare a surface: the virtual panel this client draws"
                                              " under Show > Surfaces..., a Mackie Control unit, an"
                                              " Asparion D700, a pad controller or a Stream Deck. Its"
-                                             " strips come with it; a Stream Deck has keys instead.");
+                                             " strips come with it; a Stream Deck has keys instead."
+                                             " Once the show has a Mackie or a D700, the menu adds"
+                                             " an extension to it: eight more faders on a port of"
+                                             " their own, on a line under it.");
                 addStripButton.setTooltip ("One more strip at the end of the surface picked above.");
                 addDcaButton.setTooltip ("Declare a DCA: a trim that the cues and groups marked"
                                          " with it follow. A fader rides it once a strip's Role,"
@@ -4947,6 +4950,7 @@ namespace wfg::client::ui
                 const auto dcasWere = dcasKey();
 
                 surfaces = std::move (surfacesNow);
+                listed = model::surfaceLines (surfaces);
                 allStrips = std::move (stripsNow);
                 dcas = std::move (dcasNow);
                 ports = std::move (portsNow);
@@ -5094,10 +5098,9 @@ namespace wfg::client::ui
                 g.setColour (Look::colour (theme, "ink-off"));
 
                 const auto surfaceHeads = surfaceCells (headings[0].withWidth (rowWidth (surfaceList)));
-                const char* surfaceNames[] { "Name", "Profile", "Port, bank 1", "Port, bank 2",
-                                             "Preset", "Enabled", "State" };
+                const char* surfaceNames[] { "Name", "Profile", "Port", "Preset", "Enabled", "State" };
 
-                for (std::size_t at = 0; at < 7; ++at)
+                for (std::size_t at = 0; at < 6; ++at)
                     g.drawText (surfaceNames[at], surfaceHeads[at], juce::Justification::centredLeft);
 
                 const auto stripHeads = stripCells (headings[1].withWidth (rowWidth (stripList)));
@@ -5176,9 +5179,9 @@ namespace wfg::client::ui
                 choosing - named rather than numbered, so a new column breaks a
                 compile and not a gesture. */
             enum class Field { none, surfaceName, surfacePreset, dcaName, dcaShort };
-            enum class Choice { none, addSurface, profile, bank1, bank2, role, dcaParent };
+            enum class Choice { none, addSurface, profile, port, role, dcaParent };
 
-            enum class SurfaceCell { name, profile, bank1, bank2, preset, enabled, state, cross };
+            enum class SurfaceCell { name, profile, port, preset, enabled, state, cross };
             enum class StripCell { index, role, word, cross };
             enum class DcaCell { name, shortName, faders, inside, cross, none };
 
@@ -5186,7 +5189,7 @@ namespace wfg::client::ui
                 headings, so a click cannot land somewhere the eye says is
                 another column. Carved from the right, the cross last where a
                 delete belongs; the name takes what is left. */
-            static std::array<juce::Rectangle<int>, 8> surfaceCells (juce::Rectangle<int> row)
+            static std::array<juce::Rectangle<int>, 7> surfaceCells (juce::Rectangle<int> row)
             {
                 auto area = row.reduced (8, 0);
 
@@ -5198,11 +5201,14 @@ namespace wfg::client::ui
                 const auto state = area.removeFromRight (134);
                 const auto enabled = area.removeFromRight (64);
                 const auto preset = area.removeFromRight (116);
-                const auto bank2 = area.removeFromRight (104);
-                const auto bank1 = area.removeFromRight (104);
+
+                /*  ONE PORT A LINE (namespace draft §172): a master section's
+                    port on its own line, each extension's on the line under it
+                    - the room the two bank columns had. */
+                const auto port = area.removeFromRight (208);
                 const auto profile = area.removeFromRight (112);
 
-                return { area, profile, bank1, bank2, preset, enabled, state, cross };
+                return { area, profile, port, preset, enabled, state, cross };
             }
 
             /*  THE ROLE CELL HAS THE OLD DCA CELL'S ROOM TOO (namespace draft
@@ -5240,9 +5246,9 @@ namespace wfg::client::ui
             static SurfaceCell surfaceCellAt (int x, int width)
             {
                 const auto cells = surfaceCells (juce::Rectangle<int> (0, 0, width, rowHeight));
-                const SurfaceCell order[] { SurfaceCell::name, SurfaceCell::profile, SurfaceCell::bank1,
-                                            SurfaceCell::bank2, SurfaceCell::preset, SurfaceCell::enabled,
-                                            SurfaceCell::state, SurfaceCell::cross };
+                const SurfaceCell order[] { SurfaceCell::name, SurfaceCell::profile, SurfaceCell::port,
+                                            SurfaceCell::preset, SurfaceCell::enabled, SurfaceCell::state,
+                                            SurfaceCell::cross };
 
                 for (std::size_t at = 0; at < cells.size(); ++at)
                     if (x >= cells[at].getX() && x < cells[at].getRight())
@@ -5274,18 +5280,6 @@ namespace wfg::client::ui
                         return order[at];
 
                 return DcaCell::none;   // the margin either side: nothing to do
-            }
-
-            /*  HOW MANY PORTS A PROFILE IS REACHED THROUGH, one per bank of
-                eight: a Mackie unit with its extender and the D700 have two, a
-                pad controller one, and the virtual panel none - it is this
-                client, not a cable. */
-            static std::size_t banksOf (const std::string& profile)
-            {
-                if (profile == "mcu" || profile == "d700")
-                    return 2;
-
-                return profile == "midiPads" ? std::size_t { 1 } : std::size_t { 0 };
             }
 
             static std::string profileLabel (const std::string& profile)
@@ -5343,8 +5337,13 @@ namespace wfg::client::ui
             {
                 auto key = picked;
 
+                /*  AND ITS LINES, which say which of a D700's strips are on no
+                    fader (§172). */
                 if (const auto* pickedSurface = surfaceOf (picked))
+                {
                     addTo (key, pickedSurface->label());
+                    addTo (key, joined (pickedSurface->ports));
+                }
 
                 for (const auto& entry : strips)
                 {
@@ -5459,7 +5458,7 @@ namespace wfg::client::ui
             {
                 switch (which)
                 {
-                    case Which::surfaces: return static_cast<int> (surfaces.size());
+                    case Which::surfaces: return static_cast<int> (listed.size());
                     case Which::strips:   return static_cast<int> (strips.size());
                     case Which::dcas:     return static_cast<int> (dcas.size());
                 }
@@ -5505,16 +5504,18 @@ namespace wfg::client::ui
 
             void paintSurface (int row, juce::Graphics& g, int width, int height)
             {
-                if (row < 0 || static_cast<std::size_t> (row) >= surfaces.size())
+                if (row < 0 || static_cast<std::size_t> (row) >= listed.size())
                     return;
 
-                const auto& entry = surfaces[static_cast<std::size_t> (row)];
+                const auto line = listed[static_cast<std::size_t> (row)];
+                const auto& entry = surfaces[line.surface];
                 const auto isPicked = entry.id == picked;
                 const auto cells = surfaceCells (juce::Rectangle<int> (0, 0, width, height));
 
                 /*  THE PICKED SURFACE IS MARKED WITH A SHAPE as well as a
                     shade (§4.8): the strips below are its, and which row that
-                    is must be readable without telling two greys apart. */
+                    is must be readable without telling two greys apart. Its
+                    extensions' lines are shaded with it, being the same box. */
                 if (isPicked)
                 {
                     g.setColour (Look::colour (theme, "panel-high"));
@@ -5523,6 +5524,22 @@ namespace wfg::client::ui
 
                 auto nameCell = cells[0];
                 const auto mark = nameCell.removeFromLeft (14);
+
+                /*  AN EXTENSION'S LINE (namespace draft §172): which one, and the
+                    faders it carries, in words, set in under its master; its
+                    port, and its cross. The profile, the preset, the switch and
+                    the state are the master's, and said once, on its line. */
+                if (line.extension())
+                {
+                    g.setFont (Look::font (theme, 12.0f));
+                    g.setColour (Look::colour (theme, "ink-dim"));
+                    g.drawText (juce::String::fromUTF8 (model::extensionWords (line.bank).c_str()),
+                                nameCell.withTrimmedLeft (16), juce::Justification::centredLeft, true);
+
+                    paintPort (g, entry, line.bank, cells[2]);
+                    drawCross (g, cells[6]);
+                    return;
+                }
 
                 if (isPicked)
                 {
@@ -5541,8 +5558,7 @@ namespace wfg::client::ui
                 g.drawText (juce::String (profileLabel (entry.profile)), cells[1],
                             juce::Justification::centredLeft, true);
 
-                for (std::size_t bank = 0; bank < 2; ++bank)
-                    paintPort (g, entry, bank, cells[2 + bank]);
+                paintPort (g, entry, 0, cells[2]);
 
                 /*  WHAT THE HARDWARE MUST BE SET TO, written down because it
                     cannot be detected (docs/godot-asparion-d700-protocol-0.1.md
@@ -5551,19 +5567,19 @@ namespace wfg::client::ui
                 if (entry.preset.empty() && entry.profile == "d700")
                 {
                     g.setColour (Look::colour (theme, "ink-off"));
-                    g.drawText ("set it to Mackie", cells[4], juce::Justification::centredLeft, true);
+                    g.drawText ("set it to Mackie", cells[3], juce::Justification::centredLeft, true);
                 }
                 else if (entry.preset.empty())
-                    drawDash (g, cells[4]);
+                    drawDash (g, cells[3]);
                 else
                 {
                     g.setColour (Look::colour (theme, "ink-dim"));
-                    g.drawText (juce::String (entry.preset), cells[4], juce::Justification::centredLeft, true);
+                    g.drawText (juce::String (entry.preset), cells[3], juce::Justification::centredLeft, true);
                 }
 
                 //  The switch, as a word (WFS-DIY's ON and OFF, as on the Network tab).
                 g.setColour (Look::colour (theme, entry.enabled ? "ink" : "ink-off"));
-                g.drawText (entry.enabled ? "ON" : "OFF", cells[5], juce::Justification::centredLeft);
+                g.drawText (entry.enabled ? "ON" : "OFF", cells[4], juce::Justification::centredLeft);
 
                 /*  THE STATE IN WORDS, and the engine's own sentence when
                     something is wrong - never a colour on its own. */
@@ -5571,27 +5587,24 @@ namespace wfg::client::ui
                 const auto failing = ! entry.problem.empty() && word == entry.problem;
 
                 g.setColour (Look::colour (theme, failing ? "failed" : "ink-dim"));
-                g.drawText (juce::String (word), cells[6], juce::Justification::centredLeft, true);
+                g.drawText (juce::String (word), cells[5], juce::Justification::centredLeft, true);
 
-                drawCross (g, cells[7]);
+                drawCross (g, cells[6]);
             }
 
             void paintPort (juce::Graphics& g, const model::SurfaceRow& entry, std::size_t bank,
                             juce::Rectangle<int> cell) const
             {
-                if (bank >= banksOf (entry.profile))
+                //  The panel is this client and has no cable; a Stream Deck is on USB.
+                if (! model::takesPorts (entry.profile))
                 {
-                    //  Said once, in the first bank's cell: the panel is this client and has no cable.
-                    if (bank == 0)
-                    {
-                        g.setColour (Look::colour (theme, "ink-off"));
-                        g.drawText ("no port needed", cell, juce::Justification::centredLeft, true);
-                    }
-
+                    g.setColour (Look::colour (theme, "ink-off"));
+                    g.drawText ("no port needed", cell, juce::Justification::centredLeft, true);
                     return;
                 }
 
-                const auto id = bank < entry.ports.size() ? entry.ports[bank] : std::string {};
+                //  A line whose port is not chosen yet - written `-` (§172) - is a dash, as an empty cell is.
+                const auto id = model::portOf (entry, bank);
 
                 if (id.empty())
                 {
@@ -5662,8 +5675,22 @@ namespace wfg::client::ui
 
                 //  What it is doing, in the engine's word (§4.8).
                 g.setFont (Look::font (theme, 12.0f));
-                g.setColour (Look::colour (theme, "ink-dim"));
-                g.drawText (juce::String (entry.word), cells[2], juce::Justification::centredLeft, true);
+
+                /*  A D700'S STRIP PAST ITS FADERS IS ON NONE (§172, BTF): its
+                    strips are never banked, so after an extension is taken
+                    away the ones it carried are out of reach until it comes
+                    back - said, where the strip is, in words. */
+                if (const auto* owner = surfaceOf (picked);
+                    owner != nullptr && ! model::stripOnAFader (*owner, entry.index))
+                {
+                    g.setColour (Look::colour (theme, "ink-off"));
+                    g.drawText ("not on a fader", cells[2], juce::Justification::centredLeft, true);
+                }
+                else
+                {
+                    g.setColour (Look::colour (theme, "ink-dim"));
+                    g.drawText (juce::String (entry.word), cells[2], juce::Justification::centredLeft, true);
+                }
 
                 drawCross (g, cells[3]);
             }
@@ -5775,11 +5802,12 @@ namespace wfg::client::ui
 
             void clickSurface (int row, int x, int width)
             {
-                if (row < 0 || static_cast<std::size_t> (row) >= surfaces.size())
+                if (row < 0 || static_cast<std::size_t> (row) >= listed.size())
                     return;
 
-                //  A copy: picking rereads the strips, and nothing here should hold a row across that.
-                const auto entry = surfaces[static_cast<std::size_t> (row)];
+                //  Copies: picking rereads the strips, and nothing here should hold a row across that.
+                const auto line = listed[static_cast<std::size_t> (row)];
+                const auto entry = surfaces[line.surface];
 
                 pick (entry.id);
 
@@ -5789,43 +5817,62 @@ namespace wfg::client::ui
                 const auto cells = surfaceCells (rowOnPage (surfaceList, row, width));
                 const auto base = "/godot/surface/" + entry.id + "/";
 
+                /*  AN EXTENSION'S LINE HAS ITS PORT AND ITS CROSS (§172): the
+                    cross takes that line away - the lines after it move up a
+                    bank, its strips kept (BTA) - and every other cell is its
+                    master's, on the line above. */
+                if (line.extension())
+                {
+                    switch (surfaceCellAt (x, width))
+                    {
+                        case SurfaceCell::port:
+                            choosePort (entry, line.bank, cells[2]);
+                            return;
+
+                        case SurfaceCell::cross:
+                            send (gesture::setNode (base + "ports", model::portsWithoutLine (entry, line.bank)));
+                            return;
+
+                        case SurfaceCell::name:
+                        case SurfaceCell::profile:
+                        case SurfaceCell::preset:
+                        case SurfaceCell::enabled:
+                        case SurfaceCell::state:
+                            return;
+                    }
+
+                    return;
+                }
+
+                /*  THE MASTER'S CROSS DELETES THE SURFACE, its extensions with it
+                    - they are lines of the one object - and ADD SURFACE offers
+                    the master section again (BTB). */
                 switch (surfaceCellAt (x, width))
                 {
                     case SurfaceCell::cross:   send (gesture::deleteObject (entry.id)); return;
                     case SurfaceCell::enabled: send (gesture::setNode (base + "enabled",
                                                                        entry.enabled ? "false" : "true")); return;
                     case SurfaceCell::name:    editAt (cells[0], Field::surfaceName, entry.id, entry.name); return;
-                    case SurfaceCell::preset:  editAt (cells[4], Field::surfacePreset, entry.id, entry.preset); return;
+                    case SurfaceCell::preset:  editAt (cells[3], Field::surfacePreset, entry.id, entry.preset); return;
                     case SurfaceCell::profile: openChooser (cells[1], Choice::profile, entry.id,
                                                             model::profileChoices(), entry.profile); return;
-                    case SurfaceCell::bank1:   choosePort (entry, 0, cells[2]); return;
-                    case SurfaceCell::bank2:   choosePort (entry, 1, cells[3]); return;
+                    case SurfaceCell::port:    choosePort (entry, 0, cells[2]); return;
                     case SurfaceCell::state:   return;
                 }
             }
 
+            /*  ONE LINE'S PORT (§172). A line whose port is not chosen yet
+                keeps its place (`-`), so any line may be chosen in any order
+                and "(none)" puts a line back to waiting: the old rule that a
+                second bank waited for the first is gone with the gap it
+                guarded against. */
             void choosePort (const model::SurfaceRow& entry, std::size_t bank, juce::Rectangle<int> cell)
             {
-                if (bank >= banksOf (entry.profile))
+                if (! model::takesPorts (entry.profile))
                     return;
 
-                /*  THE ROW IS A LIST IN BANK ORDER, and a list has no gaps: the
-                    second port written without a first would BE the first,
-                    moving eight strips to the other cable. So the second bank
-                    waits for the first, and the first cannot be emptied from
-                    under the second. */
-                if (bank == 1 && entry.ports.empty())
-                    return;
-
-                auto choices = model::portChoices (ports);
-
-                if (bank == 0 && entry.ports.size() > 1)
-                    choices.erase (std::remove_if (choices.begin(), choices.end(),
-                                                   [] (const auto& choice) { return choice.first.empty(); }),
-                                   choices.end());
-
-                openChooser (cell, bank == 0 ? Choice::bank1 : Choice::bank2, entry.id, choices,
-                             bank < entry.ports.size() ? entry.ports[bank] : std::string {});
+                openChooser (cell, Choice::port, entry.id, model::portChoices (ports), model::portOf (entry, bank));
+                choosingBank = bank;
             }
 
             void clickStrip (int row, int x, int width)
@@ -6039,31 +6086,49 @@ namespace wfg::client::ui
                     chooser.showPopup();
             }
 
+            /*  ADD SURFACE'S MENU IS READ FROM THE SHOW (§172, BTB): a Mackie's
+                and a D700's master section until the show has one, its
+                extension in its place from then on. Keyed by the item's place
+                in `addMenu`, as the role menu is: an item is a profile or a
+                surface to extend, and a chooser value is one word. */
             void chooseProfile()
             {
                 if (locked || ! send)
                     return;
 
-                openChooser (addSurfaceButton.getBounds(), Choice::addSurface, {}, model::profileChoices(), {});
+                addMenu = model::addChoices (surfaces);
+
+                std::vector<std::pair<std::string, std::string>> items;
+
+                for (std::size_t at = 0; at < addMenu.size(); ++at)
+                    items.push_back ({ std::to_string (at), addMenu[at].label });
+
+                openChooser (addSurfaceButton.getBounds(), Choice::addSurface, {}, items, {});
             }
 
-            /*  WHERE THE PROFILE MENU LANDS: one `surface.create`, with the
+            /*  WHERE THE ADD MENU LANDS: one `surface.create`, with the
                 profile's word and no name, so the surface is called what its
-                profile is until somebody names it. */
-            void addSurface (const std::string& profile)
+                profile is until somebody names it - or one `surface.extend` on
+                the surface an extension item names, its port chosen after. */
+            void addSurface (const model::AddChoice& choice)
             {
-                if (send && ! locked)
-                    send (gesture::createSurface (profile));
+                if (! send || locked)
+                    return;
+
+                send (choice.extends.empty() ? gesture::createSurface (choice.profile)
+                                             : gesture::extendSurface (choice.extends));
             }
 
             void commitChoice()
             {
                 const auto what = choosing;
                 const auto id = choosingId;
+                const auto bank = choosingBank;
                 const auto at = chooser.getSelectedId() - 1;
 
                 choosing = Choice::none;
                 choosingId.clear();
+                choosingBank = 0;
                 chooser.setVisible (false);
 
                 if (! send || locked || at < 0 || at >= static_cast<int> (choiceValues.size()))
@@ -6076,19 +6141,28 @@ namespace wfg::client::ui
                 switch (what)
                 {
                     case Choice::addSurface:
-                        addSurface (value);
+                    {
+                        const auto item = static_cast<std::size_t> (std::stoul (value));
+
+                        if (item < addMenu.size())
+                            addSurface (addMenu[item]);
+
                         return;
+                    }
 
                     case Choice::profile:
                         if (const auto* entry = surfaceOf (id); entry != nullptr && entry->profile != value)
                             send (gesture::setNode ("/godot/surface/" + id + "/profile", value));
                         return;
 
-                    case Choice::bank1:
-                    case Choice::bank2:
+                    /*  ONE LINE REWRITTEN, THE OTHERS KEPT (§172): the row is
+                        every line's port, space-separated in bank order, `-`
+                        for one not chosen yet, and a chooser is about one. */
+                    case Choice::port:
                         if (const auto* entry = surfaceOf (id))
-                            writePorts (*entry, what == Choice::bank1 ? std::size_t { 0 } : std::size_t { 1 },
-                                        value);
+                            if (const auto line = model::portsWithLine (*entry, bank, value);
+                                line != joined (entry->ports))
+                                send (gesture::setNode ("/godot/surface/" + id + "/ports", line));
                         return;
 
                     case Choice::role:
@@ -6141,31 +6215,6 @@ namespace wfg::client::ui
                     case Choice::none:
                         return;
                 }
-            }
-
-            /*  ONE BANK REWRITTEN, THE OTHER KEPT: the row is every port the
-                surface is reached through, space-separated in bank order, and a
-                chooser is about one of them. */
-            void writePorts (const model::SurfaceRow& entry, std::size_t bank, const std::string& value)
-            {
-                auto wanted = entry.ports;
-
-                if (wanted.size() <= bank)
-                    wanted.resize (bank + 1);
-
-                wanted[bank] = value;
-
-                while (! wanted.empty() && wanted.back().empty())
-                    wanted.pop_back();
-
-                //  A gap cannot be written: the port after it would move up a bank.
-                if (std::find (wanted.begin(), wanted.end(), std::string {}) != wanted.end())
-                    return;
-
-                const auto line = joined (wanted);
-
-                if (line != joined (entry.ports))
-                    send (gesture::setNode ("/godot/surface/" + entry.id + "/ports", line));
             }
 
             //==========================================================================
@@ -6330,8 +6379,10 @@ namespace wfg::client::ui
             CellChooser chooser;
             Choice choosing = Choice::none;
             std::string choosingId;
+            std::size_t choosingBank = 0;              // the line whose port the chooser is over (§172)
             std::vector<std::string> choiceValues;
             std::vector<model::RoleChoice> roleMenu;   // what the role chooser offers, by item
+            std::vector<model::AddChoice> addMenu;     // what ADD SURFACE offers, by item (§172)
 
             /*  THE SHOW'S BINDINGS, as a fader's role menu offers them (§162),
                 and a strip waiting for the binding "a new one" made. */
@@ -6387,6 +6438,7 @@ namespace wfg::client::ui
             int popupTicket = 0;
 
             std::vector<model::SurfaceRow> surfaces;
+            std::vector<model::SurfaceLine> listed;    // the surfaces list's rows: a master, then its extensions (§172)
             std::vector<model::StripRow> allStrips, strips;
             std::vector<model::DcaRow> dcas;
             std::vector<model::PortRow> ports;

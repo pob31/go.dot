@@ -2288,6 +2288,25 @@ namespace
         size (namespace draft §30, S4). */
     int stripRoleAt (const juce::ListBox&) { return 8 + 56 + 40; }
 
+    /*  A click on one row of a list, at `x` across it. */
+    void clickRowAt (juce::ListBox& list, int row, int x)
+    {
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const juce::ModifierKeys left { juce::ModifierKeys::leftButtonModifier };
+        const juce::Point<float> at { static_cast<float> (x), 10.0f };
+        const auto now = juce::Time::getCurrentTime();
+
+        list.getListBoxModel()->listBoxItemClicked (row, juce::MouseEvent (source, at, left,
+            juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+            &list, &list, now, at, now, 1, false));
+    }
+
+    /*  THE SURFACES LIST'S CELLS (namespace draft §172), from the right as the
+        page carves them: the row's 8 px of padding, the cross 24, State 134,
+        Enabled 64, Preset 116, then the one Port column, 208. */
+    int surfaceCrossAt (const juce::ListBox& list) { return list.getWidth() - 8 - 12; }
+    int surfacePortAt (const juce::ListBox& list) { return list.getWidth() - 8 - 24 - 134 - 64 - 116 - 104; }
+
     //  A point over the gap above strip row `gap`, on the page that holds the list.
     juce::Point<int> stripGap (const juce::ListBox& list, int gap)
     {
@@ -2302,6 +2321,109 @@ namespace
                 return chooser.getItemId (item);
 
         return 0;
+    }
+}
+
+TEST_CASE ("show settings UI: a Mackie is its master's line and its extensions', and ADD SURFACE then adds an extension (§172)")
+{
+    /*  The author, 2026-12-19: "a Main bank of eight and then the extra banks
+        on separate lines sharing the first one and have the ports for the
+        subsequent extensions" - and "In the add menu in either cases have the
+        master section of the controler until one is added, then show
+        extensions instead." */
+    Rig rig;
+
+    const auto desk = rig.document.createPort ("Desk");
+    const auto xt = rig.document.createPort ("XT");
+    REQUIRE (desk.ok);
+    REQUIRE (xt.ok);
+
+    std::vector<std::string> made;
+    const auto mcu = rig.document.createSurface ("mcu", "Desk", {}, {}, made);
+    REQUIRE (mcu.ok);
+    REQUIRE (rig.document.extendSurface (mcu.id, {}, {}, made).ok);
+    REQUIRE (rig.document.setAttribute ("/godot/surface/" + mcu.id + "/ports", desk.id + " -").ok);
+
+    client::ui::ShowSettingsWindow panel (rig.theme, *rig.publish(),
+        [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+    panel.setSize (1400, 800);
+
+    auto* tabs = component<juce::TabbedComponent> (panel);
+    REQUIRE (tabs != nullptr);
+    tabs->setCurrentTabIndex (tabs->getTabNames().indexOf ("Surfaces"));
+
+    auto* page = tabs->getCurrentContentComponent();
+    REQUIRE (page != nullptr);
+
+    std::vector<juce::ListBox*> lists;
+
+    for (auto* child : page->getChildren())
+        if (auto* list = dynamic_cast<juce::ListBox*> (child))
+            lists.push_back (list);
+
+    REQUIRE (lists.size() == 3u);
+    auto& surfaces = *lists[0];
+
+    //  TWO LINES: the master section, and its extension under it.
+    CHECK (surfaces.getListBoxModel()->getNumRows() == 2);
+    CHECK (lists[1]->getListBoxModel()->getNumRows() == 16);
+
+    auto* chooser = component<juce::ComboBox> (*page);
+    REQUIRE (chooser != nullptr);
+
+    SUBCASE ("ADD SURFACE offers the Mackie's extension in its master's place, and sends surface.extend")
+    {
+        auto* addSurface = button (*page, "ADD SURFACE");
+        REQUIRE (addSurface != nullptr);
+        addSurface->onClick();
+
+        REQUIRE (chooser->getNumItems() == 5);
+        CHECK (itemReading (*chooser, "Mackie Control") == 0);
+        CHECK (itemReading (*chooser, "Asparion D700") != 0);
+
+        const auto extension = itemReading (*chooser, "Mackie Control extension");
+        REQUIRE (extension != 0);
+
+        chooser->setSelectedId (extension, juce::dontSendNotification);
+        chooser->onChange();
+
+        REQUIRE (rig.sent.size() == 1u);
+        CHECK (rig.sent[0].command == "surface.extend");
+        REQUIRE (rig.sent[0].args.size() == 1u);
+        CHECK (rig.sent[0].args[0].getString() == mcu.id);
+    }
+
+    SUBCASE ("an extension's port is chosen on its own line, the master's kept")
+    {
+        clickRowAt (surfaces, 1, surfacePortAt (surfaces));
+        REQUIRE (chooser->isVisible());
+
+        const auto xtItem = itemReading (*chooser, "XT");
+        REQUIRE (xtItem != 0);
+
+        chooser->setSelectedId (xtItem, juce::dontSendNotification);
+        chooser->onChange();
+
+        REQUIRE (rig.sent.size() == 1u);
+        CHECK (rig.sent[0].command == "node.set");
+        REQUIRE (rig.sent[0].args.size() == 2u);
+        CHECK (rig.sent[0].args[0].getString() == "/godot/surface/" + mcu.id + "/ports");
+        CHECK (rig.sent[0].args[1].getString() == desk.id + " " + xt.id);
+    }
+
+    SUBCASE ("an extension's cross takes its line away and nothing else; the master's deletes the surface")
+    {
+        clickRowAt (surfaces, 1, surfaceCrossAt (surfaces));
+
+        REQUIRE (rig.sent.size() == 1u);
+        CHECK (rig.sent[0].command == "node.set");
+        REQUIRE (rig.sent[0].args.size() == 2u);
+        CHECK (rig.sent[0].args[1].getString() == desk.id);
+
+        clickRowAt (surfaces, 0, surfaceCrossAt (surfaces));
+
+        REQUIRE (rig.sent.size() == 2u);
+        CHECK (rig.sent[1].command == "object.delete");
     }
 }
 

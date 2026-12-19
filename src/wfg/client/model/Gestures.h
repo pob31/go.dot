@@ -543,10 +543,15 @@ namespace wfg::client::gesture
         next pass, as it does after `createCue`. */
     Event createSurface (const std::string& profile, const std::string& name = {});
 
-    /*  ONE MORE STRIP at the end of a surface: the second eight of a Mackie
-        unit with an extender, one more pad. Where it sits is its position and
-        never a number somebody types (namespace draft §16.2). */
+    /*  ONE MORE STRIP at the end of a surface: one more pad, or a strip for a
+        Mackie's fader banks. Where it sits is its position and never a number
+        somebody types (namespace draft §16.2). */
     Event createStrip (const std::string& surfaceId);
+
+    /*  AN EXTENSION ADDED TO A MACKIE OR A D700 (namespace draft §172): one
+        more line after its master section, its port chosen after, as a new
+        surface's is, and the strips its faders need with it. */
+    Event extendSurface (const std::string& surfaceId);
 
     /*  A DCA: a named trim the cues and groups marked with it follow (PRD
         §3.28). Which DCA it sits inside, and its short name, are written

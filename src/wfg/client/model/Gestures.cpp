@@ -797,6 +797,11 @@ namespace wfg::client::gesture
                  { osc::Value::string (profile), osc::Value::string (name) } };
     }
 
+    Event extendSurface (const std::string& surfaceId)
+    {
+        return { origin::window, "surface.extend", { osc::Value::string (surfaceId) } };
+    }
+
     Event createStrip (const std::string& surfaceId)
     {
         return { origin::window, "strip.create", { osc::Value::string (surfaceId) } };

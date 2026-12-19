@@ -24,6 +24,7 @@
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/surface/DcaColour.h>
 #include <wfg/engine/surface/StreamDeckReport.h>
+#include <wfg/engine/surface/SurfaceProfile.h>
 #include <wfg/engine/tree/Node.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
@@ -1323,6 +1324,118 @@ namespace wfg::client::model
     std::vector<std::pair<std::string, std::string>> profileChoices()
     {
         return profiles();
+    }
+
+    //==========================================================================
+    bool hasExtensions (const std::string& profile)
+    {
+        return profile == "mcu" || profile == "d700";
+    }
+
+    bool takesPorts (const std::string& profile)
+    {
+        return hasExtensions (profile) || profile == "midiPads";
+    }
+
+    std::vector<SurfaceLine> surfaceLines (const std::vector<SurfaceRow>& surfaces)
+    {
+        std::vector<SurfaceLine> out;
+
+        for (std::size_t at = 0; at < surfaces.size(); ++at)
+        {
+            out.push_back ({ at, 0 });
+
+            if (hasExtensions (surfaces[at].profile))
+                for (std::size_t bank = 1; bank < surfaces[at].ports.size(); ++bank)
+                    out.push_back ({ at, bank });
+        }
+
+        return out;
+    }
+
+    std::string extensionWords (std::size_t bank)
+    {
+        if (bank == 0)
+            return {};
+
+        //  Eight faders a line: the first extension's are nine to sixteen.
+        return "Extension " + std::to_string (bank) + " \xc2\xb7 faders " + std::to_string (bank * 8 + 1)
+                 + "\xe2\x80\x93" + std::to_string (bank * 8 + 8);
+    }
+
+    std::string portOf (const SurfaceRow& surface, std::size_t bank)
+    {
+        if (bank >= surface.ports.size() || surface.ports[bank] == wfg::surface::unsetPort)
+            return {};
+
+        return surface.ports[bank];
+    }
+
+    namespace
+    {
+        //  The lines as `ports` is written: a master alone with no port is no ports at all.
+        std::string portsLine (const std::vector<std::string>& lines)
+        {
+            if (lines.size() == 1 && lines.front() == wfg::surface::unsetPort)
+                return {};
+
+            std::string line;
+
+            for (const auto& each : lines)
+                line += (line.empty() ? "" : " ") + each;
+
+            return line;
+        }
+    }
+
+    std::string portsWithLine (const SurfaceRow& surface, std::size_t bank, const std::string& port)
+    {
+        auto lines = surface.ports;
+
+        if (lines.size() <= bank)
+            lines.resize (bank + 1, std::string (wfg::surface::unsetPort));
+
+        lines[bank] = port.empty() ? std::string (wfg::surface::unsetPort) : port;
+        return portsLine (lines);
+    }
+
+    std::string portsWithoutLine (const SurfaceRow& surface, std::size_t bank)
+    {
+        auto lines = surface.ports;
+
+        if (bank < lines.size())
+            lines.erase (lines.begin() + static_cast<std::ptrdiff_t> (bank));
+
+        return portsLine (lines);
+    }
+
+    std::vector<AddChoice> addChoices (const std::vector<SurfaceRow>& surfaces)
+    {
+        std::vector<AddChoice> out;
+
+        for (const auto& [word, label] : profiles())
+        {
+            const auto first = hasExtensions (word)
+                                   ? std::find_if (surfaces.begin(), surfaces.end(),
+                                                   [&word] (const SurfaceRow& row) { return row.profile == word; })
+                                   : surfaces.end();
+
+            if (first != surfaces.end())
+                out.push_back ({ word, first->id, label + " extension" });
+            else
+                out.push_back ({ word, {}, label });
+        }
+
+        return out;
+    }
+
+    bool stripOnAFader (const SurfaceRow& surface, int index)
+    {
+        if (surface.profile != "d700")
+            return true;
+
+        const auto lines = std::max<std::size_t> (surface.ports.size(), 1);
+        return index >= 0 && static_cast<std::size_t> (index) < lines * 8;
     }
 
     //==========================================================================

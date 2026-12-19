@@ -365,6 +365,78 @@ namespace wfg::client::model
     /** The five profiles, {word, label}: virtual "Virtual panel", mcu "Mackie Control", d700 "Asparion D700", midiPads "Pads", streamDeck "Stream Deck". */
     std::vector<std::pair<std::string, std::string>> profileChoices();
 
+    //==========================================================================
+    /*  A MASTER SECTION AND ITS EXTENSIONS (namespace draft §172; the author,
+        2026-12-19: "a Main bank of eight and then the extra banks on separate
+        lines sharing the first one and have the ports for the subsequent
+        extensions"). A Mackie or a D700 is drawn as its master's line, then a
+        line for each extension, a port each; what the lines share - the
+        name, the profile, the preset, the switch - is the master's. */
+
+    /** Whether a profile has extensions: a Mackie or a D700. */
+    bool hasExtensions (const std::string& profile);
+
+    /** Whether a profile is reached through a port at all: a Mackie, a D700 and a pad controller. */
+    bool takesPorts (const std::string& profile);
+
+    /*  ONE LINE OF THE SURFACES LIST: its surface, by place in the list read,
+        and its bank - nought for the master's line, which is every other
+        profile's only one. */
+    struct SurfaceLine
+    {
+        std::size_t surface = 0;
+        std::size_t bank = 0;
+
+        bool extension() const noexcept { return bank > 0; }
+        bool operator== (const SurfaceLine&) const = default;
+    };
+
+    /** Every surface's lines, in the surfaces' order: its master's, then an extension's for each port after the first. */
+    std::vector<SurfaceLine> surfaceLines (const std::vector<SurfaceRow>& surfaces);
+
+    /** An extension's line in words: "Extension 1 · faders 9–16" (UTF-8). Empty for the master's. */
+    std::string extensionWords (std::size_t bank);
+
+    /** The port a line is on, by identifier; empty for one not chosen yet, written `-` (§172). */
+    std::string portOf (const SurfaceRow& surface, std::size_t bank);
+
+    /*  THE PORTS A SURFACE IS WRITTEN WITH once one line's port is chosen, as
+        `surface/<id>/ports` takes them: that line's port, or `-` for none,
+        and every other line as it was. A master alone with no port is no
+        ports at all. */
+    std::string portsWithLine (const SurfaceRow& surface, std::size_t bank, const std::string& port);
+
+    /*  AND ONCE AN EXTENSION'S LINE IS TAKEN AWAY: the lines after it move up
+        a bank, since that unit is not there any more. Its strips are kept
+        (BTA): a Mackie's go to its fader banks. */
+    std::string portsWithoutLine (const SurfaceRow& surface, std::size_t bank);
+
+    /*  WHAT ADD SURFACE OFFERS (namespace draft §172, BTB; the author: "In the
+        add menu in either cases have the master section of the controler until
+        one is added, then show extensions instead. Removing the master section
+        removes the extensions and resets the add menu to adding a master
+        section."). The profiles in their order, but a Mackie's and a D700's
+        master offered only while the show has none, and its extension in its
+        place once it has: `extends` names the surface it is added to, the
+        first of that profile in the show's order - an older show may have
+        two. */
+    struct AddChoice
+    {
+        std::string profile;     ///< the profile a new surface is made with, or the one extended
+        std::string extends;     ///< the surface an extension is added to; empty for a new surface
+        std::string label;       ///< "Mackie Control", "Mackie Control extension"
+
+        bool operator== (const AddChoice&) const = default;
+    };
+
+    std::vector<AddChoice> addChoices (const std::vector<SurfaceRow>& surfaces);
+
+    /*  WHETHER A STRIP IS UNDER A FADER (§172, BTF): on a D700, whose strips
+        are never banked (§127, BFQ), a strip past the faders its lines make -
+        eight a line - is on none, and the window says so. A Mackie's go to
+        its fader banks; any other profile's are always somewhere. */
+    bool stripOnAFader (const SurfaceRow& surface, int index);
+
     /*  ONE KEY OF A STREAM DECK, as `surface/<id>/keys` says it (namespace
         draft §95): what it does - `cue` with the cue, `go`, `esc`, `doh`, `pause`,
         `standbyUp`, `standbyDown`, a page's word, or nothing - and its words,

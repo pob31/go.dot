@@ -788,6 +788,7 @@ TEST_CASE ("client: every gesture is a real command, with arguments it will acce
             panel's pad and fader - the document's creates, the Runner's two
             hand gestures, and the touch table's two. */
         gesture::createSurface ("d700"), gesture::createSurface ("mcu", "The desk"),
+        gesture::extendSurface ("SVRF0001"),
         gesture::createStrip ("SVRF0001"),
         gesture::createDca ("Band"),
         gesture::pressStrip ("STRP0001", 100), gesture::pressStrip ("STRP0001", 0),
@@ -8682,6 +8683,137 @@ TEST_CASE ("client: the surfaces are read in the show's order, with their ports 
     CHECK (profiles[2] == std::pair<std::string, std::string> { "d700", "Asparion D700" });
     CHECK (profiles[3] == std::pair<std::string, std::string> { "midiPads", "Pads" });
     CHECK (profiles[4] == std::pair<std::string, std::string> { "streamDeck", "Stream Deck" });
+}
+
+//==============================================================================
+/*  A MASTER SECTION AND ITS EXTENSIONS (namespace draft §172): the Surfaces
+    list's lines, what ADD SURFACE offers, and what a line's port writes. */
+namespace
+{
+    model::SurfaceRow surfaceRow (const std::string& id, const std::string& profile,
+                                  std::vector<std::string> ports = {})
+    {
+        model::SurfaceRow row;
+        row.id = id;
+        row.profile = profile;
+        row.ports = std::move (ports);
+        return row;
+    }
+}
+
+TEST_CASE ("client: a Mackie or a D700 is listed as its master's line, then a line for each extension")
+{
+    const std::vector<model::SurfaceRow> surfaces {
+        surfaceRow ("SVRF0001", "virtual"),
+        surfaceRow ("SVRF0002", "mcu", { "PRTMCU01", "PRTXT001", "-" }),
+        surfaceRow ("SVRF0003", "midiPads", { "PRTPAD01" }),
+        surfaceRow ("SVRF0004", "d700"),
+    };
+
+    const std::vector<model::SurfaceLine> expected {
+        { 0, 0 }, { 1, 0 }, { 1, 1 }, { 1, 2 }, { 2, 0 }, { 3, 0 },
+    };
+
+    CHECK (model::surfaceLines (surfaces) == expected);
+
+    CHECK (model::extensionWords (0).empty());
+    CHECK (model::extensionWords (1) == "Extension 1 \xc2\xb7 faders 9\xe2\x80\x93" "16");
+    CHECK (model::extensionWords (2) == "Extension 2 \xc2\xb7 faders 17\xe2\x80\x93" "24");
+
+    //  A line waiting for its port has none; one past the list has none either.
+    CHECK (model::portOf (surfaces[1], 1) == "PRTXT001");
+    CHECK (model::portOf (surfaces[1], 2).empty());
+    CHECK (model::portOf (surfaces[3], 0).empty());
+
+    CHECK (model::takesPorts ("mcu"));
+    CHECK (model::takesPorts ("midiPads"));
+    CHECK_FALSE (model::takesPorts ("virtual"));
+    CHECK_FALSE (model::takesPorts ("streamDeck"));
+    CHECK_FALSE (model::hasExtensions ("midiPads"));
+}
+
+TEST_CASE ("client: a line's port is written in its place, and an extension taken away moves the rest up")
+{
+    const auto mcu = surfaceRow ("SVRF0002", "mcu", { "PRTMCU01", "-", "PRTXT002" });
+
+    //  The waiting line given its port; the others as they were.
+    CHECK (model::portsWithLine (mcu, 1, "PRTXT001") == "PRTMCU01 PRTXT001 PRTXT002");
+
+    //  "(none)" on a line puts it back to waiting, holding its place.
+    CHECK (model::portsWithLine (mcu, 2, "") == "PRTMCU01 - -");
+    CHECK (model::portsWithLine (mcu, 0, "") == "- - PRTXT002");
+
+    //  A master alone with no port is no ports at all, and a first port is just that.
+    const auto alone = surfaceRow ("SVRF0003", "d700", { "PRTBNK01" });
+    CHECK (model::portsWithLine (alone, 0, "").empty());
+    CHECK (model::portsWithLine (surfaceRow ("SVRF0004", "d700"), 0, "PRTBNK01") == "PRTBNK01");
+
+    //  The first extension taken away: the second becomes the first, on the same cable.
+    CHECK (model::portsWithoutLine (mcu, 1) == "PRTMCU01 PRTXT002");
+    CHECK (model::portsWithoutLine (mcu, 2) == "PRTMCU01 -");
+    CHECK (model::portsWithoutLine (surfaceRow ("SVRF0005", "mcu", { "-", "PRTXT001" }), 1).empty());
+}
+
+TEST_CASE ("client: ADD SURFACE offers a master section until there is one, then its extension (BTB)")
+{
+    const auto labels = [] (const std::vector<model::AddChoice>& choices)
+    {
+        std::vector<std::string> out;
+
+        for (const auto& choice : choices)
+            out.push_back (choice.label);
+
+        return out;
+    };
+
+    //  An empty show: every profile, masters and all.
+    const auto empty = model::addChoices ({});
+    CHECK (labels (empty) == std::vector<std::string> { "Virtual panel", "Mackie Control", "Asparion D700",
+                                                        "Pads", "Stream Deck" });
+
+    for (const auto& choice : empty)
+        CHECK (choice.extends.empty());
+
+    //  A show with a D700: the D700's extension in its master's place, the Mackie's master still offered.
+    std::vector<model::SurfaceRow> surfaces { surfaceRow ("SVRF0001", "virtual"),
+                                              surfaceRow ("SVRF0002", "d700", { "PRTBNK01" }) };
+
+    auto offered = model::addChoices (surfaces);
+    REQUIRE (offered.size() == 5u);
+    CHECK (offered[2] == model::AddChoice { "d700", "SVRF0002", "Asparion D700 extension" });
+    CHECK (offered[1] == model::AddChoice { "mcu", {}, "Mackie Control" });
+
+    //  A virtual panel or a pad controller is never an extension: another is another.
+    CHECK (offered[0] == model::AddChoice { "virtual", {}, "Virtual panel" });
+
+    //  An older show with two Mackies: the extension goes to the first in the show's order.
+    surfaces.push_back (surfaceRow ("SVRF0003", "mcu"));
+    surfaces.push_back (surfaceRow ("SVRF0004", "mcu"));
+    offered = model::addChoices (surfaces);
+    CHECK (offered[1] == model::AddChoice { "mcu", "SVRF0003", "Mackie Control extension" });
+
+    //  The master deleted, the master offered again: nothing is stored, the menu is read from the show.
+    surfaces.erase (surfaces.begin() + 1);
+    offered = model::addChoices (surfaces);
+    CHECK (offered[2] == model::AddChoice { "d700", {}, "Asparion D700" });
+}
+
+TEST_CASE ("client: a D700's strip past its lines' faders is on none, a Mackie's goes to its banks (BTF)")
+{
+    const auto d700 = surfaceRow ("SVRF0001", "d700", { "PRTBNK01" });
+
+    CHECK (model::stripOnAFader (d700, 0));
+    CHECK (model::stripOnAFader (d700, 7));
+    CHECK_FALSE (model::stripOnAFader (d700, 8));
+
+    //  An extension waiting for its port still has its faders.
+    CHECK (model::stripOnAFader (surfaceRow ("SVRF0001", "d700", { "PRTBNK01", "-" }), 15));
+
+    //  No port yet at all is its master's line, eight faders.
+    CHECK (model::stripOnAFader (surfaceRow ("SVRF0001", "d700"), 7));
+    CHECK_FALSE (model::stripOnAFader (surfaceRow ("SVRF0001", "d700"), 8));
+
+    CHECK (model::stripOnAFader (surfaceRow ("SVRF0002", "mcu", { "PRTMCU01" }), 20));
 }
 
 TEST_CASE ("client: every strip is read in the order a sampler group fills them, with what it rides")
