@@ -612,14 +612,25 @@ namespace wfg::client::gesture
         return { origin::window, "cue.copyPart", { osc::Value::string (part), osc::Value::string (cueId) } };
     }
 
-    Event pastePart (const std::string& fragment, const std::vector<std::string>& cueIds)
+    Event pastePart (const std::string& fragment, const std::vector<std::string>& cueIds,
+                     const std::vector<double>& lengths)
     {
         std::string joined;
 
         for (const auto& id : cueIds)
             joined += (joined.empty() ? "" : " ") + id;
 
-        return { origin::window, "cue.pastePart", { osc::Value::string (fragment), osc::Value::string (joined) } };
+        if (lengths.empty())
+            return { origin::window, "cue.pastePart", { osc::Value::string (fragment), osc::Value::string (joined) } };
+
+        //  Each target's file length, in their order (namespace draft §173): `ids` left empty, for the engine to draw.
+        std::string said;
+
+        for (const auto length : lengths)
+            said += (said.empty() ? "" : " ") + osc::formatDouble (length);
+
+        return { origin::window, "cue.pastePart", { osc::Value::string (fragment), osc::Value::string (joined),
+                                                    osc::Value::string (""), osc::Value::string (said) } };
     }
 
     Event createCueTemplate (const std::string& name, const std::string& cueId)

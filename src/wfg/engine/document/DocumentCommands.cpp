@@ -1410,16 +1410,26 @@ namespace wfg::doc
 
         registry.add ({ "cue.pastePart",
                         "Pastes a part fragment onto cues, by id, each part replaced whole, as one"
-                        " edit; the record carries the ids of what it made.",
-                        { { "fragment", 's', false }, { "cues", 's', false }, { "ids", 's', true } },
+                        " edit; the record carries the ids of what it made. `lengths`, one a cue and"
+                        " space-separated, is how long each one's file is (namespace draft 173): time"
+                        " and loops pasted onto a shorter file leave out the slices past its end and"
+                        " run the one across it to the end. Nought, or none, is a length not known.",
+                        { { "fragment", 's', false }, { "cues", 's', false }, { "ids", 's', true },
+                          { "lengths", 's', true } },
                         true,
                         [&document] (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             const auto ids = args.size() > 2 ? splitWords (args[2].getString())
                                                              : std::vector<std::string> {};
 
+                            std::vector<double> lengths;
+
+                            if (args.size() > 3)
+                                for (const auto& word : splitWords (args[3].getString()))
+                                    lengths.push_back (osc::parseDouble (word).value_or (0.0));
+
                             const auto edit = document.pastePart (args[0].getString(),
-                                                                  splitWords (args[1].getString()), ids);
+                                                                  splitWords (args[1].getString()), ids, lengths);
 
                             return fromEdit (edit, withId (args, 2, edit.id));
                         } });

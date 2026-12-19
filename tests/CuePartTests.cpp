@@ -438,6 +438,41 @@ TEST_CASE ("cue parts: time and loops pasted replace the playlist, and a movie t
     CHECK (document.validate().empty());
 }
 
+TEST_CASE ("cue parts: slices pasted onto a shorter file leave out what is past its end and run the one across it to the end; a ping-pong goes with them (namespace draft 173)")
+{
+    /*  The author, 2026-12-19: "copy/paste slices times and looping from one
+        media to another as best as possible. The destination may be too small
+        or longer than the original one". */
+    Rig rig;
+
+    REQUIRE (rig.document.setAttribute ("/godot/range/CP000013/pingPong", "true").ok);
+    REQUIRE (rig.document.createRange ("CP000002", 4.0, 9.0, "CP000014").ok);
+    REQUIRE (rig.document.createRange ("CP000002", 9.0, 12.0, "CP000015").ok);
+    const auto fragment = rig.document.partFragmentOf ("time", "CP000002");
+
+    //  Onto C, a seven-second file: 1-4 as it was, 4-9 cut at seven and running to the end, 9-12 left out.
+    REQUIRE (rig.apply ("cue.pastePart", { text (fragment), text ("CP000004"), text (""), text ("7") }).applied == 1);
+
+    const auto ranges = childrenOf (rig.document, "CP000004", "Range");
+    REQUIRE (ranges.size() == 2);
+    const auto row = [&] (std::size_t k, const char* name) { return at (rig.document, "/godot/range/" + idOf (ranges[k]) + "/" + name); };
+
+    CHECK (row (0, "in") == "1");
+    CHECK (row (0, "out") == "4");
+    CHECK (row (0, "pingPong") == "true");
+    CHECK (row (1, "in") == "4");
+    CHECK (row (1, "out") == "7");
+    CHECK (row (1, "toEnd") == "true");
+
+    //  The length is in the record, so a replay lays them down the same.
+    CHECK (rig.lastAppliedArg (3) == "7");
+
+    //  A length not said, or a longer file, keeps every slice as it was.
+    REQUIRE (rig.apply ("cue.pastePart", { text (fragment), text ("CP000003"), text (""), text ("30") }).applied == 1);
+    CHECK (childrenOf (rig.document, "CP000003", "Range").size() == 3);
+    CHECK (rig.document.validate().empty());
+}
+
 TEST_CASE ("cue parts: a delay goes with the time part, and a picture held back is nothing held back on a sound (namespace draft 70)")
 {
     doc::ShowDocument document;

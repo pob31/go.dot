@@ -560,6 +560,17 @@ namespace wfg::client::model
             out.fileLength = osc::parseDouble (at (cue + "duration")).value_or (0.0);
             out.rate = osc::parseDouble (at (cue + "rate")).value_or (1.0);
             out.rateMode = at (cue + "rateMode");
+
+            /*  THE SHOW'S TEMPO, on a cue that keeps to it (namespace draft
+                §173, BTJ): one whose speed follows it, or one whose GO waits
+                for its beat. The engine's defaults when the show says nothing. */
+            if (const auto quantise = at (cue + "quantise");
+                isYes (flag (snapshot, cue + "followTempo")) || (! quantise.empty() && quantise != "none"))
+            {
+                out.gridBpm = osc::parseDouble (at ("/godot/sync/bpm")).value_or (120.0);
+                out.gridBeatsPerBar = static_cast<int> (osc::parseDouble (at ("/godot/sync/beatsPerBar")).value_or (4.0));
+            }
+
             out.ranges = readRanges (snapshot, out.subject.objectId);
             endsAsPlayed (out.ranges, out.fileLength);
             out.markers = readMarkers (snapshot, out.subject.objectId);

@@ -311,6 +311,10 @@ namespace wfg::client::ui
             only draws the answer. */
         void setPasteable (bool pasteable, const juce::String& why);
 
+        /*  LENGTHS DRAWN FOR A MOMENT on the waveform, when it shows `cueId`
+            (namespace draft §173): how a paste's slices landed. */
+        void showMeasures (const std::string& cueId, const std::vector<model::Measure>&);
+
         void paint (juce::Graphics&) override;
         void resized() override;
 

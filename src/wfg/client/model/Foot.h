@@ -248,6 +248,12 @@ namespace wfg::client::model
         double rate = 1.0;
         std::string rateMode;
 
+        /*  THE BEAT GRID DRAWN OVER IT (namespace draft §173, BTJ): the show's
+            tempo and bar, read only for a cue that follows the tempo or is
+            quantised - nought otherwise, which draws no grid. */
+        double gridBpm = 0.0;
+        int gridBeatsPerBar = 4;
+
         std::vector<RangeRow> ranges;
 
         /*  THE CUE'S MARKERS, in time order, and how many ranges one cue can

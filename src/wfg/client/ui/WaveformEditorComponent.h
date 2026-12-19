@@ -254,7 +254,23 @@ namespace wfg::client::ui
             Trim; Remove", and on a marker its own two. */
         enum class MenuLine { setToStart, setToEnd, addMarker, addSlice, split,
                               setStartAndEnd, makeSlices, trim, remove,
-                              renameMarker, removeMarker };
+                              renameMarker, removeMarker,
+
+                              /*  THE SLICE UNDER THE POINTER (namespace draft
+                                  §173, the author's, 2026-12-19: "Make it a
+                                  right click contextual option for the slice
+                                  under the mouse pointer. Add another item to
+                                  make the next slice the same lenght too next
+                                  slice. And add looping too"), after the
+                                  playhead's lines: cut it into equal slices,
+                                  the next slice the same length - or, on the
+                                  last, a new one - and its repeats. */
+                              cutSlice, nextSameLength, newSameLength, loopForever, pingPong, repeats,
+
+                              /*  THE EMPTY PART AFTER THE LAST SLICE (his,
+                                  the same day): a slice as long as the one
+                                  before, or the rest cut into equal slices. */
+                              addAsPrevious, splitRest };
 
         /*  WHAT A RIGHT CLICK THERE OFFERS, having first done what the click
             does: on a marker, that marker's; inside the selection, the
@@ -270,6 +286,23 @@ namespace wfg::client::ui
             the selection makes, and what the marker is called now. */
         void makeSlices (int count);
         void renameMarker (const std::string& name);
+
+        /*  AND THE SLICE MENU'S THREE THAT ASK (namespace draft §173): the
+            slice the menu was opened on cut into `count`, its repeats, and the
+            rest of the file after the last slice cut into `count`. */
+        void cutSlice (int count);
+        void setRepeats (int count);
+        void splitRest (int count);
+
+        /*  THE LENGTHS DRAWN FOR A MOMENT (namespace draft §173, BTI): what a
+            copied length or a cut drew on the picture, shown at once and faded
+            out after two seconds. Public so the table's arrow can ask, and a
+            test can read what is up. */
+        void showMeasures (const std::vector<model::Measure>&);
+        const std::vector<model::Measure>& measuresShown() const noexcept { return measures; }
+
+        /** The grid's lines over the bar as drawn now: a test's reading (§173, BTJ). */
+        std::vector<model::GridLine> gridShown() const;
 
         /*  WHERE A MARKER'S FLAG IS DRAWN, for a test to aim at, as
             `pointPosition`; nothing when it is out of the view. */
@@ -662,6 +695,27 @@ namespace wfg::client::ui
         void askMarkerName();
         void addSliceHere();
         bool rangesRefused();
+
+        /*  THE SLICE A MENU IS ABOUT (namespace draft §173): its place in the
+            reading's ranges, or the whole file's standing row when the cue has
+            none - and whether the click was in the empty part after the last. */
+        std::optional<std::size_t> menuSlice;
+        bool menuStanding = false;
+        bool menuRest = false;
+        std::optional<model::RangeRow> sliceForMenu() const;
+        void askCount (const juce::String& title, const juce::String& words, const juce::String& first,
+                       std::function<void (WaveformEditorComponent&, int)> then);
+        void applyLengthCopy (const model::LengthCopy&);
+
+        /*  THE ARROWS (§173, BTI): the spans, when they went up, and the beat
+            that fades them. Their own timer, the component's being the wheel's. */
+        std::vector<model::Measure> measures;
+        double measuresSince = 0.0;
+        void fadeMeasures();
+        juce::TimedCallback measureFade { [this] { fadeMeasures(); } };
+        float measureAlpha() const;
+        void paintMeasures (juce::Graphics&, juce::Rectangle<int> bar);
+        void paintGrid (juce::Graphics&, juce::Rectangle<int> bar);
 
         std::size_t grabbedPoint = noPoint;
         std::size_t hoverPoint = noPoint;

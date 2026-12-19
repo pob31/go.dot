@@ -261,24 +261,280 @@ namespace wfg::client::model
         return typedTime (typed);
     }
 
-    std::vector<RangeWrite> copyLengthToNext (const std::vector<RangeRow>& rows, std::size_t index,
-                                              double fileLength)
+    namespace
     {
-        if (index + 1 >= rows.size())
-            return {};
+        /*  A NEW SLICE AFTER `from`, joined to it: up to its length, the end of
+            the file, or the first slice that begins at or after its out-point
+            in the file - whichever comes first, so the new one never lies over
+            another. */
+        LengthCopy createAfter (const std::vector<RangeRow>& rows, const RangeRow& from,
+                                double fileLength, double smallest)
+        {
+            LengthCopy out;
+            const auto length = from.length();
+
+            if (! (fileLength > 0.0))
+            {
+                out.why = "the length of this file is not known yet";
+                return out;
+            }
+
+            const auto start = from.out;
+            auto limit = fileLength;
+            auto nextSlice = false;
+
+            for (const auto& row : rows)
+                if (row.id != from.id && (row.in > start || sameInstant (row.in, start)) && row.in < limit)
+                {
+                    limit = row.in;
+                    nextSlice = true;
+                }
+
+            if (limit - start < smallest)
+            {
+                out.why = nextSlice ? "no room after this slice: the next one in the file starts where it ends"
+                                    : "no room after this slice: the file ends there";
+                return out;
+            }
+
+            out.kind = LengthCopy::Kind::create;
+            out.in = start;
+            out.out = std::min (start + length, limit);
+            out.shorter = ! sameInstant (out.out, start + length) && out.out < start + length;
+            return out;
+        }
+
+        void measureBoth (LengthCopy& copy, const RangeRow& from)
+        {
+            const auto length = from.length();
+
+            copy.measures = { { from.in, from.out, false, 0.0, false },
+                              { copy.in, copy.out, copy.shorter,
+                                copy.shorter ? length - (copy.out - copy.in) : 0.0, false } };
+        }
+    }
+
+    LengthCopy copyLength (const std::vector<RangeRow>& rows, std::size_t index, double fileLength,
+                           double smallest)
+    {
+        LengthCopy out;
+
+        if (index >= rows.size())
+            return out;
 
         const auto& from = rows[index];
-        const auto& next = rows[index + 1];
 
         if (! (from.length() > 0.0))
-            return {};
+        {
+            out.why = "this slice has no length to copy";
+            return out;
+        }
 
+        if (index + 1 >= rows.size())
+        {
+            out = createAfter (rows, from, fileLength, smallest);
+
+            if (out.kind != LengthCopy::Kind::nothing)
+                measureBoth (out, from);
+
+            return out;
+        }
+
+        const auto& next = rows[index + 1];
         const auto wanted = next.in + from.length();
 
-        if (fileLength > 0.0 && wanted > fileLength)
-            return {};
+        out.in = next.in;
+        out.out = wanted;
 
-        return { { next.id, "out", wanted } };
+        //  Cut short at the end of the file (BTG, BTH) - and said so by the arrows.
+        if (fileLength > 0.0 && wanted > fileLength && ! sameInstant (wanted, fileLength))
+        {
+            out.out = fileLength;
+            out.shorter = true;
+        }
+
+        if (out.out - out.in < smallest)
+        {
+            out.why = "the next slice starts at the end of the file - there is no length to give it";
+            return out;
+        }
+
+        out.kind = LengthCopy::Kind::setNext;
+        out.rangeId = next.id;
+        measureBoth (out, from);
+        return out;
+    }
+
+    LengthCopy lengthAfterLast (const std::vector<RangeRow>& rows, double fileLength, double smallest)
+    {
+        const RangeRow* last = nullptr;
+
+        for (const auto& row : rows)
+            if (last == nullptr || row.out > last->out)
+                last = &row;
+
+        LengthCopy out;
+
+        if (last == nullptr)
+        {
+            out.why = "there is no slice before here to take a length from";
+            return out;
+        }
+
+        if (! (last->length() > 0.0))
+        {
+            out.why = "the slice before here has no length to copy";
+            return out;
+        }
+
+        out = createAfter (rows, *last, fileLength, smallest);
+
+        if (out.kind != LengthCopy::Kind::nothing)
+            measureBoth (out, *last);
+
+        return out;
+    }
+
+    std::string lengthCopyWords (const LengthCopy& copy)
+    {
+        if (copy.kind == LengthCopy::Kind::nothing)
+            return copy.why;
+
+        const auto length = copy.out - copy.in;
+        const auto shortBy = copy.measures.size() == 2 ? copy.measures[1].shortBy : 0.0;
+        const auto cut = copy.shorter ? ", " + timeText (shortBy) + " short of the length - the "
+                                          + (copy.kind == LengthCopy::Kind::create ? "file or the next slice"
+                                                                                   : "file")
+                                          + " ends first"
+                                      : std::string {};
+
+        if (copy.kind == LengthCopy::Kind::setNext)
+            return "the next slice is now " + timeText (length) + cut;
+
+        return "a new slice from " + timeText (copy.in) + " to " + timeText (copy.out)
+                 + (copy.shorter ? cut : ", the same length");
+    }
+
+    PasteFit pasteFit (const std::vector<RangeRow>& source, double length)
+    {
+        //  The engine's own slack (CueParts.cpp): a millisecond from the end is the end, as §99 has it.
+        constexpr auto slack = 0.001;
+        PasteFit fit;
+        auto furthest = 0.0;
+
+        for (const auto& row : source)
+        {
+            Measure span { row.in, row.out, false, 0.0, false };
+
+            if (length > 0.0)
+            {
+                if (row.in >= length - slack)
+                {
+                    ++fit.leftOut;
+                    continue;
+                }
+
+                if (row.toEnd)
+                    span.out = length;
+                else if (row.out > length - slack)
+                {
+                    span.out = length;
+
+                    if (row.out - length > slack)
+                    {
+                        span.shorter = true;
+                        span.shortBy = row.out - length;
+                        ++fit.cutShort;
+                    }
+                }
+            }
+
+            furthest = std::max (furthest, span.out);
+            fit.measures.push_back (span);
+        }
+
+        //  A longer file: what is left after the last slice, said as left over.
+        if (length > 0.0 && ! fit.measures.empty() && length - furthest >= 0.05)
+        {
+            fit.rest = length - furthest;
+            fit.measures.push_back ({ furthest, length, false, 0.0, true });
+        }
+
+        return fit;
+    }
+
+    std::string pasteFitWords (const PasteFit& fit)
+    {
+        std::string out;
+
+        const auto add = [&out] (const std::string& clause)
+        {
+            out += (out.empty() ? "" : ", ") + clause;
+        };
+
+        if (fit.leftOut > 0)
+            add (std::to_string (fit.leftOut) + (fit.leftOut == 1 ? " slice" : " slices")
+                   + " past the end of the file left out");
+
+        if (fit.cutShort > 0)
+            add (std::to_string (fit.cutShort) + (fit.cutShort == 1 ? " slice" : " slices")
+                   + " cut short at the end of the file");
+
+        if (fit.rest > 0.0)
+            add (timeText (fit.rest) + " of the file after the last slice");
+
+        return out;
+    }
+
+    std::vector<Measure> equalMeasures (double from, double to, int count)
+    {
+        std::vector<Measure> out;
+
+        if (count < 1 || ! (to > from))
+            return out;
+
+        const auto step = (to - from) / count;
+
+        for (int k = 0; k < count; ++k)
+            out.push_back ({ from + step * k, k + 1 == count ? to : from + step * (k + 1), false, 0.0, false });
+
+        return out;
+    }
+
+    std::vector<GridLine> beatGrid (double origin, double bpm, double rate, int beatsPerBar,
+                                    double from, double to, std::size_t most)
+    {
+        std::vector<GridLine> out;
+
+        if (! (bpm > 0.0) || ! (rate > 0.0) || ! (to > from) || ! std::isfinite (origin))
+            return out;
+
+        const auto beat = 60.0 / bpm * rate;
+        const auto perBar = std::max (1, beatsPerBar);
+
+        //  Counted from the origin, so a line is never the sum of a thousand small errors.
+        const auto first = static_cast<long long> (std::ceil ((from - origin) / beat - 1.0e-9));
+        const auto last = static_cast<long long> (std::floor ((to - origin) / beat + 1.0e-9));
+
+        if (last < first || static_cast<std::size_t> (last - first + 1) > most)
+            return out;
+
+        for (auto k = first; k <= last; ++k)
+        {
+            GridLine line;
+            line.seconds = origin + static_cast<double> (k) * beat;
+
+            //  The remainder taken toward minus infinity, so the bar before the origin is a bar too.
+            const auto inBar = ((k % perBar) + perBar) % perBar;
+            line.bar = inBar == 0;
+
+            if (line.bar)
+                line.barNumber = static_cast<int> ((k - inBar) / perBar) + 1;
+
+            out.push_back (line);
+        }
+
+        return out;
     }
 
     RangeAdd addAt (const std::vector<RangeRow>& rows, double seconds, double fileLength,

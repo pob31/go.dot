@@ -419,7 +419,8 @@ namespace wfg::client::gesture
         fragment onto every cue named - one record, one step, the part
         replaced whole on each (WO). */
     Event copyPart (const std::string& part, const std::string& cueId);
-    Event pastePart (const std::string& fragment, const std::vector<std::string>& cueIds);
+    Event pastePart (const std::string& fragment, const std::vector<std::string>& cueIds,
+                     const std::vector<double>& lengths = {});
 
     /*  CUE TEMPLATES (namespace draft §38): a cue's settings kept under a
         name, taken again from a cue into one already there, stamped onto cues,

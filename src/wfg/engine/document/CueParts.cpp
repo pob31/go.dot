@@ -22,6 +22,7 @@
 #include <wfg/engine/document/ShowDocument.h>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 
 namespace wfg::doc::parts
@@ -61,7 +62,7 @@ namespace wfg::doc::parts
 
                 { Part::time, "time", { "Media", "Video" },
                   { "startOffset", "rate", "rateMode", "delay", "delayBy" },
-                  "Range", { "name", "in", "out", "loops", "toEnd" } },
+                  "Range", { "name", "in", "out", "loops", "pingPong", "toEnd" } },
 
                 { Part::speed, "speed", { "Media", "Video" }, { "rate", "rateMode", "followTempo" }, {}, {} },
 
@@ -295,7 +296,7 @@ namespace wfg::doc
 
     //==============================================================================
     EditResult ShowDocument::pastePart (const std::string& fragment, const std::vector<std::string>& cueIds,
-                                        const std::vector<std::string>& ids)
+                                        const std::vector<std::string>& ids, const std::vector<double>& lengths)
     {
         if (auto refusal = refuseIfLocked())
             return *refusal;
@@ -335,12 +336,17 @@ namespace wfg::doc
                 Ranges - comes from the movie (namespace draft 37.5), so it
                 takes the rest of the paste and leaves those to the movie. */
             bool sharedFromMovie = false;
+
+            //  How long its file is, as the window said (§173, BTL); nought when not known.
+            double length = 0.0;
         };
 
         std::vector<Target> targets;
 
-        for (const auto& id : cueIds)
+        for (std::size_t at = 0; at < cueIds.size(); ++at)
         {
+            const auto& id = cueIds[at];
+
             if (std::any_of (targets.begin(), targets.end(),
                              [&id] (const Target& t) { return idText (t.cue) == id; }))
                 continue;
@@ -350,7 +356,8 @@ namespace wfg::doc
             if (! cue.isValid())
                 return EditResult::failed (reason::unknownId);
 
-            Target target { cue, cue.getType().toString().toStdString() };
+            Target target { cue, cue.getType().toString().toStdString(), false,
+                            at < lengths.size() && std::isfinite (lengths[at]) ? std::max (0.0, lengths[at]) : 0.0 };
 
             for (const auto part : *named)
             {
@@ -567,12 +574,29 @@ namespace wfg::doc
                 {
                     for (const auto& want : sourceRanges)
                     {
-                        const auto made = createRange (cueId,
-                                                       static_cast<double> (want.getProperty ("in", 0.0)),
-                                                       static_cast<double> (want.getProperty ("out", 0.0)),
-                                                       nextId(),
-                                                       //  To the end of the TARGET's file, as long as that is (§99).
-                                                       static_cast<bool> (want.getProperty ("toEnd", false)));
+                        const auto in = static_cast<double> (want.getProperty ("in", 0.0));
+                        auto out = static_cast<double> (want.getProperty ("out", 0.0));
+
+                        //  To the end of the TARGET's file, as long as that is (§99).
+                        auto toEnd = static_cast<bool> (want.getProperty ("toEnd", false));
+
+                        /*  AS BEST IT CAN ON A SHORTER FILE (namespace draft §173,
+                            BTL): a slice that would begin at or past its end is
+                            left out, one across it runs to the end. A millisecond
+                            either way is the end, as §99 has it. */
+                        if (constexpr auto slack = 0.001; target.length > 0.0)
+                        {
+                            if (in >= target.length - slack)
+                                continue;
+
+                            if (out > target.length - slack)
+                            {
+                                out = target.length;
+                                toEnd = true;
+                            }
+                        }
+
+                        const auto made = createRange (cueId, in, out, nextId(), toEnd);
 
                         if (! made.ok)
                             return made;
@@ -580,7 +604,8 @@ namespace wfg::doc
                         drawn.push_back (made.id);
                         const auto range = findById (made.id);
 
-                        for (const auto row : { "name", "loops" })
+                        //  How it loops, all of it: a ping-pong went missing here until §173.
+                        for (const auto row : { "name", "loops", "pingPong" })
                             if (const auto written = writeRow (want, range, row); ! written.ok)
                                 return written;
                     }

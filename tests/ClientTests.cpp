@@ -4931,38 +4931,176 @@ TEST_CASE ("client: a length copied to the next slice moves its out-point and le
         { "R3", "tail", 12.0, 20.0, 1, false, 2 },
     };
 
-    const auto writes = model::copyLengthToNext (ranges, 0, 30.0);
+    const auto copy = model::copyLength (ranges, 0, 30.0);
 
     /*  ONE WRITE, and it is the NEXT range's out-point: its in-point stays
-        where it is, so the join with R1 survives the gesture. Two writes here
-        would be a gesture that moved a loop point nobody aimed at. */
-    REQUIRE (writes.size() == 1);
-    CHECK (writes[0].rangeId == "R2");
-    CHECK (std::string (writes[0].attribute) == "out");
-    CHECK (writes[0].seconds == doctest::Approx (7.0));   // 4.0 + 3.0
+        where it is, so the join with R1 survives the gesture. */
+    REQUIRE (copy.kind == model::LengthCopy::Kind::setNext);
+    CHECK (copy.rangeId == "R2");
+    CHECK (copy.in == doctest::Approx (4.0));
+    CHECK (copy.out == doctest::Approx (7.0));   // 4.0 + 3.0
+    CHECK_FALSE (copy.shorter);
+
+    //  Measured both, for the picture: the slice it came from and the one it went to.
+    REQUIRE (copy.measures.size() == 2);
+    CHECK (copy.measures[0].in == doctest::Approx (1.0));
+    CHECK (copy.measures[0].out == doctest::Approx (4.0));
+    CHECK (copy.measures[1].out == doctest::Approx (7.0));
+    CHECK (model::lengthCopyWords (copy) == "the next slice is now 3");
 
     //  Pressed down the table, it builds a run of equal slices.
     ranges[1].out = 7.0;
-    const auto next = model::copyLengthToNext (ranges, 1, 30.0);
-    REQUIRE (next.size() == 1);
-    CHECK (next[0].rangeId == "R3");
-    CHECK (next[0].seconds == doctest::Approx (15.0));    // 12.0 + 3.0
+    const auto next = model::copyLength (ranges, 1, 30.0);
+    REQUIRE (next.kind == model::LengthCopy::Kind::setNext);
+    CHECK (next.rangeId == "R3");
+    CHECK (next.out == doctest::Approx (15.0));    // 12.0 + 3.0
 
-    //  The last range has nothing to copy to, and nothing is written.
-    CHECK (model::copyLengthToNext (ranges, 2, 30.0).empty());
-
-    /*  AND IT DECLINES RATHER THAN CLAMPS when the answer would run past the
-        end of the file. Clamping is right for a DRAG - the handle waits at
-        the end for the hand to come back - but this button means "the same
-        length again", and a shorter one silently is the button lying. */
-    CHECK (model::copyLengthToNext (ranges, 1, 14.0).empty());
+    /*  PAST THE END OF THE FILE IT IS CUT SHORT THERE (namespace draft §173,
+        BTH) - and the second arrow says so, and by how much. */
+    const auto shortened = model::copyLength (ranges, 1, 14.0);
+    REQUIRE (shortened.kind == model::LengthCopy::Kind::setNext);
+    CHECK (shortened.out == doctest::Approx (14.0));
+    CHECK (shortened.shorter);
+    REQUIRE (shortened.measures.size() == 2);
+    CHECK (shortened.measures[1].shorter);
+    CHECK (shortened.measures[1].shortBy == doctest::Approx (1.0));
+    CHECK (model::lengthCopyWords (shortened).find ("short of the length") != std::string::npos);
 
     //  A range with no length has none to give.
     const std::vector<model::RangeRow> flat { { "F1", "", 2.0, 2.0, 1, 0 },
                                               { "F2", "", 3.0, 5.0, 1, 1 } };
-    CHECK (model::copyLengthToNext (flat, 0, 30.0).empty());
+    CHECK (model::copyLength (flat, 0, 30.0).kind == model::LengthCopy::Kind::nothing);
 }
 
+TEST_CASE ("client: a length copied from the last slice makes the next one, cut short where the file ends (namespace draft 173)")
+{
+    /*  The author, 2026-12-19: "Can the copy length to next slice create
+        automatically the next slice if there's room for a new slice", and his
+        pick: "Make a shorter slice that runs to the end of the file". */
+    const std::vector<model::RangeRow> ranges { { "R1", "", 0.0, 4.0, 1, false, 0 },
+                                                { "R2", "", 4.0, 8.0, 1, false, 1 } };
+
+    const auto made = model::copyLength (ranges, 1, 30.0);
+    REQUIRE (made.kind == model::LengthCopy::Kind::create);
+    CHECK (made.in == doctest::Approx (8.0));       // joined to the last
+    CHECK (made.out == doctest::Approx (12.0));
+    CHECK_FALSE (made.shorter);
+    CHECK (model::lengthCopyWords (made) == "a new slice from 8 to 12, the same length");
+
+    //  Less than a whole length left: to the end, measured short.
+    const auto rest = model::copyLength (ranges, 1, 10.5);
+    REQUIRE (rest.kind == model::LengthCopy::Kind::create);
+    CHECK (rest.out == doctest::Approx (10.5));
+    CHECK (rest.shorter);
+    REQUIRE (rest.measures.size() == 2);
+    CHECK (rest.measures[1].shortBy == doctest::Approx (1.5));
+
+    //  Nothing left at all, or no length known: nothing made, and said why.
+    const auto none = model::copyLength (ranges, 1, 8.0);
+    CHECK (none.kind == model::LengthCopy::Kind::nothing);
+    CHECK (none.why.find ("the file ends there") != std::string::npos);
+    CHECK (model::copyLength (ranges, 1, 0.0).kind == model::LengthCopy::Kind::nothing);
+
+    /*  A SLICE LATER IN THE FILE, earlier in the list (§3.24): the new one
+        stops where it begins, so it never lies over another. */
+    const std::vector<model::RangeRow> playlist { { "P1", "", 10.0, 12.0, 1, false, 0 },
+                                                  { "P2", "", 0.0, 4.0, 1, false, 1 } };
+    const auto between = model::copyLength (playlist, 1, 30.0);
+    REQUIRE (between.kind == model::LengthCopy::Kind::create);
+    CHECK (between.in == doctest::Approx (4.0));
+    CHECK (between.out == doctest::Approx (8.0));
+
+    const std::vector<model::RangeRow> butted { { "B1", "", 4.0, 12.0, 1, false, 0 },
+                                                { "B2", "", 0.0, 4.0, 1, false, 1 } };
+    CHECK (model::copyLength (butted, 1, 30.0).why.find ("next one in the file") != std::string::npos);
+
+    /*  FROM THE EMPTY PART AFTER THE LAST SLICE: the one whose out-point is
+        furthest into the file is the previous one, wherever it is listed. */
+    const auto after = model::lengthAfterLast (playlist, 30.0);
+    REQUIRE (after.kind == model::LengthCopy::Kind::create);
+    CHECK (after.in == doctest::Approx (12.0));
+    CHECK (after.out == doctest::Approx (14.0));
+    CHECK (model::lengthAfterLast ({}, 30.0).kind == model::LengthCopy::Kind::nothing);
+
+    //  Equal slices, measured: the last ends exactly where it was asked to.
+    const auto equal = model::equalMeasures (12.0, 30.0, 3);
+    REQUIRE (equal.size() == 3);
+    CHECK (equal[1].in == doctest::Approx (18.0));
+    CHECK (equal[2].out == doctest::Approx (30.0));
+    CHECK (model::equalMeasures (12.0, 30.0, 0).empty());
+}
+
+TEST_CASE ("client: slices pasted onto another file are measured as they land - left out, cut short, or with file left over (namespace draft 173)")
+{
+    //  The author: "The destination may be too small or longer than the original one".
+    const std::vector<model::RangeRow> source { { "S1", "", 0.0, 4.0, 1, false, 0 },
+                                                { "S2", "", 4.0, 8.0, 0, true, 1 },
+                                                { "S3", "", 8.0, 12.0, 1, false, 2 } };
+
+    //  The same length: every slice as it was, nothing left over.
+    const auto same = model::pasteFit (source, 12.0);
+    CHECK (same.measures.size() == 3);
+    CHECK (model::pasteFitWords (same).empty());
+
+    //  Shorter: S3 left out, S2 cut at seven, by one.
+    const auto shorter = model::pasteFit (source, 7.0);
+    REQUIRE (shorter.measures.size() == 2);
+    CHECK (shorter.leftOut == 1);
+    CHECK (shorter.cutShort == 1);
+    CHECK (shorter.measures[1].out == doctest::Approx (7.0));
+    CHECK (shorter.measures[1].shorter);
+    CHECK (shorter.measures[1].shortBy == doctest::Approx (1.0));
+    CHECK (model::pasteFitWords (shorter) == "1 slice past the end of the file left out, 1 slice cut short at the end of the file");
+
+    //  Longer: the slices as they were, and the rest measured as left over.
+    const auto longer = model::pasteFit (source, 20.0);
+    REQUIRE (longer.measures.size() == 4);
+    CHECK (longer.measures[3].rest);
+    CHECK (longer.measures[3].in == doctest::Approx (12.0));
+    CHECK (longer.rest == doctest::Approx (8.0));
+    CHECK (model::pasteFitWords (longer) == "8 of the file after the last slice");
+
+    //  A slice that runs to the end runs to this one's end: nothing left over, nothing short.
+    auto toEnd = source;
+    toEnd.back().toEnd = true;
+    const auto stretched = model::pasteFit (toEnd, 20.0);
+    REQUIRE (stretched.measures.size() == 3);
+    CHECK (stretched.measures[2].out == doctest::Approx (20.0));
+    CHECK_FALSE (stretched.measures[2].shorter);
+
+    //  A length not known: every slice as it was.
+    CHECK (model::pasteFit (source, 0.0).measures.size() == 3);
+}
+
+TEST_CASE ("client: the beat grid counts from where the cue starts, at its speed, bars numbered from one (namespace draft 173)")
+{
+    //  120 BPM: a beat every half second; four to a bar; counted from 1.0.
+    const auto lines = model::beatGrid (1.0, 120.0, 1.0, 4, 0.0, 5.0);
+    REQUIRE (lines.size() == 11);                   // 0.0, 0.5 ... 5.0
+    CHECK (lines[0].seconds == doctest::Approx (0.0));
+    CHECK_FALSE (lines[0].bar);
+    CHECK (lines[2].seconds == doctest::Approx (1.0));
+    CHECK (lines[2].bar);
+    CHECK (lines[2].barNumber == 1);
+    CHECK (lines[6].bar);                           // 3.0, two seconds on
+    CHECK (lines[6].barNumber == 2);
+    CHECK (lines[10].barNumber == 3);
+
+    //  Played at twice the speed, a beat is a second of the file.
+    const auto fast = model::beatGrid (0.0, 120.0, 2.0, 4, 0.0, 4.0);
+    REQUIRE (fast.size() == 5);
+    CHECK (fast[1].seconds == doctest::Approx (1.0));
+
+    //  The bar before the origin is a bar too, numbered nought.
+    const auto before = model::beatGrid (4.0, 60.0, 1.0, 4, 0.0, 4.0);
+    REQUIRE (! before.empty());
+    CHECK (before.front().bar);
+    CHECK (before.front().barNumber == 0);
+
+    //  No tempo, or more lines than anyone could see: none.
+    CHECK (model::beatGrid (0.0, 0.0, 1.0, 4, 0.0, 10.0).empty());
+    CHECK (model::beatGrid (0.0, 120.0, 1.0, 4, 0.0, 100000.0, 100).empty());
+}
 
 TEST_CASE ("client: the plus cuts where the playhead stands, and declines where there is nothing to cut")
 {

@@ -149,6 +149,7 @@ namespace wfg::client::ui
         typed.createRange = actions.createRange;
         typed.removeRange = actions.removeRange;
         typed.splitRange = actions.splitRange;
+        typed.measure = [this] (const std::vector<model::Measure>& spans) { showMeasures (spans); };
 
         table = std::make_unique<RangeTableComponent> (theme, std::move (typed));
         addAndMakeVisible (*table);
@@ -1920,12 +1921,15 @@ namespace wfg::client::ui
         const auto bar = barArea();
 
         paintBar (g, bar);
+        paintGrid (g, bar);
         paintRanges (g, bar);
         paintLane (g, bar);
         paintTrail (g, bar);
 
         if (editShown())
             paintGrips (g, bar);
+
+        paintMeasures (g, bar);
         paintRuler (g, rulerArea());
         paintHead (g, headArea());
 
@@ -2155,6 +2159,200 @@ namespace wfg::client::ui
             const auto bottom = middle - juce::roundToInt (column.low * half);
 
             g.fillRect (bar.getX() + at, juce::jmin (top, bottom), 1, juce::jmax (1, std::abs (bottom - top)));
+        }
+    }
+
+    //==============================================================================
+    /*  THE BEAT GRID (namespace draft §173, BTJ): the show's tempo, counted
+        from where the cue starts playing - its first slice's in-point, else its
+        start offset - at its speed. Drawn only as far apart as an eye can
+        tell: beats once they are six pixels apart, bars once they are, and a
+        bar's number once there is room for it. */
+    std::vector<model::GridLine> WaveformEditorComponent::gridShown() const
+    {
+        if (! (reading.gridBpm > 0.0) || ! reading.notice.empty() || ! (view.span() > 0.0))
+            return {};
+
+        const auto origin = reading.ranges.empty() ? reading.startOffset : reading.ranges.front().in;
+        const auto bar = barArea();
+        const auto rate = reading.rate > 0.0 ? reading.rate : 1.0;
+        const auto beatWide = view.xForSeconds (view.from + 60.0 / reading.gridBpm * rate, bar.getWidth())
+                                - view.xForSeconds (view.from, bar.getWidth());
+        const auto perBar = std::max (1, reading.gridBeatsPerBar);
+
+        if (! (beatWide * perBar >= 6.0))
+            return {};
+
+        auto lines = model::beatGrid (origin, reading.gridBpm, rate, perBar,
+                                      std::max (0.0, view.from), view.to);
+
+        if (beatWide < 6.0)
+            lines.erase (std::remove_if (lines.begin(), lines.end(),
+                                         [] (const model::GridLine& line) { return ! line.bar; }),
+                         lines.end());
+
+        return lines;
+    }
+
+    void WaveformEditorComponent::paintGrid (juce::Graphics& g, juce::Rectangle<int> bar)
+    {
+        const auto lines = gridShown();
+
+        if (lines.empty())
+            return;
+
+        const auto xOf = [this, bar] (double seconds)
+        {
+            return bar.getX() + juce::roundToInt (view.xForSeconds (seconds, bar.getWidth()));
+        };
+
+        //  Room for a number between two bars, said once for the whole grid.
+        auto barsWide = 0;
+
+        for (std::size_t k = 0, firstBar = lines.size(); k < lines.size(); ++k)
+            if (lines[k].bar)
+            {
+                if (firstBar < lines.size())
+                {
+                    barsWide = xOf (lines[k].seconds) - xOf (lines[firstBar].seconds);
+                    break;
+                }
+
+                firstBar = k;
+            }
+
+        const auto ink = Look::colour (theme, "ink");
+        g.setFont (Look::font (theme, 10.0f));
+
+        for (const auto& line : lines)
+        {
+            const auto x = xOf (line.seconds);
+
+            if (x < bar.getX() || x > bar.getRight())
+                continue;
+
+            g.setColour (ink.withAlpha (line.bar ? 0.30f : 0.12f));
+            g.fillRect (x, bar.getY(), 1, bar.getHeight());
+
+            if (line.bar && line.barNumber > 0 && (barsWide == 0 || barsWide >= 24))
+            {
+                g.setColour (ink.withAlpha (0.55f));
+                g.drawText (juce::String (line.barNumber), x + 2, bar.getBottom() - 13, 28, 12,
+                            juce::Justification::centredLeft, false);
+            }
+        }
+    }
+
+    //==============================================================================
+    /*  THE ARROWS (namespace draft §173, BTI): up at once, held two seconds,
+        gone over the next 0.8. A new gesture starts them again. */
+    void WaveformEditorComponent::showMeasures (const std::vector<model::Measure>& spans)
+    {
+        measures = spans;
+        measuresSince = juce::Time::getMillisecondCounterHiRes();
+
+        if (measures.empty())
+            measureFade.stopTimer();
+        else
+            measureFade.startTimerHz (30);
+
+        repaint();
+    }
+
+    float WaveformEditorComponent::measureAlpha() const
+    {
+        constexpr double holdFor = 2000.0, fadeOver = 800.0;
+        const auto since = juce::Time::getMillisecondCounterHiRes() - measuresSince;
+
+        if (measures.empty())
+            return 0.0f;
+
+        if (since <= holdFor)
+            return 1.0f;
+
+        return static_cast<float> (std::max (0.0, 1.0 - (since - holdFor) / fadeOver));
+    }
+
+    //  A repaint a frame while they are up, and nothing once they have gone.
+    void WaveformEditorComponent::fadeMeasures()
+    {
+        if (measureAlpha() <= 0.0f)
+        {
+            measureFade.stopTimer();
+            measures.clear();
+        }
+
+        repaint();
+    }
+
+    void WaveformEditorComponent::paintMeasures (juce::Graphics& g, juce::Rectangle<int> bar)
+    {
+        const auto alpha = measureAlpha();
+
+        if (measures.empty() || alpha <= 0.0f || ! (view.span() > 0.0))
+            return;
+
+        const auto xOf = [this, bar] (double seconds)
+        {
+            return static_cast<float> (bar.getX()) + static_cast<float> (view.xForSeconds (seconds, bar.getWidth()));
+        };
+
+        juce::Graphics::ScopedSaveState keepInside (g);
+        g.reduceClipRegion (bar);
+
+        const auto font = Look::font (theme, 12.0f);
+        g.setFont (font);
+
+        //  High in the bar, clear of the lane's line and the bar numbers at its foot.
+        const auto y = static_cast<float> (bar.getY()) + juce::jmin (30.0f, static_cast<float> (bar.getHeight()) * 0.3f);
+
+        for (const auto& span : measures)
+        {
+            const auto a = xOf (span.in);
+            const auto b = xOf (span.out);
+
+            if (b < static_cast<float> (bar.getX()) || a > static_cast<float> (bar.getRight()) || b - a < 2.0f)
+                continue;
+
+            /*  YELLOW WHEN IT IS THE LENGTH IT WAS GIVEN, ORANGE WHEN THE FILE
+                CUT IT SHORT (the author's), the left-over file dim and dashed -
+                and the words say which, never the colour alone (§4.8). */
+            const auto colour = span.rest ? Look::colour (theme, "ink-dim")
+                              : span.shorter ? Look::colour (theme, "measure-short")
+                                             : Look::colour (theme, "measure");
+
+            const auto length = span.out - span.in;
+            const auto words = span.rest ? "+" + juce::String (model::timeText (length)) + " not in a slice"
+                             : span.shorter ? juce::String (model::timeText (length)) + "  (" + juce::String (model::timeText (span.shortBy))
+                                                + " short)"
+                                            : juce::String (model::timeText (length));
+
+            g.setColour (colour.withMultipliedAlpha (alpha));
+
+            const auto head = juce::jmin (8.0f, (b - a) * 0.3f);
+            const auto middle = (a + b) * 0.5f;
+
+            if (span.rest)
+            {
+                const float dashes[] { 5.0f, 4.0f };
+                g.drawDashedLine ({ a + 1.0f, y, b - 1.0f, y }, dashes, 2, 1.5f);
+            }
+
+            g.drawArrow ({ middle, y, a + 1.0f, y }, 1.5f, head, head);
+            g.drawArrow ({ middle, y, b - 1.0f, y }, 1.5f, head, head);
+
+            //  The ends marked down the bar, so a length is read against the picture under it.
+            g.fillRect (a, static_cast<float> (bar.getY()), 1.0f, static_cast<float> (bar.getHeight()));
+            g.fillRect (b - 1.0f, static_cast<float> (bar.getY()), 1.0f, static_cast<float> (bar.getHeight()));
+
+            //  The words on a ground of their own, over the middle of the arrow.
+            const auto wide = static_cast<float> (juce::GlyphArrangement::getStringWidthInt (font, words)) + 10.0f;
+            const auto box = juce::Rectangle<float> (wide, 16.0f).withCentre ({ middle, y - 11.0f });
+
+            g.setColour (Look::colour (theme, "panel-runs").withAlpha (0.8f * alpha));
+            g.fillRoundedRectangle (box, 3.0f);
+            g.setColour (colour.withMultipliedAlpha (alpha));
+            g.drawText (words, box, juce::Justification::centred, false);
         }
     }
 
@@ -2781,6 +2979,7 @@ namespace wfg::client::ui
     WaveformEditorComponent::~WaveformEditorComponent()
     {
         //  And as the panel closes: the foot panel destroys it when another opens.
+        measureFade.stopTimer();
         stopTimer();
         writeCurve();
     }
@@ -3433,6 +3632,16 @@ namespace wfg::client::ui
             case MenuLine::remove:         return "Remove";
             case MenuLine::renameMarker:   return juce::String::fromUTF8 ("Rename marker\xe2\x80\xa6");
             case MenuLine::removeMarker:   return "Remove marker";
+
+            //  The slice's and the rest's (namespace draft §173): words mine, owed.
+            case MenuLine::cutSlice:       return juce::String::fromUTF8 ("Cut into equal slices\xe2\x80\xa6");
+            case MenuLine::nextSameLength: return "Make the next slice the same length";
+            case MenuLine::newSameLength:  return "Add a slice after it, the same length";
+            case MenuLine::loopForever:    return "Loop for ever";
+            case MenuLine::pingPong:       return "Ping-pong";
+            case MenuLine::repeats:        return juce::String::fromUTF8 ("Repeats\xe2\x80\xa6");
+            case MenuLine::addAsPrevious:  return "Add a slice as long as the previous one";
+            case MenuLine::splitRest:      return juce::String::fromUTF8 ("Split the rest into equal slices\xe2\x80\xa6");
         }
 
         return {};
@@ -3444,6 +3653,9 @@ namespace wfg::client::ui
             return {};
 
         menuMarker = markerUnder (at);
+        menuSlice.reset();
+        menuStanding = false;
+        menuRest = false;
 
         if (! menuMarker.empty())
             return { MenuLine::renameMarker, MenuLine::removeMarker };
@@ -3452,6 +3664,24 @@ namespace wfg::client::ui
 
         if (selection.has_value() && seconds >= selection->first && seconds <= selection->second)
             return { MenuLine::setStartAndEnd, MenuLine::makeSlices, MenuLine::trim, MenuLine::remove };
+
+        /*  THE SLICE UNDER THE POINTER, or the empty part after the last one
+            (namespace draft §173, BTK): found before the playhead moves, from
+            where the click is. The first slice in the list that holds it, as
+            the bar draws them; the whole file's standing row on a cue with
+            none, which can be cut and nothing else yet. */
+        if (reading.ranges.empty())
+            menuStanding = reading.fileLength > 0.0 && seconds >= reading.startOffset && seconds < reading.fileLength;
+        else
+        {
+            for (std::size_t k = 0; k < reading.ranges.size() && ! menuSlice.has_value(); ++k)
+                if (seconds >= reading.ranges[k].in && seconds < reading.ranges[k].out)
+                    menuSlice = k;
+
+            if (! menuSlice.has_value())
+                if (const auto rest = model::nextRange (reading.ranges, reading.fileLength))
+                    menuRest = seconds >= rest->first;
+        }
 
         /*  THE PLAYHEAD COMES TO THE CLICK (ATV), as a left click there would
             bring it - and lets a selection it is outside go, as that click
@@ -3466,7 +3696,35 @@ namespace wfg::client::ui
             moveHeadTo (at.x, true, true);
         }
 
-        return { MenuLine::setToStart, MenuLine::setToEnd, MenuLine::addMarker, MenuLine::addSlice, MenuLine::split };
+        std::vector<MenuLine> lines { MenuLine::setToStart, MenuLine::setToEnd, MenuLine::addMarker,
+                                      MenuLine::addSlice, MenuLine::split };
+
+        if (menuStanding)
+            lines.push_back (MenuLine::cutSlice);
+
+        if (menuSlice.has_value())
+            for (const auto line : { MenuLine::cutSlice,
+                                     *menuSlice + 1 < reading.ranges.size() ? MenuLine::nextSameLength
+                                                                            : MenuLine::newSameLength,
+                                     MenuLine::loopForever, MenuLine::pingPong, MenuLine::repeats })
+                lines.push_back (line);
+
+        if (menuRest)
+            for (const auto line : { MenuLine::addAsPrevious, MenuLine::splitRest })
+                lines.push_back (line);
+
+        return lines;
+    }
+
+    std::optional<model::RangeRow> WaveformEditorComponent::sliceForMenu() const
+    {
+        if (menuSlice.has_value() && *menuSlice < reading.ranges.size())
+            return reading.ranges[*menuSlice];
+
+        if (menuStanding && reading.ranges.empty())
+            return rangesShown().front();
+
+        return std::nullopt;
     }
 
     void WaveformEditorComponent::openMenuAt (juce::Point<int> at)
@@ -3477,9 +3735,30 @@ namespace wfg::client::ui
             return;
 
         juce::PopupMenu menu;
+        const auto slice = sliceForMenu();
 
         for (const auto line : lines)
-            menu.addItem (static_cast<int> (line) + 1, wordsFor (line));
+        {
+            /*  THE SLICE'S LINES UNDER ITS NAME, the rest's under theirs, so it
+                is plain which slice a line acts on (§173). */
+            if (line == MenuLine::cutSlice || line == MenuLine::addAsPrevious)
+            {
+                menu.addSeparator();
+
+                if (line == MenuLine::addAsPrevious)
+                    menu.addSectionHeader ("After the last slice");
+                else if (slice.has_value())
+                    menu.addSectionHeader (slice->id.empty() ? juce::String ("The whole file")
+                                           : "Slice " + juce::String (slice->name.empty() ? std::to_string (slice->index + 1)
+                                                                                         : slice->name)
+                                               + juce::String::fromUTF8 (" \xc2\xb7 ") + clockText (slice->length()));
+            }
+
+            const auto ticked = slice.has_value() && ((line == MenuLine::loopForever && slice->loops == 0)
+                                                      || (line == MenuLine::pingPong && slice->pingPong));
+
+            menu.addItem (static_cast<int> (line) + 1, wordsFor (line), true, ticked);
+        }
 
         menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                             [safe = juce::Component::SafePointer<WaveformEditorComponent> (this)] (int chosen)
@@ -3618,7 +3897,233 @@ namespace wfg::client::ui
 
                 menuMarker.clear();
                 return;
+
+            /*  THE SLICE UNDER THE POINTER (namespace draft §173, BTK). */
+            case MenuLine::cutSlice:
+            {
+                if (rangesRefused())
+                    return;
+
+                const auto slice = sliceForMenu();
+
+                if (! slice.has_value())
+                    return;
+
+                askCount ("Cut into equal slices",
+                          "Cut " + clockText (slice->in) + juce::String::fromUTF8 (" \xe2\x80\x93 ")
+                            + clockText (slice->out) + " into equal slices.",
+                          "2", [] (WaveformEditorComponent& editor, int count) { editor.cutSlice (count); });
+                return;
+            }
+
+            case MenuLine::nextSameLength:
+            case MenuLine::newSameLength:
+                if (rangesRefused() || ! menuSlice.has_value())
+                    return;
+
+                applyLengthCopy (model::copyLength (reading.ranges, *menuSlice, reading.fileLength));
+                return;
+
+            case MenuLine::addAsPrevious:
+                if (rangesRefused())
+                    return;
+
+                applyLengthCopy (model::lengthAfterLast (reading.ranges, reading.fileLength));
+                return;
+
+            case MenuLine::splitRest:
+            {
+                if (rangesRefused())
+                    return;
+
+                const auto rest = model::nextRange (reading.ranges, reading.fileLength);
+
+                if (! rest.has_value())
+                    return tell ("no room after the last slice: the file ends there");
+
+                askCount ("Split the rest into equal slices",
+                          "Cut what is left after the last slice, " + clockText (rest->first)
+                            + juce::String::fromUTF8 (" \xe2\x80\x93 ") + clockText (rest->second)
+                            + ", into equal slices.",
+                          "2", [] (WaveformEditorComponent& editor, int count) { editor.splitRest (count); });
+                return;
+            }
+
+            /*  ITS REPEATS, as the table's two boxes write them: nought is for
+                ever, and leaving for ever is once through. */
+            case MenuLine::loopForever:
+            case MenuLine::pingPong:
+            {
+                if (rangesRefused())
+                    return;
+
+                const auto slice = sliceForMenu();
+
+                if (! slice.has_value() || slice->id.empty() || actions.set == nullptr)
+                    return;
+
+                if (line == MenuLine::loopForever)
+                {
+                    actions.set (model::rangeAddress (slice->id, "loops"), slice->loops == 0 ? "1" : "0");
+                    tell (slice->loops == 0 ? "the slice plays once through" : "the slice loops for ever");
+                }
+                else
+                {
+                    actions.set (model::rangeAddress (slice->id, "pingPong"), slice->pingPong ? "false" : "true");
+                    tell (slice->pingPong ? "the slice loops from its in-point again"
+                                          : "the slice ping-pongs: out to its out-point and back");
+                }
+
+                return;
+            }
+
+            case MenuLine::repeats:
+            {
+                if (rangesRefused())
+                    return;
+
+                const auto slice = sliceForMenu();
+
+                if (! slice.has_value() || slice->id.empty())
+                    return;
+
+                askCount ("Repeats", "How many times the slice plays: 1 is once through.",
+                          juce::String (slice->loops == 0 ? 2 : slice->loops),
+                          [] (WaveformEditorComponent& editor, int count) { editor.setRepeats (count); });
+                return;
+            }
         }
+    }
+
+    /*  A NUMBER ASKED FOR (the pattern Make new slices set, ATY): an empty or
+        non-numeric answer arrives as nought, which `then` refuses in words. */
+    void WaveformEditorComponent::askCount (const juce::String& title, const juce::String& words, const juce::String& first,
+                                            std::function<void (WaveformEditorComponent&, int)> then)
+    {
+        auto* ask = new juce::AlertWindow (title, words, juce::MessageBoxIconType::NoIcon, this);
+        ask->addTextEditor ("count", first, "How many");
+        ask->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        ask->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+        const auto slice = menuSlice;
+        const auto standing = menuStanding;
+        const auto rest = menuRest;
+
+        ask->enterModalState (true, juce::ModalCallbackFunction::create (
+            [safe = juce::Component::SafePointer<WaveformEditorComponent> (this), ask, answer = std::move (then),
+             slice, standing, rest] (int result)
+            {
+                if (safe == nullptr || result != 1)
+                    return;
+
+                const auto typed = ask->getTextEditorContents ("count").trim();
+
+                //  What the menu was opened on, again: a pass may have come and gone meanwhile.
+                safe->menuSlice = slice;
+                safe->menuStanding = standing;
+                safe->menuRest = rest;
+                answer (*safe, typed.isNotEmpty() && typed.containsOnly ("0123456789") && typed.length() < 4
+                               ? typed.getIntValue() : 0);
+            }), true);
+    }
+
+    /*  A LENGTH COPIED FROM THE WAVEFORM'S MENU, done as the table's arrow does
+        it (namespace draft §173): the write or the new slice, the arrows, the
+        words. */
+    void WaveformEditorComponent::applyLengthCopy (const model::LengthCopy& copy)
+    {
+        const auto& cueId = reading.subject.objectId;
+
+        switch (copy.kind)
+        {
+            case model::LengthCopy::Kind::nothing:
+                break;
+
+            case model::LengthCopy::Kind::setNext:
+                if (actions.set != nullptr)
+                    actions.set (model::rangeAddress (copy.rangeId, "out"), osc::formatDouble (copy.out));
+
+                break;
+
+            case model::LengthCopy::Kind::create:
+                if (actions.createRange != nullptr)
+                    actions.createRange (cueId, copy.in, copy.out);
+
+                break;
+        }
+
+        if (copy.kind != model::LengthCopy::Kind::nothing)
+            showMeasures (copy.measures);
+
+        tell (said (model::lengthCopyWords (copy).c_str()));
+    }
+
+    void WaveformEditorComponent::cutSlice (int count)
+    {
+        if (rangesRefused())
+            return;
+
+        const auto slice = sliceForMenu();
+
+        if (! slice.has_value())
+            return tell ("right-click a slice to cut it");
+
+        if (count < 1 || count > 64)
+            return tell ("type a number of slices from 1 to 64");
+
+        if (slice->length() / count < 0.01)
+            return tell ("slices that many would each be under a hundredth of a second");
+
+        if (actions.sliceSpan != nullptr)
+            actions.sliceSpan (reading.subject.objectId, slice->in, slice->out, count, reading.fileLength);
+
+        showMeasures (model::equalMeasures (slice->in, slice->out, count));
+        tell (juce::String (count) + (count == 1 ? " slice" : " slices") + " of " + clockText (slice->length() / count)
+                + " from " + clockText (slice->in) + " to " + clockText (slice->out));
+    }
+
+    void WaveformEditorComponent::splitRest (int count)
+    {
+        if (rangesRefused())
+            return;
+
+        const auto rest = model::nextRange (reading.ranges, reading.fileLength);
+
+        if (reading.ranges.empty() || ! rest.has_value())
+            return tell ("no room after the last slice: the file ends there");
+
+        if (count < 1 || count > 64)
+            return tell ("type a number of slices from 1 to 64");
+
+        if ((rest->second - rest->first) / count < 0.01)
+            return tell ("slices that many would each be under a hundredth of a second");
+
+        if (actions.sliceSpan != nullptr)
+            actions.sliceSpan (reading.subject.objectId, rest->first, rest->second, count, reading.fileLength);
+
+        showMeasures (model::equalMeasures (rest->first, rest->second, count));
+        tell (juce::String (count) + (count == 1 ? " slice" : " slices") + " of "
+                + clockText ((rest->second - rest->first) / count) + " to the end of the file");
+    }
+
+    void WaveformEditorComponent::setRepeats (int count)
+    {
+        if (rangesRefused())
+            return;
+
+        const auto slice = sliceForMenu();
+
+        if (! slice.has_value() || slice->id.empty())
+            return;
+
+        if (count < 1)
+            return tell ("type how many times it plays, 1 or more - or tick Loop for ever");
+
+        if (actions.set != nullptr)
+            actions.set (model::rangeAddress (slice->id, "loops"), std::to_string (count));
+
+        tell (count == 1 ? juce::String ("the slice plays once through")
+                         : "the slice plays " + juce::String (count) + " times");
     }
 
     /*  ADD NEW SLICE: the table's +, at the playhead (ATX) - and on a cue with

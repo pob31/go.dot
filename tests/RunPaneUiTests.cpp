@@ -2877,10 +2877,15 @@ TEST_CASE ("range table: every slice shows its times, and the arrow gives the ne
         table.paintEntireComponent (g, true);
     }
 
-    //  The one row has an arrow, and it is dead because there is no next range.
-    auto* arrow = buttonTipped (table, "Give the next range");
+    /*  The one row has an arrow, and with no next range it MAKES one (namespace
+        draft §173, the author's, 2026-12-19): from its out-point, the same length. */
+    auto* arrow = buttonTipped (table, "Add a range after this one");
     REQUIRE (arrow != nullptr);
-    CHECK_FALSE (arrow->isEnabled());
+    CHECK (arrow->isEnabled());
+    arrow->onClick();
+    CHECK (made == "CUE00001");
+    CHECK (written.empty());
+    made.clear();
 
     //  A second range, and the shape of the table changes with it.
     reading.ranges.push_back ({ "RNG00002", "chorus", 4.0, 20.0, 0, 1 });
@@ -12348,7 +12353,10 @@ TEST_CASE ("waveform: the right-click menus - the playhead's, a selection's, a m
     const auto at = [&] (double seconds) { return juce::Point<int> (juce::roundToInt (xOf (seconds)), juce::roundToInt (topY)); };
 
     //  THE PLAYHEAD'S MENU, the playhead brought to the click first (ATV).
-    CHECK (editor.menuFor (at (5.0)) == Lines { Line::setToStart, Line::setToEnd, Line::addMarker, Line::addSlice, Line::split });
+    //  Over a slice, that slice's lines after the playhead's (namespace draft §173).
+    CHECK (editor.menuFor (at (5.0)) == Lines { Line::setToStart, Line::setToEnd, Line::addMarker, Line::addSlice, Line::split,
+                                                Line::cutSlice, Line::nextSameLength, Line::loopForever, Line::pingPong,
+                                                Line::repeats });
     CHECK (editor.playhead() == doctest::Approx (5.0).epsilon (0.01));
     CHECK (ui::WaveformEditorComponent::wordsFor (Line::addSlice) == "Add new slice");
 
@@ -12478,6 +12486,155 @@ TEST_CASE ("waveform: the right-click menus - the playhead's, a selection's, a m
     editor.choose (Line::addMarker);
     CHECK (markerCue.empty());
     CHECK (said.contains ("locked"));
+}
+
+TEST_CASE ("waveform: a slice's own menu, the empty part after the last, the arrows that measure them, and the beat grid (namespace draft 173)")
+{
+    /*  The author, 2026-12-19: "Make it a right click contextual option for
+        the slice under the mouse pointer. Add another item to make the next
+        slice the same lenght too next slice. And add looping too", "put a add
+        slice contextual option on the empty section to the right of the
+        waveform with the options to either make it match the previous slice
+        lenght or to split the remainder in N sections", and the arrows:
+        "show temporarily of double ended arrows with the duration of the
+        slices on the waveform and fade them out after a couple of seconds". */
+    std::vector<std::pair<std::string, std::string>> sets;
+    std::string sliceCue;
+    double sliceFrom = -1.0, sliceTo = -1.0, madeIn = -1.0, madeOut = -1.0;
+    int sliceCount = 0, made = 0;
+    juce::String said;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.say = [&] (const juce::String& sentence) { if (sentence.isNotEmpty()) said = sentence; };
+    actions.set = [&] (const std::string& address, const std::string& value) { sets.emplace_back (address, value); };
+    actions.sliceSpan = [&] (const std::string& cue, double from, double to, int count, double)
+    { sliceCue = cue; sliceFrom = from; sliceTo = to; sliceCount = count; };
+    actions.createRange = [&] (const std::string&, double in, double out) { madeIn = in; madeOut = out; ++made; };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setRightColumn (360, 12);
+    editor.setSize (1000, 260);
+
+    //  Two slices, four and six seconds, in a thirty-second file.
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 30.0;
+    reading.editable = true;
+    reading.launcherSlots = 8;
+    reading.ranges = { { "RNG00001", "", 0.0, 4.0, 1, false, 0 }, { "RNG00002", "", 4.0, 10.0, 2, false, 1 } };
+    editor.show (reading, nullptr);
+
+    const auto bar = editor.barBounds();
+    const auto y = bar.getY() + bar.getHeight() / 5;
+    const auto at = [&] (double seconds) { return juce::Point<int> (juce::roundToInt (editor.pointPosition ({ seconds, 0.0 }).x), y); };
+
+    using Line = ui::WaveformEditorComponent::MenuLine;
+    const auto offers = [] (const std::vector<Line>& lines, Line line) { return std::find (lines.begin(), lines.end(), line) != lines.end(); };
+
+    //  THE FIRST SLICE: the next one made its length, and measured - the same length, not short.
+    REQUIRE (offers (editor.menuFor (at (2.0)), Line::nextSameLength));
+    editor.choose (Line::nextSameLength);
+    REQUIRE (! sets.empty());
+    CHECK (sets.back().first == "/godot/range/RNG00002/out");
+    CHECK (wfg::osc::parseDouble (sets.back().second).value_or (-1.0) == doctest::Approx (8.0));
+    REQUIRE (editor.measuresShown().size() == 2);
+    CHECK_FALSE (editor.measuresShown()[1].shorter);
+
+    //  Its loops: for ever, ping-pong, and a count asked for.
+    editor.menuFor (at (2.0));
+    editor.choose (Line::loopForever);
+    CHECK (sets.back() == std::make_pair (std::string ("/godot/range/RNG00001/loops"), std::string ("0")));
+    editor.choose (Line::pingPong);
+    CHECK (sets.back() == std::make_pair (std::string ("/godot/range/RNG00001/pingPong"), std::string ("true")));
+    editor.setRepeats (3);
+    CHECK (sets.back() == std::make_pair (std::string ("/godot/range/RNG00001/loops"), std::string ("3")));
+
+    //  Cut into equal slices: the slice's own span, and an arrow a slice.
+    editor.menuFor (at (2.0));
+    editor.cutSlice (4);
+    CHECK (sliceCue == "CUE00001");
+    CHECK (sliceFrom == doctest::Approx (0.0));
+    CHECK (sliceTo == doctest::Approx (4.0));
+    CHECK (sliceCount == 4);
+    CHECK (editor.measuresShown().size() == 4);
+
+    //  THE LAST SLICE: a new one after it, the same length.
+    const auto last = editor.menuFor (at (7.0));
+    CHECK (offers (last, Line::newSameLength));
+    CHECK_FALSE (offers (last, Line::nextSameLength));
+    editor.choose (Line::newSameLength);
+    CHECK (made == 1);
+    CHECK (madeIn == doctest::Approx (10.0));
+    CHECK (madeOut == doctest::Approx (16.0));
+
+    //  THE EMPTY PART after it: as long as the previous one, or the rest split.
+    const auto rest = editor.menuFor (at (20.0));
+    CHECK (offers (rest, Line::addAsPrevious));
+    CHECK (offers (rest, Line::splitRest));
+    CHECK_FALSE (offers (rest, Line::cutSlice));
+    editor.choose (Line::addAsPrevious);
+    CHECK (made == 2);
+    CHECK (madeIn == doctest::Approx (10.0));
+
+    editor.splitRest (5);
+    CHECK (sliceFrom == doctest::Approx (10.0));
+    CHECK (sliceTo == doctest::Approx (30.0));
+    CHECK (sliceCount == 5);
+    CHECK (said.contains ("to the end of the file"));
+
+    //  Too little file left for the whole length: to the end, measured short, and said.
+    reading.fileLength = 13.0;
+    editor.show (reading, nullptr);
+    editor.menuFor (at (7.0));
+    editor.choose (Line::newSameLength);
+    CHECK (madeOut == doctest::Approx (13.0));
+    REQUIRE (editor.measuresShown().size() == 2);
+    CHECK (editor.measuresShown()[1].shorter);
+    CHECK (said.contains ("short"));
+
+    //  THE TABLE'S ARROW ON THE LAST ROW makes the next slice too, and draws the same arrows.
+    reading.fileLength = 30.0;
+    editor.show (reading, nullptr);
+    editor.showMeasures ({});
+    ui::RangeTableComponent* table = nullptr;
+
+    for (int k = 0; table == nullptr && k < editor.getNumChildComponents(); ++k)
+        table = dynamic_cast<ui::RangeTableComponent*> (editor.getChildComponent (k));
+
+    REQUIRE (table != nullptr);
+    auto* arrow = table->copyButton (1);
+    REQUIRE (arrow != nullptr);
+    CHECK (arrow->isEnabled());
+    made = 0;
+    arrow->onClick();
+    CHECK (made == 1);
+    CHECK (madeIn == doctest::Approx (10.0));
+    CHECK (editor.measuresShown().size() == 2);
+
+    //  Under the lock nothing is sent.
+    reading.locked = true;
+    editor.show (reading, nullptr);
+    made = 0;
+    editor.menuFor (at (7.0));
+    editor.choose (Line::newSameLength);
+    CHECK (made == 0);
+    CHECK (said.contains ("locked"));
+
+    //  THE BEAT GRID: none without a tempo; the show's on a cue that keeps to it (BTJ).
+    reading.locked = false;
+    editor.show (reading, nullptr);
+    CHECK (editor.gridShown().empty());
+    reading.gridBpm = 120.0;
+    reading.gridBeatsPerBar = 4;
+    editor.show (reading, nullptr);
+    const auto grid = editor.gridShown();
+    REQUIRE (! grid.empty());
+    CHECK (grid.front().seconds == doctest::Approx (0.0));   // from the first slice's in-point
+    CHECK (grid.front().bar);
+    CHECK (grid.front().barNumber == 1);
 }
 
 TEST_CASE ("waveform: a movie's strip and its cuts follow the edit - each slot the file's picture where its section is, each cut where the material went (§55.5)")

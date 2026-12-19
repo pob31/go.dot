@@ -65,6 +65,11 @@ namespace wfg::client::ui
 
             /** A sentence in the panel's head, or nothing to clear it. */
             std::function<void (const juce::String&)> say;
+
+            /*  THE LENGTHS, DRAWN FOR A MOMENT on the picture beside this
+                (namespace draft §173): the slice a length was copied from and
+                the one it went to. */
+            std::function<void (const std::vector<model::Measure>&)> measure;
         };
 
         RangeTableComponent (const model::Theme&, Actions);
@@ -96,6 +101,10 @@ namespace wfg::client::ui
             a test can find and press it. */
         juce::TextButton& restButton() noexcept { return rest; }
 
+        /*  A ROW'S ARROW, by its place in the list, public so a test can find
+            and press it; null past the rows. */
+        juce::TextButton* copyButton (std::size_t row) noexcept;
+
     private:
         struct Row;
 
@@ -103,6 +112,7 @@ namespace wfg::client::ui
         void refresh();
         void sayWhatThePlusWouldDo();
         void sayWhatTheRestWouldDo();
+        void applyLengthCopy (const model::LengthCopy&);
         void layOut();
 
         /** What the rows are, as one string: a different one is a different table. */

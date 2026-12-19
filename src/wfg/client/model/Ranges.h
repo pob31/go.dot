@@ -185,19 +185,124 @@ namespace wfg::client::model
     std::string timeText (double seconds);
     std::optional<double> timeFrom (const std::string& text);
 
-    /*  THE SAME LENGTH AGAIN, ONE RANGE FURTHER ON (author, 2026-09-21: *"be
+    /*  ONE SLICE'S LENGTH, MEASURED ON THE PICTURE (namespace draft §173, the
+        author's, 2026-12-19: "show temporarily double ended arrows with the
+        duration of the slices on the waveform and fade them out after a
+        couple of seconds. Make them yellow if similar and make the shorter
+        one orange if the last segment is too short"). A span of the file and
+        whether it came out shorter than the length it was given - by how
+        much, so the words under the arrow can say it and the colour is never
+        the only thing that does (§4.8). */
+    struct Measure
+    {
+        double in = 0.0;
+        double out = 0.0;
+        bool shorter = false;
+        double shortBy = 0.0;
+
+        /*  THE FILE LEFT OVER after the last slice a paste laid down, on a
+            destination longer than the slices it was given (§173, BTL): drawn
+            dashed and dim, "not in a slice", rather than as a slice. */
+        bool rest = false;
+    };
+
+    /*  THE SAME LENGTH AGAIN, ONE SLICE FURTHER ON (author, 2026-09-21: *"be
         able to copy a duration from one slice to the next so the next out
         point is at the same time from the previous"*).
 
-        It moves the NEXT range's out-point and nothing else: its in-point
-        stays where it is, so a join with this range survives the gesture and
-        a list of equal-length slices is built by pressing the same button
-        down the table. Empty - no write at all - when there is no next range,
-        when this one has no length to copy, or when the answer would run past
-        the end of the file; a button that silently produced a range beyond
-        the material would be worse than one that declines. */
-    std::vector<RangeWrite> copyLengthToNext (const std::vector<RangeRow>&, std::size_t index,
-                                              double fileLength);
+        ON A SLICE WITH ONE AFTER IT it moves that NEXT range's out-point and
+        nothing else: its in-point stays where it is, so a join with this
+        range survives the gesture and a list of equal-length slices is built
+        by pressing the same button down the table.
+
+        ON THE LAST SLICE IT MAKES THE NEXT ONE (namespace draft §173, the
+        author's, 2026-12-19: "Can the copy length to next slice create
+        automatically the next slice if there's room for a new slice without
+        having the user create a new slice and then cut it?"): a range from
+        this one's out-point, joined to it, the same length - up to the end of
+        the file or the next slice in it, whichever comes first.
+
+        WHERE THE FILE ENDS FIRST THE SLICE IS CUT SHORT THERE (his pick, BTG:
+        "Make a shorter slice that runs to the end of the file") - in both
+        cases, the next slice moved as the new one made (BTH, mine): the
+        arrows the gesture draws say "shorter" in orange, which is what makes
+        a clamp honest where it used to be refused as the button lying.
+
+        `nothing` with a sentence in `why` when there is no length to copy,
+        no length of file known, or no room at all. `measures` is this slice
+        and the one it gave its length to, for the picture. */
+    struct LengthCopy
+    {
+        enum class Kind { nothing, setNext, create };
+
+        Kind kind = Kind::nothing;
+        std::string rangeId;        ///< `setNext`: the range whose out-point moves
+        double in = 0.0;            ///< the span the next or the new slice will have
+        double out = 0.0;
+        bool shorter = false;       ///< cut short by the end of the file or the next slice in it
+        std::vector<Measure> measures;
+        std::string why;
+    };
+
+    LengthCopy copyLength (const std::vector<RangeRow>&, std::size_t index, double fileLength,
+                           double smallest = 0.01);
+
+    /*  A SLICE AS LONG AS THE PREVIOUS ONE, from the empty part after the last
+        slice in the file (namespace draft §173, the author's: "put a add
+        slice contextual option on the empty section to the right of the
+        waveform with the options to either make it match the previous slice
+        lenght or to split the remainder in N sections"). The previous one is
+        the slice whose out-point is furthest into the file, which is where
+        the empty part begins - not the last in the list, which §3.24 lets be
+        anywhere. */
+    LengthCopy lengthAfterLast (const std::vector<RangeRow>&, double fileLength, double smallest = 0.01);
+
+    /*  WHAT IT DID, in a sentence for the panel's head - the table's arrow and
+        the waveform's menus say the same - or why it did nothing. */
+    std::string lengthCopyWords (const LengthCopy&);
+
+    /*  SLICES PASTED ONTO ANOTHER FILE (namespace draft §173, the author's,
+        2026-12-19: "copy/paste slices times and looping from one media to
+        another as best as possible. The destination may be too small or longer
+        than the original one, this can be shown with doubled ended arrows whan
+        pasting"). What the engine's paste does with them, said the same way
+        (BTL): on a file `length` long, a slice beginning at or past its end is
+        left out, one across it runs to the end - orange, and by how much - and
+        the file left over after the last slice is a dashed "rest". A length
+        not known measures every slice as it was. */
+    struct PasteFit
+    {
+        std::vector<Measure> measures;
+        int leftOut = 0;
+        int cutShort = 0;
+        double rest = 0.0;
+    };
+
+    PasteFit pasteFit (const std::vector<RangeRow>& source, double length);
+
+    /** That fit as words, after "pasted": empty when every slice fits as it was. */
+    std::string pasteFitWords (const PasteFit&);
+
+    /** `count` equal spans from `from` to `to`, measured: what cutting a span into slices draws. */
+    std::vector<Measure> equalMeasures (double from, double to, int count);
+
+    /*  THE BEAT GRID OVER A CUE'S FILE (namespace draft §173, the author's:
+        "we can also show the grid if the media cue if there is a tempo value",
+        and his pick, BTJ: the show's tempo, on a cue that follows it or is
+        quantised). A beat is `60 / bpm` seconds of the room and `rate` times
+        that of the file; the grid counts from `origin`, where the cue starts
+        playing, which is where a quantised GO puts a beat. One line a beat
+        between `from` and `to`, bar lines marked and numbered from one. Lines
+        before the origin count back from it, bars nought and below. */
+    struct GridLine
+    {
+        double seconds = 0.0;
+        bool bar = false;
+        int barNumber = 0;      ///< for a bar line: one at the origin
+    };
+
+    std::vector<GridLine> beatGrid (double origin, double bpm, double rate, int beatsPerBar,
+                                    double from, double to, std::size_t most = 4096);
 
     /*  WHERE A NEW RANGE WOULD GO: after the last one, to the end of the file,
         or the whole file when there are none yet. `nullopt` when there is no

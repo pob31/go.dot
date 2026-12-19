@@ -201,6 +201,15 @@ namespace wfg::client::model
                     says it, and its tooltip in words: never the colour alone. */
                 { "flag",          0xFFFF9330 },
 
+                /*  A SLICE'S LENGTH, MEASURED FOR A MOMENT ON THE WAVEFORM
+                    (namespace draft §173, the author's: "Make them yellow if
+                    similar and make the shorter one orange if the last segment
+                    is too short"). GO's yellow and the flag's orange, the two
+                    the window already says "look here" with; the arrow's words
+                    say "short" too (§4.8). */
+                { "measure",       0xFFFFD60A },
+                { "measure-short", 0xFFFF9330 },
+
                 /*  AN EQ HANDLE EACH (author, 2026-09-25: "Having different
                     colours on each handle like on the EQ of the spatcore
                     library really helps"): spatcore's own first six, red to

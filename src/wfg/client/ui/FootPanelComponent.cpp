@@ -819,6 +819,12 @@ namespace wfg::client::ui
             pasteButton.setTooltip (why);
     }
 
+    void FootPanelComponent::showMeasures (const std::string& cueId, const std::vector<model::Measure>& spans)
+    {
+        if (waveform != nullptr && showing.kind == model::Subject::Kind::waveform && showing.objectId == cueId)
+            waveform->showMeasures (spans);
+    }
+
     void FootPanelComponent::setEditorWords (std::map<std::string, std::string> words)
     {
         /*  KEPT HERE AS WELL, so a chain built after the words arrived - the

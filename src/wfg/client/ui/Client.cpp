@@ -2511,10 +2511,35 @@ namespace wfg::client
                     return;
                 }
 
-                send (gesture::pastePart (text, targets));
+                /*  TIME AND LOOPS FITTED TO EACH FILE (namespace draft §173, BTL):
+                    how long each target's file is goes with the paste, and the
+                    cue the panel shows draws how the slices landed on it - the
+                    source's slices, from the show, when it is this show's cue. */
+                std::vector<double> lengths;
+                juce::String fitWords;
+
+                if (clip.parts == "time")
+                {
+                    for (const auto& target : targets)
+                        lengths.push_back (osc::parseDouble (model::text (*latest, "/godot/cue/" + target + "/duration"))
+                                             .value_or (0.0));
+
+                    const auto shown = std::find (targets.begin(), targets.end(), panelCue);
+                    const auto source = model::readRanges (*latest, clip.sourceId);
+
+                    if (shown != targets.end() && ! source.empty())
+                    {
+                        const auto fit = model::pasteFit (source, lengths[static_cast<std::size_t> (shown - targets.begin())]);
+                        shell->foot.showMeasures (panelCue, fit.measures);
+                        fitWords = juce::String (model::pasteFitWords (fit));
+                    }
+                }
+
+                send (gesture::pastePart (text, targets, lengths));
                 shell->transport.setNotice (partWords (clip.parts) + " pasted onto "
                                               + juce::String (static_cast<int> (targets.size()))
-                                              + (targets.size() == 1 ? " cue" : " cues"));
+                                              + (targets.size() == 1 ? " cue" : " cues")
+                                              + (fitWords.isEmpty() ? juce::String() : " - " + fitWords));
             }
 
             /*  WHETHER THE FOOT'S PASTE HAS ANYTHING TO PUT DOWN, and the

@@ -400,30 +400,16 @@ namespace wfg::client::ui
 
             /*  THE BUTTON THE AUTHOR ASKED FOR. It writes the NEXT range's
                 out-point, leaving its in-point alone, so a join survives and
-                pressing it down the table builds a run of equal slices. */
+                pressing it down the table builds a run of equal slices - and
+                on the last row it makes the next slice (namespace draft §173),
+                so the run goes on to the end of the file without a + and a cut
+                for each. */
             row->copy.setButtonText (juce::String::fromUTF8 ("\xe2\x86\x92"));
             row->copy.setWantsKeyboardFocus (false);
             row->copy.setTooltip ("Give the next range this same length");
             row->copy.onClick = [this, raw]
             {
-                const auto writes = model::copyLengthToNext (reading.ranges, raw->at,
-                                                             reading.fileLength);
-
-                if (writes.empty())
-                {
-                    if (actions.say)
-                        actions.say ("the next range would run past the end of the file");
-
-                    return;
-                }
-
-                for (const auto& one : writes)
-                    if (actions.set)
-                        actions.set (model::rangeAddress (one.rangeId, one.attribute),
-                                     osc::formatDouble (one.seconds));
-
-                if (actions.say)
-                    actions.say ("next range set to " + juce::String (model::timeText (raw->range.length())));
+                applyLengthCopy (model::copyLength (reading.ranges, raw->at, reading.fileLength));
             };
 
             row->forever.setButtonText (juce::String::fromUTF8 ("\xe2\x88\x9e"));
@@ -488,6 +474,37 @@ namespace wfg::client::ui
         applyTheme (theme);
         refresh();
         layOut();
+    }
+
+    /*  THE ARROW'S ANSWER, DONE: the next slice's out-point written, or the
+        new slice made - which `range.create` makes after the last in the list,
+        where the row pressed is - then the arrows on the picture and the words
+        in the head (namespace draft §173). */
+    void RangeTableComponent::applyLengthCopy (const model::LengthCopy& copy)
+    {
+        switch (copy.kind)
+        {
+            case model::LengthCopy::Kind::nothing:
+                break;
+
+            case model::LengthCopy::Kind::setNext:
+                if (actions.set)
+                    actions.set (model::rangeAddress (copy.rangeId, "out"), osc::formatDouble (copy.out));
+
+                break;
+
+            case model::LengthCopy::Kind::create:
+                if (actions.createRange)
+                    actions.createRange (reading.subject.objectId, copy.in, copy.out);
+
+                break;
+        }
+
+        if (copy.kind != model::LengthCopy::Kind::nothing && actions.measure)
+            actions.measure (copy.measures);
+
+        if (actions.say)
+            actions.say (juce::String (model::lengthCopyWords (copy)));
     }
 
     void RangeTableComponent::refresh()
@@ -573,8 +590,11 @@ namespace wfg::client::ui
 
             row.bounce.setToggleState (range.pingPong, juce::dontSendNotification);
 
-            //  The last range has nothing to copy its length TO.
-            row.copy.setEnabled (at + 1 < rows.size());
+            //  The last range makes the next one (namespace draft §173), and says so.
+            row.copy.setEnabled (true);
+            row.copy.setTooltip (at + 1 < rows.size() ? "Give the next range this same length"
+                                                      : "Add a range after this one, the same length - cut"
+                                                        " short if the file ends first");
 
             /*  AND THE LAST ONE LEFT CANNOT BE REMOVED (author, 2026-09-21:
                 *"there can't [be] less than one range"*). A cue that has said
@@ -591,6 +611,11 @@ namespace wfg::client::ui
 
         sayWhatThePlusWouldDo();
         sayWhatTheRestWouldDo();
+    }
+
+    juce::TextButton* RangeTableComponent::copyButton (std::size_t row) noexcept
+    {
+        return row < rows.size() ? &rows[row]->copy : nullptr;
     }
 
     void RangeTableComponent::resized()

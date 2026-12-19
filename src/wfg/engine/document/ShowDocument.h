@@ -891,12 +891,20 @@ namespace wfg::doc
             that is not pasted onto with it (`locked-to-movie`). A send to a
             mix the show has not got, and an insert of an entry it no longer
             declares, are passed over. The result's `id` is every child made,
-            space-separated, and `ids` hands them back on a replay. */
+            space-separated, and `ids` hands them back on a replay.
+
+            SLICES FITTED TO THE FILE THEY LAND ON (namespace draft §173, BTL):
+            `lengths`, one a cue in `cueIds`' order and nought for one not
+            known, is how long each target's file is - which the window knows
+            and the document does not, so it is said here and kept in the
+            record for a replay. A slice that would begin at or past that end
+            is left out, and one that crosses it runs to the end; on a longer
+            file the slices keep their times. */
         std::string partFragmentOf (const std::string& partWords, const std::string& cueId) const;
         EditResult copyPartToClipboard (const std::string& partWords, const std::string& cueId);
         const std::string& partClipboardText() const noexcept { return partClipboard; }
         EditResult pastePart (const std::string& fragment, const std::vector<std::string>& cueIds,
-                              const std::vector<std::string>& ids);
+                              const std::vector<std::string>& ids, const std::vector<double>& lengths = {});
 
         /*  CUE TEMPLATES (namespace draft §38, WP): a set of a cue's settings
             kept in the show under a name, a new cue born with them. STAMPED,
