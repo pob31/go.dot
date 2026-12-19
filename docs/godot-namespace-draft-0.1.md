@@ -21576,7 +21576,8 @@ The implementer's, *(proposed)*:
   show's plugin set, a mic cue's are plugins of the rack channel it plays through, and a mic's chain
   goes only onto a mic of the same channel.
 - **WV - A send's level lane is neither pasted nor templated**: it is drawn in its file's seconds. A
-  send the paste keeps keeps its own lane.
+  send the paste keeps keeps its own lane. *(2026-12-19: every curve, a send's included, is a part of its own,
+  `curves`, asked for by name - §174.)*
 
 ### 38.3 The part
 
@@ -39673,3 +39674,52 @@ last…` and the §81 menu case updated (RunPaneUiTests); `cue parts: slices pas
 (CuePartTests). Owed: the author's look at the arrows, the menus and the grid; the words of the menu lines and
 the arrows'; whether a paste should also carry the rest of the time part (start offset, speed, delay) when only
 the slices are wanted; snapping to the grid, if he wants it.
+
+## 174. Curves copied and pasted: one onto another of its kind, or all of a cue's onto another
+
+The author, 2026-12-19, after trying §173: *"Can we also copy/paste an automation curve from one send to another
+send and also all curves from one cue to another cue."*
+
+What was there: a sound's curves are rows of points in its file's seconds - its level (`levelLane`), the 27 EQ
+and dynamics numbers (`<row>Lane`, §153) and each send's level and pan (`send/levelLane`, `send/panLane`, §28,
+§152). No part carried them: the sends' paste kept the target's own lanes (WV, §38.2), and nothing else copied a
+curve.
+
+### 174.1 Decisions
+
+- **BTO** (the author's, asked with the recommended option) **Every curve pasted replaces the target's whole**: the
+  target ends up with exactly the source's curves, and one the source has not got is taken off - the rule every
+  part's paste keeps (WO, §38). One step of Undo.
+- **BTP** (the author's, asked with the recommended option) **A send's curves go onto the target's send to the
+  same mix, and where it has none they are passed over and said**: "no send to Reverb there, so its curves were
+  left out", on the transport's line. Curves never make a send: routing is not theirs to change.
+- **BTQ** (the author's, asked with the recommended option) **One curve goes onto a curve of its own kind**: a
+  level onto any level - the cue's or any send's, on any cue - a pan or balance onto any send's pan or balance,
+  an EQ or dynamics number onto the same number. A level is decibels on the fader's throw, a pan a lean, a band's
+  frequency hertz: a curve of one drawn on another would mean nothing. Offered greyed otherwise, its words saying
+  "not this kind of curve".
+- **BTR** (mine) **Both live at the foot of the waveform's curve picker** - the menu that chooses which curve is
+  drawn: *Copy this curve*, *Paste <curve> of <cue> onto this curve*, *Copy all of this cue's curves*, *Paste all
+  curves onto this cue*. Words mine, owed.
+- **BTS** (mine) **The one curve is kept by the window**, in the foot panel, so it outlives the waveform editor
+  and goes onto another cue's curve; it is pasted as the drawn curve's one write, as a hand's edit is. **Every
+  curve is a part of the cue, `curves`** (§38): copied into the part clipboard the tree publishes, so it reaches
+  the system's clipboard, and pasted onto the panel's cue - or the picked cues - by the same door as the others,
+  Ctrl+V on the list included. A sound's only: a mic, a movie and the rest have no curves to take.
+- **BTT** (mine) **The seconds are kept as they were**, on another file as on its own: a point past the end of a
+  shorter file is never reached, and comes back if a longer one takes its place. WV stands for the sends' part:
+  the curves are their own part, asked for by name.
+
+### 174.2 As built
+
+- Engine: `Part::curves` (`curves`, Media) in `CueParts` - the cue's 28 lane rows, and the `Send` children with
+  `bus`, `levelLane`, `panLane`; `pastePart` gives each target send the curves of the source's send to the same
+  mix, or none. `cue.copyPart`'s words name it.
+- Window: `model::CurveClip` and `curveFits` (Lane.h), `model::curvesWithoutASend` (Sends.h); the editor's
+  `copyCurve`, `pasteCurve`, `curveKind`, `curveName`, and the picker's four lines; `Actions::keepCurve`,
+  `keptCurve`, `copyPart`, `pastePart`, the curve kept by `FootPanelComponent`; the transport's line naming the
+  sends passed over.
+
+Tests: `cue parts: every curve pasted replaces the target's whole...` (CuePartTests); `client: every curve of a
+sound pastes onto a sound only...` (ClientTests); `waveform: one curve copied from the picker...`
+(RunPaneUiTests). Owed: the author's try, and the words of the four lines.

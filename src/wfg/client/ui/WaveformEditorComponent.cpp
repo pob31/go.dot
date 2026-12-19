@@ -817,11 +817,54 @@ namespace wfg::client::ui
             menu.addSubMenu ("Dynamics", dynMenu);
         }
 
+        /*  COPY AND PASTE, the curve drawn and every curve of the cue (namespace
+            draft §174). A kept curve of another kind is offered greyed, its
+            words saying why (BTQ); words mine, owed. */
+        constexpr int copyOne = 9001, pasteOne = 9002, copyAll = 9003, pasteAll = 9004;
+        const auto kept = actions.keptCurve != nullptr ? actions.keptCurve() : std::nullopt;
+        const auto fits = kept.has_value() && model::curveFits (*kept, curveKind());
+
+        menu.addSeparator();
+        menu.addItem (copyOne, "Copy this curve", ! shownLane().empty());
+
+        if (! kept.has_value())
+            menu.addItem (pasteOne, "Paste a curve onto this one", false);
+        else
+            menu.addItem (pasteOne, "Paste " + juce::String (kept->name)
+                                      + (kept->cueName.empty() ? juce::String() : " of " + juce::String (kept->cueName))
+                                      + (fits ? juce::String (" onto this curve")
+                                              : juce::String::fromUTF8 (" â not this kind of curve")),
+                          fits);
+
+        menu.addItem (copyAll, "Copy all of this cue's curves", actions.copyPart != nullptr);
+        menu.addItem (pasteAll, "Paste all curves onto this cue", actions.pastePart != nullptr);
+
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&lanePick),
                             [safe = juce::Component::SafePointer<WaveformEditorComponent> (this)] (int chosen)
                             {
                                 if (safe == nullptr || chosen <= 0)
                                     return;
+
+                                switch (chosen)
+                                {
+                                    case copyOne:  safe->copyCurve(); return;
+                                    case pasteOne: safe->pasteCurve(); return;
+
+                                    case copyAll:
+                                        if (safe->actions.copyPart != nullptr)
+                                            safe->actions.copyPart ("curves");
+
+                                        return;
+
+                                    case pasteAll:
+                                        if (safe->actions.pastePart != nullptr)
+                                            safe->actions.pastePart ("curves");
+
+                                        return;
+
+                                    default:
+                                        break;
+                                }
 
                                 if (chosen >= paramIds)
                                 {
@@ -835,6 +878,66 @@ namespace wfg::client::ui
 
                                 safe->pickLaneAt (chosen == 1 ? -1 : (chosen - 2) / 2, chosen > 1 && (chosen - 2) % 2 == 1);
                             });
+    }
+
+    //==============================================================================
+    /*  WHAT KIND OF CURVE IS DRAWN (namespace draft §174, BTQ): a row of the
+        EQ's or the dynamics', a send's lean, or a level - the cue's or a
+        send's, which are both decibels on the fader's throw. */
+    std::string WaveformEditorComponent::curveKind() const
+    {
+        if (const auto* param = pickedParamReading())
+            return param->row;
+
+        return pickedSendReading() != nullptr && pickedPan ? std::string ("pan") : std::string ("level");
+    }
+
+    juce::String WaveformEditorComponent::curveName() const
+    {
+        if (const auto* param = pickedParamReading())
+            return juce::String (param->name);
+
+        if (const auto* send = pickedSendReading())
+            return "Send to " + juce::String (send->busName)
+                     + (pickedPan ? " - " + juce::String (send->leanRow) : juce::String());
+
+        return "Level";
+    }
+
+    void WaveformEditorComponent::copyCurve()
+    {
+        const auto& points = shownLane();
+
+        if (points.empty())
+            return tell ("no curve drawn on " + curveName() + " to copy");
+
+        if (actions.keepCurve != nullptr)
+            actions.keepCurve ({ curveKind(), curveName().toStdString(), reading.cueName, points });
+
+        tell (curveName() + " copied - " + juce::String (static_cast<int> (points.size()))
+                + (points.size() == 1 ? " point" : " points"));
+    }
+
+    /*  ONTO THE CURVE DRAWN, replacing it whole, in the file's seconds as they
+        were: a point past the end of this file is never reached, and comes
+        back if a longer one takes its place. */
+    void WaveformEditorComponent::pasteCurve()
+    {
+        const auto kept = actions.keptCurve != nullptr ? actions.keptCurve() : std::nullopt;
+
+        if (! kept.has_value())
+            return tell ("no curve copied to paste - Copy this curve, from this menu, first");
+
+        if (! model::curveFits (*kept, curveKind()))
+            return tell (juce::String (kept->name) + " is not this kind of curve: a level goes onto a level, a pan onto a"
+                           " pan, an EQ or dynamics number onto the same number");
+
+        if (reading.locked)
+            return tell ("The show is locked.");
+
+        sendLane (kept->points);
+        tell (juce::String (kept->name) + (kept->cueName.empty() ? juce::String() : " of " + juce::String (kept->cueName))
+                + " pasted onto " + curveName());
     }
 
     void WaveformEditorComponent::pickLaneAt (int sendIndex, bool pan)

@@ -12488,6 +12488,101 @@ TEST_CASE ("waveform: the right-click menus - the playhead's, a selection's, a m
     CHECK (said.contains ("locked"));
 }
 
+TEST_CASE ("waveform: one curve copied from the picker goes onto a curve of its own kind, on this cue or another; every curve goes as the foot's part (namespace draft 174)")
+{
+    /*  The author, 2026-12-19: "Can we also copy/paste an automation curve
+        from one send to another send and also all curves from one cue to
+        another cue." The one curve is kept by the panel, past this editor -
+        here by the test, as the panel keeps it. */
+    std::optional<model::CurveClip> kept;
+    std::vector<std::pair<std::string, std::string>> sets;
+    std::string copiedPart, pastedPart;
+    juce::String said;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.say = [&] (const juce::String& sentence) { if (sentence.isNotEmpty()) said = sentence; };
+    actions.set = [&] (const std::string& address, const std::string& value) { sets.emplace_back (address, value); };
+    actions.keepCurve = [&] (const model::CurveClip& clip) { kept = clip; };
+    actions.keptCurve = [&] { return kept; };
+    actions.copyPart = [&] (const std::string& part) { copiedPart = part; };
+    actions.pastePart = [&] (const std::string& part) { pastedPart = part; };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setRightColumn (360, 12);
+    editor.setSize (1000, 260);
+
+    //  Two sends: the reverb's level has a curve, the delay's has none; the delay has a pan lane.
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "Rain";
+    reading.cueKind = "media";
+    reading.file = "rain.wav";
+    reading.fileLength = 30.0;
+    reading.editable = true;
+    reading.sendLanes = { { "SND00001", "Reverb", { { 0.0, -6.0 }, { 4.0, -20.0 } }, "MIX00001", 0.0, {}, "", 0.0 },
+                          { "SND00002", "Delay", {}, "MIX00002", 0.0, {}, "pan", 0.0 } };
+    editor.show (reading, nullptr);
+
+    //  The reverb's level copied: a level curve, said by name.
+    editor.pickLaneAt (0);
+    CHECK (editor.curveKind() == "level");
+    editor.copyCurve();
+    REQUIRE (kept.has_value());
+    CHECK (kept->kind == "level");
+    CHECK (kept->name == "Send to Reverb");
+    CHECK (kept->points.size() == 2);
+
+    //  Onto the delay's level: written there, whole.
+    editor.pickLaneAt (1);
+    editor.pasteCurve();
+    REQUIRE (! sets.empty());
+    CHECK (sets.back().first == model::sendLaneAddress ("SND00002"));
+    CHECK (sets.back().second == model::writeLane (kept->points));
+    CHECK (said.contains ("pasted onto Send to Delay"));
+
+    //  Not onto the delay's pan: another kind, refused in words, nothing sent.
+    sets.clear();
+    editor.pickLaneAt (1, true);
+    CHECK (editor.curveKind() == "pan");
+    editor.pasteCurve();
+    CHECK (sets.empty());
+    CHECK (said.contains ("not this kind of curve"));
+
+    //  Onto the cue's own level, which is a level too.
+    editor.pickLaneAt (-1);
+    editor.pasteCurve();
+    REQUIRE (! sets.empty());
+    CHECK (sets.back().first == model::laneAddress ("CUE00001"));
+
+    //  Another cue's editor takes it too: the curve was kept outside this one.
+    ui::WaveformEditorComponent other (model::Theme {}, actions);
+    other.setRightColumn (360, 12);
+    other.setSize (1000, 260);
+    reading.subject = { model::Subject::Kind::waveform, "CUE00002" };
+    reading.cueName = "Wind";
+    other.show (reading, nullptr);
+    other.pickLaneAt (1);
+    sets.clear();
+    other.pasteCurve();
+    REQUIRE (! sets.empty());
+    CHECK (sets.back().first == model::sendLaneAddress ("SND00002"));
+    CHECK (said.contains ("of Rain"));
+
+    //  Under the lock nothing is sent.
+    reading.locked = true;
+    other.show (reading, nullptr);
+    sets.clear();
+    other.pasteCurve();
+    CHECK (sets.empty());
+    CHECK (said.contains ("locked"));
+
+    //  A curve with no points has nothing to copy, and says so.
+    other.pickLaneAt (1);
+    kept.reset();
+    other.copyCurve();
+    CHECK_FALSE (kept.has_value());
+}
+
 TEST_CASE ("waveform: a slice's own menu, the empty part after the last, the arrows that measure them, and the beat grid (namespace draft 173)")
 {
     /*  The author, 2026-12-19: "Make it a right click contextual option for

@@ -132,6 +132,13 @@ namespace wfg::client::model
     */
     std::vector<SendStrip> readSends (const tree::TreeSnapshot&, const std::string& cueId);
 
+    /*  THE MIXES WHOSE CURVES A PASTE OF EVERY CURVE PASSES OVER (namespace
+        draft §174, BTP): the mixes `sourceId` sends to with a curve on the
+        send, which some cue of `targets` does not send to - by name, in
+        output-list order, each once. Curves never make a send. */
+    std::vector<std::string> curvesWithoutASend (const tree::TreeSnapshot&, const std::string& sourceId,
+                                                 const std::vector<std::string>& targets);
+
     /*  AND JOINED WITH SEVERAL CUES' (namespace draft §30.11): the strips of
         the first of `cueIds` - the lead - each carrying every cue's send in
         `each`, in the order given, and the spread of their levels. One scan of

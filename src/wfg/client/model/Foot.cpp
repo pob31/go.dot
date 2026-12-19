@@ -304,6 +304,10 @@ namespace wfg::client::model
 
             if (part == "picture" && element != "Video")
                 return false;
+
+            //  Every lane of a sound (namespace draft §174): a media cue's, as it is the only one with lanes.
+            if (part == "curves" && element != "Media")
+                return false;
         }
 
         return true;

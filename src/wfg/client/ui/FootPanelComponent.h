@@ -343,6 +343,11 @@ namespace wfg::client::ui
         std::string cueAccent = "ink-faint";
 
         std::unique_ptr<WaveformEditorComponent> waveform;
+
+        /*  THE ONE CURVE COPIED (namespace draft §174), kept by the panel and
+            not the editor, which goes when another cue's panel opens - and
+            pasting onto another cue's curve is the point. */
+        std::optional<model::CurveClip> keptCurve;
         std::unique_ptr<SendMixerComponent> sends;
         std::unique_ptr<TimelineComponent> timeline;
         std::unique_ptr<CurveEditorComponent> curve;

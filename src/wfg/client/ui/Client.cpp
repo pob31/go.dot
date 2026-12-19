@@ -2447,6 +2447,7 @@ namespace wfg::client
                 if (part == "sends") return "sends";
                 if (part == "fx")    return "effects";
                 if (part == "time")  return "time and loops";
+                if (part == "curves") return "curves";
 
                 return juce::String (part);
             }
@@ -2532,6 +2533,25 @@ namespace wfg::client
                         const auto fit = model::pasteFit (source, lengths[static_cast<std::size_t> (shown - targets.begin())]);
                         shell->foot.showMeasures (panelCue, fit.measures);
                         fitWords = juce::String (model::pasteFitWords (fit));
+                    }
+                }
+
+                /*  EVERY CURVE (namespace draft §174, BTP): a send's curves go
+                    onto the target's send to the same mix, and where it has
+                    none they are passed over - said, by the mix's name. */
+                if (clip.parts == "curves")
+                {
+                    const auto skipped = model::curvesWithoutASend (*latest, clip.sourceId, targets);
+
+                    if (! skipped.empty())
+                    {
+                        juce::StringArray names;
+
+                        for (const auto& name : skipped)
+                            names.add (juce::String (name));
+
+                        fitWords = "no send to " + names.joinIntoString (", ") + " there, so "
+                                     + (skipped.size() == 1 ? "its curves were" : "their curves were") + " left out";
                     }
                 }
 

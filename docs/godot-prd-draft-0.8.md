@@ -2718,6 +2718,12 @@ name. Playback walks the list.
   past its end are left out and the one across it runs to the end; onto a longer one
   they keep their times and the file left over is shown. A cue that follows the show's
   tempo or waits for its beat draws the **beat grid** over its waveform.
+- **Curves copied and pasted.** *Added in 0.8, at the author's direction (2026-12-19)*
+  (`docs/godot-namespace-draft-0.1.md` §174): one curve onto another of its kind - a level
+  onto a level, the cue's or a send's, a pan onto a pan, an EQ or dynamics number onto the
+  same number - on this cue or another; and every curve of a sound onto other sounds as a
+  part, `curves`, **replacing theirs whole**, a send's curves going to the send to the
+  same mix and passed over, and said, where there is none.
 
 #### Advancing
 

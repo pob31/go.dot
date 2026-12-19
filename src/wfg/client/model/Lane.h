@@ -63,6 +63,24 @@ namespace wfg::client::model
         double levelDb = 0.0;
     };
 
+    /*  ONE CURVE COPIED (namespace draft §174, the author's, 2026-12-19: "copy/
+        paste an automation curve from one send to another send"), kept by the
+        window: what kind of curve it is - `level` for a cue's level or a
+        send's, `pan` for a send's pan or balance, else the EQ's or dynamics'
+        row (`eqB1Gain`) - what it was called and on which cue, and its points.
+        It goes only onto a curve of the same kind (BTQ, his pick): the numbers
+        are decibels on one, a lean on another, hertz on a third. */
+    struct CurveClip
+    {
+        std::string kind;
+        std::string name;
+        std::string cueName;
+        std::vector<LanePoint> points;
+    };
+
+    /** Whether a curve of `kind` takes the clip. */
+    inline bool curveFits (const CurveClip& clip, const std::string& kind) { return ! clip.kind.empty() && clip.kind == kind; }
+
     /** The address a lane is written at: `/godot/cue/<id>/levelLane`. */
     std::string laneAddress (const std::string& cueId);
 

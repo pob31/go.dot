@@ -83,6 +83,41 @@ namespace wfg::client::model
         return strips;
     }
 
+    std::vector<std::string> curvesWithoutASend (const tree::TreeSnapshot& snapshot, const std::string& sourceId,
+                                                 const std::vector<std::string>& targets)
+    {
+        std::vector<std::string> out;
+        std::vector<std::vector<SendStrip>> theirs;
+
+        for (const auto& target : targets)
+            theirs.push_back (readSends (snapshot, target));
+
+        for (const auto& strip : readSends (snapshot, sourceId))
+        {
+            if (strip.sendId.empty())
+                continue;
+
+            const auto curved = ! text (snapshot, "/godot/send/" + strip.sendId + "/levelLane").empty()
+                             || ! text (snapshot, "/godot/send/" + strip.sendId + "/panLane").empty();
+
+            if (! curved)
+                continue;
+
+            const auto everyTargetSends = std::all_of (theirs.begin(), theirs.end(),
+                                                       [&strip] (const std::vector<SendStrip>& strips)
+                                                       {
+                                                           return std::any_of (strips.begin(), strips.end(),
+                                                                               [&strip] (const SendStrip& s)
+                                                                               { return s.busId == strip.busId && ! s.sendId.empty(); });
+                                                       });
+
+            if (! everyTargetSends)
+                out.push_back (strip.name);
+        }
+
+        return out;
+    }
+
     std::vector<SendStrip> readSendsMany (const tree::TreeSnapshot& snapshot,
                                           const std::vector<std::string>& cueIds)
     {

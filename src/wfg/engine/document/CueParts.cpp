@@ -91,6 +91,23 @@ namespace wfg::doc::parts
                   { "dynOn", "dynDetector", "dynCompOn", "dynThreshold", "dynRatio", "dynAttack", "dynRelease",
                     "dynKnee", "dynMakeup", "dynGateOn", "dynGateThreshold", "dynGateRange", "dynGateAttack",
                     "dynGateHold", "dynGateRelease", "dynKeyLowCut", "dynKeyHighCut", "dynKey" }, {}, {} },
+
+                /*  EVERY CURVE OF A SOUND (namespace draft §174, the author's,
+                    2026-12-19: "all curves from one cue to another cue"): its
+                    level lane, the lanes of the EQ's and the dynamics' numbers
+                    (§153) and each send's level and pan lanes, matched by the
+                    mix the send feeds. Replaced whole (BTO): a curve the source
+                    has not got is taken off. A send the target has not got is
+                    passed over, never made (BTP): curves do not route. */
+                { Part::curves, "curves", { "Media" },
+                  { "levelLane",
+                    "eqHpfFreqLane", "eqLpfFreqLane",
+                    "eqB1FreqLane", "eqB1GainLane", "eqB1QLane", "eqB2FreqLane", "eqB2GainLane", "eqB2QLane",
+                    "eqB3FreqLane", "eqB3GainLane", "eqB3QLane", "eqB4FreqLane", "eqB4GainLane", "eqB4QLane",
+                    "dynThresholdLane", "dynRatioLane", "dynAttackLane", "dynReleaseLane", "dynKneeLane",
+                    "dynMakeupLane", "dynGateThresholdLane", "dynGateRangeLane", "dynGateAttackLane",
+                    "dynGateHoldLane", "dynGateReleaseLane", "dynKeyLowCutLane", "dynKeyHighCutLane" },
+                  "Send", { "bus", "levelLane", "panLane" } },
             };
 
             return entries;
@@ -565,6 +582,29 @@ namespace wfg::doc
                         //  What it listens to with the rest (namespace draft §141): a key names a show-level thing.
                         for (const auto row : { "enabled", "values", "stateFile", "key" })
                             if (const auto written = writeRow (want, fx, row); ! written.ok)
+                                return written;
+                    }
+                }
+
+                /*  THE SENDS' CURVES (namespace draft §174), each send of the
+                    target given the curves of the source's send to the same mix,
+                    or none - replaced whole (BTO). A source's send to a mix the
+                    target does not feed is passed over (BTP). */
+                if (part == parts::Part::curves)
+                {
+                    const auto wanted = childrenOfType (source, "Send");
+
+                    for (const auto& send : childrenOfType (target.cue, "Send"))
+                    {
+                        const auto bus = send["bus"].toString();
+                        juce::ValueTree from { "Send" };
+
+                        for (const auto& want : wanted)
+                            if (want["bus"].toString() == bus)
+                                from = want;
+
+                        for (const auto row : { "levelLane", "panLane" })
+                            if (const auto written = writeRow (from, send, row); ! written.ok)
                                 return written;
                     }
                 }

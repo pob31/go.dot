@@ -571,6 +571,12 @@ namespace wfg::client::ui
             {
                 WaveformEditorComponent::Actions editing;
                 editing.set = actions.set;
+
+                //  Curves copied and pasted (namespace draft §174): one kept here, past this editor; all as a part.
+                editing.keepCurve = [this] (const model::CurveClip& clip) { keptCurve = clip; };
+                editing.keptCurve = [this] { return keptCurve; };
+                editing.copyPart = actions.copyPart;
+                editing.pastePart = actions.pastePart;
                 editing.createRange = actions.createRange;
                 editing.removeRange = actions.removeObject;
                 editing.splitRange = actions.splitRange;

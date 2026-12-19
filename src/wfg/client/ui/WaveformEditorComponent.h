@@ -129,6 +129,16 @@ namespace wfg::client::ui
                 `lane.show`, so a flipped surface's SELECT lights follow the
                 picker here as the picture follows a SELECT there. */
             std::function<void (const std::string& laneKey)> laneShow;
+
+            /*  CURVES COPIED AND PASTED (namespace draft §174): one curve, kept
+                by the window so it outlives this editor and goes onto another
+                cue's; and every curve of the cue, as the foot's `curves` part
+                - copied into the part clipboard, pasted onto this cue or the
+                picked ones, one step of Undo. */
+            std::function<void (const model::CurveClip&)> keepCurve;
+            std::function<std::optional<model::CurveClip>()> keptCurve;
+            std::function<void (const std::string& part)> copyPart;
+            std::function<void (const std::string& part)> pastePart;
         };
 
         WaveformEditorComponent (const model::Theme&, Actions);
@@ -303,6 +313,14 @@ namespace wfg::client::ui
 
         /** The grid's lines over the bar as drawn now: a test's reading (§173, BTJ). */
         std::vector<model::GridLine> gridShown() const;
+
+        /*  THE CURVE DRAWN, copied and pasted (namespace draft §174): what
+            the picker's lines do, public so a test can do them without the
+            menu. `curveKind` is what a pasted curve must match (BTQ). */
+        void copyCurve();
+        void pasteCurve();
+        std::string curveKind() const;
+        juce::String curveName() const;
 
         /*  WHERE A MARKER'S FLAG IS DRAWN, for a test to aim at, as
             `pointPosition`; nothing when it is out of the view. */

@@ -473,6 +473,48 @@ TEST_CASE ("cue parts: slices pasted onto a shorter file leave out what is past 
     CHECK (rig.document.validate().empty());
 }
 
+TEST_CASE ("cue parts: every curve pasted replaces the target's whole, a send's matched by its mix and none made (namespace draft 174)")
+{
+    /*  The author, 2026-12-19: "copy/paste ... all curves from one cue to
+        another cue", and his picks: replaced whole (BTO), a send the target
+        has not got passed over (BTP). */
+    doc::ShowDocument document;
+    open (document);
+
+    //  A: a level curve, a band's gain curve, and a curve on its send to the reverb.
+    REQUIRE (document.setAttribute ("/godot/cue/CP000002/levelLane", "0 0 4 -12").ok);
+    REQUIRE (document.setAttribute ("/godot/cue/CP000002/eqB1GainLane", "0 0 2 6").ok);
+    REQUIRE (document.setAttribute ("/godot/send/CP000010/levelLane", "1 -6 3 -20").ok);
+
+    //  B: curves of its own - on its delay send's pan, and its own band 2 - which A has not got.
+    REQUIRE (document.setAttribute ("/godot/send/CP000021/panLane", "0 -1 2 1").ok);
+    REQUIRE (document.setAttribute ("/godot/cue/CP000003/eqB2GainLane", "0 3").ok);
+
+    const auto fragment = document.partFragmentOf ("curves", "CP000002");
+    REQUIRE (! fragment.empty());
+    CHECK (fragment.find ("<Range") == std::string::npos);    // the curves and nothing else
+    CHECK (fragment.find ("eqB1Gain=") == std::string::npos);
+
+    REQUIRE (document.pastePart (fragment, { "CP000003", "CP000004" }, {}).ok);
+
+    CHECK (at (document, "/godot/cue/CP000003/levelLane") == at (document, "/godot/cue/CP000002/levelLane"));
+    CHECK (at (document, "/godot/cue/CP000003/eqB1GainLane") == at (document, "/godot/cue/CP000002/eqB1GainLane"));
+    CHECK (at (document, "/godot/send/CP000020/levelLane") == at (document, "/godot/send/CP000010/levelLane"));
+
+    //  Replaced whole: what A has not got is taken off B.
+    CHECK (at (document, "/godot/send/CP000021/panLane").empty());
+    CHECK (at (document, "/godot/cue/CP000003/eqB2GainLane").empty());
+
+    //  C sends nowhere: its own curves written, and no send made for the reverb's.
+    CHECK (at (document, "/godot/cue/CP000004/levelLane") == at (document, "/godot/cue/CP000002/levelLane"));
+    CHECK (childrenOf (document, "CP000004", "Send").empty());
+
+    //  Only a sound has curves: a mic and a movie are refused, nothing written.
+    CHECK (document.pastePart (fragment, { "CP000005" }, {}).reason == std::string (reason::typeMismatch));
+    CHECK (document.pastePart (fragment, { "CP000006" }, {}).reason == std::string (reason::typeMismatch));
+    CHECK (document.validate().empty());
+}
+
 TEST_CASE ("cue parts: a delay goes with the time part, and a picture held back is nothing held back on a sound (namespace draft 70)")
 {
     doc::ShowDocument document;

@@ -3589,6 +3589,25 @@ TEST_CASE ("client: an OSC cue's messages read as a grid - a family a table, a c
 }
 
 //==============================================================================
+TEST_CASE ("client: every curve of a sound pastes onto a sound only, and one curve onto a curve of its own kind (namespace draft 174)")
+{
+    model::PartClip curves;
+    curves.parts = "curves";
+    curves.element = "Media";
+    curves.sourceId = "CUE00001";
+
+    CHECK (model::takesPart (curves, "media"));
+    CHECK_FALSE (model::takesPart (curves, "mic"));
+    CHECK_FALSE (model::takesPart (curves, "video"));
+
+    //  BTQ, his pick: a level onto a level, a pan onto a pan, a number onto the same number.
+    const model::CurveClip level { "level", "Send to Reverb", "Rain", { { 0.0, -6.0 } } };
+    CHECK (model::curveFits (level, "level"));
+    CHECK_FALSE (model::curveFits (level, "pan"));
+    CHECK_FALSE (model::curveFits (level, "eqB1Gain"));
+    CHECK_FALSE (model::curveFits ({}, ""));
+}
+
 TEST_CASE ("client: the foot copies the part it shows, and pastes it onto the picked cues that take it")
 {
     /*  Copy and Paste on the foot (namespace draft §38): each panel's part,

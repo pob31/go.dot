@@ -39,7 +39,9 @@
       * the file, the name, the number - what the cue IS rather than how it
         is set (WP);
       * a lane, the level lane or a send's - drawn in the file's own seconds,
-        which mean nothing on another file (WV);
+        which mean nothing on another file (WV) - except in the one part that
+        is nothing but them, `curves` (namespace draft §174, the author's), which
+        is asked for by name;
       * the strip a sample sits on - a place on a desk, one cue's at a time.
 
     Vendor-free apart from the words: no JUCE, no document. The doing is
@@ -63,7 +65,8 @@ namespace wfg::doc::parts
         mix,        ///< level, DCA, colour, where it plays            - media, video
         play,       ///< how a sample answers a hand on a strip        - media
         picture,    ///< canvas, layer, blend, geometry, grade, mask   - video
-        dyn         ///< the 18 rows of the sound's own dynamics       - media, mic (namespace draft §141)
+        dyn,        ///< the 18 rows of the sound's own dynamics       - media, mic (namespace draft §141)
+        curves      ///< every lane: level, EQ, dynamics, each send's   - media (namespace draft §174)
     };
 
     /** The word a part is spelt with on the wire and in a fragment. */

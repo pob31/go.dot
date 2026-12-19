@@ -1397,8 +1397,9 @@ namespace wfg::doc
             so a replay draws none. The fragment says which parts it holds, so
             paste takes no part word of its own. */
         registry.add ({ "cue.copyPart",
-                        "Copies part of a cue - eq, sends, fx, time, or several, space-separated - into"
-                        " the part clipboard the tree publishes.",
+                        "Copies part of a cue - eq, sends, fx, time, curves (every lane: level, EQ,"
+                        " dynamics and each send's), or several, space-separated - into the part"
+                        " clipboard the tree publishes.",
                         { { "part", 's', false }, { "cue", 's', false } },
                         true,
                         [&document] (CommandContext&, const std::vector<osc::Value>& args)
