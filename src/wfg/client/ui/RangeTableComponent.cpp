@@ -491,6 +491,11 @@ namespace wfg::client::ui
                 if (actions.set)
                     actions.set (model::rangeAddress (copy.rangeId, "out"), osc::formatDouble (copy.out));
 
+                //  The slice joined to it goes with it (BTN): the two keep one instant.
+                if (actions.set)
+                    if (! copy.followingId.empty())
+                        actions.set (model::rangeAddress (copy.followingId, "in"), osc::formatDouble (copy.out));
+
                 break;
 
             case model::LengthCopy::Kind::create:

@@ -39629,6 +39629,16 @@ whatever the length of the file they landed on. A media cue has no tempo of its 
   in a slice" over what is left; the transport's line says how many were left out or cut short. The times are
   not stretched to the new length: a slice of a loop is a length in time, and a stretched one would no longer
   loop on its beat.
+- **BTN** (the author's, after his first try: *"When making the final slice same lenght but there is not enough
+  material make it shorter. Leave the out point of the previous and in point of the next slice share the same
+  time"* - *"I saw the in and out points stray"*) **→ on a slice with another joined after the next takes that
+  join along.** His session: three slices joined at 164.31 and 199.18; → on the first moved the second's out to
+  209.11 and left the third starting at 199.18, the two lying over each other, and → on the second then cut the
+  third at the end with its in-point still at 199.18. Now the slice that began where the next ended has its
+  in-point moved with it, as a dragged join moves both - the one after the next in the list first, else any that
+  began at that instant; a slice after a gap is not joined and stays. The join goes no further than a hundredth
+  of a second short of that slice's own end: past it the next one is cut short there, orange, and the words say
+  "the slice after it ends first". The last slice is then cut short at the end of the file as before (BTG, BTH).
 - **BTM** (mine, found on the way) **A paste of time and loops carries the ping-pong too** (`range/pingPong`):
   "slices times and looping" is all of how a slice loops, and the part had left it behind since §41.
 
@@ -39652,7 +39662,11 @@ whatever the length of the file they landed on. A media cue has no tempo of its 
   lengths and draws the fit (`Client.cpp`). Theme `measure`, `measure-short`.
 - Engine: `ShowDocument::pastePart (…, lengths)`, the Range rows of the time part with `pingPong`.
 
-Tests: `client: a length copied to the next slice…`, `client: a length copied from the last slice makes the
+BTN, after the first try: `LengthCopy::followingId`, `stoppedBySlice`, the table's arrow and the waveform's line
+writing that slice's in-point with the next one's out-point.
+
+Tests: `client: a length copied to the next slice…`, `client: a length copied to the next slice takes the slice
+joined after it along…` (his session's numbers), `client: a length copied from the last slice makes the
 next one…`, `client: slices pasted onto another file are measured as they land…`, `client: the beat grid
 counts from where the cue starts…` (ClientTests); `waveform: a slice's own menu, the empty part after the
 last…` and the §81 menu case updated (RunPaneUiTests); `cue parts: slices pasted onto a shorter file…`

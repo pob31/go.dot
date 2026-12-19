@@ -242,6 +242,13 @@ namespace wfg::client::model
         bool shorter = false;       ///< cut short by the end of the file or the next slice in it
         std::vector<Measure> measures;
         std::string why;
+
+        /*  `setNext`: the slice that began where the next one ended, whose
+            in-point moves to `out` with it so the two stay joined (BTN); empty
+            when none did. And whether it was that slice's own end, rather than
+            the file's, that cut the next one short. */
+        std::string followingId;
+        bool stoppedBySlice = false;
     };
 
     LengthCopy copyLength (const std::vector<RangeRow>&, std::size_t index, double fileLength,

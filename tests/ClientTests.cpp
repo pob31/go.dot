@@ -4972,6 +4972,59 @@ TEST_CASE ("client: a length copied to the next slice moves its out-point and le
     CHECK (model::copyLength (flat, 0, 30.0).kind == model::LengthCopy::Kind::nothing);
 }
 
+TEST_CASE ("client: a length copied to the next slice takes the slice joined after it along, and the last one is cut short at the end (namespace draft 173, BTN)")
+{
+    /*  The author, 2026-12-19, after his try: "When making the final slice
+        same lenght but there is not enough material make it shorter. Leave
+        the out point of the previous and in point of the next slice share the
+        same time" - "I saw the in and out points stray". His session's three
+        slices of a 239.014-second file, the first join dragged to 164.31: the
+        arrow on the first moved the second's out to 209.11 and left the third
+        starting at 199.18, the two lying over each other. */
+    std::vector<model::RangeRow> ranges { { "A", "", 119.507, 164.31, 1, false, 0 },
+                                          { "B", "", 164.31, 199.18, 1, false, 1 },
+                                          { "C", "", 199.18, 239.014, 1, false, 2 } };
+
+    const auto first = model::copyLength (ranges, 0, 239.014);
+    REQUIRE (first.kind == model::LengthCopy::Kind::setNext);
+    CHECK (first.rangeId == "B");
+    CHECK (first.out == doctest::Approx (209.113));
+    CHECK (first.followingId == "C");          // its in-point goes to 209.113 with it
+    CHECK_FALSE (first.shorter);
+
+    //  As the tree has it after: then the arrow on the second cuts the last short at the end.
+    ranges[1].out = first.out;
+    ranges[2].in = first.out;
+
+    const auto second = model::copyLength (ranges, 1, 239.014);
+    REQUIRE (second.kind == model::LengthCopy::Kind::setNext);
+    CHECK (second.rangeId == "C");
+    CHECK (second.in == doctest::Approx (209.113));
+    CHECK (second.out == doctest::Approx (239.014));
+    CHECK (second.shorter);
+    CHECK (second.followingId.empty());
+    CHECK (model::lengthCopyWords (second).find ("the file ends first") != std::string::npos);
+
+    /*  A SHORT SLICE AFTER IT stops the join short of its own end: the next
+        one is cut there, and the words say it was that slice. */
+    const std::vector<model::RangeRow> tight { { "P", "", 0.0, 10.0, 1, false, 0 },
+                                               { "Q", "", 10.0, 12.0, 1, false, 1 },
+                                               { "R", "", 12.0, 15.0, 1, false, 2 } };
+    const auto stopped = model::copyLength (tight, 0, 60.0);
+    REQUIRE (stopped.kind == model::LengthCopy::Kind::setNext);
+    CHECK (stopped.followingId == "R");
+    CHECK (stopped.out == doctest::Approx (14.99));
+    CHECK (stopped.shorter);
+    CHECK (stopped.stoppedBySlice);
+    CHECK (model::lengthCopyWords (stopped).find ("the slice after it ends first") != std::string::npos);
+
+    //  A slice after a gap is not joined, and stays where it is.
+    const std::vector<model::RangeRow> apart { { "X", "", 0.0, 3.0, 1, false, 0 },
+                                               { "Y", "", 3.0, 5.0, 1, false, 1 },
+                                               { "Z", "", 8.0, 9.0, 1, false, 2 } };
+    CHECK (model::copyLength (apart, 0, 60.0).followingId.empty());
+}
+
 TEST_CASE ("client: a length copied from the last slice makes the next one, cut short where the file ends (namespace draft 173)")
 {
     /*  The author, 2026-12-19: "Can the copy length to next slice create

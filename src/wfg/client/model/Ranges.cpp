@@ -346,21 +346,52 @@ namespace wfg::client::model
         out.in = next.in;
         out.out = wanted;
 
-        //  Cut short at the end of the file (BTG, BTH) - and said so by the arrows.
-        if (fileLength > 0.0 && wanted > fileLength && ! sameInstant (wanted, fileLength))
+        /*  THE SLICE JOINED TO THE NEXT ONE'S OUT-POINT GOES WITH IT (the author,
+            2026-12-19, BTN: "Leave the out point of the previous and in point of
+            the next slice share the same time" - his session had the third slice
+            left at 199.18 while the second's out went to 209.11, the two lying
+            over each other). The join moves as a dragged join does: the one
+            after it starts where the next now ends. The one after the next in
+            the list first, else any that began at that instant. */
+        const RangeRow* following = nullptr;
+
+        if (index + 2 < rows.size() && sameInstant (rows[index + 2].in, next.out))
+            following = &rows[index + 2];
+
+        for (std::size_t k = 0; following == nullptr && k < rows.size(); ++k)
+            if (k != index && k != index + 1 && sameInstant (rows[k].in, next.out) && rows[k].out > next.out)
+                following = &rows[k];
+
+        //  Cut short at the end of the file (BTG, BTH), or where the slice after it ends - said so by the arrows.
+        auto limit = fileLength > 0.0 ? fileLength : wanted;
+
+        if (following != nullptr && following->out - smallest < limit)
         {
-            out.out = fileLength;
+            limit = following->out - smallest;
+            out.stoppedBySlice = true;
+        }
+
+        if (wanted > limit && ! sameInstant (wanted, limit))
+        {
+            out.out = limit;
             out.shorter = true;
         }
+        else
+            out.stoppedBySlice = false;
 
         if (out.out - out.in < smallest)
         {
-            out.why = "the next slice starts at the end of the file - there is no length to give it";
+            out.why = out.stoppedBySlice ? "the slice after the next one leaves it no length to give"
+                                         : "the next slice starts at the end of the file - there is no length to give it";
             return out;
         }
 
         out.kind = LengthCopy::Kind::setNext;
         out.rangeId = next.id;
+
+        if (following != nullptr)
+            out.followingId = following->id;
+
         measureBoth (out, from);
         return out;
     }
@@ -404,6 +435,7 @@ namespace wfg::client::model
         const auto shortBy = copy.measures.size() == 2 ? copy.measures[1].shortBy : 0.0;
         const auto cut = copy.shorter ? ", " + timeText (shortBy) + " short of the length - the "
                                           + (copy.kind == LengthCopy::Kind::create ? "file or the next slice"
+                                             : copy.stoppedBySlice                 ? "slice after it"
                                                                                    : "file")
                                           + " ends first"
                                       : std::string {};
