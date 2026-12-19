@@ -1352,13 +1352,20 @@ namespace wfg::surface
             if (paging.page != Page::eq && paging.page != Page::dyn)
                 return;
 
+            /*  By slot, not by control (BSV): the dynamics leave a knob empty
+                so the compressor and the gate each have a half. */
             for (int position = 0; position < rotaries; ++position)
             {
-                const auto index = paging.index * rotaries + position;
+                const auto slot = paging.index * rotaries + position;
+
+                if (slot >= knobSlotCount (paging.page))
+                    break;
+
+                const auto index = knobControl (paging.page, slot);
                 const auto* found = pageControl (paging.page, index);
 
                 if (found == nullptr)
-                    break;
+                    continue;
 
                 const auto& control = *found;
                 auto& strip = box.strips[box.firstShown() + static_cast<std::size_t> (position)];
@@ -1373,12 +1380,13 @@ namespace wfg::surface
             }
         }
 
-        /*  How many controls a kind of page has: the EQ's sixteen, the
-            dynamics' fourteen, or one a mix channel or aux of the show. */
+        /*  How many knobs a kind of page spreads over: the EQ's sixteen, the
+            dynamics' sixteen - fourteen and two left empty (BSV) - or one a mix
+            channel or aux of the show. */
         int controlsOf (Page page) const
         {
             if (page == Page::eq || page == Page::dyn)
-                return pageControlCount (page);
+                return knobSlotCount (page);
 
             if (isSendKind (page))
                 return static_cast<int> (sendTargetsOf (rowText (published.get())).size());
@@ -2151,7 +2159,12 @@ namespace wfg::surface
                     {
                         const auto page = box.paging.page;
 
-                        if (page == Page::eq || page == Page::dyn)
+                        /*  FLIPPED, ON THE EQ'S OR THE DYNAMICS' PAGE, THE LIT KEY IS
+                            SEND (BSU): EQ is left dark there so that its press
+                            is its own note, and Send is the one key lit. */
+                        if ((page == Page::eq || page == Page::dyn) && laneState().flipped)
+                            showPage (box, Page::show, 0, bank);
+                        else if (page == Page::eq || page == Page::dyn)
                             turnPage (box, Page::eq, bank);
                         else if (page == Page::send)
                             turnPage (box, Page::send, bank);
@@ -3667,11 +3680,16 @@ namespace wfg::surface
             const auto here = bank == box.paging.bank;
             const auto lit = pageButtonLit (box.paging.index, box.paging.count, tick);
 
-            //  The EQ button lit on the dynamics too: its press walked there (BIA).
-            const auto eq = here && (box.paging.page == Page::eq || box.paging.page == Page::dyn) && lit
-                              ? Led::on : Led::off;
-            //  Lit with Pan while the surface is the flipped cue's mixer: its sends and their pans (BSR).
             const auto flipped = laneState().flipped;
+            const auto onEq = box.paging.page == Page::eq || box.paging.page == Page::dyn;
+            /*  The EQ button lit on the dynamics too: its press walked there
+                (BIA). NOT ON A D700 WITH THE FADERS FLIPPED (BSU): there Send
+                is the key lit on these pages, and a D700 says one note,
+                Track's, for whichever lit key is pressed - so only one may be.
+                The screens say the EQ's or the dynamics' names. */
+            const auto eqDark = flipped && box.profile == Profile::d700;
+            const auto eq = here && onEq && lit && ! eqDark ? Led::on : Led::off;
+            //  Lit with Pan while the surface is the flipped cue's mixer: its sends and their pans (BSR).
             const auto flippedMixer = box.paging.page == Page::show && flipped;
             /*  AND SEND STAYS LIT WHILE THE FADERS ARE THE CUE'S SENDS, whatever
                 the knobs show (namespace draft 169, BST; the author, 2026-12-19:
@@ -3680,13 +3698,14 @@ namespace wfg::surface
                 or Dyn. Pressing Send goes to the default Sends+Pan."). An EQ's
                 or dynamics' page takes the knobs and leaves the faders: the
                 light says the sends are still under the hand, and its press is
-                the way back to their pans. NOT ON A D700, whose lit key does
-                not send its own note (BSQ): lit beside the EQ's, Send pressed
-                would be read as the EQ button again and walk the EQ's pages.
-                There the key stays dark on an EQ's or dynamics' page, so that
-                its press is still Send's. */
-            const auto sendsStay = flipped && (box.paging.page == Page::show || box.profile != Profile::d700);
-            const auto sends = sendsStay || (here && box.paging.page == Page::send && lit) ? Led::on : Led::off;
+                the way back to their pans. ON A D700 TOO (BSU; the author, the
+                same evening, of a D700 where it went dark there: "the Send
+                button would not light eventhough the faders are still showing
+                sends. I think this helps make it obvious we're in the
+                automation mode and a send level is engaged."): its lit key
+                sends Track's note and not its own (BSQ), so there EQ is the
+                one left dark, and Track's note on these pages is Send's. */
+            const auto sends = flipped || (here && box.paging.page == Page::send && lit) ? Led::on : Led::off;
             const auto fx = here && box.paging.page == Page::fx && lit ? Led::on : Led::off;
             const auto loop = here && box.paging.page == Page::loop && lit ? Led::on : Led::off;
             /*  AND PAN LIT, ON EVERY BANK, WHILE THE KNOBS ARE THE FLIPPED CUE'S

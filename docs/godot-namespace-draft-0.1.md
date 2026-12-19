@@ -39412,3 +39412,22 @@ armed or not - a light that followed the RECs would say what the RECs already sa
 is the hardware's and not a choice: its lit key sends `0x28` and not its own note (BSQ), so Send lit beside the
 EQ's light would be read as the EQ button and walk the EQ's pages. There Send stays dark on an EQ's or
 dynamics' page, which is what keeps its press Send's. Pan is lit only while the knobs are the pans, on both.
+
+**And on a D700 too.** With that in his hands, on the D700: *"When on the Eq or Dyn while recording automation
+with a send being recorded, the Send button would not light eventhough the faders are still showing sends. I
+think this helps make it obvious we're in the automation mode and a send level is engaged."* Only one of the
+assign keys can be lit and still be read, so the choice was which. **BSU - on a D700 with the faders flipped,
+Send is the key lit on the EQ's and the dynamics' pages, and the EQ key is dark there**: its press is then its
+own note and walks the pages as before, and Track's note on those pages is Send's - back to the pans. The
+knobs' screens say which family is up. Mine, the choice of which key gives up its light; his, that Send's should
+be on. A Mackie lights both.
+
+**The dynamics in two halves.** In the same message: *"Also can we make the Dyn rotary layout in two banks
+compressor on one and gate on the other. Right now gate is spanning both. This for the automation and the
+regular dynamic processing foot panel."* §141's page laid the fourteen end to end, so the gate began on the
+seventh knob of the first half. **BSV - on a surface's rotaries the compressor has the first eight knobs and
+the gate the second eight**, on the Dyn page however it came up - by a REC (169) or by EQ walked on (§141) - since
+there is one map (`dynKnobs`). Mine, where the three the halves share go: the detector on the compressor's
+eighth knob, the key filter's two on the gate's seventh and eighth; the compressor's seventh knob and the gate's
+sixth are empty. On a Mackie's eight the compressor is the page 1/2 and the gate 2/2. The Stream Deck+'s four
+dials keep their four pages (§141, BIG).

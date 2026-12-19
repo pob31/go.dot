@@ -160,6 +160,30 @@ namespace wfg::surface
     int pageControlCount (Page page) noexcept;
     const EqControl* pageControl (Page page, int index) noexcept;
 
+    /*  THE DYNAMICS ON A SURFACE'S ROTARIES, THE COMPRESSOR ON ONE HALF AND
+        THE GATE ON THE OTHER (namespace draft 169.7, BSV; the author,
+        2026-12-19: "can we make the Dyn rotary layout in two banks compressor
+        on one and gate on the other. Right now gate is spanning both."). Eight
+        knobs each: the compressor's six and the detector, the gate's five and
+        the key filter - the three the two share placed by the implementer,
+        each where the other half's empty knob is not. Each slot an index of
+        `dynControls`, -1 for a knob left empty. On a Mackie's eight, the
+        compressor's page and the gate's. The Stream Deck+'s dials keep their
+        own four pages (`deckDynPages`). */
+    inline constexpr int dynKnobSlots = 16;
+
+    inline constexpr std::array<int, dynKnobSlots> dynKnobs { {
+        0, 1, 2, 3, 4, 5, -1, 13,       // threshold, ratio, attack, release, knee, make-up, -, detector
+        6, 7, 8, 9, 10, -1, 11, 12,     // the gate's threshold, range, attack, hold, release, -, key HP, key LP
+    } };
+
+    /*  A ROTARY SLOT'S CONTROL on an EQ or dynamics page, by its place from
+        the first knob of the page's first page: an index of the page's
+        controls, or -1 for a knob left empty or past the end. `knobSlotCount`
+        is how many slots the kind spreads over. */
+    int knobSlotCount (Page page) noexcept;
+    int knobControl (Page page, int slot) noexcept;
+
     /*  THE STREAM DECK+'S EQ, A BAND A PAGE (the author, 2026-10-22: "On the
         Streamdeck+ EQ layout, I would have 5 pages, one with the Low cut left
         and the high cut right. Then the first band which has 4 parameters,

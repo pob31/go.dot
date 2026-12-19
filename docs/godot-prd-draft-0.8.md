@@ -1107,9 +1107,10 @@ same press on all of them. Pressed again on a send's strip it goes to the
 send's pan curve and back *(the second press is the implementer's, proposed)*.
 The window's own picker says its choice the same way, `lane.show`, so the
 light and the picture agree. **Send stays lit while the faders are the cue's
-sends**, whatever the knobs show, and its press is the way back to their pans
-- except on a D700 on an EQ's or dynamics' page, where a lit key could not be
-told from the EQ's (namespace draft §169.7, BSS, BST).
+sends**, whatever the knobs show, and its press is the way back to their pans.
+On a D700, whose lit keys cannot be told apart, the EQ key is the one left dark
+on those pages *(the implementer's choice of which key, proposed)* (namespace
+draft §169.7, BSS, BST, BSU).
 
 *Added in 0.8, at the author's direction (2026-10-08).* **An OSC cue carries
 curves.** Every number in its messages may follow a curve drawn, or recorded,

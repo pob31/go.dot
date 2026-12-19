@@ -618,6 +618,55 @@ TEST_CASE ("surface pages: a loop point turns ten milliseconds a detent, fifty w
 }
 
 //==============================================================================
+TEST_CASE ("surface pages: on a surface's rotaries the compressor has one half and the gate the other, every control once (169, BSV)")
+{
+    /*  The author, 2026-12-19: "can we make the Dyn rotary layout in two banks
+        compressor on one and gate on the other. Right now gate is spanning
+        both." Eight knobs a half: the first holds the compressor and no gate,
+        the second the gate and no compressor; the key filter and the detector,
+        the two halves' both, wherever there is room. */
+    using surface::Page;
+
+    CHECK (surface::knobSlotCount (Page::dyn) == 16);
+    CHECK (surface::knobSlotCount (Page::eq) == 16);
+    CHECK (surface::pageCount (surface::knobSlotCount (Page::dyn), 16) == 1);
+    CHECK (surface::pageCount (surface::knobSlotCount (Page::dyn), 8) == 2);
+
+    std::vector<int> seen (surface::dynControls.size(), 0);
+
+    for (int slot = 0; slot < surface::knobSlotCount (Page::dyn); ++slot)
+    {
+        CAPTURE (slot);
+        const auto index = surface::knobControl (Page::dyn, slot);
+
+        if (index < 0)
+            continue;
+
+        const auto* control = surface::pageControl (Page::dyn, index);
+        REQUIRE (control != nullptr);
+        ++seen[static_cast<std::size_t> (index)];
+
+        //  The compressor's switch is the compressor's half's; the gate's, the gate's.
+        if (slot < 8)
+            CHECK (control->switchRow != "dynGateOn");
+        else
+            CHECK (control->switchRow != "dynCompOn");
+    }
+
+    for (const auto count : seen)
+        CHECK (count == 1);
+
+    //  Each half begins with its threshold, a press on which takes that half in and out.
+    CHECK (surface::pageControl (Page::dyn, surface::knobControl (Page::dyn, 0))->row == "dynThreshold");
+    CHECK (surface::pageControl (Page::dyn, surface::knobControl (Page::dyn, 8))->row == "dynGateThreshold");
+
+    //  The EQ's slots are its controls, in order; past the end, none.
+    CHECK (surface::knobControl (Page::eq, 15) == 15);
+    CHECK (surface::knobControl (Page::eq, 16) == -1);
+    CHECK (surface::knobControl (Page::dyn, 16) == -1);
+    CHECK (surface::knobControl (Page::send, 0) == -1);
+}
+
 TEST_CASE ("surface pages: the Dynamics map is the stage's fourteen, every row the table's, and its laws read and turn as a hand expects (§141, BIG)")
 {
     using surface::dynControls;

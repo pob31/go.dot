@@ -227,6 +227,19 @@ namespace wfg::surface
                                 : &dynControls[static_cast<std::size_t> (index)];
     }
 
+    int knobSlotCount (Page page) noexcept
+    {
+        return page == Page::dyn ? dynKnobSlots : pageControlCount (page);
+    }
+
+    int knobControl (Page page, int slot) noexcept
+    {
+        if (slot < 0 || slot >= knobSlotCount (page))
+            return -1;
+
+        return page == Page::dyn ? dynKnobs[static_cast<std::size_t> (slot)] : slot;
+    }
+
     int pageCount (int controls, int rotaries) noexcept
     {
         if (controls <= 0 || rotaries <= 0)

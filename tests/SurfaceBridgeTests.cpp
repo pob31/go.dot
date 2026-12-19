@@ -4354,18 +4354,24 @@ TEST_CASE ("surface bridge: EQ walks on to the aimed cue's dynamics - the whole 
     const auto second = sentOn (desk.sink, "PORTBNK2");
 
     /*  THE STAGE ACROSS BOTH BANKS, out as a cue's stage rests: the
-        compressor's six from the first rotary, the gate's from the seventh,
-        the key filter and the detector on the second bank. */
+        compressor on the first, its six and the detector on the eighth; the
+        gate on the second, its five and the key filter on the seventh and
+        eighth (BSV; the author, 2026-12-19: "compressor on one and gate on the
+        other. Right now gate is spanning both."). The seventh knob of the first
+        and the sixth of the second are empty. */
     CHECK (contains (first, surface::d700DisplayRow (0, 0, "Threshold off")));
     CHECK (contains (first, surface::d700DisplayRow (0, 1, "-20.0 dB")));
     CHECK (contains (first, surface::d700DisplayRow3 (0, "Dyn out")));
     CHECK (contains (first, surface::d700DisplayRow (1, 1, "4.0:1")));
     CHECK (contains (first, surface::d700DisplayRow (2, 1, "10.0 ms")));
     CHECK (contains (first, surface::d700DisplayRow (5, 1, "0.0 dB")));
-    CHECK (contains (first, surface::d700DisplayRow (6, 0, "Gate thresh off")));
-    CHECK (contains (second, surface::d700DisplayRow (3, 0, "Key HP off")));
-    CHECK (contains (second, surface::d700DisplayRow (5, 0, "Detector off")));
-    CHECK (contains (second, surface::d700DisplayRow (5, 1, "Peak")));
+    CHECK_FALSE (contains (first, surface::d700DisplayRow (6, 0, "Gate thresh off")));
+    CHECK (contains (first, surface::d700DisplayRow (7, 0, "Detector off")));
+    CHECK (contains (first, surface::d700DisplayRow (7, 1, "Peak")));
+    CHECK (contains (second, surface::d700DisplayRow (0, 0, "Gate thresh off")));
+    CHECK (contains (second, surface::d700DisplayRow (4, 0, "Gate release off")));
+    CHECK (contains (second, surface::d700DisplayRow (6, 0, "Key HP off")));
+    CHECK (contains (second, surface::d700DisplayRow (7, 0, "Key LP off")));
 
     //  The EQ button stays lit: its press walked here.
     CHECK (contains (first, surface::led (0x2c, surface::Led::on)));
@@ -4388,10 +4394,11 @@ TEST_CASE ("surface bridge: EQ walks on to the aimed cue's dynamics - the whole 
         on a time does nothing. */
     desk.submitted.clear();
     desk.press ("PORTBNK1", 0x20);
-    desk.press ("PORTBNK1", 0x26);
-    desk.press ("PORTBNK2", 0x23);
-    desk.press ("PORTBNK2", 0x25);
+    desk.press ("PORTBNK2", 0x20);
+    desk.press ("PORTBNK2", 0x26);
+    desk.press ("PORTBNK1", 0x27);
     desk.press ("PORTBNK1", 0x22);
+    desk.press ("PORTBNK1", 0x26);                  // the empty knob: nothing
 
     CHECK (desk.writes() == std::vector<std::string> { "node.set /godot/cue/CUE00001/dynCompOn false",
                                                        "node.set /godot/cue/CUE00001/dynGateOn true",
@@ -5520,8 +5527,8 @@ TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs a
     desk.fake.text ("/godot/surface/laneRec", "level eq dyn");
     desk.settle (2);
     REQUIRE (desk.page().word == "dyn");
-    CHECK_FALSE (sendLit ("PORTBNK1"));
-    desk.press ("PORTBNK2", 0x29);
+    CHECK (sendLit ("PORTBNK1"));                   // the faders are still the sends (BSU)
+    desk.press ("PORTBNK2", 0x28);                  // lit, a D700's Send says Track's note
     desk.settle (2);
     CHECK (desk.page().word == "show");
     CHECK (sendLit ("PORTBNK1"));
@@ -5646,15 +5653,16 @@ TEST_CASE ("surface bridge: on a flipped strip SELECT picks the lane the wavefor
     CHECK (desk.writes() == std::vector<std::string> { "surface.aim CUE00002" });
 }
 
-TEST_CASE ("surface bridge: with the faders flipped a Mackie's Send stays lit on an EQ's or dynamics' page and its press goes back to the pans - a D700's is dark there, to be read (169)")
+TEST_CASE ("surface bridge: with the faders flipped Send stays lit on an EQ's or dynamics' page and its press goes back to the pans - on a D700 with the EQ key dark, so each key is read (169)")
 {
     /*  The author, 2026-12-19: "Maybe the Send toggle can stay lit when there
         are active send level automations being recorded even if the rotaries
-        show Eq or Dyn. Pressing Send goes to the default Sends+Pan." (BST).
-        An EQ's page takes the knobs and leaves the faders on the sends. A
-        D700's lit key sends Mackie's Track and not its own note (BSQ), so lit
-        beside the EQ's it could not be told from it: there it stays dark on
-        an EQ's page and its press is still Send's. */
+        show Eq or Dyn. Pressing Send goes to the default Sends+Pan." (BST),
+        and of a D700 where it went dark there: "the Send button would not
+        light eventhough the faders are still showing sends" (BSU). An EQ's
+        page takes the knobs and leaves the faders on the sends. A D700's lit
+        key sends Mackie's Track and not its own note (BSQ), so only one may be
+        lit: Send, and the EQ key is dark, its press its own note. */
     const auto lightOf = [] (PageDesk& desk, int note)
     {
         auto lit = false;
@@ -5664,6 +5672,21 @@ TEST_CASE ("surface bridge: with the faders flipped a Mackie's Send stays lit on
                 lit = message[2] == 0x7f;
 
         return lit;
+    };
+
+    /*  Whether the EQ key was lit at any moment of three seconds: on eight
+        knobs its light blinks the page's number. */
+    const auto eqEverLit = [] (PageDesk& desk)
+    {
+        const auto before = sentOn (desk.sink, "PORTBNK1").size();
+        desk.settle (150);
+        const auto sent = sentOn (desk.sink, "PORTBNK1");
+
+        for (auto at = before; at < sent.size(); ++at)
+            if (sent[at].size() == 3u && sent[at][0] == 0x90 && sent[at][1] == 0x2c && sent[at][2] == 0x7f)
+                return true;
+
+        return false;
     };
 
     for (const std::string profile : { "mcu", "d700" })
@@ -5682,21 +5705,24 @@ TEST_CASE ("surface bridge: with the faders flipped a Mackie's Send stays lit on
         CHECK (lightOf (desk, 0x29));
         CHECK (lightOf (desk, 0x2a));
 
-        //  THE EQ'S REC TAKES THE KNOBS: Pan dark on both, Send still lit on a Mackie.
+        //  THE EQ'S REC TAKES THE KNOBS: Pan dark, Send still lit; the EQ key lit on a Mackie, dark on a D700.
         desk.fake.text ("/godot/surface/laneRec", "level eq");
         desk.settle (2);
         REQUIRE (desk.page().word == "eq");
         CHECK_FALSE (lightOf (desk, 0x2a));
-        CHECK (lightOf (desk, 0x29) == (profile == "mcu"));
+        CHECK (lightOf (desk, 0x29));
+        CHECK (eqEverLit (desk) == (profile == "mcu"));
 
-        //  The dynamics' page the same.
-        desk.fake.text ("/godot/surface/laneRec", "level eq dyn");
+        //  The EQ key pressed, as each surface sends it then: its next page on eight knobs, Send still lit.
+        desk.press ("PORTBNK1", 0x2c);
         desk.settle (2);
-        REQUIRE (desk.page().word == "dyn");
-        CHECK (lightOf (desk, 0x29) == (profile == "mcu"));
+        REQUIRE (desk.page().word == "eq");
+        CHECK (desk.page().index == 1);
+        CHECK (lightOf (desk, 0x29));
+        CHECK (eqEverLit (desk) == (profile == "mcu"));
 
-        //  SEND PRESSED - its own note on either, lit on the one and dark on the other: back to the sends' pans.
-        desk.press ("PORTBNK1", 0x29);
+        //  SEND PRESSED - a Mackie's own note; a D700's Track, its key being the one lit: back to the sends' pans.
+        desk.press ("PORTBNK1", profile == "mcu" ? 0x29 : 0x28);
         desk.settle (2);
         CHECK (desk.page().word == "show");
         CHECK (lightOf (desk, 0x29));
@@ -5731,15 +5757,14 @@ TEST_CASE ("surface bridge: on a real tree, with the EQ and the dynamics armed, 
 
     const auto page = [&stage] { return stage.table.pageOf (stage.surfaceId).word; };
 
-    /*  AS HIS D700 SENDS IT (heard 2026-12-19, a listener on its ports): the
-        EQ key with its light on - which it is whenever an EQ or dynamics page
-        is up - says Mackie's Track, `0x28`, pressed and let go at once, and
-        never its own `0x2c`. Read as nothing, that was "Pressing Eq on the
-        D700 has no effect". */
+    /*  AS HIS D700 SENDS IT (heard 2026-12-19, a listener on its ports): a
+        key with its light on says Mackie's Track, `0x28`, and never its own
+        note. With the faders flipped the EQ key is left dark on these pages
+        (BSU) - Send is the one lit - so its press is its own `0x2c`. */
     const auto pressEq = [&stage]
     {
-        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x28, 0x7f }));
-        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x28, 0x00 }));
+        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x2c, 0x7f }));
+        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x2c, 0x00 }));
         stage.ticks (3);
     };
 
@@ -5813,10 +5838,10 @@ TEST_CASE ("surface bridge: with a family armed the EQ button walks its pages by
 
         std::vector<std::string> walked;
 
-        //  A page is up throughout, its key lit: a D700 says `0x28` for each of these presses.
+        //  Flipped, the EQ key is dark on these pages (BSU): its own note, each press.
         for (int press = 0; press < 8; ++press)
         {
-            desk.press ("PORTBNK1", 0x28);
+            desk.press ("PORTBNK1", 0x2c);
             desk.settle (2);
             walked.push_back (desk.page().word + std::to_string (desk.page().index));
         }
