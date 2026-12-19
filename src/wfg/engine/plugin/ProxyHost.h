@@ -199,8 +199,13 @@ namespace wfg::plugin
         static std::string lateNoteOf (const std::string& name, const std::string& pluginId, const LateSpell& spell,
                                        const std::string& coreKind);
 
-        /** Milliseconds a child has to say it is ready. */
-        static constexpr int readyTimeoutMs = 5000;
+        /*  Milliseconds a child has to say it is ready: thirty, as the
+            plugin's own window has (the author, 2026-12-19). Five was too
+            few for a large plugin's first load of the day - 7th Heaven and
+            smartEQ4 from a cold disk went past it twice and stayed down,
+            then loaded at once when added again. A child that dies while
+            loading is still seen at once; only a hung load waits this long. */
+        static constexpr int readyTimeoutMs = 30000;
 
         /** Milliseconds before the one automatic restart. */
         static constexpr int restartDelayMs = 2000;

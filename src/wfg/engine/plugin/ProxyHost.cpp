@@ -583,7 +583,7 @@ namespace wfg::plugin
                 }
 
                 if (now - launchedAt > static_cast<std::uint32_t> (readyTimeoutMs))
-                    fail ("the plugin host did not come up in five seconds");
+                    fail ("the plugin host did not come up in " + std::to_string (readyTimeoutMs / 1000) + " seconds");
 
                 return;
             }
