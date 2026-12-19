@@ -39563,3 +39563,99 @@ ADD menu and the faders (ClientTests); `show settings UI: a Mackie is its master
 (ShowSettingsUiTests). Owed: the author's look at the window, his D700-Rack declared as master and extension
 under `d700` and under `mcu`, and a real XT or X-Touch Extender showing its scribble strips on 0x15 - nobody
 here has one.
+
+## 173. Slices by length, measured on the waveform; slices pasted onto another file; the beat grid
+
+The author, 2026-12-19, in one conversation:
+
+- *"When working on slices of a media file. Can the copy length to next slice create automatically the next
+  slice if there's room for a new slice without having the user create a new slice and then cut it?"*
+- *"What you can do when adjusting or adding a slice's length to the previous is show temporarily of double
+  ended arrows with the duration of the slices on the waveform and fade them out after a couple of seconds.
+  Make them yellow if similar and make the shorter one orange if the last segment is too short."*
+- *"And we can also show the grid if the media cue if there is a tempo value."*
+- *"Make it a right click contextual option for the slice under the mouse pointer. Add another item to make
+  the next slice the same lenght too next slice. And add looping too. Some people might like it better this
+  way than the table. Don't put the split slice in N part next to the add button. Also put a add slice
+  contextual option on the empty section to the right of the waveform with the options to either make it match
+  the previous slice lenght or to split the remainder in N sections."*
+- *"I was also asked to have the possibility to copy/paste slices times and looping from one media to another
+  as best as possible. The destination may be too small or longer than the original one, this can be shown with
+  doubled ended arrows whan pasting."*
+
+What was there: the range table's → (§33, 2026-09-21) moved the next range's out-point and was disabled on the
+last row; it declined, rather than clamped, when the answer ran past the file. The waveform's right click
+(§81) had the playhead's, a selection's and a marker's menus. The foot's Copy/Paste of "time and loops" (§38)
+carried the ranges' times, names and loop counts - not their ping-pong - and laid them down as they were,
+whatever the length of the file they landed on. A media cue has no tempo of its own; the show has one
+(`sync/bpm`, `sync/beatsPerBar`, §122).
+
+### 173.1 Decisions
+
+- **BTG** (the author's, offered as "Make a shorter slice that runs to the end of the file", against my
+  recommendation to decline) **→ on the last slice makes the next one**, from its out-point, joined to it, the
+  same length - and where the file ends first, **cut short at the end**. Where another slice begins later in the
+  file (§3.24 lets the list be in any order), the new one stops where that one begins; with no room at all
+  nothing is made, and the panel's head says why.
+- **BTH** (mine, following from BTG) **The same clamp when → moves an existing next slice**: past the end of
+  the file its out-point goes to the end rather than the press being refused. The orange arrow (BTI) says
+  "short", which is what made the old refusal's reason ("a button that silently produced a shorter range would
+  be the button lying") no longer hold.
+- **BTI** (the author's) **The lengths, shown for a moment on the waveform**: a double-ended arrow over each
+  slice the gesture touched, its length written on it, up at once, held two seconds, faded over the next 0.8.
+  **Yellow** (`measure`, GO's yellow) where a slice has the length it was given, **orange** (`measure-short`, the
+  flag's orange) where the file cut it short - and its words then say "(1.5 short)", never the colour alone
+  (§4.8). Drawn for →, for the menu lines below, for a cut into equal slices (mine: every part yellow, the same
+  length) and for a paste (BTK).
+- **BTJ** (the author's, offered as "The show's tempo") **The beat grid is the show's tempo** (`sync/bpm`,
+  `sync/beatsPerBar`), drawn over the waveform of a cue that **follows the tempo** (`followTempo`) **or is
+  quantised** (`quantise` other than `none`) - no new row on the cue. Mine, in that answer's frame: it counts
+  from where the cue starts playing (its first slice's in-point, else its start offset), which is where a
+  quantised GO puts a beat; a beat is `60 / bpm × rate` seconds of the file; beat lines once six pixels apart,
+  bar lines stronger and numbered from one once there is room. The set tempo, not the one a Tempo cue has
+  moved it to tonight: a cue that follows the tempo plays its file's beats at that spacing whatever the tempo
+  now, since its speed scales with it. Drawn only; nothing snaps to it yet.
+- **BTK** (the author's, on the menus) **The slice under the pointer has its own lines in the right-click
+  menu**, after the playhead's, under its name and length: *Cut into equal slices…*, *Make the next slice the
+  same length* (on the last: *Add a slice after it, the same length*), *Loop for ever* and *Ping-pong* (ticked
+  as they stand) and *Repeats…*. **The empty part after the last slice** has *Add a slice as long as the
+  previous one* (the previous being the slice whose out-point is furthest into the file) and *Split the rest
+  into equal slices…*. Nothing was added beside the table's +. On a cue with no ranges, the whole file's
+  standing row offers *Cut into equal slices…* alone. The words are mine and owed.
+- **BTL** (the author's, "as best as possible"; the reading mine) **Slices pasted onto another file keep their
+  times**: one that would begin at or past the destination's end is **left out**, one across it **runs to the
+  end** (`toEnd`); on a longer file they are laid down as they were and the file left over is shown. The arrows
+  show it on the cue the panel is on: yellow as they were, orange "short" where cut, a dashed dim arrow "+8 not
+  in a slice" over what is left; the transport's line says how many were left out or cut short. The times are
+  not stretched to the new length: a slice of a loop is a length in time, and a stretched one would no longer
+  loop on its beat.
+- **BTM** (mine, found on the way) **A paste of time and loops carries the ping-pong too** (`range/pingPong`):
+  "slices times and looping" is all of how a slice loops, and the part had left it behind since §41.
+
+### 173.2 Commands
+
+- `cue.pastePart <fragment> <cues> [ids] [lengths]` gains `lengths`: one a cue, in `cues`' order,
+  space-separated, how long each target's file is - nought for one not known. The window knows the lengths
+  (`cue/duration`, read from the file's header) and the document does not, so they are said and kept in the
+  record, and a replay lays the slices down the same. Without it a paste is what it was.
+
+### 173.3 As built
+
+- Model (`model/Ranges`): `copyLength` and `lengthAfterLast` (`LengthCopy`: set the next out-point, make a
+  slice, or nothing and why; `measures`), `lengthCopyWords`, `equalMeasures`, `pasteFit`/`pasteFitWords`
+  (`PasteFit`), `beatGrid` (`GridLine`); `Measure` (in, out, shorter, shortBy, rest). `copyLengthToNext` is gone.
+- Reading (`model/Foot`): `gridBpm`, `gridBeatsPerBar`, the show's tempo on a cue that keeps to it.
+- Window: the table's → enabled on the last row (`RangeTableComponent::applyLengthCopy`, `Actions::measure`,
+  `copyButton`); the waveform's menu lines (`MenuLine::cutSlice` … `splitRest`, `sliceForMenu`, `askCount`,
+  `cutSlice`, `setRepeats`, `splitRest`), the arrows (`showMeasures`, `paintMeasures`, a `juce::TimedCallback`
+  of their own), the grid (`gridShown`, `paintGrid`); `FootPanelComponent::showMeasures`; the paste sends the
+  lengths and draws the fit (`Client.cpp`). Theme `measure`, `measure-short`.
+- Engine: `ShowDocument::pastePart (…, lengths)`, the Range rows of the time part with `pingPong`.
+
+Tests: `client: a length copied to the next slice…`, `client: a length copied from the last slice makes the
+next one…`, `client: slices pasted onto another file are measured as they land…`, `client: the beat grid
+counts from where the cue starts…` (ClientTests); `waveform: a slice's own menu, the empty part after the
+last…` and the §81 menu case updated (RunPaneUiTests); `cue parts: slices pasted onto a shorter file…`
+(CuePartTests). Owed: the author's look at the arrows, the menus and the grid; the words of the menu lines and
+the arrows'; whether a paste should also carry the rest of the time part (start offset, speed, delay) when only
+the slices are wanted; snapping to the grid, if he wants it.

@@ -2706,6 +2706,18 @@ name. Playback walks the list.
   edit; a double click selects what lies between two marks. With ranges, a start or an
   end set so **cuts the ranges to it**. A cue with ranges has no start offset: its first
   range takes it in.
+- **Slices by length.** *Added in 0.8, at the author's direction (2026-12-19)*
+  (`docs/godot-namespace-draft-0.1.md` §173): a slice's length given to the next one
+  **makes the next one** when there is none, joined to it - cut short where the file
+  ends, and said so. A right click on a slice offers it cut into equal slices, the next
+  slice made its length, and its looping; one on the file after the last slice offers
+  a slice as long as the one before, or the rest cut into equal slices. Each of these,
+  and a paste of time and loops, shows **the lengths for a moment on the waveform** as
+  double-ended arrows: yellow where a slice has the length it was given, orange - and
+  "short" in words - where the file cut it short. Pasted onto a shorter file, slices
+  past its end are left out and the one across it runs to the end; onto a longer one
+  they keep their times and the file left over is shown. A cue that follows the show's
+  tempo or waits for its beat draws the **beat grid** over its waveform.
 
 #### Advancing
 
