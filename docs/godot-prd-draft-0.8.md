@@ -1426,6 +1426,16 @@ abstract strips; **device profiles** map them to hardware.
   community-contributable. Lives in the repo.
 - **Layout** = what strips point at in *this* show. Lives in the document.
 
+**A Mackie or a D700 is one master section and any number of extensions**
+*(added in 0.8, at the author's direction, 2026-12-19)*: eight faders on its own
+port each, the extensions sharing the master's profile and settings — no mixing
+the plain Mackie protocol and the D700's within one surface. A D700-Rack is a
+master and one extension. Show settings lists the master on one line and each
+extension on a line under it; the add menu offers a profile's master section until
+the show has one, then its extension, and deleting the master takes its extensions
+with it. Adding an extension brings the strips its faders need; taking one away
+keeps them. Namespace draft §172.
+
 Implementation order: **to be decided with the D700 in hand.** An earlier draft
 said HUI first, on the argument that HUI is grotesque enough to expose any place
 where the abstraction is secretly MCU-shaped. That predates the vendor's

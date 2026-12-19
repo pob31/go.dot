@@ -39498,3 +39498,68 @@ show settings window that has an offset from the main window. It might affect ot
 Tests: `on screen: ...` (OnScreenTests, eight cases of the arithmetic). The windows themselves are owed to the
 author's hands: Show settings and a plugin's window left on the second display, the displays then mirrored,
 both opened again; 7th Heaven and smartEQ4 at the first load of a day.
+
+## 172. A surface is a main unit and its extensions
+
+The author, 2026-12-19: *"In the show parameter, the surface comes with 2 banks as standard. But a user might
+have 1 or 3 or even more. Should we have for each of the Mackie controlers and their variations a Main bank of
+eight and then the extra banks on separate lines sharing the first one and have the ports for the subsequent
+extensions? In my case the D700-Rack would be a master unit and an extension of either the plain Mackie protocol
+or the extended D700 protocol. (no mixing since they share the master unit's settings)"*
+
+What was there: Show settings › Surfaces drew every Mackie and D700 with two port columns, "bank 1" and
+"bank 2", a second bank waiting for the first; a D700 was made with sixteen strips. The engine already drove
+any number of ports (`surface/<id>/ports`, a port a bank of eight, §16.7, §127) and sent every SysEx as 0x14.
+
+### 172.1 Decisions
+
+- **BTA** (the author's, asked with the recommended option) **An extension added tops the strips up; one
+  taken away keeps them.** `surface.extend` makes, in the same undo step, the strips the new line's faders need
+  - none when the surface already holds enough. Taking an extension away touches no strip: a Mackie's go to its
+  fader banks (§127), a D700's say they are on no fader (BTF).
+- **BTB** (the author's, on the plan) **ADD SURFACE offers the master section until the show has one, then its
+  extension in its place**, for a Mackie and a D700 alike: *"In the add menu in either cases have the master
+  section of the controler until one is added, then show extensions instead. Removing the master section
+  removes the extensions and resets the add menu to adding a master section."* The menu is read from the show,
+  nothing stored. An older show with two surfaces of one kind keeps both; the extension goes to the first in
+  the show's order.
+- **BTC** (mine) **A line whose port is not chosen yet is written `-`** in `ports`
+  (`surface::unsetPort`, SurfaceProfile.h). It keeps its place and its eight faders, so the lines after it do
+  not slide into its bank; it is sent nothing and heard on no port, and it is no fault of the lines that have a
+  port, which go on working - the surface is not "not connected" for it. A surface whose every line waits says
+  it needs its ports, as one naming none did. It is no dangling reference in `warnings()`. So any line's port
+  is chosen in any order, and "(none)" puts one back to waiting.
+- **BTD** (mine) **A plain Mackie's extensions are written to device id 0x15.** A Mackie XT, or an X-Touch
+  Extender in MC mode, answers to 0x15 and lets a scribble strip written to 0x14 go by. An `mcu` surface's
+  master is asked who it is, and written to, as 0x14, each line after it as 0x15 - until the unit on the port
+  says in its handshake what it is, and then that, its screens written again. A D700 keeps 0x14 on every port,
+  as its two banks take it (protocol §2.1).
+- **BTE** (mine, following from BTB) **A new D700 is its master section: eight strips, one line**, as a new
+  Mackie is. A D700 desk or a D700-Rack is the master and one extension added from the menu. Shows already
+  saved with two D700 ports read as master and extension, the file unchanged.
+- **BTF** (mine) **A D700's strip past the faders its lines make says "not on a fader"** in the strips list,
+  since a D700 is never banked (§127, BFQ).
+
+### 172.2 The window
+
+One line a master section, set in under it one line an extension: "Extension 1 · faders 9–16", its Port, its
+cross. The name, profile, preset, switch and state are the master's, said once on its line. The two bank
+columns are one Port column. The master's cross deletes the surface, extensions and all; an extension's takes
+its line away, the lines after it moving up a bank.
+
+### 172.3 As built
+
+- E.0 `802da2d0`: `surface.extend <surface> [port] [strip…]` (`ShowDocument::extendSurface`), the record
+  carrying the strips it made; `-` past `warnings()`; a new D700 made with eight.
+- E.1 `19804eb5`: the bridge's `-` bank and its SysEx id per line (`Bank::sysexId`, `heardId`); `-` left out
+  of the ports the hold lets by.
+- E.2 `ac1c2df7`: the lines, the one Port column, the ADD menu (`model::addChoices`), the extension's cross,
+  "not on a fader" (`model::surfaceLines`, `portsWithLine`, `portsWithoutLine`, `stripOnAFader`).
+
+Tests: `surface: an extension is a line after the master...`, `surface: only a Mackie or a D700 is
+extended...` (SurfaceTests); `surface bridge: a Mackie's extensions are written to 0x15...`, `surface bridge:
+a line with no port yet...` (SurfaceBridgeTests); four `client:` cases on the lines, the ports written, the
+ADD menu and the faders (ClientTests); `show settings UI: a Mackie is its master's line and its extensions'...`
+(ShowSettingsUiTests). Owed: the author's look at the window, his D700-Rack declared as master and extension
+under `d700` and under `mcu`, and a real XT or X-Touch Extender showing its scribble strips on 0x15 - nobody
+here has one.
