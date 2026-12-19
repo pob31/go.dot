@@ -36,6 +36,7 @@
 #include <wfg/engine/document/OutputLayout.h>
 #include <wfg/engine/document/Sequence.h>
 #include <wfg/engine/osc/OscValue.h>
+#include <wfg/engine/surface/SurfaceProfile.h>
 #include <wfg/engine/timecode/Timecode.h>
 #include <wfg/engine/tree/Mount.h>
 #include <wfg/engine/video/Blanks.h>
@@ -6106,17 +6107,20 @@ namespace wfg::doc
     int ShowDocument::stripsForProfile (std::string_view profile)
     {
         /*  WHAT A FRESH SURFACE OF EACH KIND IS MADE WITH, and nothing more:
-            strips are objects, so a Mackie unit with an extender gains its
-            second eight with `strip.create`, and a pad controller with nine
-            pads loses seven with `object.delete`. The D700 is two banks of
-            eight on two port pairs (docs/D700_CONTROL_GUIDE.md 1.1); a pad
-            controller is most often sixteen; a virtual panel starts where a
-            Mackie unit does. A Stream Deck has none (namespace draft §95):
-            its keys are a cart's and the show's, and a strip on it would take
-            a sampler bank's place from the faders that play it. */
+            strips are objects, so a pad controller with nine pads loses seven
+            with `object.delete`. A Mackie and a D700 are made as their master
+            section, eight faders on one port, and gain each extension with
+            `surface.extend`, which brings its eight strips (namespace draft
+            §172, BTB, BTE): a D700 desk or a D700-Rack, two banks of eight on
+            two port pairs (docs/D700_CONTROL_GUIDE.md 1.1), is the master and
+            one extension. A pad controller is most often sixteen; a virtual
+            panel starts where a Mackie unit does. A Stream Deck has none
+            (namespace draft §95): its keys are a cart's and the show's, and a
+            strip on it would take a sampler bank's place from the faders that
+            play it. */
         if (profile == "virtual")    return 8;
         if (profile == "mcu")        return 8;
-        if (profile == "d700")       return 16;
+        if (profile == "d700")       return 8;
         if (profile == "midiPads")   return 16;
         if (profile == "streamDeck") return 0;
         return -1;
@@ -6204,6 +6208,104 @@ namespace wfg::doc
             return EditResult::failed (reason::typeMismatch);
 
         return insertObject (surface, endOfSequence, "Strip", id, {});
+    }
+
+    EditResult ShowDocument::extendSurface (const std::string& surfaceId, const std::string& port,
+                                            const std::vector<std::string>& stripIds,
+                                            std::vector<std::string>& madeStrips)
+    {
+        madeStrips.clear();
+
+        if (auto refusal = refuseIfLocked())
+            return *refusal;
+
+        auto surface = findById (surfaceId);
+
+        if (! surface.isValid())
+            return EditResult::failed (reason::unknownId);
+
+        if (! surface.hasType ("Surface"))
+            return EditResult::failed (reason::typeMismatch);
+
+        /*  A MACKIE AND A D700 HAVE EXTENSIONS, eight faders a port; a pad
+            controller is one box on one port, and the rest have none. */
+        const auto profile = surface["profile"].toString();
+
+        if (profile != "mcu" && profile != "d700")
+            return EditResult::failed (reason::typeMismatch);
+
+        std::vector<std::string> lines;
+
+        {
+            std::istringstream words (surface["ports"].toString().toStdString());
+
+            for (std::string word; words >> word;)
+                lines.push_back (word);
+        }
+
+        //  No port anywhere is the master's line still waiting for its port.
+        if (lines.empty())
+            lines.push_back (std::string (wfg::surface::unsetPort));
+
+        if (! port.empty())
+        {
+            const auto named = findById (port);
+
+            if (! named.isValid())
+                return EditResult::failed (reason::unknownId);
+
+            if (! named.hasType ("Port"))
+                return EditResult::failed (reason::typeMismatch);
+
+            //  One cable, one unit: a port already a line of this surface is not a second.
+            if (std::find (lines.begin(), lines.end(), port) != lines.end())
+                return EditResult::failed (reason::badValue);
+        }
+
+        lines.push_back (port.empty() ? std::string (wfg::surface::unsetPort) : port);
+
+        const auto wanted = static_cast<int> (lines.size()) * 8;
+        const auto count = std::max (0, wanted - surface.getNumChildren());
+
+        //  Every identifier asked about before anything is written, as `createSurface` does.
+        if (stripIds.size() > static_cast<std::size_t> (count))
+            return EditResult::failed (reason::unknownId);
+
+        for (std::size_t i = 0; i < stripIds.size(); ++i)
+        {
+            if (! Id::isValid (stripIds[i]) || registry.isTaken (stripIds[i]))
+                return EditResult::failed (reason::unknownId);
+
+            for (std::size_t j = 0; j < i; ++j)
+                if (stripIds[j] == stripIds[i])
+                    return EditResult::failed (reason::unknownId);
+        }
+
+        std::string line;
+
+        for (const auto& each : lines)
+            line += (line.empty() ? "" : " ") + each;
+
+        const auto written = setAttribute ("/godot/surface/" + surfaceId + "/ports", line);
+
+        if (! written.ok)
+            return written;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto given = static_cast<std::size_t> (i) < stripIds.size()
+                                 ? stripIds[static_cast<std::size_t> (i)]
+                                 : std::string {};
+
+            const auto strip = insertObject (surface, endOfSequence, "Strip", given, {});
+
+            if (! strip.ok)
+                return strip;
+
+            madeStrips.push_back (strip.id);
+        }
+
+        return EditResult::succeeded (surfaceId);
     }
 
     EditResult ShowDocument::createDca (const std::string& name, const std::string& id)
@@ -8514,6 +8616,12 @@ namespace wfg::doc
 
                         for (const auto& value : values)
                         {
+                            /*  A SURFACE'S LINE WITH NO PORT YET points at
+                                nothing on purpose, as an empty value does
+                                (namespace draft §172, BTC). */
+                            if (element == "Surface" && value == wfg::surface::unsetPort)
+                                continue;
+
                             const auto target = document.findById (value);
 
                             if (! target.isValid())

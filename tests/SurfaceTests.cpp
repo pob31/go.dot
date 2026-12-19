@@ -151,7 +151,7 @@ namespace
 }
 
 //==============================================================================
-TEST_CASE ("surface: a D700 arrives with its sixteen strips, and the record names every one")
+TEST_CASE ("surface: a D700 arrives as its master section, eight strips, and the record names every one")
 {
     Rig rig;
 
@@ -160,9 +160,10 @@ TEST_CASE ("surface: a D700 arrives with its sixteen strips, and the record name
     REQUIRE (result.applied == 1);
 
     /*  THE RECORD IS THE SURFACE: profile, name, the surface's identifier and
-        each strip's, in order - what a replay is handed instead of drawing. */
-    const auto applied = rig.lastApplied();
-    REQUIRE (applied.size() == 3u + 16u);
+        each strip's, in order - what a replay is handed instead of drawing.
+        Eight: the master section, its extensions added after (§172, BTE). */
+    auto applied = rig.lastApplied();
+    REQUIRE (applied.size() == 3u + 8u);
     CHECK (applied[0] == "d700");
     CHECK (applied[1] == "The D700");
 
@@ -171,7 +172,18 @@ TEST_CASE ("surface: a D700 arrives with its sixteen strips, and the record name
 
     CHECK (rig.at (base + "profile") == "d700");
     CHECK (rig.at (base + "name") == "The D700");
+    CHECK (rig.at (base + "strips") == "8");
+
+    /*  THE D700'S SECOND BANK IS ITS EXTENSION, and brings its eight. */
+    REQUIRE (rig.apply ("surface.extend", { osc::Value::string (surfaceId) }).applied == 1);
+    const auto extended = rig.lastApplied();
+    REQUIRE (extended.size() == 2u + 8u);
+
+    for (std::size_t i = 2; i < extended.size(); ++i)
+        applied.push_back (extended[i]);
+
     CHECK (rig.at (base + "strips") == "16");
+    CHECK (rig.at (base + "ports") == "- -");
     CHECK (rig.at ("/godot/surface/order") == surfaceId);
 
     /*  A HARDWARE SURFACE NOBODY HAS TALKED TO IS NOT CONNECTED, which is the
@@ -497,6 +509,146 @@ TEST_CASE ("surface: one command is one undo step, strips and all")
     CHECK_FALSE (rig.document.history (doc::UndoDomain::document).canUndo());
 }
 
+//==============================================================================
+/*  A MASTER SECTION AND ITS EXTENSIONS (namespace draft §172, the author
+    2026-12-19): `surface.extend` adds a line of eight faders to a Mackie or a
+    D700, on a port or on none yet, and the strips those faders need. */
+namespace
+{
+    std::string makePort (Rig& rig, const std::string& name)
+    {
+        REQUIRE (rig.apply ("port.create", { osc::Value::string (name) }).applied == 1);
+        return rig.lastApplied().at (1);
+    }
+}
+
+TEST_CASE ("surface: an extension is a line after the master, and brings the strips its faders need")
+{
+    Rig rig;
+
+    const auto desk = makePort (rig, "Desk");
+    const auto xt = makePort (rig, "XT");
+
+    REQUIRE (rig.apply ("surface.create", { osc::Value::string ("mcu") }).applied == 1);
+    const auto surfaceId = rig.madeSurface();
+    const auto base = "/godot/surface/" + surfaceId + "/";
+
+    REQUIRE (rig.document.setAttribute (base + "ports", desk).ok);
+
+    SUBCASE ("on a port: the port after the master's, eight strips more, the record naming them")
+    {
+        REQUIRE (rig.apply ("surface.extend", { osc::Value::string (surfaceId), osc::Value::string (xt) })
+                   .applied == 1);
+
+        CHECK (rig.at (base + "ports") == desk + " " + xt);
+        CHECK (rig.at (base + "strips") == "16");
+
+        const auto applied = rig.lastApplied();
+        REQUIRE (applied.size() == 2u + 8u);
+        CHECK (applied[0] == surfaceId);
+        CHECK (applied[1] == xt);
+        CHECK (rig.at ("/godot/slot/" + applied[2] + "/index") == "8");
+        CHECK (rig.at ("/godot/slot/" + applied[9] + "/index") == "15");
+    }
+
+    SUBCASE ("on none yet: a dash holds its place, and a second one goes after it")
+    {
+        REQUIRE (rig.apply ("surface.extend", { osc::Value::string (surfaceId) }).applied == 1);
+        REQUIRE (rig.apply ("surface.extend", { osc::Value::string (surfaceId) }).applied == 1);
+
+        CHECK (rig.at (base + "ports") == desk + " - -");
+        CHECK (rig.at (base + "strips") == "24");
+
+        //  A dash is no dangling reference: the show reads as clean as it did.
+        for (const auto& problem : rig.document.warnings())
+            CHECK_MESSAGE (problem.find ("names \"-\"") == std::string::npos, problem);
+    }
+
+    SUBCASE ("strips already there are used: an extension tops them up and makes no more (BTA)")
+    {
+        for (int i = 0; i < 10; ++i)
+            REQUIRE (rig.apply ("strip.create", { osc::Value::string (surfaceId) }).applied == 1);
+
+        REQUIRE (rig.apply ("surface.extend", { osc::Value::string (surfaceId) }).applied == 1);
+        CHECK (rig.at (base + "strips") == "18");
+        CHECK (rig.lastApplied().size() == 2u);
+    }
+
+    SUBCASE ("one command is one undo step: the line and its strips go back together")
+    {
+        REQUIRE (rig.apply ("surface.extend", { osc::Value::string (surfaceId), osc::Value::string (xt) })
+                   .applied == 1);
+        const auto made = rig.lastApplied().at (2);
+
+        REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+
+        CHECK (rig.at (base + "ports") == desk);
+        CHECK (rig.at (base + "strips") == "8");
+        CHECK_FALSE (rig.document.findById (made).isValid());
+    }
+
+    SUBCASE ("a replay hands back the strips, and a taken one refuses the whole extension")
+    {
+        std::vector<osc::Value> args { osc::Value::string (surfaceId), osc::Value::string (""),
+                                       osc::Value::string ("XSTR0001"), osc::Value::string ("XSTR0002") };
+
+        REQUIRE (rig.apply ("surface.extend", args).applied == 1);
+
+        const auto applied = rig.lastApplied();
+        REQUIRE (applied.size() == 2u + 8u);
+        CHECK (applied[2] == "XSTR0001");
+        CHECK (applied[3] == "XSTR0002");
+
+        std::vector<osc::Value> again { osc::Value::string (surfaceId), osc::Value::string (""),
+                                        osc::Value::string ("XSTR0009"), osc::Value::string ("XSTR0001") };
+
+        CHECK (rig.apply ("surface.extend", again).rejected == 1);
+        CHECK (rig.at (base + "ports") == desk + " -");
+        CHECK_FALSE (rig.document.findById ("XSTR0009").isValid());
+    }
+
+    SUBCASE ("refused: a port it already names, a port the show lacks, a thing that is not a port")
+    {
+        CHECK (rig.apply ("surface.extend", { osc::Value::string (surfaceId), osc::Value::string (desk) })
+                 .rejected == 1);
+        CHECK (rig.engine.lastError().find ("bad-value") != std::string::npos);
+
+        CHECK (rig.apply ("surface.extend", { osc::Value::string (surfaceId), osc::Value::string ("NOPORT01") })
+                 .rejected == 1);
+        CHECK (rig.engine.lastError().find ("unknown-id") != std::string::npos);
+
+        CHECK (rig.apply ("surface.extend", { osc::Value::string (surfaceId), osc::Value::string (surfaceId) })
+                 .rejected == 1);
+        CHECK (rig.engine.lastError().find ("type-mismatch") != std::string::npos);
+
+        CHECK (rig.at (base + "ports") == desk);
+        CHECK (rig.at (base + "strips") == "8");
+    }
+}
+
+TEST_CASE ("surface: only a Mackie or a D700 is extended; a master with no port is its first line")
+{
+    Rig rig;
+
+    for (const auto* profile : { "virtual", "midiPads", "streamDeck" })
+    {
+        INFO (profile);
+        REQUIRE (rig.apply ("surface.create", { osc::Value::string (profile) }).applied == 1);
+        const auto other = rig.madeSurface();
+
+        CHECK (rig.apply ("surface.extend", { osc::Value::string (other) }).rejected == 1);
+        CHECK (rig.engine.lastError().find ("type-mismatch") != std::string::npos);
+    }
+
+    //  No port yet anywhere: the master's line is a dash too, and the extension comes after it.
+    REQUIRE (rig.apply ("surface.create", { osc::Value::string ("d700") }).applied == 1);
+    const auto d700 = rig.madeSurface();
+
+    REQUIRE (rig.apply ("surface.extend", { osc::Value::string (d700) }).applied == 1);
+    CHECK (rig.at ("/godot/surface/" + d700 + "/ports") == "- -");
+    CHECK (rig.at ("/godot/surface/" + d700 + "/strips") == "16");
+}
+
 TEST_CASE ("surface: a strip can be added to any surface, and only to a surface")
 {
     Rig rig;
@@ -504,8 +656,8 @@ TEST_CASE ("surface: a strip can be added to any surface, and only to a surface"
     REQUIRE (rig.apply ("surface.create", { osc::Value::string ("mcu") }).applied == 1);
     const auto surfaceId = rig.madeSurface();
 
-    /*  A MACKIE UNIT WITH AN EXTENDER is sixteen strips on two ports, so the
-        profile's eight is where a surface starts and not a ceiling. */
+    /*  THE PROFILE'S EIGHT IS WHERE A SURFACE STARTS and not a ceiling: a
+        Mackie's strips past its faders are its fader banks (§127). */
     REQUIRE (rig.apply ("strip.create", { osc::Value::string (surfaceId) }).applied == 1);
     const auto added = rig.lastApplied().at (1);
 

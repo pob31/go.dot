@@ -987,9 +987,46 @@ namespace wfg::doc
                         } });
 
         //----------------------------------------------------------------------
+        /*  AN EXTENSION, AND THE STRIPS ITS FADERS NEED, IN ONE COMMAND
+            (namespace draft §172, the author 2026-12-19): one undo step, as
+            the surface's own creation is. THE RECORD CARRIES THE STRIPS IT
+            MADE, after the surface and the port (empty for none yet), so a
+            replay draws none of its own. */
+        registry.add ({ "surface.extend",
+                        "Adds an extension to a Mackie or a D700 surface: one more line of eight"
+                        " faders after its master section, on a port or on none yet, with the"
+                        " strips its faders need.",
+                        { { "surface", 's', false }, { "port", 's', true }, { "strip", 's', true, true } },
+                        true,
+                        [&document] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            const auto surfaceId = args[0].getString();
+                            const auto port = args.size() > 1 ? args[1].getString() : std::string {};
+
+                            std::vector<std::string> stripIds;
+
+                            for (std::size_t i = 2; i < args.size(); ++i)
+                                stripIds.push_back (args[i].getString());
+
+                            std::vector<std::string> made;
+                            const auto edit = document.extendSurface (surfaceId, port, stripIds, made);
+
+                            if (! edit.ok)
+                                return Outcome::rejected (edit.reason);
+
+                            std::vector<osc::Value> applied { osc::Value::string (surfaceId),
+                                                              osc::Value::string (port) };
+
+                            for (const auto& strip : made)
+                                applied.push_back (osc::Value::string (strip));
+
+                            return Outcome::ok (std::move (applied));
+                        } });
+
+        //----------------------------------------------------------------------
         registry.add ({ "strip.create",
-                        "Adds a strip at the end of a surface - the second eight of a Mackie"
-                        " unit with an extender, one more pad.",
+                        "Adds a strip at the end of a surface - one more pad, or a strip a"
+                        " Mackie's fader banks bring up.",
                         { { "surface", 's', false }, { "id", 's', true } },
                         true,
                         [&document] (CommandContext&, const std::vector<osc::Value>& args)

@@ -85,6 +85,14 @@ namespace wfg::surface
 
     Topology topologyOf (Profile profile) noexcept;
 
+    /*  A LINE OF A SURFACE WITH NO PORT YET, as `surface/<id>/ports` writes it
+        (namespace draft §172, BTC): a Mackie or a D700 is its master section
+        and its extensions, a port each in bank order, and an extension added
+        before its cable is chosen still holds its place - its eight faders
+        counted, the strips after it where they were - so the port after it
+        does not slide into its bank. Never an identifier, which has no `-`. */
+    inline constexpr std::string_view unsetPort = "-";
+
     /*  What a hardware button on a Mackie surface does in Go.dot.
 
         THE STRIP'S GATE IS THE V-POT PRESS (plan decision 12): on the D700 an

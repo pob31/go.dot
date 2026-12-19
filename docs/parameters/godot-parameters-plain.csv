@@ -757,7 +757,7 @@ surfaces,dynKeyHighCutRide,"The cue's sidechain high cut, in Hz, as a knob rides
 surfaces,lanePass,"How the last lane recording pass ended: its cue and then kept (with what it wrote), untouched (nobody moved an armed fader), locked or dropped. Empty until a pass has ended."
 surface,name,"What the show calls this control surface, such as 'The D700' or 'Pads by the desk'. A name for people; profile says what the hardware is."
 surface,profile,"What kind of control surface this is: virtual (the on-screen panel, no port), mcu (a Mackie Control, eight faders per port), d700 (the Asparion D700), midiPads (a pad controller) or streamDeck (an Elgato Stream Deck, over USB)."
-surface,ports,"The MIDI ports this surface is reached through, by identifier, separated by spaces: the first port carries strips one to eight, the second nine to sixteen. A virtual surface has none."
+surface,ports,"The MIDI ports this surface is reached through, by identifier, separated by spaces: the first port carries strips one to eight, the second nine to sixteen. On a Mackie or a D700 the first is the master section and each one after it an extension; a dash stands for an extension whose port is not chosen yet. A virtual surface has none."
 surface,preset,"The preset the hardware must be set to for Go.dot to understand it, such as Mackie for the D700. Shown to the operator as a reminder; Go.dot cannot detect it."
 surface,enabled,"Whether Go.dot uses this surface at all. Off, nothing is sent to it and nothing from it is heard, but its strips stay part of the show's layout."
 surface,channel,"For a pad controller: the MIDI channel the pads send on, 1 to 16, or 0 for any channel."
@@ -768,7 +768,7 @@ surface,showKeys,"For a Stream Deck: whether the end of its last row carries GO,
 surface,brightness,"For a Stream Deck: how bright its keys are, in percent."
 surface,model,"For a Stream Deck: the model of deck found for this surface (original, mini, xl, neo, pedal, plus and so on), empty when none is found. Go.dot fills this in; not saved with the show."
 surface,keys,"For a Stream Deck: what each key shows now, one line per key from the top left, with its action, number, words, state, colour and whether it is lit. Go.dot fills this in."
-surface,strips,"How many strips (faders or pads) this surface has. Read-only: strip.create adds one, object.delete removes one."
+surface,strips,"How many strips (faders or pads) this surface has. Read-only: strip.create adds one, surface.extend adds those an extension's faders need, object.delete removes one."
 surface,connected,Whether Go.dot is talking to this surface now: every port it names is present and switched on. Go.dot works this out; not saved with the show.
 surface,problem,"Why the surface is not connected, in one sentence (a port with no device, a port switched off, no port named), or empty when it is."
 surface,serial,"The serial number the hardware reported when asked, empty until it answers. For information only."

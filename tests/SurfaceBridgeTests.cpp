@@ -211,6 +211,15 @@ namespace
             std::vector<std::string> made;
             const auto result = document.createSurface (profile, name, {}, {}, made);
             REQUIRE (result.ok);
+
+            //  A D700 here is the desk: its master section and the extension of its second bank (§172).
+            if (profile == "d700")
+            {
+                std::vector<std::string> more;
+                REQUIRE (document.extendSurface (result.id, {}, {}, more).ok);
+                made.insert (made.end(), more.begin(), more.end());
+            }
+
             strips[result.id] = made;
             return result.id;
         }
@@ -398,6 +407,15 @@ namespace
             const auto created = document.createSurface (profile, "Desk", {}, {}, made);
             REQUIRE (created.ok);
             surfaceId = created.id;
+
+            //  A D700 here is the desk: its master section and the extension of its second bank (§172).
+            if (profile == "d700")
+            {
+                std::vector<std::string> more;
+                REQUIRE (document.extendSurface (created.id, {}, {}, more).ok);
+                made.insert (made.end(), more.begin(), more.end());
+            }
+
             strips = made;
 
             groupId = document.createCue (listId, 0, "group", "Bank").id;

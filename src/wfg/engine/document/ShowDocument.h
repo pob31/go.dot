@@ -690,8 +690,10 @@ namespace wfg::doc
                                 const std::string& id = {});
 
         /*  A CONTROL SURFACE, and the strips its profile implies (PRD §3.16,
-            2026-09-23): eight for a virtual panel or a Mackie unit, sixteen
-            for the D700's two banks and for a pad controller. One command
+            2026-09-23): eight for a virtual panel, and for a Mackie or a D700,
+            whose master section is eight and whose extensions are added after
+            (`extendSurface`, namespace draft §172); sixteen for a pad
+            controller. One command
             makes all of them, so the strips' identifiers are ALSO what a
             replay has to be handed: `stripIds` are used first, in order, and
             the rest are drawn; `madeStrips` answers every strip identifier the
@@ -702,10 +704,29 @@ namespace wfg::doc
                                   const std::vector<std::string>& stripIds,
                                   std::vector<std::string>& madeStrips);
 
-        /** One more strip at the end of a surface. Any profile: a Mackie unit
-            with an extender has sixteen, and which of them the hardware has is
-            the surface's ports, not a refusal here. */
+        /** One more strip at the end of a surface. Any profile: which of them
+            the hardware has faders for is the surface's ports, not a refusal
+            here. */
         EditResult createStrip (const std::string& surfaceId, const std::string& id = {});
+
+        /*  AN EXTENSION ADDED TO A MACKIE OR A D700 (namespace draft §172, the
+            author 2026-12-19): one more line after its master section, on
+            `port` or on none yet - written `-` in `ports`, so the lines keep
+            their places before every port is chosen. And the strips topped up,
+            in the same step, until there is one under every fader the lines
+            make, eight a line (BTA): an extension added to a surface already
+            holding enough strips makes none. A surface naming no port at all
+            is one line, its master's, so the first extension writes `- -`.
+
+            `stripIds` are used first, in order, for the strips it makes - a
+            replay's - and `madeStrips` answers every one it made. Refused for
+            any other profile (`type-mismatch`), for a port the surface already
+            names or that is not a port of this show, and, as `surface.create`
+            is, for more strip identifiers than it would make or any it cannot
+            use - checked before anything is written. */
+        EditResult extendSurface (const std::string& surfaceId, const std::string& port,
+                                  const std::vector<std::string>& stripIds,
+                                  std::vector<std::string>& madeStrips);
 
         /** A DCA (PRD §3.28), at the end of the show's DCAs. */
         EditResult createDca (const std::string& name, const std::string& id = {});

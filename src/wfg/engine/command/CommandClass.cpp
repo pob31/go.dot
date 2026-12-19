@@ -108,6 +108,7 @@ namespace wfg
             { "port.create", C::edit },
             { "serial.create", C::edit },
             { "surface.create", C::edit },
+            { "surface.extend", C::edit },
             { "strip.create", C::edit },
             { "slot.create", C::edit },
             { "mount.create", C::edit },
