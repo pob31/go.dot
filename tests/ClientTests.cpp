@@ -722,7 +722,7 @@ TEST_CASE ("client: every gesture is a real command, with arguments it will acce
         gesture::gridVideoOutput ("VD000021", false), gesture::hideProjectors (true),
         gesture::laneArm ("B3N8R5TW"), gesture::laneArm (""), gesture::laneRec ("level", true),
         gesture::laneFree(), gesture::laneRecord (0.0), gesture::laneRecord (12.5), gesture::laneStop(),
-        gesture::laneShow ("level"),
+        gesture::laneShow ("level"), gesture::surfacePage ("eq"),
 
         gesture::go(), gesture::doh(), gesture::flagLastGo(), gesture::standbyNext(), gesture::standbyPrevious(),
         gesture::midiRescan(), gesture::serialRescan(), gesture::findRemote ("T4BLET01"),
@@ -10886,6 +10886,57 @@ TEST_CASE ("client: closing two fingers narrows a band, on every road a pinch ta
     //  Shift is the fine step - 1.01 a tenth of a unit, not 1.1 - and a long turn stops at the top.
     CHECK (model::turnedQ (1.0, click, false, true) == doctest::Approx (1.025188).epsilon (1e-5));
     CHECK (model::turnedQ (9.9, 10.0, false, false) == doctest::Approx (model::eqQHighest));
+}
+
+TEST_CASE ("client: a panel the window opens asks the surfaces for its page, and surface.page says which (170)")
+{
+    /*  The author, 2026-12-19: "selecting the EQ panel for instance would
+        immediately show the rotaries in this mode with the corresponding LED
+        lit. Pressing the * button reverts the rotaries and displays to their
+        basic mode" (BSW). Until then it went one way only, the surface's page
+        opening the window's panel. */
+    using Kind = model::Subject::Kind;
+    const std::string cue = "B3N8R5TW";
+
+    CHECK (model::pageForFoot ({ Kind::eq, cue }) == "eq");
+    CHECK (model::pageForFoot ({ Kind::dyn, cue }) == "dyn");
+    CHECK (model::pageForFoot ({ Kind::sends, cue }) == "send");
+    CHECK (model::pageForFoot ({ Kind::fx, cue }) == "fx");
+    CHECK (model::pageForFoot ({ Kind::take, cue }) == "loop");
+
+    //  A panel no page turns, a panel shut, a panel on nothing: no page asked.
+    CHECK (model::pageForFoot ({ Kind::waveform, cue }).empty());
+    CHECK (model::pageForFoot ({ Kind::fade, cue }).empty());
+    CHECK (model::pageForFoot ({}).empty());
+    CHECK (model::pageForFoot ({ Kind::eq, "" }).empty());
+
+    //  Each word the panels give round-trips: the surfaces' page for it opens that panel again.
+    for (const auto kind : { Kind::eq, Kind::dyn, Kind::sends, Kind::fx, Kind::take })
+        CHECK (model::footForSurface (true, model::pageForFoot ({ kind, cue }), cue) == model::Subject { kind, cue });
+
+    //  THE COMMAND: a page by its word, kept as an ask; pan and width, and words that are no page, refused.
+    Rig rig ("first-sound");
+    surface::SurfaceTable surfaces;
+    rig.parameters.setSurfaces (&surfaces);
+    surface::registerSurfaceCommands (rig.engine.commands(), rig.document, surfaces);
+
+    CHECK (rig.apply (1, "window", "surface.page", { osc::Value::string ("eq") }).applied == 1);
+    CHECK (surfaces.pageAsked().word == "eq");
+    CHECK (surfaces.pageAsked().serial == 1);
+
+    //  The same page asked again is a second ask.
+    CHECK (rig.apply (2, "window", "surface.page", { osc::Value::string ("eq") }).applied == 1);
+    CHECK (surfaces.pageAsked().serial == 2);
+
+    for (const auto* word : { "pan", "width", "mixer", "" })
+    {
+        CAPTURE (word);
+        CHECK (rig.apply (3, "window", "surface.page", { osc::Value::string (word) }).rejected == 1);
+    }
+
+    CHECK (surfaces.pageAsked().serial == 2);
+    CHECK (rig.apply (4, "window", "surface.page", { osc::Value::string ("show") }).applied == 1);
+    CHECK (surfaces.pageAsked().word == "show");
 }
 
 TEST_CASE ("client: a surface's page holds the foot on the aimed cue from the press that puts it up")

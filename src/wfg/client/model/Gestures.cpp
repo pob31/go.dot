@@ -325,6 +325,11 @@ namespace wfg::client::gesture
         return { origin::window, "surface.aim", { osc::Value::string (cueId) } };
     }
 
+    Event surfacePage (const std::string& word)
+    {
+        return { origin::window, "surface.page", { osc::Value::string (word) } };
+    }
+
     Event dial (const std::string& address)
     {
         return { origin::window, "surface.dial", { osc::Value::string (address) } };

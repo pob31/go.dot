@@ -18,6 +18,7 @@
 
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/surface/StreamDeck.h>
+#include <wfg/engine/surface/SurfacePages.h>
 
 #include <string>
 
@@ -94,6 +95,35 @@ namespace wfg::surface
                                 return Outcome::rejected (reason::badValue);
 
                             table.setAim (id);
+                            return Outcome::ok (args);
+                        } });
+
+        /*  A PAGE ON THE SURFACES' ROTARIES, FROM THE WINDOW (namespace draft
+            170, BSW; the author, 2026-12-19: "selecting the EQ panel for
+            instance would immediately show the rotaries in this mode with the
+            corresponding LED lit. Pressing the * button reverts the rotaries
+            and displays to their basic mode"). The window sends it when its
+            own foot panel opens on the EQ, the dynamics, the sends, the chain
+            or a take; every surface with rotaries puts that page up on the
+            aimed cue, as its own key would. Not a hand on the surface: it
+            takes no foot (§101). Nothing while the faders are flipped - the
+            knobs are the automation's then (169). */
+        registry.add ({ "surface.page",
+                        "Puts a page on every control surface's rotaries, as its page key would: eq, dyn,"
+                        " send, fx, loop, or show for the surface's own page. Ignored while the faders are"
+                        " flipped to a cue for automation.",
+                        { { "page", 's', false } },
+                        true,
+                        [&table] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            const auto word = args[0].getString();
+                            const auto page = pageOfWord (word);
+
+                            //  Pan and width are the sends' walk on from Send (§113), not a panel's.
+                            if (! page.has_value() || *page == Page::pan || *page == Page::width)
+                                return Outcome::rejected (reason::badValue);
+
+                            table.askPage (word);
                             return Outcome::ok (args);
                         } });
 

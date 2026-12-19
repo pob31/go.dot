@@ -337,6 +337,10 @@ namespace wfg::client::gesture
         lets go. */
     Event aimSurfaces (const std::string& cueId);
 
+    /*  `surface.page`: the page the window's foot panel opened on, put on
+        every surface's rotaries (namespace draft 170, BSW). */
+    Event surfacePage (const std::string& word);
+
     /*  `surface.dial`: the number a click or a touch put on the surfaces'
         master dial (author, 2026-09-26), by its address. Empty frees it. */
     Event dial (const std::string& address);

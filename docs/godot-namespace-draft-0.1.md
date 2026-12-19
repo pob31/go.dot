@@ -39431,3 +39431,37 @@ there is one map (`dynKnobs`). Mine, where the three the halves share go: the de
 eighth knob, the key filter's two on the gate's seventh and eighth; the compressor's seventh knob and the gate's
 sixth are empty. On a Mackie's eight the compressor is the page 1/2 and the gate 2/2. The Stream Deck+'s four
 dials keep their four pages (§141, BIG).
+
+## 170. A panel opened in the window puts its page on the surfaces
+
+The author, 2026-12-19, with a D700 on the desk: *"I think we broke something. Before when opening in the UI
+the Eq, Dyn or FX foot panels, the attached contorler would show the rotaries in this mode immediately. Or was
+it only one way, controler to UI? I think it could work both ways. For instance selecting the EQ panel for
+instance would immediately show the rotaries in this mode with the corresponding LED lit. Pressing the *
+button reverts the rotaries and displays to their basic mode showing the sampler, DCAs or bindings."*
+
+Nothing had broken: it went one way only. A surface's page opened the window's panel (§30.5, RN) and held it
+while a hand moved there (§101, AYP); nothing in the window put a page on a surface, and §101 said so of the
+other direction (AYR: "letting go of the foot does not put down its rotaries"). The pick has aimed the
+surfaces since 2026-10-09, so the cue was already the panel's; only the page was missing.
+
+- **BSW** (the author's ask) **The window's panel puts its page on every surface with rotaries**: the EQ
+  panel the EQ page, the dynamics' the Dyn page, the send mixer the Send page, the chain the FX page, a take
+  the Loop page - its key lit as if pressed. A named command, `surface.page <page>` (§4.11), operator's,
+  logged; the surface table keeps the ask and a count, and the bridge puts the page up once on each connected
+  surface not already on it. `*` puts it down, as ever. Mine, around it:
+  - **Not a hand on the surface**: the page so put up counts no move, so it takes no foot (§101) - the panel
+    is the foot already. A turn there counts, as any.
+  - **Asked when the panel's kind changes by the window** - a panel button, the menu, the foot following the
+    pick to another kind (§90) - and not when the surface's own page changed the foot, which would echo; not
+    when the same panel follows the pick to another cue, the aim already following it; not at the window's
+    first refresh (a window opening moves no surface, §4.9).
+  - **A panel shut, or turned to a kind no page turns, puts nothing down**: AYR stands; `*` is the way back.
+  - **Nothing while the faders are flipped** (169): the knobs are the automation's then, and an ask is let go,
+    not kept for later. A page already up stays where the hand walked it.
+  - **The Stream Deck+'s dials are not asked**: they are always on a page of their own (§101, AYQ).
+
+Tests: `surface bridge: a page the window asks for is put up on every surface with rotaries, its key lit, and
+counts no hand (170)` (SurfaceBridgeTests, a D700 and a Mackie); `client: a panel the window opens asks the
+surfaces for its page, and surface.page says which (170)` (ClientTests). The window's own detection is in
+`Client.cpp` and has no case of its own: owed to the author's hands.

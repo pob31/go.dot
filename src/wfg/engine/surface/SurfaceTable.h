@@ -195,7 +195,25 @@ namespace wfg::surface
         const std::string& learningKey() const noexcept  { return learnKeyFor; }
         void setLearningKey (std::string cueId)            { learnKeyFor = std::move (cueId); }
 
+        //==============================================================================
+        /*  A PAGE THE WINDOW ASKED FOR (namespace draft 170, BSW; the author,
+            2026-12-19: "selecting the EQ panel for instance would immediately
+            show the rotaries in this mode with the corresponding LED lit"):
+            the word of the page its foot panel opened on, set by `surface.page`
+            only, and a count that rises at each ask so the same page asked
+            twice is two asks. Every surface with rotaries puts it up once, as
+            its own page key would; what its hands do there is still theirs. */
+        struct PageAsk
+        {
+            std::string word;
+            int serial = 0;
+        };
+
+        const PageAsk& pageAsked() const noexcept         { return asked; }
+        void askPage (std::string word)                    { asked.word = std::move (word); ++asked.serial; }
+
     private:
+        PageAsk asked;
         std::string learnKeyFor;
         Dial dialed;
         std::map<std::string, Status> table;

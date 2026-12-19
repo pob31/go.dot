@@ -4413,6 +4413,116 @@ TEST_CASE ("surface bridge: EQ walks on to the aimed cue's dynamics - the whole 
     CHECK (contains (sentOn (desk.sink, "PORTBNK1"), surface::d700DisplayRow (0, 0, "Threshold")));
 }
 
+TEST_CASE ("surface bridge: a page the window asks for is put up on every surface with rotaries, its key lit, and counts no hand (170)")
+{
+    /*  The author, 2026-12-19: "Before when opening in the UI the Eq, Dyn or
+        FX foot panels, the attached contorler would show the rotaries in this
+        mode immediately. Or was it only one way, controler to UI? I think it
+        could work both ways. For instance selecting the EQ panel for instance
+        would immediately show the rotaries in this mode with the
+        corresponding LED lit. Pressing the * button reverts the rotaries and
+        displays to their basic mode showing the sampler, DCAs or bindings."
+        It was one way only (§101, AYR). BSW: `surface.page` keeps an ask in
+        the table; the bridge puts the page up once, as the page key would,
+        but not as a hand - the window's panel is the foot already. */
+    for (const std::string profile : { "d700", "mcu" })
+    {
+        CAPTURE (profile);
+        PageDesk desk { profile, profile == "d700" ? 16 : 8 };
+        desk.aimAt ("CUE00001");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "show");
+
+        const auto lit = [&desk] (int note)
+        {
+            auto on = false;
+
+            for (const auto& message : sentOn (desk.sink, "PORTBNK1"))
+                if (message.size() == 3u && message[0] == 0x90 && message[1] == note)
+                    on = message[2] == 0x7f;
+
+            return on;
+        };
+
+        //  THE EQ PANEL OPENED: the EQ page, its key lit, and no hand counted.
+        desk.table.askPage ("eq");
+        desk.settle (2);
+        CHECK (desk.page().word == "eq");
+        CHECK (desk.page().index == 0);
+        CHECK (desk.page().moves == 0);
+
+        //  Lit - steadily on sixteen knobs, blinking the page's number on eight: seen over three seconds.
+        {
+            const auto before = sentOn (desk.sink, "PORTBNK1").size();
+            desk.settle (150);
+            const auto sent = sentOn (desk.sink, "PORTBNK1");
+            auto on = false;
+
+            for (auto at = before; at < sent.size(); ++at)
+                on = on || (sent[at].size() == 3u && sent[at][0] == 0x90 && sent[at][1] == 0x2c && sent[at][2] == 0x7f);
+
+            CHECK ((on || lit (0x2c)));
+        }
+
+        //  The dynamics', the sends', the chain's.
+        desk.table.askPage ("dyn");
+        desk.settle (2);
+        CHECK (desk.page().word == "dyn");
+
+        desk.table.askPage ("send");
+        desk.settle (2);
+        CHECK (desk.page().word == "send");
+        CHECK (lit (0x29));
+        CHECK_FALSE (lit (0x2c));
+
+        desk.table.askPage ("fx");
+        desk.settle (2);
+        CHECK (desk.page().word == "fx");
+        CHECK (desk.page().moves == 0);
+
+        //  `*`: the surface's own page, by a hand.
+        desk.press ("PORTBNK1", 0x36);
+        desk.settle (2);
+        CHECK (desk.page().word == "show");
+        CHECK (desk.page().moves == 1);
+
+        //  ONE ASK IS ONE PAGE PUT UP: the next ticks do not put it back after `*`.
+        desk.table.askPage ("eq");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "eq");
+        desk.press ("PORTBNK1", 0x36);
+        desk.settle (10);
+        CHECK (desk.page().word == "show");
+
+        //  A page already up is left where the hand walked it.
+        if (profile == "mcu")
+        {
+            desk.press ("PORTBNK1", 0x2c);
+            desk.press ("PORTBNK1", 0x2c);
+            desk.settle (2);
+            REQUIRE (desk.page().word == "eq");
+            REQUIRE (desk.page().index == 1);
+            desk.table.askPage ("eq");
+            desk.settle (2);
+            CHECK (desk.page().index == 1);
+            desk.press ("PORTBNK1", 0x36);
+            desk.settle (2);
+        }
+
+        //  WHILE THE FADERS ARE FLIPPED the knobs are the automation's: an ask is let go.
+        desk.fake.text ("/godot/surface/lane", "CUE00001");
+        desk.settle (2);
+        desk.table.askPage ("eq");
+        desk.settle (2);
+        CHECK (desk.page().word == "show");
+
+        //  And not kept for later: flipped back, still the surface's own page.
+        desk.fake.text ("/godot/surface/lane", "");
+        desk.settle (4);
+        CHECK (desk.page().word == "show");
+    }
+}
+
 TEST_CASE ("surface bridge: every page key and every hand on a page is counted, the same rotary again included (§101)")
 {
     /*  What tells the window which surface's hand moved last, so its foot

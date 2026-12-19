@@ -227,6 +227,16 @@ namespace wfg::surface
                                 : &dynControls[static_cast<std::size_t> (index)];
     }
 
+    std::optional<Page> pageOfWord (std::string_view word) noexcept
+    {
+        for (const auto page : { Page::show, Page::eq, Page::send, Page::fx, Page::loop, Page::pan, Page::width,
+                                 Page::dyn })
+            if (pageWord (page) == word)
+                return page;
+
+        return std::nullopt;
+    }
+
     int knobSlotCount (Page page) noexcept
     {
         return page == Page::dyn ? dynKnobSlots : pageControlCount (page);

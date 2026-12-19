@@ -3329,6 +3329,14 @@ again lets go. On an EQ or Send page the strips' faders, MUTE, SOLO and REC
 keep their meaning; the rotary's press switches the control under it and never
 starts a clip.
 
+*Added in 0.8, at the author's direction (2026-12-19).* **A panel opened in the
+window puts its page on the surfaces**, its key lit: the EQ panel the EQ page,
+the dynamics the Dyn page, the send mixer the Send page, the chain the FX page.
+Until then it went one way, the surface's page opening the panel. `*` puts it
+down. A panel shut puts nothing down, and nothing is asked while the faders are
+flipped for automation *(those two the implementer's, proposed)* (namespace
+draft §170).
+
 **Under the show lock, EQ and sends ride live and unsaved** (the author's
 decision, against a recommendation to close the pages under the lock): a turn
 on a locked show is heard at once and is written to nothing, like a fader's

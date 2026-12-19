@@ -195,6 +195,7 @@ namespace wfg
             { "surface.learnKey", C::operator_ },
             { "surface.aim", C::operator_ },
             { "surface.dial", C::operator_ },
+            { "surface.page", C::operator_ },
 
             //  This computer: its interface, plugins, files, programs, screens, network, pairing.
             { "audio.configure", C::machine },

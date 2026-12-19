@@ -895,4 +895,34 @@ namespace wfg::client::model
 
         return {};
     }
+
+    std::string pageForFoot (const Subject& subject)
+    {
+        if (subject.objectId.empty())
+            return {};
+
+        switch (subject.kind)
+        {
+            case Subject::Kind::eq:     return "eq";
+            case Subject::Kind::dyn:    return "dyn";
+            case Subject::Kind::sends:  return "send";
+            case Subject::Kind::fx:     return "fx";
+            case Subject::Kind::take:   return "loop";
+            case Subject::Kind::none:
+            case Subject::Kind::waveform:
+            case Subject::Kind::timeline:
+            case Subject::Kind::curve:
+            case Subject::Kind::fade:
+            case Subject::Kind::messages:
+            case Subject::Kind::picture:
+            case Subject::Kind::patch:
+            case Subject::Kind::code:
+            case Subject::Kind::grade:
+            case Subject::Kind::channels:
+            case Subject::Kind::radios:
+                break;
+        }
+
+        return {};
+    }
 }

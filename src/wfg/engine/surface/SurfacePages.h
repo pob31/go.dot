@@ -46,6 +46,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -61,6 +62,9 @@ namespace wfg::surface
 
     /** The word `surface/page` publishes: show, eq, send, fx, loop, pan, width or dyn. */
     std::string_view pageWord (Page page) noexcept;
+
+    /** The page a word of surface/page names, or none for a word that names no page. */
+    std::optional<Page> pageOfWord (std::string_view word) noexcept;
 
     /*  HOW A CONTROL MOVES AND READS. A frequency and a width are turned in
         ratios and drawn on a logarithmic ring; a gain in decibels, drawn from

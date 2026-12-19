@@ -846,7 +846,7 @@ namespace wfg::surface
         using Submit = SurfaceBridge::Submit;
 
         State (midi::MidiSink& sinkToUse, SurfaceTable& tableToUse)
-            : sink (sinkToUse), table (tableToUse)
+            : sink (sinkToUse), table (tableToUse), pageAskSeen (tableToUse.pageAsked().serial)
         {
             levelScratch.reserve (32);
             labelScratch.reserve (32);
@@ -1551,6 +1551,30 @@ namespace wfg::surface
             gives the knobs to the other family if that one is armed, else back
             to the surface's own page - the pans; so do the faders flipped
             back. The EQ button still walks EQ, dynamics, own page, by hand. */
+        /*  THE PAGE THE WINDOW ASKED FOR (namespace draft 170, BSW), put up once
+            on every surface with rotaries that is not on it already - not
+            counted as a hand (§101), so it takes no foot. A surface that comes
+            later is not given an ask made before it came (§4.9). While the
+            faders are flipped the knobs are the automation's, and an ask is
+            let go. */
+        void followPageAsked()
+        {
+            const auto& asked = table.pageAsked();
+
+            if (asked.serial == pageAskSeen)
+                return;
+
+            pageAskSeen = asked.serial;
+            const auto page = pageOfWord (asked.word);
+
+            if (! page.has_value() || laneState().flipped)
+                return;
+
+            for (auto& box : surfaces)
+                if (box.connected && box.enabled && box.isMackie() && box.rotaries() > 0 && box.paging.page != *page)
+                    showPage (box, *page, 0, box.paging.bank, false);
+        }
+
         void followLaneFamilies (Surface& box)
         {
             const auto lane = laneState();
@@ -4783,6 +4807,7 @@ namespace wfg::surface
         //======================================================================
         midi::MidiSink& sink;
         SurfaceTable& table;
+        int pageAskSeen = 0;                // the window's last page ask acted on (170, BSW)
         SurfaceBridge::BindingHooks hooks;
 
         std::vector<Surface> surfaces;
@@ -5212,6 +5237,8 @@ namespace wfg::surface
 
         if (s.published == nullptr)
             return;
+
+        s.followPageAsked();
 
         /*  ONLY A MACKIE SURFACE IS SHOWN ANYTHING: a pad controller has
             nothing to show here, and the virtual panel draws itself. */

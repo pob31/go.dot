@@ -448,4 +448,12 @@ namespace wfg::client::model
         passed by its parts so this file needs no surface model. */
     Subject footForSurface (bool pageUp, const std::string& pageWord, const std::string& aim,
                             const std::string& flippedTo = {});
+
+    /*  AND THE OTHER WAY: THE SURFACES' PAGE FOR A PANEL THE WINDOW OPENED
+        (namespace draft 170, BSW; the author, 2026-12-19: "selecting the EQ
+        panel for instance would immediately show the rotaries in this mode
+        with the corresponding LED lit"). The word `surface.page` is sent with:
+        eq, dyn, send, fx or loop; empty for a panel no page turns - a
+        waveform, a fade, a timeline - and for none. */
+    std::string pageForFoot (const Subject&);
 }

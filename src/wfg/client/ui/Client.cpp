@@ -3972,6 +3972,34 @@ namespace wfg::client
                     once the window's own hand has changed the foot - until a
                     surface moves again. That foot is the window's, and is not
                     put back when the page comes down. */
+                /*  AND THE OTHER WAY (namespace draft 170, BSW; the author,
+                    2026-12-19: "selecting the EQ panel for instance would
+                    immediately show the rotaries in this mode with the
+                    corresponding LED lit. Pressing the * button reverts the
+                    rotaries and displays to their basic mode"). A foot that
+                    changed since the last refresh changed by the window - a
+                    panel button, the menu, the pick followed - since what the
+                    hold below does is noted at its end. Opened on a panel a
+                    page turns, the surfaces are asked for that page, on the
+                    cue the pick has aimed them at. Not at the first refresh
+                    (a window opening moves no surface), not while the faders
+                    are flipped (the knobs are the automation's), and a panel
+                    shut or another kind puts nothing down: `*` does (AYR). By
+                    kind: the same panel following the pick to another cue
+                    asks nothing, the aim already following the pick. */
+                if (! footSeenSet)
+                {
+                    footSeenSet = true;
+                }
+                else if (const auto now = shell->footSubject(); now.kind != footSeen.kind)
+                {
+                    const auto word = model::pageForFoot (now);
+
+                    if (! word.empty() && model::text (*snapshot, "/godot/surface/lane").empty()
+                          && ! model::text (*snapshot, "/godot/surface/order").empty())
+                        send (gesture::surfacePage (word));
+                }
+
                 const auto windowMoved = surfaceHoldsFoot && shell->footSubject() != footSurfaceSet;
                 const auto page = model::followSurfaces (surfaceHold, model::readSurfacePages (*snapshot), windowMoved);
                 //  Not for an EQ or dynamics page while the faders are flipped: those are the automation's (169).
@@ -4009,6 +4037,7 @@ namespace wfg::client
                 }
 
                 lastSurfaceEdit = page.edited;
+                footSeen = shell->footSubject();
 
                 /*  AND WHAT A LOCKED SHOW IS RIDING LIVE, in the bar under the
                     transport: said while locked, Keep or Discard once not. */
@@ -4706,6 +4735,8 @@ namespace wfg::client
                 last wrote - so the ringed band moves only when that does. */
             bool surfaceHoldsFoot = false;
             model::Subject footBeforeSurface;
+            model::Subject footSeen;                //  the foot as the last refresh left it (170, BSW)
+            bool footSeenSet = false;
             model::Subject footSurfaceSet;          // what the hold last put at the foot (§101)
             model::SurfaceHold surfaceHold;
             std::string lastSurfaceEdit;
