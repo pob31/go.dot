@@ -13,7 +13,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -65,8 +68,9 @@ namespace wfg::client::ui
             "5  Stop the cue. Every curve you rode is kept, in one step of undo.\n"
             "    Autom. again gives the faders back.\n"
             "\n"
-            "The knob above a send's fader records its pan. EQ and Dyn on the REC row\n"
-            "arm the cue's EQ and dynamics, ridden by the knobs of those pages.\n"
+            "The knob above a send's fader records its pan. EQ and Dyn among the RECs arm the\n"
+            "cue's EQ and dynamics and put them on the surface's knobs; its EQ button switches\n"
+            "the knobs between the EQ, the dynamics and the pans.\n"
             "\n"
             "CHANGING A CURVE BY HAND\n"
             "\xe2\x80\xa2  The menu beside Autom. picks the curve drawn: Level, a send, an EQ or dynamics number.\n"
@@ -521,37 +525,42 @@ namespace wfg::client::ui
         return pickedPan && pickedSendReading() != nullptr ? model::LaneAxis::lean : model::LaneAxis::level;
     }
 
-    /*  WHERE THE DRAWN LANE'S FADER IS, on the lane's own axis, while this
-        cue's pass runs: the ride is the number as heard (UK), and the lane is
-        an offset on the written one, so the written number comes off it. */
-    std::optional<double> WaveformEditorComponent::drawnRide() const
+    /*  WHERE A LANE'S FADER IS, on the lane's own axis, while this cue's pass
+        runs: the ride is the number as heard (UK), and the lane is an offset
+        on the written one, so the written number comes off it. By key, as the
+        flipped faders name the lanes - `level`, a mix, `<mix>/pan`, an EQ's or
+        dynamics' row - so every lane's ride can be kept while one is drawn. */
+    std::optional<double> WaveformEditorComponent::rideOf (const std::string& key) const
     {
         if (! (laneIsMine() && reading.laneRecord.recording))
             return std::nullopt;
 
-        const auto key = pickedKey();
-
         //  An EQ's or dynamics' ride is the value itself (153).
-        if (const auto* param = pickedParamReading())
-        {
-            const auto found = reading.laneRecord.paramRides.find (param->row);
-
-            if (found == reading.laneRecord.paramRides.end())
-                return std::nullopt;
-
-            return found->second;
-        }
+        for (const auto& param : reading.paramLanes)
+            if (param.row == key)
+            {
+                const auto found = reading.laneRecord.paramRides.find (key);
+                return found != reading.laneRecord.paramRides.end() ? std::optional<double> (found->second)
+                                                                    : std::nullopt;
+            }
 
         /*  A PAN LANE'S RIDE is the knob's above its mix's fader (152): the
             lean as heard, less the lean as written. */
-        if (const auto* send = pickedSendReading(); send != nullptr && pickedPan)
+        constexpr std::string_view pan = "/pan";
+
+        if (key.size() > pan.size() && key.compare (key.size() - pan.size(), pan.size(), pan) == 0)
         {
-            const auto* fader = reading.laneRecord.faderOf (send->busId);
+            const auto mix = key.substr (0, key.size() - pan.size());
+            const auto* fader = reading.laneRecord.faderOf (mix);
 
             if (fader == nullptr || ! fader->hasLean)
                 return std::nullopt;
 
-            return std::clamp (fader->lean - send->writtenLean, -1.0, 1.0);
+            for (const auto& send : reading.sendLanes)
+                if (send.busId == mix)
+                    return std::clamp (fader->lean - send.writtenLean, -1.0, 1.0);
+
+            return std::nullopt;
         }
 
         const auto* fader = reading.laneRecord.faderOf (key);
@@ -567,6 +576,37 @@ namespace wfg::client::ui
                     written = send.writtenDb;
 
         return fader->rideDb - written;
+    }
+
+    std::optional<double> WaveformEditorComponent::drawnRide() const
+    {
+        return rideOf (pickedKey());
+    }
+
+    /*  EVERY LANE THE PICKER CAN DRAW, by key: the level, each send and its
+        pan where its shape leans, each EQ and dynamics row. */
+    std::vector<std::string> WaveformEditorComponent::laneKeys() const
+    {
+        std::vector<std::string> keys { "level" };
+
+        for (const auto& send : reading.sendLanes)
+        {
+            keys.push_back (send.busId);
+
+            if (! send.leanRow.empty())
+                keys.push_back (send.busId + "/pan");
+        }
+
+        for (const auto& param : reading.paramLanes)
+            keys.push_back (param.row);
+
+        return keys;
+    }
+
+    std::size_t WaveformEditorComponent::trailPoints() const
+    {
+        const auto found = trails.find (pickedKey());
+        return found != trails.end() ? found->second.size() : 0;
     }
 
     int WaveformEditorComponent::recWidth() const
@@ -1196,22 +1236,36 @@ namespace wfg::client::ui
         sayWhichWayTheTransportGoes();
         sayWhatRecDoes();
 
-        /*  THE RIDE OF THE LANE DRAWN, a point a pass while this cue records
-            - the file's second and its fader's level on the lane's own axis -
-            and nothing once the pass is over: the lane it wrote is in the
+        /*  EVERY LANE'S RIDE, a point a pass while this cue records - the
+            file's second and its fader's level on the lane's own axis - and
+            nothing once the pass is over: the lanes it wrote are in the
             reading by then. A lane its REC leaves alone follows its curve, and
-            draws a trail along it. Another lane picked starts the trail again. */
-        if (const auto ride = drawnRide(); ride.has_value() && reading.running)
+            draws a trail along it. EVERY LANE'S, NOT ONLY THE ONE DRAWN (the
+            author, 2026-12-19: "if changing the curve shown while recording
+            the automation curves the beginning of the curve is not shown up to
+            the point of the new selected send"): the trail was the drawn
+            lane's alone and began again at each pick, so a lane looked at
+            halfway through a pass showed half its ride. A stretch where a
+            fader does not move is two points, however long. */
+        if (laneIsMine() && reading.laneRecord.recording && reading.running)
         {
-            if (trailKey != pickedKey())
-                trail.clear();
+            for (const auto& key : laneKeys())
+                if (const auto ride = rideOf (key); ride.has_value())
+                {
+                    auto& trail = trails[key];
+                    const auto count = trail.size();
 
-            trailKey = pickedKey();
-            trail.push_back ({ reading.position, *ride });
+                    if (count >= 2 && reading.position >= trail[count - 1].seconds
+                          && std::abs (trail[count - 1].levelDb - *ride) < 1.0e-9
+                          && std::abs (trail[count - 2].levelDb - *ride) < 1.0e-9)
+                        trail[count - 1].seconds = reading.position;
+                    else
+                        trail.push_back ({ reading.position, *ride });
+                }
         }
         else if (! (laneIsMine() && reading.laneRecord.recording))
         {
-            trail.clear();
+            trails.clear();
         }
 
         /*  AND THE VIEW FOLLOWS THE PASS (namespace draft §30.4): a 647-second
@@ -1459,19 +1513,37 @@ namespace wfg::client::ui
     }
 
     /*  THE REC TOGGLES' WIDTH, each as wide as its word and a row's height
-        of margin, measured in the font the buttons draw in. */
+        of margin, measured in the font the buttons draw in - MEASURED ONCE,
+        when their words or the row's height change (`measureRecToggles`), and
+        read from then on. Every layout question of the panel asks it: where
+        the bar is asks where the REC row is, which asks whether the toggles
+        fit on the head row, which asked their width - and that was a text
+        shaping of every toggle's word each time. `paintLane` asks where the
+        bar is for every point and every column it draws, so a repaint shaped
+        the same few words thousands of times: the author's window, 2026-12-19,
+        held its message thread at 98% of a core with nothing playing, and a
+        REC pressed took seconds to show (sampled: every stack in
+        `recTogglesWidth` under `paintLane`). */
     int WaveformEditorComponent::recTogglesWidth() const
+    {
+        return recTogglesWide;
+    }
+
+    bool WaveformEditorComponent::measureRecToggles()
     {
         const auto height = headArea().getHeight();
         auto wide = 0;
+        ++recMeasures;
 
-        for (const auto* toggle : recToggles)
+        for (auto* toggle : recToggles)
         {
-            const auto font = toggle->getLookAndFeel().getTextButtonFont (const_cast<juce::TextButton&> (*toggle), height);
+            const auto font = toggle->getLookAndFeel().getTextButtonFont (*toggle, height);
             wide += juce::GlyphArrangement::getStringWidthInt (font, toggle->getButtonText()) + height;
         }
 
-        return wide;
+        const auto moved = wide != recTogglesWide;
+        recTogglesWide = wide;
+        return moved;
     }
 
     int WaveformEditorComponent::leftBlockWidth() const
@@ -1551,6 +1623,9 @@ namespace wfg::client::ui
             }
         }
 
+        //  Whether a toggle's word changed this pass: the one reason to measure them again.
+        auto worded = false;
+
         for (std::size_t at = 0; at < recKeys.size(); ++at)
         {
             auto* toggle = recToggles[static_cast<int> (at)];
@@ -1559,7 +1634,9 @@ namespace wfg::client::ui
             const auto writing = armed && record.recording;
             const auto name = juce::String::fromUTF8 (recNames[at].c_str());
 
-            toggle->setButtonText (juce::String::fromUTF8 (armed ? "\xe2\x97\x8f " : "\xe2\x97\x8b ") + name);
+            const auto word = juce::String::fromUTF8 (armed ? "\xe2\x97\x8f " : "\xe2\x97\x8b ") + name;
+            worded = worded || toggle->getButtonText() != word;
+            toggle->setButtonText (word);
             toggle->setToggleState (armed, juce::dontSendNotification);
             toggle->setColour (juce::TextButton::buttonOnColourId, Look::colour (theme, writing ? "failed" : "standby"));
             toggle->setEnabled (! reading.locked);
@@ -1573,8 +1650,11 @@ namespace wfg::client::ui
         /*  LAID OUT ONCE THEY HAVE THEIR WORDS (namespace draft 169): a toggle
             is as wide as its word, and laid out when it was made - before it
             had one - it was a square with its dot cut off. Until 169 the ✕
-            that came up with the flip happened to lay the row out again. */
-        if (rebuilt)
+            that came up with the flip happened to lay the row out again. And
+            again when a word changed their width - a dot filled or emptied -
+            which is the one time it is measured outside `resized`, and never
+            on a pass that changed no word: twenty-five passes a second. */
+        if (rebuilt || (worded && measureRecToggles()))
             resized();
     }
 
@@ -2239,13 +2319,15 @@ namespace wfg::client::ui
         second pass over a stretch draws over the first rather than across. */
     void WaveformEditorComponent::paintTrail (juce::Graphics& g, juce::Rectangle<int> bar)
     {
-        if (trail.size() < 2)
+        const auto found = trails.find (pickedKey());
+
+        if (found == trails.end() || found->second.size() < 2)
             return;
 
         juce::Path line;
         auto previous = -1.0;
 
-        for (const auto& ridden : trail)
+        for (const auto& ridden : found->second)
         {
             const auto at = pointPosition (ridden);
 
@@ -3050,6 +3132,9 @@ namespace wfg::client::ui
         barsFrom = barsTo = 0.0;   // the window moved with the width
 
         barsWidth = 0;   // the bucketing is per width
+
+        //  The REC toggles' width, in the font of the row's height as it is now (169).
+        measureRecToggles();
 
         auto head = headArea();
         measureRec();

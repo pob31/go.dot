@@ -5362,6 +5362,80 @@ namespace
     }
 }
 
+TEST_CASE ("surface bridge: an EQ's or a dynamics' REC armed puts its page on the knobs, and switched off takes it away (169)")
+{
+    /*  The author, 2026-12-19: "when arming the Eq can the rotaries show the
+        Eqs ready for recording the automation? Same if Dyn is selected. This
+        means the user should be able to toggle the rotaries between Eq and Dyn
+        in automation mode." Until then the knobs stayed on the pans until a
+        hand pressed the surface's EQ button. What the tree says is set on the
+        fake here: the faders flipped to a cue, and which RECs are lit. */
+    PageDesk desk;
+    desk.aimAt ("CUE00001");
+    desk.settle (2);
+    REQUIRE (desk.page().word == "show");
+
+    //  The faders flipped, the level armed: the knobs are still the surface's own.
+    desk.fake.text ("/godot/surface/lane", "CUE00001");
+    desk.fake.text ("/godot/surface/laneRec", "level");
+    desk.settle (2);
+    CHECK (desk.page().word == "show");
+
+    const auto moves = desk.page().moves;
+
+    //  THE EQ'S REC: its page, the first of it - and no hand moved, so the window's foot is left alone (§101).
+    desk.fake.text ("/godot/surface/laneRec", "level eq");
+    desk.settle (1);
+    CHECK (desk.page().word == "eq");
+    CHECK (desk.page().index == 0);
+    CHECK (desk.page().moves == moves);
+
+    //  The dynamics' after it: the last one armed is the one shown.
+    desk.fake.text ("/godot/surface/laneRec", "level eq dyn");
+    desk.settle (1);
+    CHECK (desk.page().word == "dyn");
+
+    //  BY HAND, BETWEEN THE TWO: the EQ button walks on from the dynamics to the surface's own page, then the EQ.
+    desk.press ("PORTBNK1", 0x2c);
+    CHECK (desk.page().word == "show");
+    desk.press ("PORTBNK1", 0x2c);
+    CHECK (desk.page().word == "eq");
+    CHECK (desk.page().moves > moves);
+    desk.publish();
+
+    //  The EQ's REC off while its page is up: the dynamics', still armed.
+    desk.fake.text ("/godot/surface/laneRec", "level dyn");
+    desk.settle (1);
+    CHECK (desk.page().word == "dyn");
+
+    //  And that one off: the surface's own page - the pans.
+    desk.fake.text ("/godot/surface/laneRec", "level");
+    desk.settle (1);
+    CHECK (desk.page().word == "show");
+
+    //  A REC switched off while another page is up moves nothing.
+    desk.fake.text ("/godot/surface/laneRec", "level eq");
+    desk.settle (1);
+    REQUIRE (desk.page().word == "eq");
+    desk.press ("PORTBNK1", 0x2c);
+    desk.publish();
+
+    const auto walked = desk.page().word;
+    REQUIRE (walked != "eq");
+    desk.fake.text ("/godot/surface/laneRec", "level");
+    desk.settle (1);
+    CHECK (desk.page().word == walked);
+
+    //  THE FADERS FLIPPED BACK with a family's page up: the surface's own again.
+    desk.fake.text ("/godot/surface/laneRec", "level dyn");
+    desk.settle (1);
+    REQUIRE (desk.page().word == "dyn");
+    desk.fake.text ("/godot/surface/lane", "");
+    desk.fake.text ("/godot/surface/laneRec", "");
+    desk.settle (1);
+    CHECK (desk.page().word == "show");
+}
+
 TEST_CASE ("surface bridge: a page change answers the hand first - its key's light, then rings and colours, the screens last")
 {
     /*  The author, 2026-10-05: "I'm not sure it was very responsive." One

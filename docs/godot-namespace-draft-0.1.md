@@ -39273,3 +39273,45 @@ command.
 Owed: the author's try on the D700 and on the X-Touch; his reading of every word of BSC, BSE and BSI; the
 virtual panel's pad seen on screen; why that cue's first start took 1.7 s at 1 024 frames (`run.late 78`, `81`),
 which is its own question and was what made a second press likely.
+
+### 169.6 His first try, 2026-12-19
+
+On a Release build of 169, with his D700. Three things.
+
+**The window seconds behind the surface.** *"Selecting on the UI one of the level curves to automate shows up on
+the D7000 as armed, but takes up to 10s to show up on the UI. Same for Dearming. Same when using the D700 to Arm
+and disarm."* The engine was not late: its tree said `laneRec` 12 ms after the command, measured on his own
+running session. His window's message thread was at 98% of a core with nothing playing. Sampled (a Debug copy of
+his show, 250 stacks): every one in `WaveformEditorComponent::recTogglesWidth`, under `paintLane`. Where the bar
+is asks where the REC row is, which asks whether the toggles fit on the head row, which measured every toggle's
+word - a text shaping each - and `paintLane` asks where the bar is for every point and column it draws. It was
+there since §152, for as long as the faders were flipped to the cue whose waveform was open. **BSJ - the
+toggles' width is measured when their words or the row change, and read otherwise** (`measureRecToggles`: in
+`resized`, and on a pass that changed a word). In his hands, the same four gestures in each build: 99% of a core
+before, 12% after.
+
+Likely, and not tested: this is also the 1.7 s of 169.1. A cue's arm is serviced on the message thread
+(`HostPlayer::serviceArms`, a 10 ms timer), the thread this kept busy; the three slow starts of 2026-12-17 (`run.late`
+78, 81, 62) all fell while the faders were flipped to that cue with its waveform open, and no start outside that
+stretch was late by more than 7 ticks. The clicks that queued behind it are the two commands in one tick. His
+interface was on a poor USB port for the same stretch, which the log cannot tell apart; a start with Autom. on, in
+this build, would.
+
+**The ride drawn from where it was picked.** *"if changing the curve shown while recording the automation curves.
+the beginning of the curve is not shown up to the point of the new selected send."* The red trail was the drawn
+lane's alone, begun again at each pick (§34). **BSK - every lane keeps its ride for the whole pass**, by key,
+whichever is drawn; a stretch where a fader does not move is two points.
+
+**The knobs.** *"when arming the Eq can the rotaries show the Eqs ready for recording the automation? Same if Dyn
+is selected. This means the user should be able to toggle the rotaries between Eq and Dyn in automation mode."*
+§153 left the knobs on the sends' pans until a hand pressed the surface's EQ button. **BSL - the REC that arms a
+family puts its page on the knobs** of every surface: the EQ's, or the dynamics' for the last of the two armed.
+Switched off while its page is up, the knobs go to the other family if it is armed, else to the surface's own
+page - the pans; the faders flipped back do the same. The EQ button still walks EQ, dynamics, own page (§141),
+which is the toggle he asks for. Mine: **BSM - such a page is not a hand's move** (§101), so the window's foot
+stays on the waveform, where the REC was pressed, instead of going to the EQ panel.
+
+Tested: a paint with the toggles up measures nothing (counted); a lane picked halfway through a pass has its
+ride from the pass's first second; the page follows the two RECs on a D700, by hand between them, and no move
+is counted. Owed: his try of the knobs on the D700 and the X-Touch; the Stream Deck+ dials, which keep their own
+pages and do not follow the RECs.

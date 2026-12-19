@@ -705,6 +705,11 @@ namespace wfg::surface
             std::string edited;                 // what the page last wrote
             int moves = 0;                      // a hand's page presses and turns, counted (§101)
 
+            /*  WHETHER THE EQ'S AND THE DYNAMICS' REC WERE ARMED when this
+                surface last looked (namespace draft 169): the edge is what
+                puts their page on the knobs, and takes it off again. */
+            bool laneEq = false, laneDyn = false;
+
             //  What the controls' addresses were made for.
             std::string madeForAim;
             Page madeForPage = Page::show;
@@ -1382,14 +1387,20 @@ namespace wfg::surface
         /*  A PAGE SHOWN: which kind, which of them, and the bank whose button
             asked. Anything it had written is forgotten, so a client reading
             `edited` sees only what this page did. */
-        void showPage (Surface& box, Page page, int index, std::size_t bank)
+        /*  `byHand` false is a page the bridge put up itself - an EQ's or a
+            dynamics' REC armed (169): not counted as a hand's move, so the
+            window's foot is not taken from the waveform where that REC was
+            pressed (§101: the last HAND holds the foot). */
+        void showPage (Surface& box, Page page, int index, std::size_t bank, bool byHand = true)
         {
             auto& paging = box.paging;
             paging.page = page;
             paging.index = page == Page::show ? 0 : index;
             paging.bank = bank;
             paging.edited.clear();
-            ++paging.moves;
+
+            if (byHand)
+                ++paging.moves;
             paging.count = page == Page::show || page == Page::loop ? 1
                          : page == Page::fx ? std::max (1, static_cast<int> (fxPagesOf (aimNow(), box.rotaries()).size()))
                                             : pageCount (controlsOf (page), box.rotaries());
@@ -1507,6 +1518,42 @@ namespace wfg::surface
                 showPage (box, kind, box.paging.index + 1, bank);
             else
                 showPage (box, Page::show, 0, bank);
+        }
+
+        /*  ARMING THE EQ OR THE DYNAMICS PUTS THEM ON THE KNOBS (namespace draft
+            169; the author, 2026-12-19: "when arming the Eq can the rotaries
+            show the Eqs ready for recording the automation? Same if Dyn is
+            selected"). Until then the knobs stayed on the sends' pans until a
+            hand pressed the surface's EQ button - a second thing to know, on
+            another device, before a turn recorded anything. Now the REC that
+            arms a family shows its page: the EQ's, or the dynamics' for the
+            last of the two armed. A REC switched off while its page is up
+            gives the knobs to the other family if that one is armed, else back
+            to the surface's own page - the pans; so do the faders flipped
+            back. The EQ button still walks EQ, dynamics, own page, by hand. */
+        void followLaneFamilies (Surface& box)
+        {
+            const auto lane = laneState();
+            const auto eq = lane.flipped && lane.isArmed (std::string (cue::eqLaneKey));
+            const auto dyn = lane.flipped && lane.isArmed (std::string (cue::dynLaneKey));
+
+            auto& paging = box.paging;
+            const auto wasEq = paging.laneEq;
+            const auto wasDyn = paging.laneDyn;
+            paging.laneEq = eq;
+            paging.laneDyn = dyn;
+
+            if (box.rotaries() <= 0)
+                return;
+
+            if (eq && ! wasEq)
+                showPage (box, Page::eq, 0, paging.bank, false);
+            else if (dyn && ! wasDyn)
+                showPage (box, Page::dyn, 0, paging.bank, false);
+            else if (wasEq && ! eq && paging.page == Page::eq)
+                showPage (box, dyn ? Page::dyn : Page::show, 0, paging.bank, false);
+            else if (wasDyn && ! dyn && paging.page == Page::dyn)
+                showPage (box, eq ? Page::eq : Page::show, 0, paging.bank, false);
         }
 
         /*  SELECT AIMS THE ROTARIES at the cue on the strip, and a lit one
@@ -3243,6 +3290,9 @@ namespace wfg::surface
                 for (auto& strip : box.strips)
                     forgetShown (strip);
             }
+
+            //  An EQ's or a dynamics' REC armed or let go: their page on the knobs, or off (169).
+            followLaneFamilies (box);
 
             /*  A PAGE WITH NOTHING TO SHOW - its cue let go of, or gone - is
                 the surface's own page again. */

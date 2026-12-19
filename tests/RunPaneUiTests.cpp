@@ -2315,6 +2315,123 @@ TEST_CASE ("waveform: Autom. is a switch, the transport plays and records, and t
     CHECK_FALSE (rec()->isEnabled());
 }
 
+TEST_CASE ("waveform: with the REC toggles up, a paint does not measure their words again for every point it draws (169)")
+{
+    /*  The author, 2026-12-19: "Selecting on the UI one of the level curves to
+        automate shows up on the D700 as armed, but takes up to 10s to show up
+        on the UI." His window's message thread sat at 98% of a core with
+        nothing playing; sampled, every stack was in `recTogglesWidth` under
+        `paintLane` - the bar's place asks the REC row's, which asked the
+        toggles' width, which shaped every toggle's word, for each point and
+        column drawn. Counted here rather than timed: a measure is a text
+        shaping, and a paint is allowed none. */
+    ui::WaveformEditorComponent editor (model::Theme {}, {});
+    editor.setSize (1100, 260);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 240.0;
+
+    for (int k = 0; k < 400; ++k)
+        reading.lane.push_back ({ 0.5 * k, -0.05 * k });
+
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.faders = { { "level", "Level", true, true, 0.0 }, { "MIX00001", "Main L/R", true, true, 0.0 },
+                                  { "MIX00002", "Lointain", false, true, 0.0 }, { "MIX00003", "Surround", true, true, 0.0 },
+                                  { "eq", "EQ", true, false, 0.0 }, { "dyn", "Dyn", false, false, 0.0 } };
+    editor.show (reading, nullptr);
+    REQUIRE (editor.recToggleFor ("level") != nullptr);
+
+    juce::Image canvas (juce::Image::ARGB, 1100, 260, true);
+
+    const auto paintOnce = [&]
+    {
+        juce::Graphics g (canvas);
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        editor.paintEntireComponent (g, false);
+        return juce::Time::getMillisecondCounterHiRes() - start;
+    };
+
+    paintOnce();
+    const auto before = editor.recTogglesMeasured();
+    const auto took = paintOnce();
+    MESSAGE ("a paint with 400 lane points and six REC toggles: " << took << " ms");
+
+    CHECK (editor.recTogglesMeasured() == before);
+
+    //  And a word that changes still moves the row: measured once, when it changes.
+    reading.laneRecord.faders[2].armed = true;
+    editor.show (reading, nullptr);
+    CHECK (editor.recTogglesMeasured() > before);
+    CHECK (editor.recToggleFor ("MIX00002")->getButtonText().startsWith (juce::String::fromUTF8 ("\xe2\x97\x8f")));
+}
+
+TEST_CASE ("waveform: a lane picked halfway through a recording shows its ride from the start (169)")
+{
+    /*  The author, 2026-12-19: "if changing the curve shown while recording
+        the automation curves the beginning of the curve is not shown up to the
+        point of the new selected send." The red trail was the drawn lane's
+        alone and began again at each pick. Now every lane keeps its own for
+        the whole pass. */
+    ui::WaveformEditorComponent editor (model::Theme {}, {});
+    editor.setSize (1100, 260);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 60.0;
+    reading.sendLanes = { { "SND00001", "Loin", {}, "MIX00001", -6.0, {}, "", 0.0 } };
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.recording = true;
+    reading.laneRecord.faders = { { "level", "Level", true, true, 0.0 }, { "MIX00001", "Loin", true, true, -6.0 } };
+    reading.running = true;
+    reading.runId = "RN000001";
+
+    //  Twenty passes, both faders moving, the level's the one drawn.
+    for (int pass = 0; pass < 20; ++pass)
+    {
+        reading.position = 1.0 + 0.25 * pass;
+        reading.laneRecord.faders[0].rideDb = -1.0 * pass;
+        reading.laneRecord.faders[1].rideDb = -6.0 - 0.5 * pass;
+        editor.show (reading, nullptr);
+    }
+
+    CHECK (editor.trailPoints() == 20u);
+
+    //  The send picked: its whole ride is there, from the pass's first second.
+    editor.pickLaneAt (0, false);
+    CHECK (editor.trailPoints() == 20u);
+
+    //  A FADER LEFT WHERE IT IS adds no point a pass: its last one moves on with the file.
+    for (int pass = 20; pass < 80; ++pass)
+    {
+        reading.position = 1.0 + 0.25 * pass;
+        editor.show (reading, nullptr);
+    }
+
+    CHECK (editor.trailPoints() == 21u);
+    editor.pickLaneAt (-1, false);
+    CHECK (editor.trailPoints() == 21u);
+
+    //  And it draws.
+    juce::Image canvas (juce::Image::ARGB, 1100, 260, true);
+    juce::Graphics g (canvas);
+    editor.paintEntireComponent (g, false);
+
+    //  The pass over: nothing kept.
+    reading.laneRecord.recording = false;
+    reading.running = false;
+    editor.show (reading, nullptr);
+    CHECK (editor.trailPoints() == 0u);
+}
+
 namespace wfg::test
 {
     //  The system's own message queue, emptied, then a pause (UiPump.cpp), declared again below.

@@ -187,6 +187,12 @@ namespace wfg::client::ui
         /** Whether the toggles found room on the first row, or took the row under it. */
         bool recTogglesOnHead() const;
 
+        /** How many points of its ride the lane drawn has kept in this pass: a test's count. */
+        std::size_t trailPoints() const;
+
+        /** How many times the toggles' width has been measured: a test's count, a paint adding none (169). */
+        int recTogglesMeasured() const noexcept     { return recMeasures; }
+
         /*  THE HEAD ROW'S LINE WHILE THE FADERS SHOW THIS CUE (namespace draft
             169): the next step, numbered, said before it is needed - empty
             when the faders are elsewhere. And whether it is the line that
@@ -280,6 +286,13 @@ namespace wfg::client::ui
             to the line below". */
         juce::Rectangle<int> recRowArea() const;
         int recTogglesWidth() const;
+
+        /*  Measures it again - their words in the row's font - and says whether
+            it moved. In `resized` and when a toggle's word changes; never while
+            painting, which asks the width for every point it draws (169). */
+        bool measureRecToggles();
+        int recTogglesWide = 0;
+        int recMeasures = 0;
         int leftBlockWidth() const;
         void sayRecToggles();
         juce::OwnedArray<juce::TextButton> recToggles;
@@ -469,8 +482,11 @@ namespace wfg::client::ui
         /*  THE RIDE AS IT IS HEARD, drawn over the lane while a pass records -
             the file's second and the fader's level, a point a pass - until the
             pass ends and the lane it wrote comes back in the reading. */
-        std::vector<model::LanePoint> trail;
-        std::string trailKey;           // the lane the trail is of (§34)
+        /*  One a lane, by key, kept for the whole pass whichever lane is drawn
+            (2026-12-19): a lane picked halfway shows its ride from the start. */
+        std::map<std::string, std::vector<model::LanePoint>> trails;
+        std::optional<double> rideOf (const std::string& key) const;
+        std::vector<std::string> laneKeys() const;
         void paintTrail (juce::Graphics&, juce::Rectangle<int>);
 
         model::Hit hover;
