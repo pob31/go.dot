@@ -16,6 +16,7 @@
 
 #include <wfg/engine/plugin/ProcessUtil.h>     // <windows.h>, lean, before JUCE on Windows
 #include <wfg/engine/plugin/PluginEditorChild.h>
+#include <wfg/engine/app/OnScreen.h>
 #include <wfg/engine/plugin/Catalogue.h>
 #include <wfg/engine/plugin/EditorRegion.h>
 #include <wfg/engine/plugin/LaneMapping.h>
@@ -1083,10 +1084,21 @@ namespace wfg::plugin
 
                     if (wanted && shownOnce && holder != nullptr)
                         holder->keep (size, juce::Time::getMillisecondCounter());
+
+                    //  Shown again where its display may have gone (the author, 2026-12-19).
+                    if (wanted)
+                        wfg::app::bringIntoView (*window);
                 }
+
+                /*  AND ONCE A SECOND WHILE IT IS UP, for a display that goes
+                    while it is open - never under a hand dragging it. */
+                if (window->isVisible() && ticks % 100 == 0
+                      && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown())
+                    wfg::app::bringIntoView (*window);
 
                 if (wanted && (raised || ! shownOnce))
                 {
+                    wfg::app::bringIntoView (*window);
                     shownOnce = true;
                    #if JUCE_MAC
                     juce::Process::makeForegroundProcess();

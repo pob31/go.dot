@@ -108,6 +108,7 @@
 #include <wfg/client/ui/Shell.h>
 #include <wfg/client/ui/StartWindow.h>
 #include <wfg/engine/Engine.h>
+#include <wfg/engine/app/OnScreen.h>
 #include <wfg/engine/app/Spaces.h>
 #include <wfg/engine/audio/CompressedSound.h>
 #include <wfg/engine/audio/MediaInfo.h>
@@ -1907,6 +1908,7 @@ namespace wfg::client
                                 surfaces = std::make_unique<ui::SurfaceWindow> (theme,
                                     [this] (Event event) { send (std::move (event)); }, [this] { panic(); });
                             surfaces->setVisible (true);
+                            intoView (*surfaces);
                             surfaces->toFront (true);
                             surfaces->refresh (*latest);
                         }
@@ -2654,6 +2656,16 @@ namespace wfg::client
                 once at start when the console was told to - and on the page a
                 warning names, from the transport's warnings (namespace draft
                 §64); with no page named it opens where it was left. */
+            /*  A WINDOW SHOWN AGAIN WHERE ITS DISPLAY HAS GONE is brought back,
+                onto the display under the show's window (the author, 2026-12-19:
+                "If the plugin's window is beyond the current desktop bounds,
+                bring it back into view ... This also affects the show settings
+                window"). One in view is left where it is (app/OnScreen.h). */
+            void intoView (juce::Component& shown)
+            {
+                wfg::app::bringIntoView (shown, window.get());
+            }
+
             void openShowSettings (const std::string& page = {})
             {
                 if (! latest)
@@ -2676,6 +2688,7 @@ namespace wfg::client
                     audioSettings->showPage (page);
 
                 audioSettings->setVisible (true);
+                intoView (*audioSettings);
 
                 //  Its pages read now: hidden, it read none (audit 2026-12-02).
                 audioSettings->refresh (*latest);
@@ -2768,6 +2781,7 @@ namespace wfg::client
                 }
 
                 networkMonitor->open();
+                intoView (*networkMonitor);
             }
 
             /*  AN OSC CUE'S MESSAGES AS A GRID (the author, 2026-10-17: "the same
@@ -2799,6 +2813,7 @@ namespace wfg::client
 
                 gridWindow->show (*model::sharedOscMessages (*latest, cueId), model::shownCueName (*latest, cueId));
                 gridWindow->open();
+                intoView (*gridWindow);
             }
 
             //  While it is open: the cue it shows read again, or the OSC cue picked since.
@@ -2995,6 +3010,7 @@ namespace wfg::client
                 }
 
                 about->open();
+                intoView (*about);
             }
 
             std::vector<wfg::monitor::Capture> trafficArrived;
@@ -3016,6 +3032,7 @@ namespace wfg::client
                 }
 
                 videoMonitor->open();
+                intoView (*videoMonitor);
             }
 
             int videoMonitorPasses = 0;
@@ -3036,6 +3053,7 @@ namespace wfg::client
                 }
 
                 videoMonitor->openQuietly();
+                intoView (*videoMonitor);
             }
 
             /*  THE PICKED CUE ON THE VIDEO MONITOR (namespace draft §47, AAH).
@@ -5741,6 +5759,7 @@ namespace wfg::client
                 templateReview = std::make_unique<ui::TemplateReviewWindow> (theme, model::TemplateReview (comparison.changes),
                                                                              showAroundThisDocument(), std::move (actions));
                 templateReview->setVisible (true);
+                intoView (*templateReview);
                 templateReview->toFront (true);
             }
 

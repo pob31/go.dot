@@ -79,6 +79,8 @@ add_library(wfg_engine STATIC
     wfg/engine/app/RealtimeRights.h
     wfg/engine/app/OpenShows.cpp
     wfg/engine/app/OpenShows.h
+    wfg/engine/app/OnScreen.cpp
+    wfg/engine/app/OnScreen.h
     wfg/engine/app/Raise.cpp
     wfg/engine/app/Raise.h
     wfg/engine/app/RecentShows.cpp

@@ -39465,3 +39465,36 @@ Tests: `surface bridge: a page the window asks for is put up on every surface wi
 counts no hand (170)` (SurfaceBridgeTests, a D700 and a Mackie); `client: a panel the window opens asks the
 surfaces for its page, and surface.page says which (170)` (ClientTests). The window's own detection is in
 `Client.cpp` and has no case of its own: owed to the author's hands.
+
+## 171. A slow plugin is given time to come up, and a window is never left off the desktop
+
+The author, 2026-12-19: *"When I tried to show an effect UI (VST on Windows) I would see a brief flash of a
+window frame, but the UI would not be displayed."* Thursday's (2026-12-17) try was made with the displays
+mirrored and Output 1 on them: the projector's window, always on top (§39), covered the display the plugin's
+window opened on. Tried again without the video, the window was in front - and two other faults were said:
+*"Some plugins with long loading times seem to fail (7th Heaven, SmartEQ4 for instance tonight)"*, and, asked
+whether a plugin window should come above a projector: *"If the plugin's window is beyond the current desktop
+bounds, bring it back into view. This could happen if it's moved to a secondary display. This also affects the
+show settings window that has an offset from the main window. It might affect other child windows."*
+
+- **BSX** (the author's pick of 30 s, among 15, 30 and 60) **A voice's plugin host has thirty seconds to say it
+  is ready**, as the plugin's own window always had (`EditorHost`, 9a). Five failed 7th Heaven and smartEQ4 on
+  their first load of the evening, twice inside a minute, so they stayed down until `plugin.restart`; added
+  again, each came up at once from the system's cache. A child that dies while loading is still seen at once;
+  only a hung load waits longer before the one restart. The failure says the number it waited.
+- **BSY** (the author's) **A window shown where no display is any more is brought back into view**: Show
+  settings, the surfaces, the network and video monitors, the messages grid, About and the template review
+  each time they are shown (onto the display under the show's window), and a plugin's window each time it is
+  shown and once a second while it is up (onto the display nearest it, never under a hand dragging it). A
+  window hidden on a display since unplugged or mirrored keeps its old place, and the system moves only the
+  windows it can see. `app/OnScreen.h`.
+- **BSZ** (mine, to be confirmed) **In view is the title strip on a display**: the top 32 pixels, frame
+  included, on one display by at least 120 across (a third of a narrower window) and 16 down. In view, a
+  window is not moved - one parked half off an edge by a hand stays. Out of view, it is shrunk to fit if it
+  must be, kept where it was against the display if its centre is on it, and centred on it otherwise.
+- A plugin's window above a projector covering its display was not asked for: the note and Ctrl/Cmd+Shift+V
+  of 2026-12-17 (an output on the main display chosen switched off) answer that case.
+
+Tests: `on screen: ...` (OnScreenTests, eight cases of the arithmetic). The windows themselves are owed to the
+author's hands: Show settings and a plugin's window left on the second display, the displays then mirrored,
+both opened again; 7th Heaven and smartEQ4 at the first load of a day.

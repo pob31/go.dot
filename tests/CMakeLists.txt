@@ -69,6 +69,7 @@ add_executable(wfg_tests
     LocaleTests.cpp
     OscValueTests.cpp
     OpenShowsTests.cpp
+    OnScreenTests.cpp
     FolderIconTests.cpp
     MachinePowerTests.cpp
     AssociateTests.cpp
