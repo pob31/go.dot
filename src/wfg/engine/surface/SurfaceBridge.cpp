@@ -104,10 +104,18 @@ namespace wfg::surface
             second, a knob having no touch to let go of. */
         constexpr std::int64_t panLetGoTicks = TickClock::rateHz / 2;
 
-        /*  THE DEVICE ID ON EVERY SYSEX, whatever the surface says it is: both
-            of the D700's banks accept 0x14 (protocol §2.1), and the bank is the
-            port a message goes to, never the id inside it. */
+        /*  THE DEVICE ID ON A D700'S EVERY SYSEX, whatever the unit says it
+            is: both of its banks accept 0x14 (protocol §2.1), and the bank is
+            the port a message goes to, never the id inside it - and a Mackie
+            Control's, on its master section.
+
+            AN EXTENSION OF A PLAIN MACKIE IS 0x15 (namespace draft §172, BTD,
+            mine): a Mackie XT, or an X-Touch Extender in MC mode, answers to
+            its own id and lets a scribble strip written to 0x14 go by. So an
+            `mcu` surface's lines after its master are sent 0x15 until the
+            unit on the port has said what it is, and then what it said. */
         constexpr std::uint8_t deviceId = d700DeviceId;
+        constexpr std::uint8_t extenderDeviceId = 0x15;
 
         constexpr int recNote = 0x00;           // + element: REC, where the strip's fader starts, lit a moment when set
         constexpr int soloNote = 0x08;          // + element: SOLO, the bank locked to the strip
@@ -671,7 +679,15 @@ namespace wfg::surface
         /*  One port of a surface: a bank of eight. */
         struct Bank
         {
+            /*  Empty for a line whose port is not chosen yet (namespace draft
+                §172, BTC): its faders count, and nothing is sent there. */
             std::string port;
+
+            /*  THE DEVICE ID ITS SYSEX CARRIES (§172, BTD): what the unit on
+                this port answers to - a Mackie Control 0x14, an extension 0x15
+                - and what it said it was once it has spoken. */
+            std::uint8_t sysexId = deviceId;
+
             bool numbersKnown = false;
             std::array<int, stripsPerBank> numbers {};
 
@@ -1983,6 +1999,7 @@ namespace wfg::surface
                     break;
 
                 case McuEvent::Kind::hostConnectionQuery:
+                    heardId (box, bank, event.deviceId);
                     identify (box, bank, event.serial);
                     break;
 
@@ -2451,6 +2468,25 @@ namespace wfg::surface
 
             strip.gateDown = true;
             submit (commandFrom (box.origin, "strip.press", { osc::Value::string (strip.id) }));
+        }
+
+        /*  THE ID A PLAIN MACKIE'S UNIT SAYS IT IS, in its handshake (§172,
+            BTD): from then on what its port's SysEx carries. Its screens were
+            written to the id guessed before it spoke, which it may have let go
+            by, so they are written again. A D700 keeps 0x14 on both banks,
+            whatever each reports. */
+        static void heardId (Surface& box, std::size_t bank, std::uint8_t said)
+        {
+            if (box.profile != Profile::mcu || bank >= box.banks.size() || said == 0 || said > 0x7f)
+                return;
+
+            auto& line = box.banks[bank];
+
+            if (line.sysexId == said)
+                return;
+
+            line.sysexId = said;
+            box.repaint = true;
         }
 
         /*  THE SERIAL THE HANDSHAKE CARRIES (plan decision 6: read, never
@@ -3186,7 +3222,8 @@ namespace wfg::surface
             refusal is a programming error: counted, never sent. */
         void send (const std::string& port, const midi::Bytes& bytes)
         {
-            if (bytes.empty())
+            //  A line with no port yet is sent nothing (§172, BTC).
+            if (bytes.empty() || port.empty())
                 return;
 
             if (bytes.front() == sysexStart)
@@ -3211,6 +3248,9 @@ namespace wfg::surface
             track numbers - which a held screen keeps without a copy. */
         void send (const std::string& port, midi::Bytes&& bytes)
         {
+            if (port.empty())
+                return;
+
             if (holdingScreens && ! bytes.empty() && bytes.front() == sysexStart && isSafeSysEx (bytes))
             {
                 screens.push_back ({ &port, std::move (bytes) });
@@ -3376,7 +3416,7 @@ namespace wfg::surface
                     survives the operating system renumbering the ports. */
                 for (auto& bank : box.banks)
                 {
-                    send (bank.port, deviceQuery (deviceId));
+                    send (bank.port, deviceQuery (bank.sysexId));
                     bank.numbersKnown = false;
                     bank.eqLed = -1;
                     bank.sendLed = -1;
@@ -3599,6 +3639,18 @@ namespace wfg::surface
             pressed it does nothing (`stripAt` finds no strip there). The
             surround is written dark again with every other colour's re-assert,
             since the idle animation takes back what is not driven. */
+        /*  THE ID A SCREEN ON THIS PORT IS WRITTEN TO (§172, BTD): its line's.
+            A surface's ports are its own and one each, so the port names the
+            line; one it does not name - which no paint sends to - is 0x14. */
+        static std::uint8_t sysexIdOn (const Surface& box, const std::string& port) noexcept
+        {
+            for (const auto& line : box.banks)
+                if (line.port == port)
+                    return line.sysexId;
+
+            return deviceId;
+        }
+
         void paintVacant (const Surface& box, Strip& spot, const std::string& port, int element, std::int64_t tick)
         {
             if (box.topology.hasFaders)
@@ -3621,10 +3673,10 @@ namespace wfg::surface
             else
             {
                 if (changed (spot.rows[0], std::string_view {}))
-                    send (port, lcdCell (deviceId, 0, element, {}));
+                    send (port, lcdCell (sysexIdOn (box, port), 0, element, {}));
 
                 if (changed (spot.rows[1], std::string_view {}))
-                    send (port, lcdCell (deviceId, 1, element, {}));
+                    send (port, lcdCell (sysexIdOn (box, port), 1, element, {}));
 
                 if (spot.ring != 0 || spot.ringMode != ringFillMode)
                     send (port, ringMcu (element, 0, ringFillMode, false));
@@ -4141,7 +4193,7 @@ namespace wfg::surface
                     buffer is flat, and a short write leaves the last one's tail
                     showing (control guide §4.6). */
                 if (changed (strip.rows[0], name))
-                    send (port, lcdCell (deviceId, 0, element, name));
+                    send (port, lcdCell (sysexIdOn (box, port), 0, element, name));
 
                 /*  A DCA STRIP'S SECOND ROW IS ITS KNOB'S while something plays
                     under it, in seven: "p +20", "s -3.5" (namespace draft §50). */
@@ -4161,14 +4213,14 @@ namespace wfg::surface
                         levelScratch.assign ("no pan");
 
                     if (changed (strip.rows[1], levelScratch))
-                        send (port, lcdCell (deviceId, 1, element, levelScratch));
+                        send (port, lcdCell (sysexIdOn (box, port), 1, element, levelScratch));
                 }
                 else if (knob.words)
                 {
                     levelScratch = knobWords (knob.mode, knob.reading, 7);
 
                     if (changed (strip.rows[1], levelScratch))
-                        send (port, lcdCell (deviceId, 1, element, levelScratch));
+                        send (port, lcdCell (sysexIdOn (box, port), 1, element, levelScratch));
                 }
                 else
                 {
@@ -4185,7 +4237,7 @@ namespace wfg::surface
                     const auto shown = onLane ? laneWords (word) : member.empty() ? word : member;
 
                     if (changed (strip.rows[1], shown))
-                        send (port, lcdCell (deviceId, 1, element, shown));
+                        send (port, lcdCell (sysexIdOn (box, port), 1, element, shown));
                 }
 
                 //  The knob's ring from its centre, else the clip's progress in MCU's eleven steps.
@@ -4600,10 +4652,10 @@ namespace wfg::surface
             else
             {
                 if (changed (strip.rows[0], labelScratch))
-                    send (port, lcdCell (deviceId, 0, element, labelScratch));
+                    send (port, lcdCell (sysexIdOn (box, port), 0, element, labelScratch));
 
                 if (changed (strip.rows[1], levelScratch))
-                    send (port, lcdCell (deviceId, 1, element, levelScratch));
+                    send (port, lcdCell (sysexIdOn (box, port), 1, element, levelScratch));
 
                 if (ring.value != strip.ring || ring.mode != strip.ringMode)
                 {
@@ -4980,7 +5032,8 @@ namespace wfg::surface
             {
                 box.problem = "it is switched off in the show";
             }
-            else if (spec.ports.empty())
+            else if (std::all_of (spec.ports.begin(), spec.ports.end(),
+                                  [] (const std::string& port) { return port.empty() || port == unsetPort; }))
             {
                 const auto word = std::string (profileWord (*box.profile));
                 box.problem = std::string (*box.profile == Profile::mcu ? "an " : "a ") + word
@@ -4990,12 +5043,28 @@ namespace wfg::surface
             {
                 for (std::size_t bank = 0; bank < spec.ports.size(); ++bank)
                 {
+                    /*  A LINE WITH NO PORT YET (§172, BTC) keeps its place and
+                        its faders' - the strips after it stay on the lines
+                        they were on - and is sent nothing and heard on no
+                        port. It is no fault of the lines that have one, which
+                        go on working: the window says which line waits. */
+                    if (spec.ports[bank] == unsetPort)
+                    {
+                        box.banks.emplace_back();
+                        continue;
+                    }
+
                     const auto& port = spec.ports[bank];
                     const auto found = portState ? portState (port) : PortState {};
                     const auto name = "the port \"" + (found.name.empty() ? port : found.name) + "\"";
 
                     State::Bank carried;
                     carried.port = port;
+
+                    //  A plain Mackie's extension answers to its own id (BTD).
+                    if (*box.profile == Profile::mcu && bank > 0)
+                        carried.sysexId = extenderDeviceId;
+
                     box.banks.push_back (std::move (carried));
 
                     std::string trouble;

@@ -79,6 +79,7 @@
 #include <wfg/engine/surface/DeckBridge.h>
 #include <wfg/engine/surface/SurfaceBridge.h>
 #include <wfg/engine/surface/SurfaceCommands.h>
+#include <wfg/engine/surface/SurfaceProfile.h>
 #include <wfg/engine/plugin/Catalogue.h>
 #include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/plugin/KnownList.h>
@@ -6835,7 +6836,9 @@ namespace
             std::vector<std::string> surfacePorts;
 
             for (const auto& spec : declared)
-                surfacePorts.insert (surfacePorts.end(), spec.ports.begin(), spec.ports.end());
+                for (const auto& port : spec.ports)
+                    if (port != wfg::surface::unsetPort)    // a line with no port yet (§172)
+                        surfacePorts.push_back (port);
 
             midiOut.setSurfacePorts (std::move (surfacePorts));
 

@@ -3299,6 +3299,138 @@ TEST_CASE ("surface bridge: the handshake's serial is recorded, and never answer
         CHECK (message[5] != 0x02);
 }
 
+//==============================================================================
+/*  A MASTER SECTION AND ITS EXTENSIONS (namespace draft §172). */
+namespace
+{
+    //  Every SysEx sent on one port carries this device id.
+    bool everySysExIs (const std::vector<midi::Bytes>& sent, std::uint8_t id)
+    {
+        auto any = false;
+
+        for (const auto& message : sent)
+            if (message.size() > 5 && message[0] == 0xf0)
+            {
+                any = true;
+
+                if (message[4] != id)
+                    return false;
+            }
+
+        return any;
+    }
+}
+
+TEST_CASE ("surface bridge: a Mackie's extensions are written to 0x15, a D700's banks to 0x14 (BTD)")
+{
+    Desk desk;
+    const auto mcu = desk.makeSurface ("mcu", "Desk");
+
+    std::vector<std::string> more;
+
+    for (int line = 0; line < 2; ++line)
+    {
+        REQUIRE (desk.document.extendSurface (mcu, {}, {}, more).ok);
+        desk.strips[mcu].insert (desk.strips[mcu].end(), more.begin(), more.end());
+    }
+
+    REQUIRE (desk.strips[mcu].size() == 24u);
+
+    desk.declare ({ desk.spec (mcu, "mcu", { "PORTMCU1", "PORTXT01", "PORTXT02" }) },
+                  { { "PORTMCU1", plugged ("Desk") }, { "PORTXT01", plugged ("XT one") },
+                    { "PORTXT02", plugged ("XT two") } });
+    desk.tickOnce();
+
+    //  The master is a Mackie Control; each extension is asked who it is, and written to, as one.
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::deviceQuery (0x14)));
+    CHECK (contains (sentOn (desk.sink, "PORTXT01"), surface::deviceQuery (0x15)));
+    CHECK (contains (sentOn (desk.sink, "PORTXT02"), surface::deviceQuery (0x15)));
+
+    CHECK (everySysExIs (sentOn (desk.sink, "PORTMCU1"), 0x14));
+    CHECK (everySysExIs (sentOn (desk.sink, "PORTXT01"), 0x15));
+    CHECK (everySysExIs (sentOn (desk.sink, "PORTXT02"), 0x15));
+
+    //  Its strips are the extension's: the ninth strip's cell is the first on the second port.
+    CHECK (contains (sentOn (desk.sink, "PORTXT01"), surface::lcdCell (0x15, 0, 0, "free")));
+
+    SUBCASE ("the id a unit says it is wins, and its screens are written to it again")
+    {
+        desk.clear();
+
+        //  An X-Touch set to answer as a Mackie Control on the second port.
+        desk.arrive ("PORTXT01", { 0xf0, 0x00, 0x00, 0x66, 0x14, 0x01,
+                                   'X', 'T', 'O', 'U', 'C', 'H', '2',
+                                   0x01, 0x02, 0x03, 0x04, 0xf7 });
+        desk.tickOnce();
+
+        CHECK (contains (sentOn (desk.sink, "PORTXT01"), surface::lcdCell (0x14, 0, 0, "free")));
+        CHECK (everySysExIs (sentOn (desk.sink, "PORTXT01"), 0x14));
+
+        //  The others keep theirs.
+        CHECK (everySysExIs (sentOn (desk.sink, "PORTXT02"), 0x15));
+    }
+
+    SUBCASE ("a D700 keeps 0x14 on both its banks, whatever they say")
+    {
+        Desk room;
+        const auto d700 = room.makeSurface ("d700", "The D700");
+        room.declare ({ room.spec (d700, "d700", { "PORTBNK1", "PORTBNK2" }) },
+                      { { "PORTBNK1", plugged ("Bank one") }, { "PORTBNK2", plugged ("Bank two") } });
+        room.tickOnce();
+
+        room.arrive ("PORTBNK2", { 0xf0, 0x00, 0x00, 0x66, 0x15, 0x01,
+                                   'D', '7', '0', '0', 'R', 'T', 'B',
+                                   0x01, 0x02, 0x03, 0x04, 0xf7 });
+        room.ticks (2);
+
+        CHECK (everySysExIs (sentOn (room.sink, "PORTBNK1"), 0x14));
+        CHECK (everySysExIs (sentOn (room.sink, "PORTBNK2"), 0x14));
+    }
+}
+
+TEST_CASE ("surface bridge: a line with no port yet keeps its faders' places and is sent nothing (BTC)")
+{
+    Desk desk;
+    const auto mcu = desk.makeSurface ("mcu", "Desk");
+
+    std::vector<std::string> more;
+
+    for (int line = 0; line < 2; ++line)
+    {
+        REQUIRE (desk.document.extendSurface (mcu, {}, {}, more).ok);
+        desk.strips[mcu].insert (desk.strips[mcu].end(), more.begin(), more.end());
+    }
+
+    const auto ambiences = desk.makeDca ("Ambiences");
+    desk.pin (desk.strips[mcu][16], ambiences);     // the first strip of the third line
+
+    //  The master and the second extension plugged in; the first extension waits for its port.
+    desk.declare ({ desk.spec (mcu, "mcu", { "PORTMCU1", "-", "PORTXT02" }) },
+                  { { "PORTMCU1", plugged ("Desk") }, { "PORTXT02", plugged ("XT two") } });
+    desk.tickOnce();
+
+    //  It is no fault of the others: the surface works, and says nothing is wrong with it.
+    CHECK (desk.table.statusOf (mcu).connected);
+    CHECK (desk.table.statusOf (mcu).problem.empty());
+
+    //  Nothing is sent to a port nobody named.
+    for (const auto& message : desk.sink.sent)
+        CHECK_FALSE (message.port.empty());
+
+    //  The third line's first strip is still the seventeenth: the DCA's name on the third port's first cell.
+    CHECK (contains (sentOn (desk.sink, "PORTXT02"), surface::lcdCell (0x15, 0, 0, "Ambienc")));
+
+    SUBCASE ("every line waiting is a surface with no port")
+    {
+        Desk room;
+        const auto waiting = room.makeSurface ("mcu", "Desk");
+        room.declare ({ room.spec (waiting, "mcu", { "-", "-" }) }, {});
+
+        CHECK_FALSE (room.table.statusOf (waiting).connected);
+        CHECK (room.table.statusOf (waiting).problem == "an mcu surface needs its ports: none is declared");
+    }
+}
+
 TEST_CASE ("surface bridge: a port carries one surface, the first that names it")
 {
     Desk desk;
