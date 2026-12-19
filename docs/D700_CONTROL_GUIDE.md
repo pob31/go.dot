@@ -351,6 +351,15 @@ Ranked by how much they will cost you.
 8. **The surface has no local feedback** — echo LEDs yourself.
 9. **Pace HID writes ~25 ms apart** if you use that interface; bursts stall the
    device. MIDI needs no such pacing.
+10. **A lit assign key does not send its own note.** Heard on the bench unit,
+    2026-12-19, with a listener on both ports: *EQ* with its light off sends
+    `90 2C 7F`, and `90 2C 00` when the finger lifts; *EQ* with its light **on**
+    sends `90 28 7F` and `90 28 00` (Mackie's *Track*) in the same millisecond,
+    and nothing else. *Pan* (`2A`) with its light off behaved as *EQ* did. So
+    the firmware keeps the assign keys as a group of its own: a press on the
+    one the host has lit leaves it for Track. A host that walks pages on
+    repeated presses of one key must read `0x28` as "the lit key again" - and
+    a key lit steadily can never be pressed twice otherwise.
 
 ---
 

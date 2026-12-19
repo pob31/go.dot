@@ -127,6 +127,22 @@ namespace wfg::surface
         if (button.button == Button::assignEq)      return Action::eqPage;
         if (button.button == Button::assignSend)    return Action::sendPage;
 
+        /*  A D700'S LIT PAGE KEY, PRESSED AGAIN, SENDS "TRACK" (heard on the
+            author's unit, 2026-12-19, a listener beside Go.dot on its ports:
+            EQ with its light off sent `90 2C 7F` and its release when the
+            finger lifted; EQ with its light ON sent `90 28 7F` and `90 28 00`
+            in the same millisecond, and nothing else). So the firmware does
+            keep a mode of its own after all (§17's "the D700 has no modes of
+            its own"): a press on the assign key whose light the host has lit
+            leaves it for Mackie's Track, and says only that. Until then the
+            note meant nothing here, and a page with one light steadily on -
+            the EQ's sixteen on sixteen knobs - could not be walked at all
+            from the key that had put it up. It is read as that key again
+            (`pageAgain`). A Mackie's Track is a button of its own and stays
+            unmapped. */
+        if (profile == Profile::d700 && button.button == Button::assignTrack)
+            return Action::pageAgain;
+
         /*  FX, the Mackie "Plug-In" (2026-09-26): the aimed cue's inserts. */
         if (button.button == Button::assignPlugin)  return Action::fxPage;
 

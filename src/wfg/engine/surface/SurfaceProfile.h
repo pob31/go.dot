@@ -158,7 +158,7 @@ namespace wfg::surface
     enum class Action { none, gate, go, stop, rewind, forward, kill, solo, startLevel,
                         record, loop, dialLetGo, dialRest,
                         aim, eqPage, sendPage, fxPage, loopPage, panPage, leavePage,
-                        bankDown, bankUp };
+                        pageAgain, bankDown, bankUp };
 
     /*  AND IT SAYS SO: the red MUTE light is on for half a second after a
         kill it sent (author, 2026-09-25: "Can you flash for 0.5s the red mute

@@ -5533,10 +5533,15 @@ TEST_CASE ("surface bridge: on a real tree, with the EQ and the dynamics armed, 
 
     const auto page = [&stage] { return stage.table.pageOf (stage.surfaceId).word; };
 
+    /*  AS HIS D700 SENDS IT (heard 2026-12-19, a listener on its ports): the
+        EQ key with its light on - which it is whenever an EQ or dynamics page
+        is up - says Mackie's Track, `0x28`, pressed and let go at once, and
+        never its own `0x2c`. Read as nothing, that was "Pressing Eq on the
+        D700 has no effect". */
     const auto pressEq = [&stage]
     {
-        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x2c, 0x7f }));
-        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x2c, 0x00 }));
+        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x28, 0x7f }));
+        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x28, 0x00 }));
         stage.ticks (3);
     };
 
@@ -5553,12 +5558,35 @@ TEST_CASE ("surface bridge: on a real tree, with the EQ and the dynamics armed, 
     REQUIRE (page() == "dyn");
 
     std::string walked;
+    std::vector<std::size_t> screens;
 
     for (int press = 0; press < 6; ++press)
     {
+        stage.sink.sent.clear();
         pressEq();
+        stage.ticks (10);
         walked += page() + " ";
+
+        //  What the knobs' screens were sent for this page: SysEx, on either half.
+        std::size_t rows = 0;
+
+        for (const auto& message : stage.sink.sent)
+            if (! message.bytes.empty() && message.bytes.front() == 0xf0)
+                ++rows;
+
+        screens.push_back (rows);
     }
+
+    std::string sent;
+
+    for (const auto rows : screens)
+        sent += std::to_string (rows) + " ";
+
+    MESSAGE ("screens sent after each press: " << sent);
+
+    //  A page turned by hand is painted: its screens are sent, every time.
+    for (const auto rows : screens)
+        CHECK (rows > 0u);
 
     /*  FOUND, WATCHING HIS D700 (2026-12-19, 18:28): every press did move the
         page - but from the dynamics it went to the surface's own page, the
@@ -5587,9 +5615,10 @@ TEST_CASE ("surface bridge: with a family armed the EQ button walks its pages by
 
         std::vector<std::string> walked;
 
+        //  A page is up throughout, its key lit: a D700 says `0x28` for each of these presses.
         for (int press = 0; press < 8; ++press)
         {
-            desk.press ("PORTBNK1", 0x2c);
+            desk.press ("PORTBNK1", 0x28);
             desk.settle (2);
             walked.push_back (desk.page().word + std::to_string (desk.page().index));
         }
@@ -5614,14 +5643,51 @@ TEST_CASE ("surface bridge: with a family armed the EQ button walks its pages by
 
         std::string plain;
 
+        //  The first from the surface's own page, its light off: the EQ's own note. Then the lit key's.
         for (int press = 0; press < (strips == 16 ? 3 : 5); ++press)
         {
-            desk.press ("PORTBNK1", 0x2c);
+            desk.press ("PORTBNK1", press == 0 ? 0x2c : 0x28);
             desk.settle (2);
             plain += desk.page().word + std::to_string (desk.page().index) + " ";
         }
 
         CHECK (plain == (strips == 16 ? "eq0 dyn0 show0 " : "eq0 eq1 dyn0 dyn1 show0 "));
+
+        //  And the EQ's own note walks as it always did, for a key whose light was dark when pressed.
+        std::string own;
+
+        for (int press = 0; press < 3; ++press)
+        {
+            desk.press ("PORTBNK1", 0x2c);
+            desk.settle (2);
+            own += desk.page().word + std::to_string (desk.page().index) + " ";
+        }
+
+        CHECK (own == (strips == 16 ? "eq0 dyn0 show0 " : "eq0 eq1 dyn0 "));
+
+        //  With the surface on its own page no page key is lit: `0x28` there does nothing.
+        if (strips == 16)
+        {
+            desk.press ("PORTBNK1", 0x28);
+            desk.settle (2);
+            CHECK (desk.page().word == "show");
+        }
+    }
+
+    /*  A MACKIE'S TRACK IS A BUTTON OF ITS OWN, and is still nobody's: only a
+        D700 says it for a lit key. */
+    {
+        PageDesk desk { "mcu", 8 };
+        desk.aimAt ("CUE00001");
+        desk.settle (2);
+        desk.press ("PORTBNK1", 0x2c);
+        desk.settle (2);
+        REQUIRE (desk.page().word == "eq");
+        REQUIRE (desk.page().index == 0);
+        desk.press ("PORTBNK1", 0x28);
+        desk.settle (2);
+        CHECK (desk.page().word == "eq");
+        CHECK (desk.page().index == 0);
     }
 }
 

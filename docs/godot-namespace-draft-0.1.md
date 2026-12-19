@@ -39361,3 +39361,16 @@ flipped the EQ button goes between the EQ's pages and the dynamics', and nowhere
 (BSN). Not flipped it is §141's walk still. **BSP - while the faders are flipped, an EQ or a dynamics page does
 not hold the window's foot** (§101's rule stands for every other page): the foot stays on the waveform, where
 the RECs and the curve being written are.
+
+**And still it did not walk.** With BSO in his hands: *"it still doesn't cycle between Eq and Dyn automation
+assignment of the rotaries."* Watched again, four presses of EQ moved neither `page` nor `moves`: the presses were
+not reaching `turnPage` at all. A listener opened on the D700's two ports beside Go.dot (Windows' MIDI service
+lets a second client in) heard why: EQ with its light off sends `90 2C 7F`, and its release when the finger
+lifts; EQ with its light ON sends `90 28 7F` and `90 28 00` in one millisecond - Mackie's Track - and nothing
+else. The firmware keeps the assign keys as a group of its own, which §17 had ruled out ("the D700 has no modes
+of its own"), and a press on the one the host has lit leaves it. `0x28` meant nothing here, so a page whose light
+is steadily on could never be walked from the key that put it up; the walks of §17 and §141 can have worked on a D700 only
+on eight knobs, in the dark half of a blink. **BSQ - on a D700, `0x28` is the key of the page that is up, pressed
+again** (`pageAgain`): the EQ's walk on an EQ or dynamics page, the Send's, the FX's, the Pan's on theirs, and
+nothing on the surface's own page. A Mackie's Track is a button of its own and stays unmapped. Control guide
+§6, item 10.

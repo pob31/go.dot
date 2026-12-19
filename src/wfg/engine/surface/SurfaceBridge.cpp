@@ -2100,6 +2100,28 @@ namespace wfg::surface
                         showPage (box, Page::show, 0, box.paging.bank);
                     break;
 
+                /*  THE KEY OF THE PAGE THAT IS UP, PRESSED AGAIN (a D700's lit
+                    assign key says "Track" instead of its own note, see
+                    `actionFor`): walked as that key's own press walks it. With
+                    the surface on its own page no key of the four is lit by a
+                    page - Pan is, while the knobs ride the flipped cue's pans
+                    (BSN), and there a second press has nowhere to go. */
+                case Action::pageAgain:
+                    if (event.down)
+                    {
+                        const auto page = box.paging.page;
+
+                        if (page == Page::eq || page == Page::dyn)
+                            turnPage (box, Page::eq, bank);
+                        else if (page == Page::send)
+                            turnPage (box, Page::send, bank);
+                        else if (page == Page::fx)
+                            turnPage (box, Page::fx, bank);
+                        else if (page == Page::pan || page == Page::width)
+                            turnPage (box, Page::pan, bank);
+                    }
+                    break;
+
                 case Action::go:
                     if (event.down)
                         submit (commandFrom (box.origin, "go"));
