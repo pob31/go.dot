@@ -35,5 +35,46 @@ Moving the Tracktion pin is in the root `README.md`, under *Bumping a pin*.
 | Patch | Since | What |
 |---|---|---|
 | `0001-auto-tempo-clips-may-resample.patch` | 2026-09-28 | `EngineBehaviour::autoTempoClipsUseDefaultTimeStretcher()`: an auto-tempo clip left at `disabled` may be resampled instead of stretched. Upstreamable. |
-| `0002-launched-clip-speed.patch` | 2026-09-28 | `LaunchHandle::SpeedSource`: a launched clip's speed, which can move while it plays, read by `WaveNodeRealTime` and `SlotControlNode`; the varispeed gate and the stretched freeze at nought; the stretcher primed at one and aimed for the speed it will play at (its output latency reported on its own, in `TimeStretcher`), and primed again at its first read when its file was not there to prime it at the build; the Lagrange reader tracking the interpolator exactly (no click at a ratio that is not a whole number of frames a block, nor at a rebuild mid-play), and low-passing the file above one so a speed does not alias; a launched clip's loop below its resampler and its stretcher (`UnrolledLoopReader`), so a stretched loop does not start its stretcher again at every pass; and `LaunchHandle::LoopSource`, loop points that move while the clip plays, read by that reader (2026-10-06); and (2026-10-13, TG.11's faults) a segment with no loop read as the file going forwards as well as backwards, and Signalsmith's input carried to the part of a frame from chunk to chunk, so a stretched speed is not rounded to a whole number of frames in 256 - with Signalsmith (vendored in Tracktion) analysing its previous input again whenever it is not exactly one interval back, so a stretch near one keeps its pitch; and (2026-10-14, TG.12's CI run) a slot rebuilt while its clip plays carries the offset the clip was launched at, so arming another cue no longer makes every cue playing fade its next block in from its last sample; and (2026-11-29, namespace draft 156) the file cache's reader carries 64 of a file's channels where it cleared every one past the thirty-second, in this patch because it holds that file; and `WaveNodeRealTime` takes the replaced node's per-channel state only when it is large enough, where a clip given a wider file than the one it was built on played its first channels and silence in the rest (found by the mixdown stage, upstreamable). |
+| `0002-launched-clip-speed.patch` | 2026-09-28 | `LaunchHandle::SpeedSource`: a launched clip's speed, which can move while it plays, read by `WaveNodeRealTime` and `SlotControlNode`; the varispeed gate and the stretched freeze at nought; the stretcher primed at one and aimed for the speed it will play at (its output latency reported on its own, in `TimeStretcher`), and primed again at its first read when its file was not there to prime it at the build; the Lagrange reader tracking the interpolator exactly (no click at a ratio that is not a whole number of frames a block, nor at a rebuild mid-play), and low-passing the file above one so a speed does not alias; a launched clip's loop below its resampler and its stretcher (`UnrolledLoopReader`), so a stretched loop does not start its stretcher again at every pass; and `LaunchHandle::LoopSource`, loop points that move while the clip plays, read by that reader (2026-10-06); and (2026-10-13, TG.11's faults) a segment with no loop read as the file going forwards as well as backwards, and Signalsmith's input carried to the part of a frame from chunk to chunk, so a stretched speed is not rounded to a whole number of frames in 256 - with Signalsmith (vendored in Tracktion) analysing its previous input again whenever it is not exactly one interval back, so a stretch near one keeps its pitch; and (2026-10-14, TG.12's CI run) a slot rebuilt while its clip plays carries the offset the clip was launched at, so arming another cue no longer makes every cue playing fade its next block in from its last sample (both slot carries gone on 2026-11-02: Tracktion's own `e42d82f` shares that state with the node it replaces); and (2026-11-29, namespace draft 156) the file cache's reader carries 64 of a file's channels where it cleared every one past the thirty-second, in this patch because it holds that file; and `WaveNodeRealTime` takes the replaced node's per-channel state only when it is large enough, where a clip given a wider file than the one it was built on played its first channels and silence in the rest (found by the mixdown stage, upstreamable). |
 | `0003-clang-libstdcxx15-playhead.patch` | 2026-11-19 | `AudioClipPlayhead::state` initialised (`{ State {} }`): Clang against GCC 15's libstdc++ (Ubuntu 26.04) refused `std::atomic<State>`'s default constructor for a nested class with member initialisers, so Tracktion did not compile there. Upstreamable; goes when Tracktion has it. |
+
+## What Tracktion has been told
+
+Tracktion's own bugs that these patches mend are issues in its repository,
+`https://github.com/Tracktion/tracktion_engine/issues/<number>`. **Before moving the pin, look at
+each: one closed by a fix retires its part of a patch.** As read on 2026-12-19, every one is open
+and none has a comment. Tracktion's `develop` is at `b17c8d41` (2026-12-17) against our pin
+`a5e44996f5f` (2026-10-24), and has not touched `tracktion_WaveNode.cpp` since 2026-09-15 nor
+`tracktion_TimeStretch.cpp` since 2026-09-07, so nothing below but #558 is mended there yet.
+
+| Issue | Tracktion's fault | Mended here by |
+|---|---|---|
+| #554 | `LagrangeResamplerReader` resamples each block at a rounded ratio and moves the file every block | 0002: the reader tracks the interpolator exactly |
+| #555 | the stretcher is primed as if input and output frames were the same, so it is misplaced at speeds other than one | 0002: primed at one, aimed for its speed, `TimeStretcher::getOutputLatencySamples()` |
+| #556 | a stretcher built before its file is in the cache primes on silence | 0002: primed again at its first read |
+| #557 | a cache miss during playback leaves a stretched clip behind for good | 0002: the place is kept across a miss |
+| #558 | `SlotControlNode` does not carry `wasPlaying` across a rebuild, so a playing launched clip ticks | nothing any more: **Tracktion mended it itself** in `e42d82f` (2026-10-08, its #458), which is in our pin, and 0002's hunk went on 2026-11-02. The issue describes code that is gone, and can be closed |
+| #559 | a beat-based clip's loop starts its stretcher again at every pass: a gap and a click | 0002: the loop below the stretcher, `UnrolledLoopReader` |
+| #560 | a request, not a bug: auto-tempo and launcher clips always get the default stretcher | 0001, whole |
+| #561 | `LagrangeResamplerReader` can ask for more frames than the scratch buffer or the file cache allow at high ratios | 0002: such a read is split |
+| #513 | `WaveNodeRealTime` takes the replaced node's per-channel state whatever its size: a clip given a wider file plays silence in the extra channels | 0002: the state is taken only when it is large enough |
+| #473 | `SignalsmithStretcher::getFramesNeeded` rounds every block, so the input drifts | 0002: the input carried from chunk to chunk (namespace draft §22.13) |
+
+Where they came from:
+
+- **#554 to #561** were opened by Tracktion on 2026-12-19, one for each point of the author's forum
+  report of 2026-09-29 (namespace draft §22.12), and answered there the same day:
+  https://forum.juce.com/t/wavenoderealtime-readers-resampler-rounding-stretcher-priming-cache-misses-loop-wraps-and-slot-rebuilds/69617.
+  Each links patch 0002 **as it stood at `41269338`** (2026-09-29, 1,322 lines). What the patch
+  has gained since is not in that copy.
+- **#513** was opened by Tracktion on 2026-11-30 from the author's second report (namespace draft
+  §156, MC.3):
+  https://forum.juce.com/t/wavenoderealtime-silences-a-clips-extra-channels-after-its-source-file-is-changed-for-a-wider-one/70045.
+- **#473** is another user's report, 2026-10-16, of the fault §22.13 found three days earlier. It
+  proposes the same carry.
+- **#523** (2026-12-05, not ours and mended by nothing here) is a different fault in the function
+  #513 is about. Its proposed fix leaves alone the line our size guard sits on, so the two stack.
+
+Tracktion's reply of 2026-12-19 also says where reports go from now on: bugs and requests to
+GitHub Issues, questions to GitHub Discussions. The forum is no longer the route. Still unreported:
+what 0003 mends.

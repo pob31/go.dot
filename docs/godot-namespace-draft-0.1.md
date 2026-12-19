@@ -13169,6 +13169,20 @@ It lists what is Tracktion's own in patch 0002: the Lagrange reader's per-block 
 lost place after a cache miss, a slot rebuilt mid-play restarting its reader, and this loop above
 the stretcher.
 
+**Answered, 2026-12-19.** Tracktion replied in the thread and opened an issue in its own repository
+for each point, every one linking patch 0002 as it stood on 2026-09-29 (`41269338`):
+
+- #554 the Lagrange reader's rounding, #555 the prime at speeds other than one, #556 the prime on
+  silence, #557 the cache miss, #558 the slot rebuilt mid-play, #559 the loop above the stretcher.
+- The two smaller ones: #560, as a request, an auto-tempo clip allowed to stay on the resampler
+  (patch 0001), and #561 the very large reads at high ratios.
+
+All eight are open and none is mended by a commit yet, with one exception that was mended before
+it was filed: **#558 describes code Tracktion already replaced** (its `e42d82f`, 2026-10-08, which
+our pin holds and which took that hunk out of patch 0002 on 2026-11-02). The reply also says
+reports now go to GitHub Issues and questions to GitHub Discussions, not the forum. The table of
+issues against patch hunks, to read before the pin moves, is in `patches/tracktion_engine/README.md`.
+
 ### 22.13 A stretched speed to the part of a frame (2026-10-13)
 
 Found by `blackbox.timegroup` (§60.7, TG.11's faults): a time group's timestretch chaser, asked for the
@@ -13207,6 +13221,9 @@ played stretched - before, 480 000 samples at 1.001 (479 520.5 asked; the rounde
 474 434 at 1.01005 (475 224.0 asked; 474 440.0 rounded); now 479 519 and 475 223, each within a sample
 of what was asked. Each burst's pitch within 0.0002 Hz of 1 kHz, where 1.001 played 0.4 Hz sharp with the
 remainder carried and Signalsmith's slack left.
+
+**Upstream** (read 2026-12-19). The rounding is Tracktion's issue #473, another user's report of
+2026-10-16 proposing the same carry; open, not mended. Signalsmith's slack is not in that report, nor in the author's.
 
 ## 23. The stop levels held to their law
 
@@ -37856,7 +37873,8 @@ cheaper form first: a voice that counts the channels its cue has live. A Release
   wider file played two channels of it; mended in our patch 0002 (the state is taken only when it is large enough),
   and upstreamable: the author reported it on the JUCE forum, 2026-11-29,
   https://forum.juce.com/t/wavenoderealtime-silences-a-clips-extra-channels-after-its-source-file-is-changed-for-a-wider-one/70045
-  (look there for a reply before the Tracktion pin moves; a fix upstream retires that hunk). With it, no voice is made wider for a mixdown. Tests: `mixdown: off, the voice is not touched by
+  (look there for a reply before the Tracktion pin moves; a fix upstream retires that hunk - Tracktion opened its
+  issue #513 from it on 2026-11-30, still open on 2026-12-19; `patches/tracktion_engine/README.md` holds the table). With it, no voice is made wider for a mixdown. Tests: `mixdown: off, the voice is not touched by
   a bit` and the five beside it (`CueMixdownTests.cpp`), `mixdown: a six-channel file on a voice built for two is
   handed whole to the voice's head, and heard mixed down`.
 - **MC.4** (2026-11-29). `media/layout`, `media/mixdownWidth`, `media/mixdown`; `cue/Mixdown.h` - the layouts with
