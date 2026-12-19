@@ -39374,3 +39374,15 @@ on eight knobs, in the dark half of a blink. **BSQ - on a D700, `0x28` is the ke
 again** (`pageAgain`): the EQ's walk on an EQ or dynamics page, the Send's, the FX's, the Pan's on theirs, and
 nothing on the surface's own page. A Mackie's Track is a button of its own and stays unmapped. Control guide
 §6, item 10.
+
+**Send with Pan.** With that in his hands ("Better!"): *"Aren't pan and sends doing the same now in the
+automation recording mode? Should we light both up and have similar behaviour when pressing either?"* They are:
+the surface's own page, flipped, is the cue's mixer - its sends on the faders, their pans on the knobs.
+**BSR - with the faders flipped, Send is lit with Pan on that page, and its press goes there as Pan's does**;
+it opens no Send page of the aimed cue then. Flipped back, Send is §17's again.
+
+**A width that read as a pan.** Not flipped, of the Pan button: *"The Master would be centered with a first
+press, then panned hard right then, the display would show again the sampler and DCAs. What's the hard right
+pan?"* The second press is §113's width page: a width's ring fills from the left, so a send at its full width
+looks thrown to the right, and only the first knob's third row said "Width". Mine: the value says it on every
+knob - "width 100 %" on a D700, "W 100%" on a Mackie's seven.

@@ -2059,6 +2059,22 @@ namespace wfg::surface
                     break;
 
                 case Action::sendPage:
+                    /*  WITH THE FADERS FLIPPED, SEND IS THE SAME WAY BACK AS PAN
+                        (namespace draft 169, BSR; the author, 2026-12-19:
+                        "Aren't pan and sends doing the same now in the
+                        automation recording mode? Should we light both up and
+                        have similar behaviour when pressing either?"). The
+                        surface's own page is the flipped cue's mixer - its
+                        sends on the faders, their pans on the knobs above -
+                        so it is the Send page and the Pan page at once. */
+                    if (event.down && laneState().flipped)
+                    {
+                        if (box.paging.page != Page::show)
+                            showPage (box, Page::show, 0, bank);
+
+                        break;
+                    }
+
                     if (event.down)
                         turnPage (box, Page::send, bank);
                     break;
@@ -3630,7 +3646,9 @@ namespace wfg::surface
             //  The EQ button lit on the dynamics too: its press walked there (BIA).
             const auto eq = here && (box.paging.page == Page::eq || box.paging.page == Page::dyn) && lit
                               ? Led::on : Led::off;
-            const auto sends = here && box.paging.page == Page::send && lit ? Led::on : Led::off;
+            //  Lit with Pan while the surface is the flipped cue's mixer: its sends and their pans (BSR).
+            const auto flippedMixer = box.paging.page == Page::show && laneState().flipped;
+            const auto sends = flippedMixer || (here && box.paging.page == Page::send && lit) ? Led::on : Led::off;
             const auto fx = here && box.paging.page == Page::fx && lit ? Led::on : Led::off;
             const auto loop = here && box.paging.page == Page::loop && lit ? Led::on : Led::off;
             /*  AND PAN LIT, ON EVERY BANK, WHILE THE KNOBS ARE THE FLIPPED CUE'S
@@ -3638,8 +3656,7 @@ namespace wfg::surface
                 button on the controler when the rotaries are assigned to the
                 pans"): the faders flipped and the surface on its own page,
                 where each knob rides the pan of the send under it (152). */
-            const auto ridingPans = box.paging.page == Page::show && laneState().flipped;
-            const auto pan = ridingPans
+            const auto pan = flippedMixer
                                || (here && (box.paging.page == Page::pan || box.paging.page == Page::width) && lit)
                                ? Led::on : Led::off;
 
@@ -4313,6 +4330,16 @@ namespace wfg::surface
                     const auto low = lean ? placeLeanMin : placeWidthMin;
                     const auto high = lean ? placeLeanMax : placeWidthMax;
                     valueText (law, *placed, ! native, levelScratch);
+
+                    /*  A WIDTH SAYS IT IS ONE, on every knob (namespace draft
+                        169; the author, 2026-12-19, of the Pan button's second
+                        page: "panned hard right ... What's the hard right
+                        pan?"). A width's ring fills from the left, so a send
+                        at its full width reads as a pan thrown to the right,
+                        and only the first knob's third row said "Width". */
+                    if (! lean)
+                        levelScratch.insert (0, native ? "width " : "W ");
+
                     ring = native ? d700RingFor (law, *placed, low, high, box.topology.faderLaw)
                                   : mcuRingFor (law, *placed, low, high, box.topology.faderLaw);
                 }

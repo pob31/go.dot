@@ -4930,7 +4930,8 @@ TEST_CASE ("surface bridge: Pan puts the sends' place on the rotaries, a press c
     desk.settle();
 
     const auto second = sentOn (desk.sink, "PORTBNK1");
-    CHECK (contains (second, surface::d700DisplayRow (0, 1, "100 %")));
+    //  Said as a width on the knob itself (169): its ring full from the left read as a pan thrown right.
+    CHECK (contains (second, surface::d700DisplayRow (0, 1, "width 100 %")));
     CHECK (contains (second, surface::d700DisplayRow (1, 1, "mono")));     // "no send" past them stays, unchanged, so unsent
     CHECK (contains (second, surface::d700DisplayRow3 (0, "Width")));
     CHECK (contains (second, surface::d700Ring (0, 127, 2)));
@@ -5472,6 +5473,25 @@ TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs a
     CHECK (panLit ("PORTBNK1"));
     CHECK (panLit ("PORTBNK2"));
 
+    /*  AND SEND WITH IT (BSR; the author, 2026-12-19: "Aren't pan and sends
+        doing the same now in the automation recording mode? Should we light
+        both up and have similar behaviour when pressing either?"): the
+        flipped cue's mixer is its sends on the faders and their pans on the
+        knobs, one page. */
+    const auto sendLit = [&desk] (const std::string& port)
+    {
+        auto lit = false;
+
+        for (const auto& message : sentOn (desk.sink, port))
+            if (message.size() == 3u && message[0] == 0x90 && message[1] == 0x29)
+                lit = message[2] == 0x7f;
+
+        return lit;
+    };
+
+    CHECK (sendLit ("PORTBNK1"));
+    CHECK (sendLit ("PORTBNK2"));
+
     //  The EQ's REC takes the knobs: Pan goes dark.
     desk.fake.text ("/godot/surface/laneRec", "level eq");
     desk.settle (2);
@@ -5496,11 +5516,19 @@ TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs a
     CHECK (desk.page().word == "eq");
     CHECK_FALSE (panLit ("PORTBNK1"));
 
-    //  From the dynamics too.
+    //  From the dynamics too - by Send this time, which goes where Pan goes and opens no Send page.
     desk.fake.text ("/godot/surface/laneRec", "level eq dyn");
     desk.settle (2);
     REQUIRE (desk.page().word == "dyn");
-    desk.press ("PORTBNK2", 0x2a);
+    CHECK_FALSE (sendLit ("PORTBNK1"));
+    desk.press ("PORTBNK2", 0x29);
+    desk.settle (2);
+    CHECK (desk.page().word == "show");
+    CHECK (sendLit ("PORTBNK1"));
+    CHECK (panLit ("PORTBNK1"));
+
+    //  Both lit, a D700 says `0x28` for a press of either: already there, nothing moves.
+    desk.press ("PORTBNK1", 0x28);
     desk.settle (2);
     CHECK (desk.page().word == "show");
 
@@ -5510,6 +5538,7 @@ TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs a
     desk.settle (2);
     CHECK_FALSE (panLit ("PORTBNK1"));
     CHECK_FALSE (panLit ("PORTBNK2"));
+    CHECK_FALSE (sendLit ("PORTBNK1"));
 }
 
 TEST_CASE ("surface bridge: on a real tree, with the EQ and the dynamics armed, the D700's EQ button walks between them (169)")
