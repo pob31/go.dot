@@ -124,6 +124,11 @@ namespace wfg::client::ui
             /*  A LANE'S REC from the window (namespace draft 152, BKS): `level`
                 or a mix's identifier, and whether to arm it - `lane.rec`. */
             std::function<void (const std::string& laneKey, bool on)> laneRec;
+
+            /*  THE LANE DRAWN, said to the engine (namespace draft 169, BSS):
+                `lane.show`, so a flipped surface's SELECT lights follow the
+                picker here as the picture follows a SELECT there. */
+            std::function<void (const std::string& laneKey)> laneShow;
         };
 
         WaveformEditorComponent (const model::Theme&, Actions);
@@ -178,6 +183,9 @@ namespace wfg::client::ui
         /*  PICKS ONE OF THE CUE'S EQ OR DYNAMICS ROWS' LANES (namespace draft
             153), as the picker's EQ and Dynamics menus do: `eqB1Gain`. */
         void pickParam (const std::string& row);
+
+        /** The lane drawn, by its key - `level`, a mix, `<mix>/pan`, a row: what a test reads (169, BSS). */
+        std::string laneDrawn() const                { return pickedKey(); }
 
         /*  A LANE'S REC TOGGLE on the head row (namespace draft 152, BKS), by
             its key - `level` or a mix's identifier - or null while the faders
@@ -417,6 +425,21 @@ namespace wfg::client::ui
             given the keys of the lanes written, nothing when the one on the
             picture is among them, else the first of them is picked. */
         void showWritten (const std::vector<std::string>& keys);
+
+        /*  THE LANE LOOKED AT, BOTH WAYS (namespace draft 169, BSS; the author,
+            2026-12-19: "Could they be used to switch the display of the
+            automation curve in the foot panel?"). `pickKey` draws the lane a
+            key names - a flipped strip's SELECT said it, by way of the tree -
+            and says whether there was one to draw; `tellShown` says the lane
+            the picker here chose, so the SELECT lights follow. `shownSeen` is
+            what the tree last said, so a SELECT is acted on once and the
+            window's own pick is not undone by the tree's older word;
+            `followingShown` is up while a SELECT's pick is made, so it is not
+            said back. */
+        bool pickKey (const std::string& key);
+        void tellShown();
+        std::string shownSeen;
+        bool followingShown = false;
 
         /*  A PRESS THAT CANNOT UNDO THE ONE BEFORE IT (namespace draft 169):
             when each of the two buttons last took a click, `clickGuardMs`

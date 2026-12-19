@@ -722,6 +722,7 @@ TEST_CASE ("client: every gesture is a real command, with arguments it will acce
         gesture::gridVideoOutput ("VD000021", false), gesture::hideProjectors (true),
         gesture::laneArm ("B3N8R5TW"), gesture::laneArm (""), gesture::laneRec ("level", true),
         gesture::laneFree(), gesture::laneRecord (0.0), gesture::laneRecord (12.5), gesture::laneStop(),
+        gesture::laneShow ("level"),
 
         gesture::go(), gesture::doh(), gesture::flagLastGo(), gesture::standbyNext(), gesture::standbyPrevious(),
         gesture::midiRescan(), gesture::serialRescan(), gesture::findRemote ("T4BLET01"),
@@ -5580,6 +5581,7 @@ TEST_CASE ("client: the faders flipped to a cue read as the tree says, a lane to
     auto reading = model::readLaneRecord (*rig.publish (0));
     CHECK (reading.cue.empty());
     CHECK_FALSE (reading.flipped);
+    CHECK (reading.shown.empty());
     REQUIRE_FALSE (reading.faders.empty());
     CHECK (reading.faders[0].key == "level");
     CHECK_FALSE (reading.faders[0].hasRide);
@@ -5593,6 +5595,7 @@ TEST_CASE ("client: the faders flipped to a cue read as the tree says, a lane to
     CHECK (reading.cue == "SRF00005");
     CHECK (reading.flipped);
     CHECK_FALSE (reading.recording);
+    CHECK (reading.shown == "level");       // a flip begins on the level (169, BSS)
 
     const auto* level = reading.faderOf ("level");
     REQUIRE (level != nullptr);
@@ -5608,6 +5611,12 @@ TEST_CASE ("client: the faders flipped to a cue read as the tree says, a lane to
         CHECK_FALSE (reading.faders[k].name.empty());
         CHECK_FALSE (reading.faders[k].armed);
     }
+
+    //  The lane a SELECT or the picker chose is the lane looked at.
+    lanes.shown = "level/none";
+    rig.parameters.markStale();
+    CHECK (model::readLaneRecord (*rig.publish (2)).shown == "level/none");
+    lanes.shown = "level";
 
     lanes.startPass ("RN000001");
     rig.parameters.markStale();

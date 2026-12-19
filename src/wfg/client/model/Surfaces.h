@@ -215,6 +215,12 @@ namespace wfg::client::model
         std::vector<LaneFaderReading> faders;
         LanePass pass;
 
+        /*  THE LANE LOOKED AT (namespace draft 169, BSS), by key, as a flipped
+            strip's SELECT or the window's own picker last said: `level`, a
+            mix, `<mix>/pan`, an EQ's or dynamics' row. Empty while nothing is
+            flipped. */
+        std::string shown;
+
         /*  THE KNOBS' RIDES ON THE FLIPPED CUE'S EQ AND DYNAMICS (namespace
             draft 153), by row - the value as heard. Its two RECs, `eq` and
             `dyn`, are among `faders` after the mixes, as the REC row lists

@@ -988,6 +988,10 @@ namespace wfg::client
                 footActions.laneRec = [this] (const std::string& laneKey, bool on)
                                       { send (gesture::laneRec (laneKey, on)); };
 
+                //  And the lane the waveform draws, for a flipped surface's SELECT lights (169, BSS).
+                footActions.laneShow = [this] (const std::string& laneKey)
+                                       { send (gesture::laneShow (laneKey)); };
+
                 auto content = std::make_unique<ui::Shell> (theme, std::move (actions),
                                                             std::move (listActions),
                                                             std::move (runActions),

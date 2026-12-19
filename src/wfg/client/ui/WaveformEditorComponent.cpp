@@ -72,6 +72,7 @@ namespace wfg::client::ui
             "cue's EQ and dynamics and put them on the surface's knobs. Its EQ button switches\n"
             "the knobs between the EQ and the dynamics; Pan or Send, both lit while the knobs\n"
             "are the pans, takes them back to the pans.\n"
+            "SELECT on a fader draws that fader's curve here; again on a send, the send's pan.\n"
             "\n"
             "CHANGING A CURVE BY HAND\n"
             "\xe2\x80\xa2  The menu beside Autom. picks the curve drawn: Level, a send, an EQ or dynamics number.\n"
@@ -505,6 +506,7 @@ namespace wfg::client::ui
         sayWhichLane();
         sayWhatRecDoes();
         showPicked();
+        tellShown();
         repaint();
     }
 
@@ -698,14 +700,23 @@ namespace wfg::client::ui
         if (keys.empty() || std::find (keys.begin(), keys.end(), pickedKey()) != keys.end())
             return;
 
-        const auto& key = keys.front();
+        pickKey (keys.front());
+    }
 
+    bool WaveformEditorComponent::pickKey (const std::string& key)
+    {
         if (key == "level")
-            return pickLaneAt (-1, false);
+        {
+            pickLaneAt (-1, false);
+            return true;
+        }
 
         for (const auto& param : reading.paramLanes)
             if (param.row == key)
-                return pickParam (param.row);
+            {
+                pickParam (param.row);
+                return true;
+            }
 
         constexpr std::string_view pan = "/pan";
         const auto isPan = key.size() > pan.size() && key.compare (key.size() - pan.size(), pan.size(), pan) == 0;
@@ -714,7 +725,24 @@ namespace wfg::client::ui
         //  A send the pass itself made is in the reading that brought the pass's end.
         for (std::size_t at = 0; at < reading.sendLanes.size(); ++at)
             if (reading.sendLanes[at].busId == mix)
-                return pickLaneAt (static_cast<int> (at), isPan);
+            {
+                pickLaneAt (static_cast<int> (at), isPan);
+                return true;
+            }
+
+        return false;
+    }
+
+    /*  THE PICKER'S CHOICE, SAID (namespace draft 169, BSS) while the faders
+        are this cue's: the engine keeps it and the surfaces light the SELECT
+        of the strip whose curve is drawn. Not said back when the pick was a
+        SELECT's own. */
+    void WaveformEditorComponent::tellShown()
+    {
+        if (followingShown || ! laneIsMine() || actions.laneShow == nullptr)
+            return;
+
+        actions.laneShow (pickedKey());
     }
 
     int WaveformEditorComponent::pickWidth() const
@@ -822,6 +850,7 @@ namespace wfg::client::ui
         sayWhichLane();
         sayWhatRecDoes();
         showPicked();
+        tellShown();
         repaint();
     }
 
@@ -1107,6 +1136,39 @@ namespace wfg::client::ui
             pickedParam.clear();
             held.reset();
             grabbedPoint = hoverPoint = pickedPoint = noPoint;
+        }
+
+        /*  THE LANE A SELECT CHOSE IS THE LANE DRAWN (namespace draft 169, BSS;
+            the author, 2026-12-19, of a flipped surface's SELECT buttons:
+            "Could they be used to switch the display of the automation curve
+            in the foot panel?"). The tree says which lane is looked at; a
+            change of that word is a SELECT pressed, or this window's own pick
+            come back, and the picture follows it once. WHEN THE FADERS BECOME
+            THIS CUE'S the picture does not jump to the level a flip begins on:
+            what is drawn is said, and the lights follow the picture. A lane a
+            SELECT chose before this editor opened is followed like any other. */
+        if (! laneIsMine())
+        {
+            shownSeen.clear();
+        }
+        else if (const auto& said = reading.laneRecord.shown; said != shownSeen)
+        {
+            const auto first = shownSeen.empty();
+            shownSeen = said;
+
+            if (said != pickedKey())
+            {
+                if (first && said == "level")
+                {
+                    tellShown();
+                }
+                else
+                {
+                    followingShown = true;
+                    pickKey (said);
+                    followingShown = false;
+                }
+            }
         }
 
         sayRecToggles();

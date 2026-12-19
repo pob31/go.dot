@@ -215,6 +215,9 @@ namespace wfg::client::ui
             /*  A LANE'S REC from the waveform's row (namespace draft 152, BKS). */
             std::function<void (const std::string& laneKey, bool on)> laneRec;
 
+            //  And the lane the waveform draws, said to the surfaces (169, BSS).
+            std::function<void (const std::string& laneKey)> laneShow;
+
             /*  COPY AND PASTE OF THE PART THE PANEL SHOWS (namespace draft
                 §38): its EQ, its sends, its chain, its time and loops - the
                 part's word, `model::partForPanel`'s. */

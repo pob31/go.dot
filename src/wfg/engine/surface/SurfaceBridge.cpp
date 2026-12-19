@@ -1013,6 +1013,7 @@ namespace wfg::surface
             bool flipped = false;
             bool recording = false;
             std::string armed;      // the keys, space-separated, as `laneRec` says
+            std::string shown;      // the lane looked at, as `laneShown` says (169, BSS)
 
             bool isArmed (const std::string& key) const
             {
@@ -1028,6 +1029,7 @@ namespace wfg::surface
             out.flipped = ! textAt (at, "/godot/surface/lane").empty();
             out.recording = out.flipped && flagAt (at, "/godot/surface/laneRecording");
             out.armed = textAt (at, "/godot/surface/laneRec");
+            out.shown = textAt (at, "/godot/surface/laneShown");
             return out;
         }
 
@@ -1588,6 +1590,28 @@ namespace wfg::surface
         void aim (const Surface& box, Strip& strip, const Submit& submit)
         {
             follow (strip);
+
+            /*  ON A FLIPPED STRIP SELECT PICKS THE CURVE LOOKED AT (namespace
+                draft 169, BSS; the author, 2026-12-19: "What do all the select
+                buttons do in the automation recording mode? ... toggling the
+                select buttons affects all the channels. Could they be used to
+                switch the display of the automation curve in the foot
+                panel?"). Every flipped strip holds the one cue, so its aim was
+                the same press on all of them, and their lights went on and
+                off together. Now the strip's own lane is the one the waveform
+                draws - a mix the cue does not send to has no curve, and the
+                engine says so. PRESSED AGAIN ON A SEND'S STRIP it goes between
+                the send's level and its pan, the knob's curve above that fader
+                (152); a send that does not lean has no pan curve, which the
+                engine says too, and the level's stays. */
+            if (const auto& target = textAt (published.get(), strip.targetAt); isLaneRide (target))
+            {
+                const auto key = laneKeyOf (target);
+                const auto again = isSendLaneRide (target) && laneState().shown == key;
+
+                submit (commandFrom (box.origin, "lane.show", { osc::Value::string (again ? key + "/pan" : key) }));
+                return;
+            }
 
             //  Asked again at the press, which is rare: a sound locked since the strip took its cue counts.
             strip.aimId = aimOf (strip.cueId);
@@ -3647,8 +3671,22 @@ namespace wfg::surface
             const auto eq = here && (box.paging.page == Page::eq || box.paging.page == Page::dyn) && lit
                               ? Led::on : Led::off;
             //  Lit with Pan while the surface is the flipped cue's mixer: its sends and their pans (BSR).
-            const auto flippedMixer = box.paging.page == Page::show && laneState().flipped;
-            const auto sends = flippedMixer || (here && box.paging.page == Page::send && lit) ? Led::on : Led::off;
+            const auto flipped = laneState().flipped;
+            const auto flippedMixer = box.paging.page == Page::show && flipped;
+            /*  AND SEND STAYS LIT WHILE THE FADERS ARE THE CUE'S SENDS, whatever
+                the knobs show (namespace draft 169, BST; the author, 2026-12-19:
+                "Maybe the Send toggle can stay lit when there are active send
+                level automations being recorded even if the rotaries show Eq
+                or Dyn. Pressing Send goes to the default Sends+Pan."). An EQ's
+                or dynamics' page takes the knobs and leaves the faders: the
+                light says the sends are still under the hand, and its press is
+                the way back to their pans. NOT ON A D700, whose lit key does
+                not send its own note (BSQ): lit beside the EQ's, Send pressed
+                would be read as the EQ button again and walk the EQ's pages.
+                There the key stays dark on an EQ's or dynamics' page, so that
+                its press is still Send's. */
+            const auto sendsStay = flipped && (box.paging.page == Page::show || box.profile != Profile::d700);
+            const auto sends = sendsStay || (here && box.paging.page == Page::send && lit) ? Led::on : Led::off;
             const auto fx = here && box.paging.page == Page::fx && lit ? Led::on : Led::off;
             const auto loop = here && box.paging.page == Page::loop && lit ? Led::on : Led::off;
             /*  AND PAN LIT, ON EVERY BANK, WHILE THE KNOBS ARE THE FLIPPED CUE'S
@@ -3774,8 +3812,14 @@ namespace wfg::surface
 
             /*  PICKED: the rotaries are aimed at this strip's cue (author,
                 2026-09-25: "while a sample is selected (select button)"). */
+            /*  AND ON A FLIPPED STRIP, THE LANE LOOKED AT (namespace draft 169,
+                BSS): its level's curve or its pan's is the one the waveform
+                draws. One strip lit, where the aim lit every one of them. */
             const auto& aimed = aimNow();
-            const auto picked = ! strip.aimId.empty() && strip.aimId == aimed;
+            const auto laneKey = isLaneRide (target) ? laneKeyOf (target) : std::string {};
+            const auto shownLane = laneKey.empty() ? std::string {} : laneState().shown;
+            const auto picked = ! laneKey.empty() ? (shownLane == laneKey || shownLane == laneKey + "/pan")
+                                                  : ! strip.aimId.empty() && strip.aimId == aimed;
 
             if (box.paging.page != Page::show)
                 paintControl (box, strip, port, element, tick);

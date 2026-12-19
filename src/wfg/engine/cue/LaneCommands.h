@@ -23,6 +23,8 @@
       lane.arm <cue>        every fader surface flips to the cue; empty flips back
       lane.free             the faders flip back to what they rode
       lane.rec <lane> <on>  a strip's REC: arms or disarms one lane, by its key
+      lane.show <lane>      a strip's SELECT, the window's picker: the lane whose
+                            curve is looked at (169)
       lane.record [from]    a pass: the cue plays, from `from` when given
       lane.join <run>       a pass on a run already playing, where it is (169):
                             the Runner's, whenever the flipped cue plays

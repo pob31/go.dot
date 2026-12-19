@@ -232,6 +232,46 @@ namespace wfg::cue
                             return Outcome::ok (args);
                         } });
 
+        /*  WHICH LANE'S CURVE IS LOOKED AT (namespace draft 169, BSS): a
+            flipped strip's SELECT, or the window's own picker - one lane, by
+            its key. A mix's needs the cue's send into it: with none there is
+            no curve to look at, and a strip that said otherwise would light
+            over a picture of something else. Not the show's - nothing is
+            written - so the lock has no say, and nothing is undone. */
+        registry.add ({ "lane.show",
+                        "Says which lane of the cue the faders are flipped to is looked at - level,"
+                        " a mix's identifier for the cue's send into it, <mix>/pan for that send's pan,"
+                        " or a row of its EQ or dynamics - so the waveform draws it and its strip's"
+                        " SELECT is lit.",
+                        { { "lane", 's', false } },
+                        true,
+                        [&document, &lanes] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            if (! lanes.flipped())
+                                return Outcome::rejected (reason::notFlipped);
+
+                            const auto key = args[0].getString();
+                            const auto cue = document.findById (lanes.cue());
+
+                            if (! cue.isValid())
+                                return Outcome::rejected (reason::unknownId);
+
+                            const auto pan = isPanLaneKey (key);
+                            const auto mix = pan ? mixOfPanLane (key) : key;
+
+                            if (key != levelLaneKey && ! isParamLane (key))
+                            {
+                                const auto send = sendInto (cue, mix);
+
+                                if (! isLaneOf (document, mix) || mix == levelLaneKey || ! send.isValid()
+                                      || (pan && leanRowOfSend (send).empty()))
+                                    return Outcome::rejected (reason::badValue);
+                            }
+
+                            lanes.shown = key;
+                            return Outcome::ok (args);
+                        } });
+
         /*  THE PASS STARTS BY FIRING THE CUE the way `cue.fire` does - not a GO,
             so the GO window (§21.2) never holds it back and the standby does not
             move - and AT THE SECOND ASKED, nought being the cue's own start

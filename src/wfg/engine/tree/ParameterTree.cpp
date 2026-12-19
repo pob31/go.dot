@@ -2962,6 +2962,10 @@ namespace wfg::tree
                     if (name == "laneRecording")
                         text = lanes != nullptr && lanes->recording ? "true" : "false";
 
+                    //  And the lane looked at (169, BSS): a command's, as the others here.
+                    if (name == "laneShown" && lanes != nullptr && lanes->flipped())
+                        text = lanes->shown;
+
                     /*  AND WHAT THE LAST PASS ENDED IN (namespace draft §30.4):
                         written by `lane.stop`'s handler, a command, so this
                         half is rebuilt when it changes. */

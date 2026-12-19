@@ -304,6 +304,11 @@ namespace wfg::client::gesture
         return { origin::window, "lane.stop", {} };
     }
 
+    Event laneShow (const std::string& laneKey)
+    {
+        return { origin::window, "lane.show", { osc::Value::string (laneKey) } };
+    }
+
     Event takeKeep (const std::string& channelId, bool asCue, const std::string& afterCue)
     {
         return { origin::window, "take.keep",

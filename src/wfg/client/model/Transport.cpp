@@ -287,6 +287,12 @@ namespace wfg::client::model
         if (fields[4] == "lane.join")
             return {};
 
+        /*  AND SO IS A LANE TO LOOK AT THAT IS NOT THERE (169, BSS): the SELECT
+            of a mix this cue sends nothing to has no curve to draw, and the
+            picture staying where it was says so. */
+        if (fields[4] == "lane.show")
+            return {};
+
         if (fields[4] == "lane.record" || fields[4] == "lane.arm" || fields[4] == "lane.free"
               || fields[4] == "lane.rec")
         {

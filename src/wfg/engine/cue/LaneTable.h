@@ -94,6 +94,7 @@ namespace wfg::cue
             {
                 armed.clear();
                 rides.clear();
+                shown = levelLaneKey;
             }
 
             lane = cueId;
@@ -106,6 +107,7 @@ namespace wfg::cue
             lane.clear();
             armed.clear();
             rides.clear();
+            shown.clear();
             clearPass();
         }
 
@@ -154,6 +156,16 @@ namespace wfg::cue
         }
 
         const std::set<std::string>& armedKeys() const noexcept { return armed; }
+
+        /*  THE LANE WHOSE CURVE IS LOOKED AT (namespace draft 169, BSS; the
+            author, 2026-12-19, of a flipped strip's SELECT: "Could they be
+            used to switch the display of the automation curve in the foot
+            panel?"): one key - `level`, a mix, `<mix>/pan`, an EQ's or
+            dynamics' row - the cue's level when the faders flip to it, empty
+            flipped back. Tonight's, as the rest of this table: a strip's
+            SELECT and the window's own picker both set it (`lane.show`), the
+            SELECT lights and the waveform both follow it. */
+        std::string shown;
 
         /*  THE PASS IS OVER, HOWEVER IT ENDED - and the faders STAY FLIPPED,
             with their REC choices (2026-10-06, UM, the author's decision): one

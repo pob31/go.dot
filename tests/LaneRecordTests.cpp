@@ -541,6 +541,68 @@ TEST_CASE ("lane record: flipping, arming a lane and flipping back say no where 
     CHECK (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).rejected == 1);
 }
 
+TEST_CASE ("lane record: the lane looked at is the level's at a flip, a lane the cue has when asked, and nothing once flipped back (169)")
+{
+    /*  Namespace draft 169, BSS. The author, 2026-12-19, of a flipped
+        surface's SELECT buttons: "Could they be used to switch the display of
+        the automation curve in the foot panel?" `lane.show` is what a SELECT
+        and the window's picker both say, and `/godot/surface/laneShown` what
+        the window draws and the SELECT lights follow. */
+    Rig rig;
+    const auto face = rig.mix ("Face");
+    const auto loin = rig.mix ("Loin");
+    rig.sendTo (face, "-6");
+
+    //  Nothing flipped: nothing is looked at, and nothing can be.
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown").empty());
+    CHECK (rig.send ("lane.show", { osc::Value::string ("level") }).rejected == 1);
+
+    //  A flip begins on the level.
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == "level");
+
+    //  A send's level, its pan, an EQ's row.
+    REQUIRE (rig.send ("lane.show", { osc::Value::string (face) }, "surface:PANEL").applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == face);
+
+    REQUIRE (rig.send ("lane.show", { osc::Value::string (cue::panLaneKeyOf (face)) }, "surface:PANEL").applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == cue::panLaneKeyOf (face));
+
+    REQUIRE (rig.send ("lane.show", { osc::Value::string ("eqB1Gain") }, "window").applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == "eqB1Gain");
+
+    //  A MIX THE CUE SENDS NOTHING TO HAS NO CURVE, nor has a name that is no lane: what was looked at stays.
+    CHECK (rig.send ("lane.show", { osc::Value::string (loin) }, "surface:PANEL").rejected == 1);
+    CHECK (rig.send ("lane.show", { osc::Value::string (cue::panLaneKeyOf (loin)) }, "surface:PANEL").rejected == 1);
+    CHECK (rig.send ("lane.show", { osc::Value::string ("NOTAMIX1") }, "surface:PANEL").rejected == 1);
+    CHECK (rig.send ("lane.show", { osc::Value::string (cue::panLaneKeyOf ("level")) }, "surface:PANEL").rejected == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == "eqB1Gain");
+
+    //  It is tonight's and nobody's decision (4.10): nothing in the show changes.
+    const auto revision = rig.document.revision();
+    REQUIRE (rig.send ("lane.show", { osc::Value::string (face) }, "window").applied == 1);
+    CHECK (rig.document.revision() == revision);
+
+    //  Flipped to the same cue again it is kept; flipped back, forgotten; the next flip begins on the level.
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == face);
+
+    REQUIRE (rig.send ("lane.free").applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown").empty());
+
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == "level");
+}
+
 TEST_CASE ("lane record: the faders flip to the cue's level and its mixes, each where its number is heard at the lane's start")
 {
     /*  §34, UN and UK: strip k of the panel is lane k - the level, then the

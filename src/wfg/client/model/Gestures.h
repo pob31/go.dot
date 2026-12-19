@@ -327,6 +327,11 @@ namespace wfg::client::gesture
     Event laneRecord (double fromSeconds);
     Event laneStop();
 
+    /*  `lane.show <lane>`: the lane whose curve the waveform draws, said so a
+        flipped surface's SELECT lights follow the window's own picker
+        (namespace draft 169, BSS). */
+    Event laneShow (const std::string& laneKey);
+
     /*  `surface.aim`: the cue a surface's rotaries edit on their EQ and Send
         pages (author, 2026-09-25) - a click on a running cue's name. Empty
         lets go. */

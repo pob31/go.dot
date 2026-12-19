@@ -5541,6 +5541,175 @@ TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs a
     CHECK_FALSE (sendLit ("PORTBNK1"));
 }
 
+TEST_CASE ("surface bridge: on a flipped strip SELECT picks the lane the waveform draws, only its light is on, and pressed again it goes to the send's pan and back (169)")
+{
+    /*  The author, 2026-12-19: "What do all the select buttons do in the
+        automation recording mode? I see the red Rec buttons flash or steady
+        for unarmed and armed tracks, but toggling the select buttons affects
+        all the channels. Could they be used to switch the display of the
+        automation curve in the foot panel?" Every flipped strip holds the one
+        cue, so SELECT aimed it from each of them and their lights moved
+        together (BSS). What the bridge ASKS is asserted: `lane.show` is the
+        engine's. */
+    PageDesk desk;
+    desk.aimAt ("CUE00001");
+
+    //  Flipped: strip one the level, two and three a mix each, the rest past the last lane.
+    desk.fake.text ("/godot/surface/lane", "CUE00001");
+    desk.fake.text ("/godot/surface/laneShown", "level");
+    desk.fake.text ("/godot/slot/STRIP001/target", "/godot/surface/laneRide");
+    desk.fake.text ("/godot/slot/STRIP002/target", "/godot/bus/MIX00001/laneRide");
+    desk.fake.text ("/godot/slot/STRIP003/target", "/godot/bus/MIX00002/laneRide");
+
+    for (int n = 1; n <= 3; ++n)
+    {
+        desk.fake.text ("/godot/slot/STRIP00" + std::to_string (n) + "/cue", "CUE00001");
+        desk.fake.text ("/godot/slot/STRIP00" + std::to_string (n) + "/word", "lane");
+    }
+
+    desk.settle (2);
+
+    /*  What a SELECT light was last sent: nothing sent is dark. */
+    const auto selectLit = [&desk] (int element)
+    {
+        auto lit = false;
+
+        for (const auto& message : sentOn (desk.sink, "PORTBNK1"))
+            if (message.size() == 3u && message[0] == 0x90 && message[1] == 0x18 + element)
+                lit = message[2] == 0x7f;
+
+        return lit;
+    };
+
+    //  THE LEVEL IS LOOKED AT: its strip's light, and not the three of them for the cue they share.
+    CHECK (selectLit (0));
+    CHECK_FALSE (selectLit (1));
+    CHECK_FALSE (selectLit (2));
+
+    //  SELECT ON A SEND'S STRIP asks for its curve, and aims nothing.
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x18 + 1);
+    REQUIRE (desk.writes() == std::vector<std::string> { "lane.show MIX00001" });
+    CHECK (desk.submitted[0].origin == "surface:SURF0001");
+
+    desk.fake.text ("/godot/surface/laneShown", "MIX00001");
+    desk.settle (2);
+    CHECK_FALSE (selectLit (0));
+    CHECK (selectLit (1));
+    CHECK_FALSE (selectLit (2));
+
+    //  PRESSED AGAIN: the send's pan, the knob's curve above that fader - the same strip's light.
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x18 + 1);
+    REQUIRE (desk.writes() == std::vector<std::string> { "lane.show MIX00001/pan" });
+
+    desk.fake.text ("/godot/surface/laneShown", "MIX00001/pan");
+    desk.settle (2);
+    CHECK (selectLit (1));
+    CHECK_FALSE (selectLit (0));
+
+    //  And again: back to its level.
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x18 + 1);
+    CHECK (desk.writes() == std::vector<std::string> { "lane.show MIX00001" });
+
+    //  Another send's strip from the pan: that send's level.
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x18 + 2);
+    CHECK (desk.writes() == std::vector<std::string> { "lane.show MIX00002" });
+
+    //  The level has no pan: pressed again it is asked for again, and stays.
+    desk.fake.text ("/godot/surface/laneShown", "level");
+    desk.settle (2);
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x18 + 0);
+    CHECK (desk.writes() == std::vector<std::string> { "lane.show level" });
+
+    //  AN EQ'S ROW LOOKED AT, from the window's picker, is no strip's: every SELECT dark.
+    desk.fake.text ("/godot/surface/laneShown", "eqB1Gain");
+    desk.settle (2);
+    CHECK_FALSE (selectLit (0));
+    CHECK_FALSE (selectLit (1));
+    CHECK_FALSE (selectLit (2));
+
+    //  FLIPPED BACK: SELECT aims its strip's cue as it always did.
+    desk.fake.text ("/godot/surface/lane", "");
+    desk.fake.text ("/godot/surface/laneShown", "");
+    desk.fake.text ("/godot/slot/STRIP001/target", "");
+    desk.fake.text ("/godot/slot/STRIP002/target", "");
+    desk.fake.text ("/godot/slot/STRIP003/target", "");
+    desk.fake.text ("/godot/slot/STRIP002/cue", "CUE00002");
+    desk.fake.text ("/godot/slot/STRIP002/word", "armed");
+    desk.settle (2);
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x18 + 1);
+    CHECK (desk.writes() == std::vector<std::string> { "surface.aim CUE00002" });
+}
+
+TEST_CASE ("surface bridge: with the faders flipped a Mackie's Send stays lit on an EQ's or dynamics' page and its press goes back to the pans - a D700's is dark there, to be read (169)")
+{
+    /*  The author, 2026-12-19: "Maybe the Send toggle can stay lit when there
+        are active send level automations being recorded even if the rotaries
+        show Eq or Dyn. Pressing Send goes to the default Sends+Pan." (BST).
+        An EQ's page takes the knobs and leaves the faders on the sends. A
+        D700's lit key sends Mackie's Track and not its own note (BSQ), so lit
+        beside the EQ's it could not be told from it: there it stays dark on
+        an EQ's page and its press is still Send's. */
+    const auto lightOf = [] (PageDesk& desk, int note)
+    {
+        auto lit = false;
+
+        for (const auto& message : sentOn (desk.sink, "PORTBNK1"))
+            if (message.size() == 3u && message[0] == 0x90 && message[1] == note)
+                lit = message[2] == 0x7f;
+
+        return lit;
+    };
+
+    for (const std::string profile : { "mcu", "d700" })
+    {
+        CAPTURE (profile);
+        PageDesk desk { profile, 8 };
+        desk.aimAt ("CUE00001");
+        desk.settle (2);
+        CHECK_FALSE (lightOf (desk, 0x29));
+
+        //  Flipped, the surface's own page: Send and Pan, on both.
+        desk.fake.text ("/godot/surface/lane", "CUE00001");
+        desk.fake.text ("/godot/surface/laneRec", "level");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "show");
+        CHECK (lightOf (desk, 0x29));
+        CHECK (lightOf (desk, 0x2a));
+
+        //  THE EQ'S REC TAKES THE KNOBS: Pan dark on both, Send still lit on a Mackie.
+        desk.fake.text ("/godot/surface/laneRec", "level eq");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "eq");
+        CHECK_FALSE (lightOf (desk, 0x2a));
+        CHECK (lightOf (desk, 0x29) == (profile == "mcu"));
+
+        //  The dynamics' page the same.
+        desk.fake.text ("/godot/surface/laneRec", "level eq dyn");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "dyn");
+        CHECK (lightOf (desk, 0x29) == (profile == "mcu"));
+
+        //  SEND PRESSED - its own note on either, lit on the one and dark on the other: back to the sends' pans.
+        desk.press ("PORTBNK1", 0x29);
+        desk.settle (2);
+        CHECK (desk.page().word == "show");
+        CHECK (lightOf (desk, 0x29));
+        CHECK (lightOf (desk, 0x2a));
+
+        //  Flipped back: dark.
+        desk.fake.text ("/godot/surface/lane", "");
+        desk.fake.text ("/godot/surface/laneRec", "");
+        desk.settle (2);
+        CHECK_FALSE (lightOf (desk, 0x29));
+    }
+}
+
 TEST_CASE ("surface bridge: on a real tree, with the EQ and the dynamics armed, the D700's EQ button walks between them (169)")
 {
     /*  The author's sequence of 2026-12-19, 18:18, on his D700: Autom. on, the

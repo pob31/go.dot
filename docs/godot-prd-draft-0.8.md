@@ -1100,6 +1100,17 @@ a curve and for changing one by hand. It replaces the separate pass of
 2026-10-06, after three sessions in which a recording could not be shown
 (namespace draft §169).
 
+*Added in 0.8, at the author's direction (2026-12-19).* **On a flipped strip
+SELECT picks the curve the waveform draws**, and only that strip's SELECT is
+lit: every flipped strip holds the one cue, so SELECT's aim (§3.16) was the
+same press on all of them. Pressed again on a send's strip it goes to the
+send's pan curve and back *(the second press is the implementer's, proposed)*.
+The window's own picker says its choice the same way, `lane.show`, so the
+light and the picture agree. **Send stays lit while the faders are the cue's
+sends**, whatever the knobs show, and its press is the way back to their pans
+- except on a D700 on an EQ's or dynamics' page, where a lit key could not be
+told from the EQ's (namespace draft §169.7, BSS, BST).
+
 *Added in 0.8, at the author's direction (2026-10-08).* **An OSC cue carries
 curves.** Every number in its messages may follow a curve drawn, or recorded,
 over the cue's own time - counted from the moment it begins sending - and the

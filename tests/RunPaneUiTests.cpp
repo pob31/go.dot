@@ -2370,6 +2370,116 @@ TEST_CASE ("waveform: with the REC toggles up, a paint does not measure their wo
     CHECK (editor.recToggleFor ("MIX00002")->getButtonText().startsWith (juce::String::fromUTF8 ("\xe2\x97\x8f")));
 }
 
+TEST_CASE ("waveform: the lane a surface's SELECT chose is the lane drawn, the picker's choice is said back, and a flip does not move the picture (169)")
+{
+    /*  The author, 2026-12-19: "Could they be used to switch the display of
+        the automation curve in the foot panel?" (BSS). The tree's
+        `/godot/surface/laneShown` is the lane looked at: a change of it is a
+        SELECT pressed and the picture follows; the picker's own choice is said
+        with `lane.show`, so the lights follow the picture. */
+    std::vector<std::string> said;
+
+    ui::WaveformEditorComponent::Actions actions;
+    actions.laneShow = [&] (const std::string& key) { said.push_back (key); };
+
+    ui::WaveformEditorComponent editor (model::Theme {}, actions);
+    editor.setSize (1400, 260);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 60.0;
+    reading.sendLanes = { { "SND00001", "Face", {}, "MIX00001", -6.0, {}, "pan", 0.0 },
+                          { "SND00002", "Loin", {}, "MIX00002", -6.0, {}, "", 0.0 } };
+    reading.paramLanes = { { "eqB1Gain", "eq", "EQ 1 gain", "dB", -24.0, 24.0, false, 0.0, {} } };
+
+    //  NOT FLIPPED: a pick is the window's own business, and nothing is said.
+    editor.show (reading, nullptr);
+    editor.pickLaneAt (1, false);
+    CHECK (editor.laneDrawn() == "MIX00002");
+    CHECK (said.empty());
+
+    //  THE FADERS FLIP TO THIS CUE, on the level as a flip begins: the picture stays, and says what it draws.
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.faders = { { "level", "Level", false, true, 0.0 },
+                                  { "MIX00001", "Face", false, true, -6.0, true, 0.0 },
+                                  { "MIX00002", "Loin", false, true, -6.0 } };
+    reading.laneRecord.shown = "level";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00002");
+    CHECK (said == std::vector<std::string> { "MIX00002" });
+
+    //  The tree still saying the level for a pass or two undoes nothing, and nothing is said twice.
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00002");
+    CHECK (said.size() == 1u);
+
+    reading.laneRecord.shown = "MIX00002";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00002");
+    CHECK (said.size() == 1u);
+
+    //  A SELECT ON ANOTHER STRIP: the picture follows, and does not say it back.
+    reading.laneRecord.shown = "MIX00001";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00001");
+    CHECK (said.size() == 1u);
+
+    //  Pressed again, the send's pan; then the level's strip; then an EQ's row from elsewhere.
+    reading.laneRecord.shown = "MIX00001/pan";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00001/pan");
+
+    reading.laneRecord.shown = "level";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "level");
+
+    reading.laneRecord.shown = "eqB1Gain";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "eqB1Gain");
+    CHECK (said.size() == 1u);
+
+    //  THE PICKER HERE: said once, and the tree's older word for a pass does not take it back.
+    editor.pickLaneAt (0, false);
+    CHECK (said == std::vector<std::string> { "MIX00002", "MIX00001" });
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00001");
+
+    reading.laneRecord.shown = "MIX00001";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00001");
+    CHECK (said.size() == 2u);
+
+    editor.pickParam ("eqB1Gain");
+    CHECK (said.back() == "eqB1Gain");
+    reading.laneRecord.shown = "eqB1Gain";
+    editor.show (reading, nullptr);
+
+    //  A lane the window has no curve for leaves the picture where it is.
+    reading.laneRecord.shown = "MIX00009";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "eqB1Gain");
+
+    //  FLIPPED BACK AND FLIPPED AGAIN with a SELECT's choice already made: followed, like any other.
+    reading.laneRecord = {};
+    editor.show (reading, nullptr);
+    said.clear();
+    editor.pickLaneAt (-1, false);
+    CHECK (said.empty());
+
+    reading.laneRecord.cue = "CUE00001";
+    reading.laneRecord.flipped = true;
+    reading.laneRecord.faders = { { "level", "Level", false, true, 0.0 },
+                                  { "MIX00001", "Face", false, true, -6.0, true, 0.0 } };
+    reading.laneRecord.shown = "MIX00001";
+    editor.show (reading, nullptr);
+    CHECK (editor.laneDrawn() == "MIX00001");
+    CHECK (said.empty());
+}
+
 TEST_CASE ("waveform: a lane picked halfway through a recording shows its ride from the start (169)")
 {
     /*  The author, 2026-12-19: "if changing the curve shown while recording

@@ -39386,3 +39386,29 @@ press, then panned hard right then, the display would show again the sampler and
 pan?"* The second press is §113's width page: a width's ring fills from the left, so a send at its full width
 looks thrown to the right, and only the first knob's third row said "Width". Mine: the value says it on every
 knob - "width 100 %" on a D700, "W 100%" on a Mackie's seven.
+
+**SELECT picks the curve looked at.** *"What do all the select buttons do in the automation recording mode? I
+see the red Rec buttons flash or steady for unarmed and armed tracks, but toggling the select buttons affects
+all the channels. Could they be used to switch the display of the automation curve in the foot panel?"* They
+did what SELECT does anywhere - aim the rotaries at the strip's cue - and every flipped strip holds the one
+cue, so each press was the same press and their lights went on and off together. **BSS - on a flipped strip
+SELECT picks the lane whose curve the waveform draws, and only that strip's SELECT is lit.** A new command,
+`lane.show <lane>` (§4.11), and a readout, `/godot/surface/laneShown`: the lane's key - `level`, a mix,
+`<mix>/pan`, an EQ's or dynamics' row. It is tonight's (§4.10): no undo step, nothing in the show. A flip to a
+cue begins on `level`; flipped back it is empty. A mix the cue sends nothing to has no curve and is refused
+`bad-value`, which the window does not remark on: the picture stays. The window follows a change of the readout
+once, and its own picker says its choice with the same command, so light and picture agree whichever hand
+chose; when the faders flip to the cue shown, the picture does not jump to the level - what is drawn is said.
+An EQ's row looked at is no strip's, and every SELECT is dark. Mine, not asked for: **SELECT pressed again on a
+send's strip goes to that send's pan curve, and again back to its level** - the knob above the fader records
+it (§152) and nothing on a surface could show it otherwise; a send that does not lean is refused and its level
+stays. Flipped back, SELECT is §17's aim again.
+
+**Send stays lit.** *"Maybe the Send toggle can stay lit when there are active send level automations being
+recorded even if the rotaries show Eq or Dyn. Pressing Send goes to the default Sends+Pan."* The press already
+did (BSR). **BST - with the faders flipped Send is lit on every page, the EQ's and the dynamics' too**: those
+pages take the knobs and leave the faders on the sends. Read by me as "while the faders are the cue's sends",
+armed or not - a light that followed the RECs would say what the RECs already say. **Not on a D700**, and this
+is the hardware's and not a choice: its lit key sends `0x28` and not its own note (BSQ), so Send lit beside the
+EQ's light would be read as the EQ button and walk the EQ's pages. There Send stays dark on an EQ's or
+dynamics' page, which is what keeps its press Send's. Pan is lit only while the knobs are the pans, on both.

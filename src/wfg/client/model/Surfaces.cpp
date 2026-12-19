@@ -533,6 +533,8 @@ namespace wfg::client::model
             out.faders.push_back (std::move (fader));
         }
 
+        out.shown = out.flipped ? text (snapshot, "/godot/surface/laneShown") : std::string {};
+
         if (out.flipped)
             for (const auto& lane : cue::paramLanes)
                 if (const auto value = osc::parseDouble (text (snapshot, cue::paramRideAddress (lane.row))))
