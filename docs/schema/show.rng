@@ -5957,7 +5957,7 @@
       </optional>
       <optional>
         <attribute name="ports">
-          <a:documentation>The declared ports this surface is reached through, by identifier, space-separated, in bank order: the first port carries strips one to eight, the second nine to sixteen. The bank is the port and never the message (docs/D700_CONTROL_GUIDE.md 1.1), which is why this is a list. A virtual surface has none.</a:documentation>
+          <a:documentation>The declared ports this surface is reached through, by identifier, space-separated, in bank order: the first port carries strips one to eight, the second nine to sixteen. The bank is the port and never the message (docs/D700_CONTROL_GUIDE.md 1.1), which is why this is a list. On a Mackie or a D700 each is a line of the surface - the first its master section, every one after an extension added with surface.extend - and a line whose port is not chosen yet is written as a dash, which keeps its place and its eight faders (namespace draft 172). A virtual surface has none.</a:documentation>
           <data type="string"/>
         </attribute>
       </optional>
