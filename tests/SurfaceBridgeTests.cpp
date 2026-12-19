@@ -5436,6 +5436,119 @@ TEST_CASE ("surface bridge: an EQ's or a dynamics' REC armed puts its page on th
     CHECK (desk.page().word == "show");
 }
 
+TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs are the pans, and its press leaves an EQ or dynamics page for them (169)")
+{
+    /*  The author, 2026-12-19: "light the pan button on the controler when
+        the rotaries are assigned to the pans. Make the Pan button on the
+        surface also exit the Eq or Dyn assignment." The surface's own page is
+        where the knob above a send's fader rides its pan (152). */
+    PageDesk desk;
+    desk.aimAt ("CUE00001");
+    desk.settle (2);
+
+    /*  What the Pan light was last sent on a port: nothing sent is dark, as a
+        surface comes up. */
+    const auto panLit = [&desk] (const std::string& port)
+    {
+        auto lit = false;
+
+        for (const auto& message : sentOn (desk.sink, port))
+            if (message.size() == 3u && message[0] == 0x90 && message[1] == 0x2a)
+                lit = message[2] == 0x7f;
+
+        return lit;
+    };
+
+    //  Not flipped, the surface's own page: the knobs are nobody's pans, and Pan is dark.
+    CHECK_FALSE (panLit ("PORTBNK1"));
+
+    //  FLIPPED, on its own page: the knobs are the pans, said on both halves of the surface.
+    desk.fake.text ("/godot/surface/lane", "CUE00001");
+    desk.fake.text ("/godot/surface/laneRec", "level");
+    desk.settle (2);
+    REQUIRE (desk.page().word == "show");
+    CHECK (panLit ("PORTBNK1"));
+    CHECK (panLit ("PORTBNK2"));
+
+    //  The EQ's REC takes the knobs: Pan goes dark.
+    desk.fake.text ("/godot/surface/laneRec", "level eq");
+    desk.settle (2);
+    REQUIRE (desk.page().word == "eq");
+    CHECK_FALSE (panLit ("PORTBNK1"));
+    CHECK_FALSE (panLit ("PORTBNK2"));
+
+    //  PAN PRESSED: out of the EQ's page, back to the pans - and not the aimed cue's Pan pages.
+    desk.press ("PORTBNK1", 0x2a);
+    desk.settle (2);
+    CHECK (desk.page().word == "show");
+    CHECK (panLit ("PORTBNK1"));
+
+    //  Pressed again it stays there: with the faders flipped the knobs' pans are these.
+    desk.press ("PORTBNK1", 0x2a);
+    desk.settle (2);
+    CHECK (desk.page().word == "show");
+
+    //  The EQ button still takes the knobs back, by hand.
+    desk.press ("PORTBNK1", 0x2c);
+    desk.settle (2);
+    CHECK (desk.page().word == "eq");
+    CHECK_FALSE (panLit ("PORTBNK1"));
+
+    //  From the dynamics too.
+    desk.fake.text ("/godot/surface/laneRec", "level eq dyn");
+    desk.settle (2);
+    REQUIRE (desk.page().word == "dyn");
+    desk.press ("PORTBNK2", 0x2a);
+    desk.settle (2);
+    CHECK (desk.page().word == "show");
+
+    //  FLIPPED BACK: Pan dark again, and its press is the aimed cue's Pan pages as before.
+    desk.fake.text ("/godot/surface/lane", "");
+    desk.fake.text ("/godot/surface/laneRec", "");
+    desk.settle (2);
+    CHECK_FALSE (panLit ("PORTBNK1"));
+    CHECK_FALSE (panLit ("PORTBNK2"));
+}
+
+TEST_CASE ("surface bridge: with a family armed the EQ button walks its pages by hand, on sixteen knobs and on eight, aimed or not (169)")
+{
+    /*  The author, 2026-12-19, after trying BSL: "When the Eq or Dyn are
+        engaged pressing on the D700 could cycle through the pages (over flow
+        and Eq<>Dyn) like on the regular panels." His session had let the aim
+        go (`surface.aim ""`) with the faders flipped. */
+    for (const auto strips : { 16, 8 })
+    {
+        CAPTURE (strips);
+        PageDesk desk { "d700", strips };
+
+        //  Flipped to a cue, nothing aimed, the dynamics' REC armed: their page.
+        desk.fake.text ("/godot/surface/lane", "CUE00001");
+        desk.fake.text ("/godot/surface/laneRec", "level dyn");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "dyn");
+
+        std::vector<std::string> walked;
+
+        for (int press = 0; press < 8; ++press)
+        {
+            desk.press ("PORTBNK1", 0x2c);
+            desk.settle (2);
+            walked.push_back (desk.page().word + std::to_string (desk.page().index));
+        }
+
+        std::string said;
+
+        for (const auto& step : walked)
+            said += step + " ";
+
+        MESSAGE (strips << " knobs, from dyn: " << said);
+
+        //  Every press moves somewhere, and the walk comes round to the dynamics again.
+        CHECK (std::find (walked.begin(), walked.end(), "eq0") != walked.end());
+        CHECK (std::count (walked.begin(), walked.end(), "dyn0") >= 1);
+    }
+}
+
 TEST_CASE ("surface bridge: a page change answers the hand first - its key's light, then rings and colours, the screens last")
 {
     /*  The author, 2026-10-05: "I'm not sure it was very responsive." One

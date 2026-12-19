@@ -2064,6 +2064,23 @@ namespace wfg::surface
                     break;
 
                 case Action::panPage:
+                    /*  WITH THE FADERS FLIPPED, PAN IS THE KNOBS' WAY BACK TO THE
+                        PANS (namespace draft 169; the author, 2026-12-19: "Make
+                        the Pan button on the surface also exit the Eq or Dyn
+                        assignment"). The surface's own page is where the knob
+                        above a send's fader rides that send's pan (152), so
+                        the press leaves an EQ's or a dynamics' page for it -
+                        and does not open the aimed cue's Pan pages, which
+                        write the show and record nothing. Its light says the
+                        knobs are the pans (`paintPageButtons`). */
+                    if (event.down && laneState().flipped)
+                    {
+                        if (box.paging.page != Page::show)
+                            showPage (box, Page::show, 0, bank);
+
+                        break;
+                    }
+
                     if (event.down)
                         turnPage (box, Page::pan, bank);
                     break;
@@ -3584,7 +3601,14 @@ namespace wfg::surface
             const auto sends = here && box.paging.page == Page::send && lit ? Led::on : Led::off;
             const auto fx = here && box.paging.page == Page::fx && lit ? Led::on : Led::off;
             const auto loop = here && box.paging.page == Page::loop && lit ? Led::on : Led::off;
-            const auto pan = here && (box.paging.page == Page::pan || box.paging.page == Page::width) && lit
+            /*  AND PAN LIT, ON EVERY BANK, WHILE THE KNOBS ARE THE FLIPPED CUE'S
+                PANS (namespace draft 169; the author, 2026-12-19: "light the pan
+                button on the controler when the rotaries are assigned to the
+                pans"): the faders flipped and the surface on its own page,
+                where each knob rides the pan of the send under it (152). */
+            const auto ridingPans = box.paging.page == Page::show && laneState().flipped;
+            const auto pan = ridingPans
+                               || (here && (box.paging.page == Page::pan || box.paging.page == Page::width) && lit)
                                ? Led::on : Led::off;
 
             if (static_cast<int> (loop) != shown.loopLed)

@@ -39315,3 +39315,25 @@ Tested: a paint with the toggles up measures nothing (counted); a lane picked ha
 ride from the pass's first second; the page follows the two RECs on a D700, by hand between them, and no move
 is counted. Owed: his try of the knobs on the D700 and the X-Touch; the Stream Deck+ dials, which keep their own
 pages and do not follow the RECs.
+
+### 169.7 His second try, the same day
+
+*"I think it works now on the ASIO Digiface Dante driver."* His log (abbd0b16, ASIO at 128 frames): with Autom.
+on and the waveform open, `lane.record` asked at tick 675, armed at 676, started at 677 - 0.04 s where the 17th
+had 1.68 s; REC on the level pressed on the D700, 287 moves of its fader, `lane.stop kept` with 87 points over
+2.4 to 11.1 s in one `lane.write`; then a GO with Autom. on, joined one tick after its start; and no command
+twice in a tick. Neither the buffer nor the port is the 17th's, so the window and the port are still not told
+apart by a log - but the stretch that was slow is not slow.
+
+**The Pan button.** *"Could the pans be also automated using the rotaries?"* They are, since §152: on the
+surface's own page the knob above a send's fader rides that send's pan, armed by its REC - which nothing on
+the surface said. Asked how he wanted them there: *"light the pan button on the controler when the rotaries are
+assigned to the pans. Make the Pan button on the surface also exit the Eq or Dyn assignment."* **BSN - with
+the faders flipped, Pan is lit on every bank while the surface is on its own page, and its press leaves an EQ's
+or a dynamics' page for it.** It does not open the aimed cue's Pan pages (§113) then: those write the show and
+record nothing. Flipped back, Pan is §113's again.
+
+**Open: the EQ button.** He reports that with the EQ or the dynamics armed the surface's EQ button did not walk
+the pages, "like on the regular panels". A desk driven through the bridge walks them - sixteen knobs: dynamics,
+own page, EQ, dynamics; eight: the overflow pages between - with or without an aim, and is cased. Not found;
+to be watched on his D700, where a hand's page press shows as `/godot/surface/<id>/moves` rising.
