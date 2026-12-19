@@ -75,6 +75,19 @@ Where they came from:
 - **#523** (2026-12-05, not ours and mended by nothing here) is a different fault in the function
   #513 is about. Its proposed fix leaves alone the line our size guard sits on, so the two stack.
 
+Said back on the issues, 2026-12-19, from the author's account at his word ("You can add your
+notes to the GH issues"):
+
+- **#558**: that `e42d82f` already mends it and it can be closed; and, for anyone back-porting,
+  that `wasPlaying` carried without `lastOffset` puts a ramp into every playing clip at each
+  rebuild (what namespace draft §60 found on 2026-10-14).
+- **#473**: that we mended the same rounding the same way, and what the carry uncovers -
+  Signalsmith's sample of slack, a stretch near one 1.2 cents out of tune (§22.13) - with our
+  one-line change to `signalsmith-stretch.h` and the measurements.
+
+Nothing was added to the others: their descriptions are right, and the wave node they describe is
+the one `develop` still has.
+
 Tracktion's reply of 2026-12-19 also says where reports go from now on: bugs and requests to
 GitHub Issues, questions to GitHub Discussions. The forum is no longer the route. Still unreported:
 what 0003 mends.
