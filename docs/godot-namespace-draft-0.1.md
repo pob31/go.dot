@@ -39351,7 +39351,13 @@ the faders flipped, Pan is lit on every bank while the surface is on its own pag
 or a dynamics' page for it.** It does not open the aimed cue's Pan pages (§113) then: those write the show and
 record nothing. Flipped back, Pan is §113's again.
 
-**Open: the EQ button.** He reports that with the EQ or the dynamics armed the surface's EQ button did not walk
-the pages, "like on the regular panels". A desk driven through the bridge walks them - sixteen knobs: dynamics,
-own page, EQ, dynamics; eight: the overflow pages between - with or without an aim, and is cased. Not found;
-to be watched on his D700, where a hand's page press shows as `/godot/surface/<id>/moves` rising.
+**The EQ button.** *"Pressing Eq on the D700 has no effect. It doesn't switch from the Eq to Dyn rotary display
+on the D700. Then pressing Pan shows the pans instead on Eq or Dyn. Pressing again Eq will show the Eq foot
+page, it does not stay on the automation page."* A desk driven through the bridge walked the pages, on a fake
+tree and on the show's own, so his running session was watched instead (its `page` and `moves` rows, polled
+while he pressed): every press did turn the page - from the dynamics to the surface's own page, the pans, and
+only from there to the EQ, which is §141's walk and was no switch between the two. **BSO - with the faders
+flipped the EQ button goes between the EQ's pages and the dynamics', and nowhere else**; the pans are Pan's
+(BSN). Not flipped it is §141's walk still. **BSP - while the faders are flipped, an EQ or a dynamics page does
+not hold the window's foot** (§101's rule stands for every other page): the foot stays on the waveform, where
+the RECs and the curve being written are.

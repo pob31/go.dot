@@ -5395,12 +5395,14 @@ TEST_CASE ("surface bridge: an EQ's or a dynamics' REC armed puts its page on th
     desk.settle (1);
     CHECK (desk.page().word == "dyn");
 
-    //  BY HAND, BETWEEN THE TWO: the EQ button walks on from the dynamics to the surface's own page, then the EQ.
-    desk.press ("PORTBNK1", 0x2c);
-    CHECK (desk.page().word == "show");
+    //  BY HAND, BETWEEN THE TWO: with the faders flipped the EQ button goes from the dynamics to the EQ and back.
     desk.press ("PORTBNK1", 0x2c);
     CHECK (desk.page().word == "eq");
     CHECK (desk.page().moves > moves);
+    desk.press ("PORTBNK1", 0x2c);
+    CHECK (desk.page().word == "dyn");
+    desk.press ("PORTBNK1", 0x2c);
+    CHECK (desk.page().word == "eq");
     desk.publish();
 
     //  The EQ's REC off while its page is up: the dynamics', still armed.
@@ -5510,6 +5512,62 @@ TEST_CASE ("surface bridge: with the faders flipped Pan is lit while the knobs a
     CHECK_FALSE (panLit ("PORTBNK2"));
 }
 
+TEST_CASE ("surface bridge: on a real tree, with the EQ and the dynamics armed, the D700's EQ button walks between them (169)")
+{
+    /*  The author's sequence of 2026-12-19, 18:18, on his D700: Autom. on, the
+        EQ's REC, then the dynamics' - "Pressing Eq on the D700 has no effect.
+        It doesn't switch from the Eq to Dyn rotary display". On the show's own
+        tree and lane table here, not a fake's. */
+    Stage stage { "d700" };
+    cue::LaneTable lanes;
+    stage.parameters.setLanes (&lanes);
+    stage.arm();
+
+    surface::SurfaceSpec spec;
+    spec.id = stage.surfaceId;
+    spec.profile = "d700";
+    spec.ports = { "PORTBNK1", "PORTBNK2" };
+    spec.strips = stage.strips;
+    stage.bridge.declare ({ spec }, [] (const std::string& port) { return plugged (port); });
+    stage.tickOnce();
+
+    const auto page = [&stage] { return stage.table.pageOf (stage.surfaceId).word; };
+
+    const auto pressEq = [&stage]
+    {
+        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x2c, 0x7f }));
+        REQUIRE (stage.bridge.arrived ("PORTBNK1", { 0x90, 0x2c, 0x00 }));
+        stage.ticks (3);
+    };
+
+    lanes.flip (stage.members[0]);
+    stage.ticks (2);
+    REQUIRE (page() == "show");
+
+    lanes.setArmed ("eq", true);
+    stage.ticks (2);
+    REQUIRE (page() == "eq");
+
+    lanes.setArmed ("dyn", true);
+    stage.ticks (2);
+    REQUIRE (page() == "dyn");
+
+    std::string walked;
+
+    for (int press = 0; press < 6; ++press)
+    {
+        pressEq();
+        walked += page() + " ";
+    }
+
+    /*  FOUND, WATCHING HIS D700 (2026-12-19, 18:28): every press did move the
+        page - but from the dynamics it went to the surface's own page, the
+        pans, and only then to the EQ, as §141's walk does. With the faders
+        flipped the pans have their own button (BSN), so the EQ button goes
+        between the two families and nowhere else (BSO). */
+    CHECK (walked == "eq dyn eq dyn eq dyn ");
+}
+
 TEST_CASE ("surface bridge: with a family armed the EQ button walks its pages by hand, on sixteen knobs and on eight, aimed or not (169)")
 {
     /*  The author, 2026-12-19, after trying BSL: "When the Eq or Dyn are
@@ -5541,11 +5599,29 @@ TEST_CASE ("surface bridge: with a family armed the EQ button walks its pages by
         for (const auto& step : walked)
             said += step + " ";
 
-        MESSAGE (strips << " knobs, from dyn: " << said);
+        //  Between the two families, their overflow pages on eight knobs, and never the surface's own page.
+        if (strips == 16)
+            CHECK (said == "eq0 dyn0 eq0 dyn0 eq0 dyn0 eq0 dyn0 ");
+        else
+            CHECK (said == "dyn1 eq0 eq1 dyn0 dyn1 eq0 eq1 dyn0 ");
 
-        //  Every press moves somewhere, and the walk comes round to the dynamics again.
-        CHECK (std::find (walked.begin(), walked.end(), "eq0") != walked.end());
-        CHECK (std::count (walked.begin(), walked.end(), "dyn0") >= 1);
+        //  NOT FLIPPED, the walk is §141's as before: EQ, dynamics, then the surface's own page.
+        desk.fake.text ("/godot/surface/lane", "");
+        desk.fake.text ("/godot/surface/laneRec", "");
+        desk.aimAt ("CUE00001");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "show");
+
+        std::string plain;
+
+        for (int press = 0; press < (strips == 16 ? 3 : 5); ++press)
+        {
+            desk.press ("PORTBNK1", 0x2c);
+            desk.settle (2);
+            plain += desk.page().word + std::to_string (desk.page().index) + " ";
+        }
+
+        CHECK (plain == (strips == 16 ? "eq0 dyn0 show0 " : "eq0 eq1 dyn0 dyn1 show0 "));
     }
 }
 

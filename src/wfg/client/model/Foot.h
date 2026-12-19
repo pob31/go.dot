@@ -446,5 +446,6 @@ namespace wfg::client::model
         but the page is where the hand is about to adjust, and the panel is
         what it adjusts, drawn whole. `page` is `readSurfacePage`'s answer,
         passed by its parts so this file needs no surface model. */
-    Subject footForSurface (bool pageUp, const std::string& pageWord, const std::string& aim);
+    Subject footForSurface (bool pageUp, const std::string& pageWord, const std::string& aim,
+                            const std::string& flippedTo = {});
 }

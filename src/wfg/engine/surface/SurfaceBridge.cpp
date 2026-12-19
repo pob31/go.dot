@@ -1477,6 +1477,16 @@ namespace wfg::surface
                 const auto here = page == Page::eq || page == Page::dyn;
                 const auto count = pageCount (controlsOf (page), box.rotaries());
 
+                /*  WITH THE FADERS FLIPPED IT GOES BETWEEN THE TWO AND NOWHERE
+                    ELSE (namespace draft 169, BSO; the author, 2026-12-19:
+                    "Pressing Eq on the D700 has no effect. It doesn't switch
+                    from the Eq to Dyn rotary display"). Watched on his D700,
+                    every press did turn the page - from the dynamics to the
+                    surface's own page, the pans, and only then to the EQ. The
+                    pans have Pan to go to them now (BSN), so after the
+                    dynamics' last page comes the EQ's first again. */
+                const auto after = laneState().flipped ? Page::eq : Page::show;
+
                 if (! here)
                     showPage (box, Page::eq, 0, bank);
                 else if (box.paging.index + 1 < count)
@@ -1484,7 +1494,7 @@ namespace wfg::surface
                 else if (page == Page::eq)
                     showPage (box, Page::dyn, 0, bank);
                 else
-                    showPage (box, Page::show, 0, bank);
+                    showPage (box, after, 0, bank);
 
                 return;
             }

@@ -858,9 +858,20 @@ namespace wfg::client::model
         return out;
     }
 
-    Subject footForSurface (bool pageUp, const std::string& pageWord, const std::string& aim)
+    Subject footForSurface (bool pageUp, const std::string& pageWord, const std::string& aim,
+                            const std::string& flippedTo)
     {
         if (! pageUp || aim.empty())
+            return {};
+
+        /*  WHILE THE FADERS ARE FLIPPED TO A CUE, ITS EQ'S AND ITS DYNAMICS'
+            PAGES ARE THE AUTOMATION'S (namespace draft 169; the author,
+            2026-12-19: "Pressing again Eq will show the Eq foot page, it does
+            not stay on the automation page"): the knobs are riding that cue's
+            lanes, the REC toggles and the curve being written are on its
+            waveform, and a press of the surface's EQ button must not take
+            that panel away. The foot is left where it is. */
+        if (! flippedTo.empty() && (pageWord == "eq" || pageWord == "dyn"))
             return {};
 
         if (pageWord == "eq")

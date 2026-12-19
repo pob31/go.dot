@@ -10960,6 +10960,15 @@ TEST_CASE ("client: a surface's page holds the foot on the aimed cue from the pr
     CHECK_FALSE (page.up);
     CHECK_FALSE (model::footForSurface (page.up, page.word, page.aim).isOpen());
     CHECK_FALSE (model::footForSurface (true, "eq", "").isOpen());
+
+    /*  WHILE THE FADERS ARE FLIPPED the EQ's and the dynamics' pages are the
+        automation's and leave the foot where it is - on the waveform, where
+        the RECs are (namespace draft 169); a Send page still holds it, and
+        flipped back the EQ page holds it again. */
+    CHECK_FALSE (model::footForSurface (true, "eq", "CUE00001", "CUE00001").isOpen());
+    CHECK_FALSE (model::footForSurface (true, "dyn", "CUE00001", "CUE00001").isOpen());
+    CHECK (model::footForSurface (true, "send", "CUE00001", "CUE00001").isOpen());
+    CHECK (model::footForSurface (true, "eq", "CUE00001", "").isOpen());
 }
 
 TEST_CASE ("client: the foot follows the surface a hand moved last, and the window's hand lets it go (§101)")

@@ -3970,7 +3970,9 @@ namespace wfg::client
                     put back when the page comes down. */
                 const auto windowMoved = surfaceHoldsFoot && shell->footSubject() != footSurfaceSet;
                 const auto page = model::followSurfaces (surfaceHold, model::readSurfacePages (*snapshot), windowMoved);
-                const auto held = model::footForSurface (page.up, page.word, page.aim);
+                //  Not for an EQ or dynamics page while the faders are flipped: those are the automation's (169).
+                const auto held = model::footForSurface (page.up, page.word, page.aim,
+                                                         model::text (*snapshot, "/godot/surface/lane"));
 
                 if (windowMoved)
                     surfaceHoldsFoot = false;
