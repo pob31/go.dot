@@ -18,6 +18,7 @@
 
 #include <wfg/client/model/Ranges.h>
 #include <wfg/client/model/Reorder.h>
+#include <wfg/client/model/Surfaces.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -37,6 +38,16 @@ namespace wfg::client::model
         constexpr const char* convertMenu = "Convert to Hap";
         constexpr const char* aimedMenu   = "New cue aimed at it";
         constexpr const char* wrapMenu    = "Put in a new group";
+        constexpr const char* dcaMenu     = "DCA";
+
+        /*  WHAT A DCA TRIMS from the cue list (namespace draft §175, BUD): a
+            sound, a mic, a picture and a group - the cues whose `dca` is the
+            mark they answer to. A fade's `dca` is what the fade moves, not
+            what it answers to, and is the inspector's. */
+        bool takesADca (const std::string& kind, bool isGroup)
+        {
+            return isGroup || kind == "media" || kind == "mic" || kind == "video";
+        }
 
         /*  "Label — explanation", as the new-cue lists write a line. */
         std::string lineText (const Choice& choice)
@@ -494,6 +505,31 @@ namespace wfg::client::model
                 lines.push_back (clickLine (passes > 1 ? "Repeats… (" + std::to_string (passes) + " now)" : std::string ("Repeats…"),
                                        RowAct::repeats, targets, {}, passes > 1));
             }
+        }
+
+        //----------------------------------------------------------------------
+        /*  ITS DCA (the author, 2026-12-20, after the first try: "We could also
+            have the DCA selection for the relevant cues"; BUD): (none), then
+            each DCA by its whole name, as the inspector's menu reads them; the
+            one every picked cue it fits answers to ticked. */
+        if (facts.editable && takesADca (kind, row->isGroup))
+        {
+            rule (lines);
+
+            const auto targets = those ([] (const std::string&, const Row& own)
+                                        { return takesADca (own.kind, own.isGroup); });
+            const auto dcas = readDcas (snapshot);
+
+            for (const auto& [id, label] : dcaChoices (dcas))
+            {
+                const auto all = std::all_of (targets.begin(), targets.end(), [&snapshot, &id] (const std::string& cue)
+                                              { return text (snapshot, base (cue) + "dca") == id; });
+
+                lines.push_back (clickLine (label, RowAct::dca, targets, id, all, -1, dcaMenu));
+            }
+
+            if (dcas.empty())
+                lines.push_back (greyLine ("No DCA in this show yet: Show settings, Surfaces, ADD DCA", dcaMenu));
         }
 
         //----------------------------------------------------------------------

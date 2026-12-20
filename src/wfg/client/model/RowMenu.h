@@ -25,7 +25,9 @@
     and stop cues made for a cue; a sound's or a movie's file changed; a movie
     not yet converted, converted to Hap; a sound looped and repeated; cut, copy
     and paste on every kind of row (namespace draft §175). And "You can come up
-    with other suggestions" - the lines that are mine say so there.
+    with other suggestions" - the lines that are mine say so there. Then, the
+    same day, after trying it: "We could also have the DCA selection for the
+    relevant cues" (BUD).
 
     THE LINES ARE DECIDED HERE AND DRAWN BY THE LIST, as the new-cue lists are
     (NewCueMenus.h): what is offered depends on the cue under the hand, on what
@@ -77,6 +79,7 @@ namespace wfg::client::model
         stopConversion, ///< the clicked movie's conversion stopped
         loop,           ///< `cues` play `argument` passes: "0" for ever, "1" once through
         repeats,        ///< the same, the count asked for first
+        dca,            ///< `cues` assigned to DCA `argument`; empty takes them off any
         enable,         ///< `cues` written `enabled` = `argument`
         flag,           ///< F, on what is picked
         remove          ///< what is picked deleted

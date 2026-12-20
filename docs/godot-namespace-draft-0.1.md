@@ -39792,6 +39792,13 @@ Nothing was asked of him this round: the seven are his, and every reading of the
   picked cues' `enabled`; the flag, in the Edit menu's words (F); *Delete*; and *Put in a new group*, the
   + group list's first part. Not built, and his to ask for: a duplicate; GO from this cue and a fire of it; a
   rename; a cue's colour; the cue saved as a template.
+- **BUD** (the author's, 2026-12-20, after trying the menu: *"Excellent! I think this greatly improves the UX
+  since there's no need to look through the many items in the inspector. The copy for Pd and JS or Lua is a
+  great addition. We could also have the DCA selection for the relevant cues."*) **A *DCA* submenu** on a sound,
+  a mic, a picture or movie, and a group: *(none)*, then each DCA by its whole name in the show's order, as the
+  inspector's menu reads them; the one every picked cue answers to ticked. One `node.setMany` over the picked
+  cues it fits, one step of Undo. Not on a fade, whose `dca` is the DCA it moves and stays the inspector's. A
+  show with no DCA says where one is made.
 - **BUC** (mine) **A line that writes a value acts on every picked cue it fits** - PRD §4.12, repetition of an
   assignment is multi-select edit - and a line that makes something is about the cue under the hand alone.
   **Under the lock the lines that edit are not there**: what is left is the file's folder, the flag and Copy.
@@ -39813,8 +39820,8 @@ with, nought for ever. Left out, one pass, as before. Everything else the menu s
   line means (`rowMenuChosen`, `createAimedAt`, `loopFromList`, `askRepeats`).
 
 Tests: `range.create: a range born with its passes is one step...` (RangeTests); `client: the cue list's
-right-click offers what the cue under the hand can be made to do` (ClientTests); `cue list: the right-click's
-lines as a menu...` (RunPaneUiTests).
+right-click offers what the cue under the hand can be made to do` and `client: the right-click's DCA submenu...`
+(ClientTests); `cue list: the right-click's lines as a menu...` (RunPaneUiTests).
 
 ### 175.4 Owed
 

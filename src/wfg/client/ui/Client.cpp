@@ -2810,6 +2810,21 @@ namespace wfg::client
                         askRepeats (line.cues);
                         return;
 
+                    /*  ONE `node.setMany` FOR EVERY PICKED CUE (BUD), as the
+                        inspector's DCA menu writes over a selection. */
+                    case Act::dca:
+                    {
+                        std::vector<std::pair<std::string, std::string>> writes;
+
+                        for (const auto& cueId : line.cues)
+                            writes.emplace_back ("/godot/cue/" + cueId + "/dca", line.argument);
+
+                        send (gesture::setNodes (writes));
+                        shell->transport.setNotice (line.argument.empty() ? who + ": no DCA"
+                                                                          : who + ": on DCA " + juce::String::fromUTF8 (line.text.c_str()));
+                        return;
+                    }
+
                     case Act::enable:
                     {
                         std::vector<std::pair<std::string, std::string>> writes;

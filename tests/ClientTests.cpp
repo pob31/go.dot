@@ -20053,3 +20053,104 @@ TEST_CASE ("client: the cue list's right-click offers what the cue under the han
                               + "/target") == "RAAN0001");
     }
 }
+
+TEST_CASE ("client: the right-click's DCA submenu - (none) then each DCA, ticked where every picked cue answers to it (§175, BUD)")
+{
+    /*  The author, 2026-12-20, after trying the right-click: "We could also
+        have the DCA selection for the relevant cues." A sound, a mic, a
+        picture and a group answer to a DCA; a fade's `dca` is what it moves,
+        and a memo has none. */
+    Rig rig;
+    const std::string list = "7K2QM9X4";
+
+    REQUIRE (rig.document.createCue (list, 0, "media", "Rain", "RAAN0001").ok);
+    REQUIRE (rig.document.createCue (list, 1, "media", "Wind", "WAND0001").ok);
+    REQUIRE (rig.document.createCue (list, 2, "fade", "Out", "FADE0001").ok);
+    REQUIRE (rig.document.createCue (list, 3, "memo", "Note", "NTTE0001").ok);
+    REQUIRE (rig.document.createCue (list, 4, "group", "Scene", "SCENE001").ok);
+
+    using Line = model::RowMenuLine;
+
+    const auto dcaLines = [] (const std::vector<Line>& lines)
+    {
+        std::vector<Line> out;
+
+        for (const auto& line : lines)
+            if (line.under == "DCA")
+                out.push_back (line);
+
+        return out;
+    };
+
+    model::ShowModel show;
+    auto snapshot = rig.publish (1);
+    REQUIRE (show.refresh (*snapshot, list));
+
+    //  No DCA declared: (none), ticked, and the sentence saying where one is made.
+    {
+        const auto lines = dcaLines (model::rowMenu (*snapshot, show.rows(), "RAAN0001", {}, {}));
+        REQUIRE (lines.size() == 2u);
+        CHECK (lines[0].text == "(none)");
+        CHECK (lines[0].ticked);
+        CHECK (lines[1].kind == Line::Kind::note);
+        CHECK (lines[1].text.find ("ADD DCA") != std::string::npos);
+    }
+
+    REQUIRE (rig.document.createDca ("Ambiences", "DZZZ0001").ok);
+    REQUIRE (rig.document.createDca ("Band", "DAAA0001").ok);
+    rig.parameters.markStale();
+    snapshot = rig.publish (2);
+
+    //  Declared: (none) and each by its whole name, in the show's order, keyed by identifier.
+    {
+        const auto lines = dcaLines (model::rowMenu (*snapshot, show.rows(), "RAAN0001", {}, {}));
+        REQUIRE (lines.size() == 3u);
+        CHECK (lines[0].text == "(none)");
+        CHECK (lines[1].text == "Ambiences");
+        CHECK (lines[1].argument == "DZZZ0001");
+        CHECK (lines[1].act == model::RowAct::dca);
+        CHECK (lines[2].text == "Band");
+    }
+
+    //  Offered for a group too; not for a fade nor a memo, nor under the lock.
+    CHECK (dcaLines (model::rowMenu (*snapshot, show.rows(), "SCENE001", {}, {})).size() == 3u);
+    CHECK (dcaLines (model::rowMenu (*snapshot, show.rows(), "FADE0001", {}, {})).empty());
+    CHECK (dcaLines (model::rowMenu (*snapshot, show.rows(), "NTTE0001", {}, {})).empty());
+
+    model::RowMenuFacts locked;
+    locked.editable = false;
+    CHECK (dcaLines (model::rowMenu (*snapshot, show.rows(), "RAAN0001", {}, locked)).empty());
+
+    //  Several picked: the line is for the ones a DCA trims, and the engine takes it as one write.
+    const auto picked = std::vector<std::string> { "RAAN0001", "WAND0001", "FADE0001" };
+    const auto band = dcaLines (model::rowMenu (*snapshot, show.rows(), "RAAN0001", picked, {}))[2];
+    CHECK (band.cues == std::vector<std::string> { "RAAN0001", "WAND0001" });
+
+    std::vector<std::pair<std::string, std::string>> writes;
+
+    for (const auto& cue : band.cues)
+        writes.emplace_back ("/godot/cue/" + cue + "/dca", band.argument);
+
+    const auto event = gesture::setNodes (writes);
+    REQUIRE (rig.apply (3, event.origin, event.command, event.args).applied == 1);
+    snapshot = rig.publish (4);
+
+    CHECK (model::text (*snapshot, "/godot/cue/WAND0001/dca") == "DAAA0001");
+
+    //  Both on Band: its line ticked, (none) not. One of them alone off: neither ticked.
+    {
+        const auto lines = dcaLines (model::rowMenu (*snapshot, show.rows(), "RAAN0001", picked, {}));
+        CHECK_FALSE (lines[0].ticked);
+        CHECK (lines[2].ticked);
+    }
+
+    REQUIRE (rig.document.setAttribute ("/godot/cue/WAND0001/dca", "").ok);
+    rig.parameters.markStale();
+    snapshot = rig.publish (5);
+
+    {
+        const auto lines = dcaLines (model::rowMenu (*snapshot, show.rows(), "RAAN0001", picked, {}));
+        CHECK_FALSE (lines[0].ticked);
+        CHECK_FALSE (lines[2].ticked);
+    }
+}
