@@ -61,8 +61,14 @@ namespace wfg::cue
         show's mixes as `/godot/audio/mixes` lists them - by first channel, then
         identifier - which is the order the rotaries' Send page walks too. The
         same for every cue: a mix the cue does not send to is a lane it can be
-        given (UQ). */
+        given (UQ). Then every aux, in the rack's order (§177), as that page
+        walks them after the mixes. */
     std::vector<std::string> flippedLanes (const doc::ShowDocument& document);
+
+    /*  THE AUXES AMONG THEM (§177): the rack's shared channels, in its order.
+        An aux's rides live under its slot and not under a bus (SendRides.h). */
+    std::vector<std::string> auxLanes (const doc::ShowDocument& document);
+    bool isAuxLane (const doc::ShowDocument& document, const std::string& key);
 
     /*  A SEND'S SHAPE (namespace draft §113): `none`, `pan`, `stereo` or
         `fold`, from the cue's channel count and the bus's width - a mix bus's

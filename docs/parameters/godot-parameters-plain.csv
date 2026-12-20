@@ -690,6 +690,8 @@ rackChannel,loopIn,"Where the loop starts, in seconds into the take, for tonight
 rackChannel,loopOut,"Where the loop ends and crossfades back to its start, in seconds into the take, for tonight only. Reset to the take's end each time a take is closed."
 rackChannel,keeping,"Whether Keep is writing this channel's take into the show's media now. While it does, Undo, Clear and another Keep are refused."
 rackChannel,kept,"The file the last Keep wrote, relative to the show's media folder (for example takes/Looper take 3.wav), or empty."
+rackChannel,laneRide,"The level, in dB, this aux's fader rides while the faders are flipped to a cue for lane recording. Only recorded when this aux's lane is armed; not saved and not undoable."
+rackChannel,panRide,The pan or balance (-1 left to 1 right) the knob above this aux's flipped fader rides while recording a cue's send lane. Only recorded when this aux's lane is armed; not saved and not undoable.
 feed,slot,The processor input this cue feeds. A cue can feed a processor input as well as having ordinary routes.
 feed,gains,"How much of each of the cue's channels goes to each of the processor input's channels, row by row, as for a route. It must have (cue channels x input width) numbers; there is no default."
 feed,shared,Turn on to say this cue is meant to share its processor input with another cue; it hides that overlap warning and changes nothing else.

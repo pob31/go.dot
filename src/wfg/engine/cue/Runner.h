@@ -4578,6 +4578,9 @@ namespace wfg::cue
                 cue does not send to, or a send with no lean, has none. */
             bool pan = false;
 
+            /*  A SEND INTO AN AUX (§177), whose rides live under its slot. */
+            bool aux = false;
+
             /*  AN EQ'S OR DYNAMICS' LANE (namespace draft 153), keyed by its row:
                 the value itself within the row's range [low, high], never an
                 offset - `lane` is the curve, or the row as written held from the

@@ -202,11 +202,23 @@ namespace wfg::client::model
             heard, where the cue sends into this mix with one to ride. */
         bool hasLean = false;
         double lean = 0.0;
+
+        /*  WHERE ITS KNOB'S RIDE IS WRITTEN: a mix's under its bus, an aux's
+            under its slot (§177); empty for the level, which has no knob. */
+        std::string leanAt;
+
+        /*  That address, or a mix's for a reading that names none - one put
+            together by hand rather than read from the tree. */
+        std::string leanAddress() const
+        {
+            return ! leanAt.empty() ? leanAt : "/godot/bus/" + key + "/panRide";
+        }
     };
 
     /*  THE FADERS FLIPPED TO A CUE (namespace draft §34), as the tree says:
         the cue, whether a pass runs, every lane on the faders in strip order
-        - the level, then the show's mixes - and what the last pass ended in. */
+        - the level, then the show's mixes, then its auxes (§177) - and what
+        the last pass ended in. */
     struct LaneRecordReading
     {
         std::string cue;
@@ -238,7 +250,8 @@ namespace wfg::client::model
 
     /*  THE LANE A FLIPPED FADER RIDES, by its target (namespace draft §34):
         `level` for `/godot/surface/laneRide`, a mix's identifier for
-        `/godot/bus/<mix>/laneRide`, nothing for any other node. */
+        `/godot/bus/<mix>/laneRide`, an aux's for `/godot/slot/<aux>/laneRide`
+        (§177), nothing for any other node. */
     std::optional<std::string> laneKeyOfRide (const std::string& target);
 
     /*  THE LANE RECORDER'S NAME: on the waveform's button at rest, and at the

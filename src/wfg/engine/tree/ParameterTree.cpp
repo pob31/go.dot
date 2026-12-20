@@ -57,6 +57,7 @@ namespace wfg::tree
 #include <wfg/engine/cue/CurveTable.h>
 #include <wfg/engine/cue/LaneTable.h>
 #include <wfg/engine/cue/LaneCommands.h>
+#include <wfg/engine/cue/SendRides.h>
 #include <wfg/engine/cue/ParamLanes.h>
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/SendPlacement.h>
@@ -1266,6 +1267,11 @@ namespace wfg::tree
                     block while the loop plays and nothing about the show
                     does. The runtime half emits it. */
                 if (name == "playhead")
+                    continue;
+
+                /*  AN AUX'S FLIPPED FADER'S RIDES (§177) are the runtime
+                    half's too, as a mix's are: they move every tick. */
+                if (name == "laneRide" || name == "panRide")
                     continue;
 
                 /*  A STRIP'S LIVE ROWS, for the same reason (Phase 6): what it
@@ -3878,6 +3884,7 @@ namespace wfg::tree
         declaredSurfaces = std::move (surfaceOrder);
         declaredMounts = std::move (mountOrder);
         declaredLaneKeys = cue::flippedLanes (document);
+        declaredAuxLaneKeys = cue::auxLanes (document);
 
         declaredSoundTriggers.clear();
 
@@ -5566,13 +5573,16 @@ namespace wfg::tree
                 const auto found = lanes->rides.find (key);
                 const auto db = found != lanes->rides.end() ? found->second.rideDb
                                                             : (key == cue::levelLaneKey ? 0.0 : -120.0);
+
+                //  An aux's under its slot, by the rack channel's row (§177).
+                const auto aux = isDeclaredAuxLane (key);
                 const auto* row = key == cue::levelLaneKey ? rowNamed ("surfaces", "laneRide")
-                                                           : rowNamed ("bus", "laneRide");
+                                                           : rowNamed (aux ? "rackChannel" : "bus", "laneRide");
 
                 if (row != nullptr)
                     runtime.push_back (makeLeaf (key == cue::levelLaneKey
                                                    ? std::string (godot) + "/surface/laneRide"
-                                                   : std::string (godot) + "/bus/" + key + "/laneRide",
+                                                   : cue::sendLaneRideAddress (key, aux),
                                                  *row, osc::formatDouble (std::round (db * 100.0) / 100.0)));
 
                 /*  AND THE KNOB'S, A SEND'S LEAN (namespace draft 152, BKX):
@@ -5581,7 +5591,7 @@ namespace wfg::tree
                 if (key == cue::levelLaneKey)
                     continue;
 
-                if (const auto* panRow = rowNamed ("bus", "panRide"); panRow != nullptr)
+                if (const auto* panRow = rowNamed (aux ? "rackChannel" : "bus", "panRide"); panRow != nullptr)
                     for (const auto& child : flippedCue)
                     {
                         if (! child.hasType ("Send") || child[juce::Identifier ("bus")].toString().toStdString() != key)
@@ -5592,7 +5602,7 @@ namespace wfg::tree
                             const auto pan = lanes->rides.find (cue::panLaneKeyOf (key));
                             const auto lean = pan != lanes->rides.end() ? pan->second.rideDb : 0.0;
 
-                            runtime.push_back (makeLeaf (std::string (godot) + "/bus/" + key + "/panRide",
+                            runtime.push_back (makeLeaf (cue::sendPanRideAddress (key, aux),
                                                          *panRow, osc::formatDouble (std::round (lean * 1000.0) / 1000.0)));
                         }
 
@@ -5665,7 +5675,7 @@ namespace wfg::tree
                                         .value_or ("true") == "false";
 
                     target = key == cue::levelLaneKey ? std::string (godot) + "/surface/laneRide"
-                                                      : std::string (godot) + "/bus/" + key + "/laneRide";
+                                                      : cue::sendLaneRideAddress (key, isDeclaredAuxLane (key));
                     word = writing                 ? "recording"
                          : lanes->isArmed (key)    ? "rec"
                          : off                     ? "off"

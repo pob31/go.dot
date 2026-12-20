@@ -1279,6 +1279,77 @@ TEST_CASE ("lane record: a mix the cue does not send to, ridden, becomes a send 
     CHECK (rig.sendOf (loin).empty());
 }
 
+TEST_CASE ("lane record: an aux added after the mixes is a lane too - its fader flipped, its REC armed, its ride written into its send's lane (177)")
+{
+    /*  §177, the author's report: a channel added late could not be armed
+        from the D700. An aux was no lane at all - its send's curve drawn and
+        heard, its fader never flipped and its REC refused. Now it is the lane
+        after the mixes, in the rack's order, ridden under its own slot and
+        never published as a bus. */
+    Rig rig;
+    const auto face = rig.mix ("Face");
+
+    const auto reverb = rig.document.createRackChannel ("stereo").id;
+    REQUIRE_FALSE (reverb.empty());
+    rig.set ("/godot/slot/" + reverb + "/access", "shared");
+    rig.set ("/godot/slot/" + reverb + "/name", "Reverb");
+
+    const auto auxRide = "/godot/slot/" + reverb + "/laneRide";
+
+    const auto keys = cue::flippedLanes (rig.document);
+    REQUIRE (keys.size() == 3u);
+    CHECK (keys[0] == "level");
+    CHECK (keys[1] == face);
+    CHECK (keys[2] == reverb);
+    CHECK (cue::isAuxLane (rig.document, reverb));
+    CHECK_FALSE (cue::isAuxLane (rig.document, face));
+
+    rig.set ("/godot/cue/" + rig.mediaId + "/level", "-4");
+    const auto send = rig.sendTo (reverb, "-6");
+
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.tickOnce();
+
+    //  Its strip rides its slot's ride, at the send as written; no bus of that name appears.
+    if (rig.strips.size() > 2u)
+        CHECK (rig.published ("/godot/slot/" + rig.strips[2] + "/target") == auxRide);
+
+    CHECK (rig.published (auxRide) == "-6");
+    CHECK (rig.published ("/godot/bus/" + reverb + "/laneRide").empty());
+    CHECK (rig.published ("/godot/bus/" + reverb + "/name").empty());
+
+    //  Its REC is accepted, and published among the armed lanes.
+    REQUIRE (rig.send ("lane.rec", { osc::Value::string (reverb), osc::Value::boolean (true) }, "surface:PANEL")
+               .applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneRec") == reverb);
+
+    REQUIRE (rig.send ("lane.record").applied >= 1);
+    const auto runId = rig.lanes.run;
+    REQUIRE_FALSE (runId.empty());
+    rig.land (runId);
+    rig.play (20);
+
+    rig.send ("node.touch", { osc::Value::string (auxRide) }, "surface:PANEL");
+    rig.send ("node.set", { osc::Value::string (auxRide), osc::Value::float64 (-12.0) }, "surface:PANEL");
+    rig.play (25);
+
+    REQUIRE (rig.runs.find (runId)->sendLaneDb.count (reverb) == 1u);
+    CHECK (rig.runs.find (runId)->sendLaneDb.at (reverb) == doctest::Approx (-6.0));
+    CHECK (rig.rideDb (reverb) == doctest::Approx (-12.0));
+
+    rig.document.beginTransaction ("lane.stop", rig.tick, "window", {});
+    rig.send ("lane.stop", {}, "window");
+    rig.tickOnce();
+
+    //  Touched at 0.4 s and ridden to 0.9 s: silence's difference before, -6 inside.
+    const auto sent = rig.laneOfSend (send);
+    REQUIRE_FALSE (sent.empty());
+    CAPTURE (rig.document.getAttribute ("/godot/send/" + send + "/levelLane").value_or (""));
+    CHECK (doc::laneLevelDb (sent, 0.2) == doctest::Approx (0.0));
+    CHECK (doc::laneLevelDb (sent, 0.7) == doctest::Approx (-6.0));
+}
+
 TEST_CASE ("lane record: a REC pressed during a pass joins it from the next touch, and pressed off keeps what was ridden")
 {
     /*  §34, UL and UP: a fader whose REC is off plays back - a hand on it is

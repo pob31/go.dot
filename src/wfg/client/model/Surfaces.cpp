@@ -18,6 +18,8 @@
 
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/ParamLanes.h>
+#include <wfg/engine/cue/SendRides.h>
+#include <wfg/client/model/Rack.h>
 
 #include <wfg/client/model/Text.h>
 #include <wfg/client/model/TimeText.h>
@@ -439,15 +441,12 @@ namespace wfg::client::model
 
     std::optional<std::string> laneKeyOfRide (const std::string& target)
     {
-        const std::string bus = "/godot/bus/";
-        const std::string leaf = "/laneRide";
-
         if (target == "/godot/surface/laneRide")
             return std::string ("level");
 
-        if (target.size() > bus.size() + leaf.size() && target.compare (0, bus.size(), bus) == 0
-              && target.compare (target.size() - leaf.size(), leaf.size(), leaf) == 0)
-            return target.substr (bus.size(), target.size() - bus.size() - leaf.size());
+        //  A mix's under its bus, an aux's under its slot (§177).
+        if (const auto ride = cue::sendRideOf (target); ride.has_value() && ride->row == "laneRide")
+            return ride->key;
 
         return std::nullopt;
     }
@@ -466,9 +465,20 @@ namespace wfg::client::model
         };
 
         /*  THE LANES IN STRIP ORDER (§34, UN): the level, then the show's mixes
-            as `/godot/audio/mixes` lists them - each by the name a person
-            reads, and riding the number as it is heard. */
-        const auto nameOf = [&snapshot] (const std::string& key)
+            as `/godot/audio/mixes` lists them, then its auxes in the rack's
+            order (§177) - each by the name a person reads, and riding the
+            number as it is heard. */
+        std::map<std::string, std::string> auxNames;
+        std::vector<std::string> auxes;
+
+        for (const auto& channel : readRack (snapshot).channels)
+            if (channel.aux)
+            {
+                auxes.push_back (channel.id);
+                auxNames[channel.id] = channel.name;
+            }
+
+        const auto nameOf = [&snapshot, &auxNames] (const std::string& key)
         {
             if (key == "level")
                 return std::string ("Level");
@@ -488,13 +498,15 @@ namespace wfg::client::model
             constexpr std::string_view pan = "/pan";
             const auto isPan = key.size() > pan.size() && key.compare (key.size() - pan.size(), pan.size(), pan) == 0;
             const auto mix = isPan ? key.substr (0, key.size() - pan.size()) : key;
-            const auto name = text (snapshot, "/godot/bus/" + mix + "/name");
+            const auto aux = auxNames.find (mix);
+            const auto name = aux != auxNames.end() ? aux->second : text (snapshot, "/godot/bus/" + mix + "/name");
 
             return (name.empty() ? mix : name) + (isPan ? " pan" : "");
         };
 
         auto keys = words (text (snapshot, "/godot/audio/mixes"));
         keys.insert (keys.begin(), "level");
+        keys.insert (keys.end(), auxes.begin(), auxes.end());
 
         for (const auto& key : keys)
         {
@@ -503,8 +515,12 @@ namespace wfg::client::model
             fader.name = nameOf (key);
             fader.armed = out.flipped && isArmed (key);
 
+            const auto aux = auxNames.count (key) != 0;
             const auto address = key == "level" ? std::string ("/godot/surface/laneRide")
-                                                : "/godot/bus/" + key + "/laneRide";
+                                                : cue::sendLaneRideAddress (key, aux);
+
+            if (key != "level")
+                fader.leanAt = cue::sendPanRideAddress (key, aux);
 
             if (out.flipped)
                 if (const auto ride = osc::parseDouble (text (snapshot, address)))
@@ -515,7 +531,7 @@ namespace wfg::client::model
 
             //  And the knob's, a send's lean, where the cue sends here with one (152).
             if (out.flipped && key != "level")
-                if (const auto lean = osc::parseDouble (text (snapshot, "/godot/bus/" + key + "/panRide")))
+                if (const auto lean = osc::parseDouble (text (snapshot, fader.leanAt)))
                 {
                     fader.hasLean = true;
                     fader.lean = *lean;

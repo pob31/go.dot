@@ -63,6 +63,7 @@
 
 #include <wfg/engine/cue/InsertChain.h>
 #include <wfg/engine/cue/SendPlacement.h>
+#include <wfg/engine/cue/SendRides.h>
 #include <wfg/engine/cue/LaneTable.h>
 #include <wfg/engine/document/LevelLane.h>
 
@@ -26803,6 +26804,7 @@ namespace wfg::cue
             rideLaneRevision = document.showRevision();
 
             std::map<std::string, LaneBook> read;
+            const auto auxKeys = auxLanes (document);
 
             for (const auto& key : flippedLanes (document))
             {
@@ -26811,6 +26813,7 @@ namespace wfg::cue
                 book.sendId.clear();
                 book.sends = false;
                 book.written = 0.0;
+                book.aux = std::find (auxKeys.begin(), auxKeys.end(), key) != auxKeys.end();
                 book.lane = { doc::LanePoint { 0.0, silenceDb } };
 
                 if (key == levelLaneKey)
@@ -26848,6 +26851,7 @@ namespace wfg::cue
                             auto pan = std::move (laneBooks[panKey]);
 
                             pan.pan = true;
+                            pan.aux = book.aux;
                             pan.sends = true;
                             pan.sendId = book.sendId;
                             pan.written = osc::parseDouble (document.getAttribute (base + lean).value_or ("0"))
@@ -27252,10 +27256,11 @@ namespace wfg::cue
 
             /*  A pan lane's ride is the knob's (152, BKX), armed by its mix's
                 REC (BKT); a knob's first turn touches it (BKY). */
+            //  A mix's under its bus, an aux's under its slot (§177).
             const auto address = isLevel    ? std::string ("/godot/surface/laneRide")
                                : book.param ? paramRideAddress (key)
-                               : book.pan   ? "/godot/bus/" + mixOfPanLane (key) + "/panRide"
-                                            : "/godot/bus/" + key + "/laneRide";
+                               : book.pan   ? sendPanRideAddress (mixOfPanLane (key), book.aux)
+                                            : sendLaneRideAddress (key, book.aux);
             const auto armed = lanes->records (key);
             const auto hand = touches != nullptr && ! touches->holdersOf (address).empty();
 

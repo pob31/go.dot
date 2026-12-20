@@ -1042,7 +1042,7 @@ namespace wfg::client::ui
             taken.any = true;
             taken.heldValue = pan->lean;
             taken.wanted = pan->lean;
-            taken.panRide = "/godot/bus/" + pan->key + "/panRide";
+            taken.panRide = pan->leanAddress();
             knobGrabs.emplace (pointer, std::move (taken));
 
             canvas.repaint();
@@ -1078,7 +1078,7 @@ namespace wfg::client::ui
             {
                 if (pan->hasLean && send)
                 {
-                    const auto ride = "/godot/bus/" + pan->key + "/panRide";
+                    const auto ride = pan->leanAddress();
                     send (gesture::touchNode (ride));
                     send (gesture::setNode (ride, "0"));
                     send (gesture::releaseNode (ride));

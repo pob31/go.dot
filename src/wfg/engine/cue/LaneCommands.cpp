@@ -58,7 +58,32 @@ namespace wfg::cue
         for (auto& [first, id] : mixes)
             out.push_back (std::move (id));
 
+        /*  AND EVERY AUX AFTER THEM, in the rack's order (§177): a send into
+            an aux is a send like any other, its lane drawn on the waveform and
+            heard - so its fader is flipped and its REC armed as a mix's is. The
+            order the Send pages walk and the Sends mixer lays out (§145). */
+        for (const auto& id : auxLanes (document))
+            out.push_back (id);
+
         return out;
+    }
+
+    std::vector<std::string> auxLanes (const doc::ShowDocument& document)
+    {
+        std::vector<std::string> out;
+
+        for (const auto& channel : document.root().getChildWithName ("Audio").getChildWithName ("Rack"))
+            if (channel.hasType ("Channel") && channel.hasProperty (idProperty)
+                  && channel.getProperty ("access").toString() == "shared")
+                out.push_back (channel[idProperty].toString().toStdString());
+
+        return out;
+    }
+
+    bool isAuxLane (const doc::ShowDocument& document, const std::string& key)
+    {
+        const auto auxes = auxLanes (document);
+        return std::find (auxes.begin(), auxes.end(), key) != auxes.end();
     }
 
     std::string placementWordForSend (const juce::ValueTree& send)

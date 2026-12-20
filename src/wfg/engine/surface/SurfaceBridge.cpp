@@ -20,6 +20,7 @@
 
 #include <wfg/engine/audio/EqColours.h>
 #include <wfg/engine/cue/Runner.h>
+#include <wfg/engine/cue/SendRides.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/surface/FaderCurve.h>
 #include <wfg/engine/surface/McuCodec.h>
@@ -63,41 +64,43 @@ namespace wfg::surface
         constexpr std::string_view laneRideAddress = "/godot/surface/laneRide";
 
         /*  A FLIPPED FADER'S RIDE (namespace draft §34, UO): the level's at
-            `laneRideAddress`, a send's at `/godot/bus/<mix>/laneRide`. */
-        bool isLaneRide (std::string_view target)
-        {
-            constexpr std::string_view bus = "/godot/bus/";
-            constexpr std::string_view leaf = "/laneRide";
-
-            return target == laneRideAddress
-                     || (target.size() > bus.size() + leaf.size()
-                           && target.substr (0, bus.size()) == bus
-                           && target.substr (target.size() - leaf.size()) == leaf);
-        }
-
-        /** The lane a ride is: `level`, or the mix's identifier. */
-        std::string laneKeyOf (std::string_view target)
-        {
-            constexpr std::string_view bus = "/godot/bus/";
-            constexpr std::string_view leaf = "/laneRide";
-
-            if (target == laneRideAddress || ! isLaneRide (target))
-                return "level";
-
-            return std::string (target.substr (bus.size(), target.size() - bus.size() - leaf.size()));
-        }
-
-        /** A flipped SEND fader's ride - a mix's, not the level's. */
+            `laneRideAddress`, a send's at `/godot/bus/<mix>/laneRide` - or an
+            aux's at `/godot/slot/<aux>/laneRide` (§177, SendRides.h). */
         bool isSendLaneRide (std::string_view target)
         {
-            return isLaneRide (target) && target != laneRideAddress;
+            const auto ride = cue::sendRideOf (target);
+            return ride.has_value() && ride->row == "laneRide";
+        }
+
+        bool isLaneRide (std::string_view target)
+        {
+            return target == laneRideAddress || isSendLaneRide (target);
+        }
+
+        /** The lane a ride is: `level`, or the mix's or the aux's identifier. */
+        std::string laneKeyOf (std::string_view target)
+        {
+            if (! isSendLaneRide (target))
+                return "level";
+
+            return cue::sendRideOf (target)->key;
         }
 
         /*  THE KNOB'S RIDE ABOVE A FLIPPED SEND FADER (namespace draft 152,
-            BKX): the same mix's `panRide`, beside its `laneRide`. */
+            BKX): the same mix's `panRide`, beside its `laneRide` - an aux's
+            under its slot as its fader's is. */
         std::string panRideOf (std::string_view target)
         {
-            return "/godot/bus/" + laneKeyOf (target) + "/panRide";
+            const auto ride = cue::sendRideOf (target);
+            return ride.has_value() ? cue::sendPanRideAddress (ride->key, ride->aux) : std::string {};
+        }
+
+        /*  WHERE A FLIPPED SEND FADER'S NAME IS PUBLISHED: a mix's under its
+            bus, an aux's under its slot (§177). */
+        std::string laneNameAddressOf (std::string_view target)
+        {
+            const auto ride = cue::sendRideOf (target);
+            return ride.has_value() ? cue::sendRideBase (ride->key, ride->aux) + "name" : std::string {};
         }
 
         /*  HOW LONG A KNOB HOLDS ITS RIDE AFTER ITS LAST TURN (BKY): half a
@@ -4013,10 +4016,15 @@ namespace wfg::surface
             else if (const auto& target = textAt (at, strip.targetAt); isLaneRide (target))
             {
                 /*  A FLIPPED FADER IS CALLED BY ITS LANE (§34): the level, or
-                    the mix its send goes to, by the mix's name. */
+                    the mix or the aux its send goes to, by its name - or its
+                    identifier, for one nobody named (§177). */
                 laneName = laneKeyOf (target) == "level"
                              ? std::string ("Level")
-                             : textAt (at, "/godot/bus/" + laneKeyOf (target) + "/name");
+                             : textAt (at, laneNameAddressOf (target));
+
+                if (laneName.empty())
+                    laneName = laneKeyOf (target);
+
                 name = laneName;
             }
             else if (! strip.cueId.empty())

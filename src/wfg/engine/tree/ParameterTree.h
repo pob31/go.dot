@@ -67,6 +67,7 @@
 #include <wfg/engine/tree/MountSender.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -957,6 +958,14 @@ namespace wfg::tree
             level, then the show's mixes - a reading of the show, so the
             document half's, and read against by the runtime half's strips. */
         std::vector<std::string> declaredLaneKeys;
+
+        /*  And the auxes among them (§177), whose rides live under their slot. */
+        std::vector<std::string> declaredAuxLaneKeys;
+
+        bool isDeclaredAuxLane (const std::string& key) const
+        {
+            return std::find (declaredAuxLaneKeys.begin(), declaredAuxLaneKeys.end(), key) != declaredAuxLaneKeys.end();
+        }
 
         /*  Every surface, in document order: the roster its page rows are
             published against from the runtime half (2026-09-25), because a

@@ -18,6 +18,7 @@
 
 #include <wfg/engine/audio/EqColours.h>
 #include <wfg/engine/cue/ParamLanes.h>
+#include <wfg/engine/cue/SendRides.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/surface/DeckLayout.h>
 #include <wfg/engine/surface/FaderCurve.h>
@@ -1235,8 +1236,11 @@ namespace wfg::surface
                         {
                             /*  FLIPPED, THE KNOB'S RIDE (152, BLC): the lean as
                                 heard, which a pass records from the first turn. */
+                            /*  An aux's under its slot (§177), which is where its
+                                name is read from too. */
                             if (! flipped.empty() && (shapeWord == "pan" || shapeWord == "stereo" || shapeWord == "fold"))
-                                control.controlAt = "/godot/bus/" + control.busId + "/panRide";
+                                control.controlAt = cue::sendPanRideAddress (control.busId,
+                                                                             target.nameAt.rfind ("/godot/slot/", 0) == 0);
                             else if (shapeWord == "pan")
                                 control.controlAt = sendBase + "pan";
                             else if (shapeWord == "stereo" || shapeWord == "fold")

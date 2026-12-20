@@ -23,6 +23,7 @@
 #include <wfg/engine/cue/DcaTable.h>
 #include <wfg/engine/cue/LaneTable.h>
 #include <wfg/engine/cue/Run.h>
+#include <wfg/engine/cue/SendRides.h>
 #include <wfg/engine/cue/TakeTable.h>
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -63,6 +64,12 @@ namespace wfg::cue
             if (constexpr std::string_view surface = "/godot/surface/"; address.substr (0, surface.size()) == surface)
                 if (const auto rest = address.substr (surface.size()); ! paramOfRideRow (rest).empty())
                     return LiveAddress { "surfaces", {}, std::string (rest) };
+
+            /*  AND AN AUX'S, under its slot (§177): read by the rack channel's
+                row, as a mix's is by its bus's - `bus` and `rackChannel` alike
+                below, the identifier the lane's key. */
+            if (const auto ride = sendRideOf (address); ride.has_value() && ride->aux)
+                return LiveAddress { "rackChannel", ride->key, ride->row };
 
             if (address.substr (0, godot.size()) != godot)
                 return std::nullopt;
@@ -156,7 +163,10 @@ namespace wfg::cue
                 its mix. With no pass, or on a lane whose REC is off, it is a
                 fader a hand is moving and nothing is recorded - applied, and
                 ignored (DG, UL). */
-            if (live->owner == "surfaces" || (live->owner == "bus" && (live->row == "laneRide" || live->row == "panRide")))
+            const auto sendRide = (live->owner == "bus" || live->owner == "rackChannel")
+                                    && (live->row == "laneRide" || live->row == "panRide");
+
+            if (live->owner == "surfaces" || sendRide)
             {
                 /*  A lean for the knob's ride (152), by its own row's range;
                     its lane is the mix's pan, armed by the mix's REC (BKT). */
@@ -165,7 +175,7 @@ namespace wfg::cue
                 if (! decibels.has_value())
                     return Outcome::rejected (reason::typeMismatch);
 
-                const auto key = live->owner != "bus"      ? (live->row == "laneRide" ? std::string (levelLaneKey)
+                const auto key = ! sendRide                ? (live->row == "laneRide" ? std::string (levelLaneKey)
                                                                                       : paramOfRideRow (live->row))
                                : live->row == "panRide"    ? panLaneKeyOf (live->id)
                                                            : live->id;
