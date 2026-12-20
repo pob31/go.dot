@@ -2105,6 +2105,28 @@ namespace wfg::surface
         {
             const auto action = actionFor (*box.profile, event.id);
 
+            /*  FLIPPED, THE ARROWS MOVE THE SENDS ALONG (§179; the author,
+                2026-12-21: "For the large shows with too many Mix and Aux
+                channels use the arrow keys on the controller to move the
+                displayed channels"): the D700's, which move the standby
+                otherwise, and a Mackie's bank arrows, which bank its strips
+                otherwise - by the strips on view less the level's, which keeps
+                its own. A transport's rewind and forward still move the standby. */
+            if ((event.id.button == Button::bankLeft || event.id.button == Button::bankRight)
+                  && laneState().flipped)
+            {
+                if (event.down)
+                {
+                    const auto onView = std::min (box.strips.size() - box.firstShown(), box.faders());
+                    const auto step = static_cast<std::int32_t> (std::max<std::size_t> (onView, 2) - 1);
+
+                    submit (commandFrom (box.origin, "lane.page",
+                                         { osc::Value::int32 (event.id.button == Button::bankRight ? step : -step) }));
+                }
+
+                return;
+            }
+
             switch (action)
             {
                 case Action::gate:

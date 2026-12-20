@@ -70,6 +70,11 @@ namespace wfg::cue
     std::vector<std::string> auxLanes (const doc::ShowDocument& document);
     bool isAuxLane (const doc::ShowDocument& document, const std::string& key);
 
+    /*  THE LANE ON A FLIPPED SURFACE'S STRIP (§179): the level on its first,
+        always; then the mixes and auxes from the `firstSend`th on, one a strip.
+        Empty past the last, a dark strip. `keys` is `flippedLanes`. */
+    std::string laneOnStrip (const std::vector<std::string>& keys, std::size_t firstSend, std::size_t index);
+
     /*  A SEND'S SHAPE (namespace draft §113): `none`, `pan`, `stereo` or
         `fold`, from the cue's channel count and the bus's width - a mix bus's
         `width`, an aux's class - read as the Runner reads them. The tree

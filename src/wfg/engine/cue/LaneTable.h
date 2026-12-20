@@ -108,6 +108,7 @@ namespace wfg::cue
             armed.clear();
             rides.clear();
             shown.clear();
+            firstSend = 0;
             clearPass();
         }
 
@@ -166,6 +167,14 @@ namespace wfg::cue
             SELECT and the window's own picker both set it (`lane.show`), the
             SELECT lights and the waveform both follow it. */
         std::string shown;
+
+        /*  WHICH SENDS ARE ON THE FADERS (§179; the author, 2026-12-21: "For
+            the large shows with too many Mix and Aux channels use the arrow
+            keys on the controller to move the displayed channels"): the place,
+            among the mixes and auxes, of the one on the strip after the
+            level's. The level keeps the first strip. Moved by `lane.page`,
+            nought when the faders flip back; tonight's, as the rest. */
+        std::size_t firstSend = 0;
 
         /*  THE PASS IS OVER, HOWEVER IT ENDED - and the faders STAY FLIPPED,
             with their REC choices (2026-10-06, UM, the author's decision): one

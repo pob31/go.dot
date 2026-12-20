@@ -172,6 +172,7 @@ namespace wfg
             { "lane.record", C::run },
             { "lane.join", C::run },
             { "lane.show", C::run },
+            { "lane.page", C::run },
             { "lane.write", C::run },
             { "lane.stop", C::run },
             { "curve.arm", C::run },

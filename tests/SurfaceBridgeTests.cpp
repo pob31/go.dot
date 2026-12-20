@@ -5913,6 +5913,49 @@ TEST_CASE ("surface bridge: on a flipped strip SELECT picks the lane the wavefor
     CHECK (desk.writes() == std::vector<std::string> { "surface.aim CUE00002" });
 }
 
+TEST_CASE ("surface bridge: with the faders flipped the arrows move the sends along by the faders on view less the level's, and the standby otherwise (179)")
+{
+    /*  The author, 2026-12-21: "For the large shows with too many Mix and Aux
+        channels use the arrow keys on the controller to move the displayed
+        channels." The D700's arrows move the standby (§17.17) until the
+        faders flip; flipped, they ask `lane.page` - sixteen faders on view,
+        the level keeping its own, fifteen at a time. A Mackie's bank arrows
+        the same, by its eight less one. */
+    {
+        PageDesk desk;
+
+        desk.submitted.clear();
+        desk.press ("PORTBNK1", 0x2f);
+        CHECK (desk.writes() == std::vector<std::string> { "standby.next" });
+
+        desk.fake.text ("/godot/surface/lane", "CUE00001");
+        desk.settle (2);
+
+        desk.submitted.clear();
+        desk.press ("PORTBNK1", 0x2f);
+        CHECK (desk.writes() == std::vector<std::string> { "lane.page 15.0" });
+
+        desk.submitted.clear();
+        desk.press ("PORTBNK1", 0x2e);
+        CHECK (desk.writes() == std::vector<std::string> { "lane.page -15.0" });
+    }
+
+    {
+        PageDesk desk ("mcu", 8);
+        desk.fake.text ("/godot/surface/lane", "CUE00001");
+        desk.settle (2);
+
+        desk.submitted.clear();
+        desk.press ("PORTBNK1", 0x2f);
+        CHECK (desk.writes() == std::vector<std::string> { "lane.page 7.0" });
+
+        //  The transport's forward still moves the standby.
+        desk.submitted.clear();
+        desk.press ("PORTBNK1", 0x5c);
+        CHECK (desk.writes() == std::vector<std::string> { "standby.next" });
+    }
+}
+
 TEST_CASE ("surface bridge: with the faders flipped Send stays lit on an EQ's or dynamics' page and its press goes back to the pans - on a D700 with the EQ key dark, so each key is read (169)")
 {
     /*  The author, 2026-12-19: "Maybe the Send toggle can stay lit when there

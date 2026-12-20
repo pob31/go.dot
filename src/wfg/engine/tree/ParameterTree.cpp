@@ -5658,10 +5658,14 @@ namespace wfg::tree
             {
                 word = "free";
 
-                if (strip.index >= 0 && static_cast<std::size_t> (strip.index) < declaredLaneKeys.size())
+                /*  The level on the first strip, then the sends from the one the
+                    arrows moved to (§179). */
+                if (const auto key = strip.index >= 0 ? cue::laneOnStrip (declaredLaneKeys, lanes->firstSend,
+                                                                          static_cast<std::size_t> (strip.index))
+                                                      : std::string {};
+                    ! key.empty())
                 {
                     cueText = lanes->cue();
-                    const auto& key = declaredLaneKeys[static_cast<std::size_t> (strip.index)];
                     const auto ride = lanes->rides.find (key);
                     const auto writing = lanes->recording && lanes->isArmed (key)
                                            && ride != lanes->rides.end() && ride->second.touched;

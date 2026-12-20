@@ -1285,6 +1285,62 @@ TEST_CASE ("lane record: a mix the cue does not send to, ridden, becomes a send 
     CHECK (rig.sendOf (loin).empty());
 }
 
+TEST_CASE ("lane record: lane.page moves the sends along the flipped strips, the level keeping the first, never before the first nor past the last (179)")
+{
+    //  Pure: the level on strip 0, the sends from `firstSend` on, dark past the last.
+    const std::vector<std::string> keys { "level", "A", "B", "C", "D" };
+    CHECK (cue::laneOnStrip (keys, 0, 0) == "level");
+    CHECK (cue::laneOnStrip (keys, 0, 1) == "A");
+    CHECK (cue::laneOnStrip (keys, 2, 0) == "level");
+    CHECK (cue::laneOnStrip (keys, 2, 1) == "C");
+    CHECK (cue::laneOnStrip (keys, 2, 2) == "D");
+    CHECK (cue::laneOnStrip (keys, 2, 3).empty());
+
+    Rig rig;
+    const auto a = rig.mix ("A");
+    const auto b = rig.mix ("B");
+    const auto c = rig.mix ("C");
+
+    //  Not flipped: nothing to move.
+    CHECK (rig.send ("lane.page", { osc::Value::int32 (1) }).rejected == 1);
+
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.tickOnce();
+
+    const auto targetOf = [&rig] (std::size_t strip)
+    {
+        return rig.published ("/godot/slot/" + rig.strips[strip] + "/target");
+    };
+
+    CHECK (targetOf (0) == rideOf ("level"));
+    CHECK (targetOf (1) == rideOf (a));
+
+    REQUIRE (rig.send ("lane.page", { osc::Value::int32 (1) }, "surface:PANEL").applied == 1);
+    rig.tickOnce();
+    CHECK (targetOf (0) == rideOf ("level"));
+    CHECK (targetOf (1) == rideOf (b));
+
+    //  Past the last: the last send stays on the strip after the level.
+    REQUIRE (rig.send ("lane.page", { osc::Value::int32 (15) }, "surface:PANEL").applied == 1);
+    rig.tickOnce();
+    CHECK (targetOf (1) == rideOf (c));
+
+    //  Before the first: back to the first.
+    REQUIRE (rig.send ("lane.page", { osc::Value::int32 (-15) }, "surface:PANEL").applied == 1);
+    rig.tickOnce();
+    CHECK (targetOf (1) == rideOf (a));
+
+    //  Tonight's: nothing in the show changes, and flipped back it starts at the first again.
+    const auto revision = rig.document.revision();
+    REQUIRE (rig.send ("lane.page", { osc::Value::int32 (2) }).applied == 1);
+    CHECK (rig.document.revision() == revision);
+
+    REQUIRE (rig.send ("lane.free").applied == 1);
+    REQUIRE (rig.send ("lane.arm", { osc::Value::string (rig.mediaId) }).applied == 1);
+    rig.tickOnce();
+    CHECK (targetOf (1) == rideOf (a));
+}
+
 TEST_CASE ("lane record: a curve drawn on a mix the cue does not send to makes the send at nought, in one step (178)")
 {
     /*  §178: the waveform's first curve on such a lane is `lane.write` from the

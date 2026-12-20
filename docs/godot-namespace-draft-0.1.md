@@ -39987,3 +39987,63 @@ file and written at the send` draws on a mix with no send (RunPaneUiTests).
 
 His try on the D700, SELECT during a pass on a lane with no send. The words *no send yet* are mine. The picker now
 lists every mix and aux of the show, which on a large show is a long menu.
+
+## 179. The arrows move the sends along the flipped faders
+
+The author, 2026-12-21: *"For the large shows with too many Mix and Aux channels use the arrow keys on the
+controller to move the displayed channels."*
+
+What was there: strip k of a flipped surface was lane k (§34, UN) and nothing moved it, so a show whose level,
+mixes and auxes outnumbered a surface's strips left the last lanes on no fader (owed in §177.4). The D700's arrows
+moved the standby (§17.17) and a Mackie's banked its strips (§127), flipped or not.
+
+### 179.1 Decisions
+
+- **BUO** (mine) **Flipped, the bank arrows move the sends along**: the D700's, and a Mackie's bank arrows, say
+  `lane.page`, by the strips on view less one. A transport's rewind and forward still move the standby, and the
+  arrows go back to what they did once the faders flip back.
+- **BUP** (mine) **The level keeps the first strip**; the mixes and auxes after it move. Never before the first
+  send, nor past the point where the last is on the strip after the level. A pass under way keeps riding what it
+  rode: the lanes are keyed by mix, so a ride is not lost when its fader moves to another send.
+- **BUQ** (mine) **Tonight's, as the flip is**: `lane.page` changes nothing in the show; flipped back, the faders
+  start at the first send again.
+
+### 179.2 Commands
+
+| Command | Arguments | Effect |
+|---|---|---|
+| `lane.page` | `step` (int) | Moves which mixes and auxes are on the flipped faders by `step`, forward when positive; refused `not-flipped` when nothing is flipped |
+
+### 179.3 As built
+
+`LaneTable::firstSend`; `cue::laneOnStrip`; the tree maps each flipped strip through it; `SurfaceBridge::button`
+sends `lane.page` for the bank arrows while flipped. The window's surface panel follows, as it reads each strip's
+target. Tests: `lane record: lane.page moves the sends along the flipped strips...` (LaneRecordTests);
+`surface bridge: with the faders flipped the arrows move the sends along...` (SurfaceBridgeTests).
+
+### 179.4 Owed
+
+His try on the D700. Nothing on the surface yet says which sends are on view but the strips' own names; the
+arrows' lights are not lit for where there is somewhere to go, as a Mackie's are for its banks.
+
+## 180. Left, Right, Home and End move the waveform's playhead
+
+The author, 2026-12-21: *"it would be nice to have the keyboard left and right keys control the cursor in the
+waveform. Home key can also help out."*
+
+### 180.1 Decisions
+
+- **BUR** (mine) **Left and Right move the playhead by a hundredth of what is in view**, finer the closer the
+  zoom, **a tenth with Shift**; **Home** to the file's start and **End** to its end. The view pages after a head
+  the keys take out of it. A cue sounding there is seeked as a drag seeks it, and once more when the arrow is let
+  go. Once the panel has been clicked, as for its other keys (§55.9).
+
+### 180.2 As built
+
+`WaveformEditorComponent::keyPressed`, `keyStateChanged`, `moveHeadToSeconds`. Test: `waveform: Left and Right
+move the playhead...` (RunPaneUiTests).
+
+### 180.3 Owed
+
+His try, and the step: a hundredth of the view is mine; a movie's frame, or a marker at a time, are the other
+choices.

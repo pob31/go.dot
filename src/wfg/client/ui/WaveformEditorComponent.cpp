@@ -1879,6 +1879,13 @@ namespace wfg::client::ui
                 seconds = model::snapTo (seconds, targets, toleranceSeconds());
         }
 
+        moveHeadToSeconds (seconds, letGo);
+    }
+
+    void WaveformEditorComponent::moveHeadToSeconds (double seconds, bool letGo)
+    {
+        const auto bar = barArea();
+
         point = std::min (std::max (seconds, 0.0),
                           reading.fileLength > 0.0 ? reading.fileLength : secondsAt (bar.getRight()));
 
@@ -3167,6 +3174,46 @@ namespace wfg::client::ui
 
         const auto code = key.getKeyCode();
 
+        /*  THE PLAYHEAD BY THE KEYS (§180): Left and Right by a hundredth of
+            what is in view - finer the closer the zoom - and a tenth with
+            Shift; Home to the start and End to the end of the file. A cue
+            sounding here is seeked as a drag seeks it, and once more when the
+            arrow is let go, so a held key is not a seek per repeat. */
+        /*  OUT OF VIEW, THE VIEW PAGES after the head, at the zoom chosen: a key
+            can take it where no hand could have put it. */
+        const auto keepInView = [this]
+        {
+            if (view.span() > 0.0 && (point < view.from || point > view.to))
+            {
+                const auto width = view.span();
+                view.from = point < view.from ? point - width * 0.9 : point - width * 0.1;
+                view.to = view.from + width;
+                view.clamp();
+                repaint();
+            }
+        };
+
+        if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
+        {
+            const auto step = view.span() / (mods.isShiftDown() ? 10.0 : 100.0);
+            const auto by = code == juce::KeyPress::rightKey ? step : -step;
+
+            //  From where the last press put it while held: a sounding cue's position lags the seek.
+            const auto from = arrowHeld ? point : headSeconds();
+
+            arrowHeld = true;
+            moveHeadToSeconds (from + by, false);
+            keepInView();
+            return true;
+        }
+
+        if (code == juce::KeyPress::homeKey || code == juce::KeyPress::endKey)
+        {
+            moveHeadToSeconds (code == juce::KeyPress::homeKey ? 0.0 : reading.fileLength, true);
+            keepInView();
+            return true;
+        }
+
         /*  x SPLITS (namespace draft §55.9): at both ends of the selection in one
             step, else at the playhead. */
         if (code == 'x' || code == 'X')
@@ -3219,6 +3266,20 @@ namespace wfg::client::ui
 
             tell ("pick a section in the lower half, or drag a selection in the top half, to delete it");
             return true;
+        }
+
+        return false;
+    }
+
+    bool WaveformEditorComponent::keyStateChanged (bool isKeyDown)
+    {
+        //  An arrow let go: the sounding cue is told where the head came to rest.
+        if (arrowHeld && ! isKeyDown
+              && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::leftKey)
+              && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::rightKey))
+        {
+            arrowHeld = false;
+            moveHeadToSeconds (point, true);
         }
 
         return false;

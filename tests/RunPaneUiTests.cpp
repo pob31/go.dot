@@ -1775,6 +1775,52 @@ TEST_CASE ("waveform: a send's lane is picked, drawn over the file and written a
 }
 
 
+TEST_CASE ("waveform: Left and Right move the playhead by a hundredth of the view, a tenth with Shift; Home and End go to the ends (180)")
+{
+    /*  The author, 2026-12-21: "it would be nice to have the keyboard left and
+        right keys control the cursor in the waveform. Home key can also help
+        out." A ten-second file seen whole: a hundredth is a tenth of a second. */
+    ui::WaveformEditorComponent editor (model::Theme {}, {});
+    editor.setSize (900, 220);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::waveform, "CUE00001" };
+    reading.cueName = "The bed";
+    reading.cueKind = "media";
+    reading.file = "bed.wav";
+    reading.fileLength = 10.0;
+    editor.show (reading, nullptr);
+
+    const juce::KeyPress right (juce::KeyPress::rightKey);
+    const juce::KeyPress left (juce::KeyPress::leftKey);
+
+    CHECK (editor.keyPressed (juce::KeyPress (juce::KeyPress::homeKey)));
+    CHECK (editor.playhead() == doctest::Approx (0.0));
+
+    CHECK (editor.keyPressed (right));
+    CHECK (editor.playhead() == doctest::Approx (0.1));
+
+    CHECK (editor.keyPressed (juce::KeyPress (juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
+    CHECK (editor.playhead() == doctest::Approx (1.1));
+
+    CHECK (editor.keyPressed (left));
+    CHECK (editor.playhead() == doctest::Approx (1.0));
+
+    //  Never before the start, nor past the end.
+    for (int n = 0; n < 30; ++n)
+        editor.keyPressed (left);
+
+    CHECK (editor.playhead() == doctest::Approx (0.0));
+
+    CHECK (editor.keyPressed (juce::KeyPress (juce::KeyPress::endKey)));
+    CHECK (editor.playhead() == doctest::Approx (10.0));
+    editor.keyPressed (right);
+    CHECK (editor.playhead() == doctest::Approx (10.0));
+
+    CHECK (editor.keyPressed (juce::KeyPress (juce::KeyPress::homeKey)));
+    CHECK (editor.playhead() == doctest::Approx (0.0));
+}
+
 TEST_CASE ("surface panel: with the faders flipped, a column's pad is its lane's REC, and its fader rides the lane")
 {
     /*  Namespace draft §34: the faders flip to a cue, and on the window's

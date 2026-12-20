@@ -86,6 +86,18 @@ namespace wfg::cue
         return std::find (auxes.begin(), auxes.end(), key) != auxes.end();
     }
 
+    std::string laneOnStrip (const std::vector<std::string>& keys, std::size_t firstSend, std::size_t index)
+    {
+        if (keys.empty())
+            return {};
+
+        if (index == 0)
+            return keys.front();
+
+        const auto at = firstSend + index;
+        return at < keys.size() ? keys[at] : std::string {};
+    }
+
     std::string placementWordForSend (const juce::ValueTree& send)
     {
         static const Reader schema;
@@ -300,6 +312,31 @@ namespace wfg::cue
                             }
 
                             lanes.shown = key;
+                            return Outcome::ok (args);
+                        } });
+
+        /*  THE SENDS ON THE FADERS MOVED ALONG (§179; the author, 2026-12-21:
+            "For the large shows with too many Mix and Aux channels use the
+            arrow keys on the controller to move the displayed channels"): by
+            `step` mixes and auxes, forward or back - a surface's arrows say a
+            fader's worth, less the level's, which keeps its strip. Never before
+            the first nor past the point where the last is on the strip after
+            the level. Tonight's, as the flip is: nothing in the show changes. */
+        registry.add ({ "lane.page",
+                        "Moves which of the show's mixes and auxes are on the flipped faders by step"
+                        " (forward when positive, back when negative); the level keeps the first strip.",
+                        { { "step", 'i', false } },
+                        true,
+                        [&document, &lanes] (CommandContext&, const std::vector<osc::Value>& args)
+                        {
+                            if (! lanes.flipped())
+                                return Outcome::rejected (reason::notFlipped);
+
+                            const auto sends = static_cast<long long> (flippedLanes (document).size()) - 1;
+                            const auto wanted = static_cast<long long> (lanes.firstSend) + args[0].getInt32();
+                            const auto last = std::max (0LL, sends - 1);
+
+                            lanes.firstSend = static_cast<std::size_t> (std::clamp (wanted, 0LL, last));
                             return Outcome::ok (args);
                         } });
 

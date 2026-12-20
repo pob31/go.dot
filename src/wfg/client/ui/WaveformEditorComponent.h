@@ -244,8 +244,14 @@ namespace wfg::client::ui
 
         /*  THE KEYS ONCE THE PANEL HAS BEEN CLICKED (namespace draft §55.9,
             AEF): x splits, Backspace and Delete delete - leaving silence, or
-            closing up with Shift. Every other key goes on to the window. */
+            closing up with Shift. AND THE PLAYHEAD (§180; the author,
+            2026-12-21: "it would be nice to have the keyboard left and right
+            keys control the cursor in the waveform. Home key can also help
+            out"): Left and Right move it by a hundredth of what is in view,
+            a tenth with Shift; Home to the file's start, End to its end.
+            Every other key goes on to the window. */
         bool keyPressed (const juce::KeyPress&) override;
+        bool keyStateChanged (bool isKeyDown) override;
 
         /*  THE SELECTION OF TIME, on the edited timeline, sorted; nothing
             while there is none. Public for a test. */
@@ -381,6 +387,14 @@ namespace wfg::client::ui
         double headSeconds() const;
 
         void moveHeadTo (int x, bool letGo, bool snap);
+
+        /*  The same by seconds - the keys' (§180): clamped to the file, a
+            sounding cue seeked to it, the view paged along when it leaves it. */
+        void moveHeadToSeconds (double seconds, bool letGo);
+
+        /*  An arrow held moves the head at the key's repeat; the cue playing
+            is seeked as a drag seeks it, and once more when the key is let go. */
+        bool arrowHeld = false;
         void sayWhichWayTheTransportGoes();
 
         double secondsAt (int x) const;
