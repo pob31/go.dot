@@ -39893,3 +39893,51 @@ importer does (AuxRunTests).
 His look at the hatched strips, and every word: *feedback loop* on the strip, its tooltip, the refusal's line and
 the problem's sentence are mine. A surface's Send page still walks every aux: a turn up on a loop strip is refused
 and the knob's light stays where the send is, which may want a mark of its own on the D700 and the Stream Deck.
+
+## 177. An aux is a lane: its fader flipped, its REC armed, its ride recorded
+
+The author, 2026-12-20: *"When adding mix channels and aux channels, are the automation channels updated? I have
+the impression there was some confusion when trying to assign them to send automation levels."* And then: *"I had
+the impression I couldn't arm some tracks in the automation panel via the D700. There channels were added late."*
+
+What was there: a mix added at any time was a lane at once. The lanes are read again at every edit of the show
+(§34, UN), so a mix added late had its fader on the next tick. An **aux was never a lane**: `flippedLanes` listed
+the level and the mixes, and the window's automation panel read `/godot/audio/mixes` alone. Yet the waveform's
+picker offered *Send to* an aux (§28: every send of the cue), a curve drawn there was heard (`resolveRouting` adds
+a lane's offset to any send), and the Send pages walked the auxes after the mixes (§145). So an aux send's curve
+could be drawn by hand but not ridden: no flipped fader, and `lane.rec` refused its key, `bad-value`.
+
+### 177.1 Decisions
+
+- **BUI** (mine, read from §145's *"should also show the auxes"*) **Every aux is a lane, after the mixes, in the
+  rack's order**: the order the Send pages walk and the Sends mixer lays out. Strip k is lane k, as before (UN).
+  Its REC arms it, its pass rides it and writes the send's lane, and an aux the cue does not send to is given a
+  send at nought when a pass ends with it ridden, as a mix is (UQ). Its pan lane is the knob's, as a mix's is (152).
+- **BUJ** (mine) **An aux's rides live under its slot**: `/godot/slot/<aux>/laneRide` and `/panRide`, two new
+  `rackChannel` rows, never stored. A mix's stay under its bus. Published under `/godot/bus/` they would have
+  made every reader that lists the show's buses (the Outputs tab, the tablet, the agent) see an output that is
+  not there while the faders are flipped. The address is built and read in one place, `cue/SendRides.h`.
+- **BUK** (mine) **Its fader is called by the aux's name**, read where the aux's name lives, or by its identifier
+  when nobody named it.
+
+### 177.2 Commands
+
+No new command. `lane.rec`, `lane.show` and `lane.write` take an aux's identifier as they take a mix's.
+
+### 177.3 As built
+
+- Engine: `cue::flippedLanes` lists the auxes after the mixes; `cue::auxLanes`, `cue::isAuxLane`;
+  `cue/SendRides.h` (`sendLaneRideAddress`, `sendPanRideAddress`, `sendRideOf`); `LiveRows` takes a ride under a
+  slot; the tree publishes an aux's ride under its slot and points its flipped strip there; the Runner's lane
+  book knows it is an aux; `SurfaceBridge` and `DeckBridge` read and write the aux's address and name.
+- Window: `readLaneRecord` puts the auxes after the mixes, by name, with each fader's `leanAt`, which the surface
+  panel's knob writes.
+
+Test: `lane record: an aux added after the mixes is a lane too - its fader flipped, its REC armed, its ride
+written into its send's lane (177)` (LaneRecordTests).
+
+### 177.4 Owed
+
+His try on the D700 with an aux added late. Strip k is lane k and the flipped faders do not page: a show whose
+level, mixes and auxes outnumber a surface's strips leaves the last lanes unreachable there. That was true of the
+mixes already, and auxes make it likelier. Whether the flipped faders should page is his.
