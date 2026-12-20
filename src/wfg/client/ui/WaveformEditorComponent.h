@@ -130,6 +130,11 @@ namespace wfg::client::ui
                 picker here as the picture follows a SELECT there. */
             std::function<void (const std::string& laneKey)> laneShow;
 
+            /*  THE FIRST CURVE ON A MIX OR AUX THE CUE DOES NOT SEND TO YET
+                (§178): `lane.write <cue> <mix> <lane>`, which makes the send
+                at nought and writes its lane in one step. */
+            std::function<void (const std::string& cueId, const std::string& busId, const std::string& lane)> writeLane;
+
             /*  CURVES COPIED AND PASTED (namespace draft §174): one curve, kept
                 by the window so it outlives this editor and goes onto another
                 cue's; and every curve of the cue, as the foot's `curves` part
@@ -526,9 +531,9 @@ namespace wfg::client::ui
         /*  WHICH LANE IS DRAWN (namespace draft §28, QB): the level's, or one
             send's, picked from the button after Rec - *Level*, then each send
             by its mix's name. One lane at a time, so two curves never share an
-            axis with two meanings. `pickedSend` is the send's identifier,
-            empty for the level; it goes back to the level when the cue or the
-            send goes. Rec records the level only (§28.5). */
+            axis with two meanings. `pickedSend` is the mix's or the aux's
+            identifier (§178: a lane may have no send yet), empty for the
+            level; it goes back to the level when the cue or the mix goes. Rec records the level only (§28.5). */
         juce::TextButton lanePick;
         std::string pickedSend;
         void pickLane();

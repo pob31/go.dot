@@ -606,6 +606,7 @@ namespace wfg::client::ui
                 editing.laneStop = actions.laneStop;
                 editing.laneRec = actions.laneRec;
                 editing.laneShow = actions.laneShow;
+                editing.writeLane = actions.writeLane;
                 editing.say = [this] (const juce::String& sentence)
                 {
                     note = sentence;

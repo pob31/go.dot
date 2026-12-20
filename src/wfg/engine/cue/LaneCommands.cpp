@@ -284,12 +284,18 @@ namespace wfg::cue
                             const auto pan = isPanLaneKey (key);
                             const auto mix = pan ? mixOfPanLane (key) : key;
 
+                            /*  A MIX OR AUX THE CUE DOES NOT SEND TO YET IS SHOWN
+                                TOO (§178, the author's choice of 2026-12-21: "I
+                                still can't select this view until the automation
+                                recording is stopped"): its lane is drawn empty,
+                                and a pass or a curve written on it gives it its
+                                send. Its pan lane still needs a send that leans. */
                             if (key != levelLaneKey && ! isParamLane (key))
                             {
                                 const auto send = sendInto (cue, mix);
 
-                                if (! isLaneOf (document, mix) || mix == levelLaneKey || ! send.isValid()
-                                      || (pan && leanRowOfSend (send).empty()))
+                                if (! isLaneOf (document, mix) || mix == levelLaneKey
+                                      || (pan && (! send.isValid() || leanRowOfSend (send).empty())))
                                     return Outcome::rejected (reason::badValue);
                             }
 

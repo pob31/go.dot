@@ -337,6 +337,11 @@ namespace wfg::client::gesture
         (namespace draft 169, BSS). */
     Event laneShow (const std::string& laneKey);
 
+    /*  `lane.write <cue> <mix> <lane> ""`: the first curve drawn on a mix or
+        aux the cue does not send to yet, which makes the send at nought and
+        writes its lane in one step of undo (§178). */
+    Event laneWrite (const std::string& cueId, const std::string& busId, const std::string& lane);
+
     /*  `surface.aim`: the cue a surface's rotaries edit on their EQ and Send
         pages (author, 2026-09-25) - a click on a running cue's name. Empty
         lets go. */

@@ -157,8 +157,9 @@ namespace wfg::client::model
 
     /*  ONE SEND'S LANE, as the waveform's picker offers it (namespace draft
         §28, QB): the send it rides, the mix it feeds by name - which is the
-        word the picker shows - and its points. A send of the cue, so a mix
-        the cue does not send into has none to draw. */
+        word the picker shows - and its points. Every mix and aux of the show
+        (§178): one the cue does not send into yet has no `sendId` and no
+        points, and the first curve written on it makes the send. */
     struct SendLaneReading
     {
         std::string sendId;

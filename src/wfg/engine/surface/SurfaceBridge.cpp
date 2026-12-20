@@ -1650,8 +1650,8 @@ namespace wfg::surface
                 panel?"). Every flipped strip holds the one cue, so its aim was
                 the same press on all of them, and their lights went on and
                 off together. Now the strip's own lane is the one the waveform
-                draws - a mix the cue does not send to has no curve, and the
-                engine says so. PRESSED AGAIN ON A SEND'S STRIP it goes between
+                draws - a mix or aux the cue does not send to yet shows its
+                lane empty (§178). PRESSED AGAIN ON A SEND'S STRIP it goes between
                 the send's level and its pan, the knob's curve above that fader
                 (152); a send that does not lean has no pan curve, which the
                 engine says too, and the level's stays. */

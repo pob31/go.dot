@@ -576,13 +576,19 @@ TEST_CASE ("lane record: the lane looked at is the level's at a flip, a lane the
     rig.tickOnce();
     CHECK (rig.published ("/godot/surface/laneShown") == "eqB1Gain");
 
-    //  A MIX THE CUE SENDS NOTHING TO HAS NO CURVE, nor has a name that is no lane: what was looked at stays.
-    CHECK (rig.send ("lane.show", { osc::Value::string (loin) }, "surface:PANEL").rejected == 1);
+    /*  A MIX THE CUE SENDS NOTHING TO YET IS SHOWN, its lane empty (§178, the
+        author's choice of 2026-12-21) - but has no pan lane, and a name that
+        is no lane is refused: what was looked at stays. */
     CHECK (rig.send ("lane.show", { osc::Value::string (cue::panLaneKeyOf (loin)) }, "surface:PANEL").rejected == 1);
     CHECK (rig.send ("lane.show", { osc::Value::string ("NOTAMIX1") }, "surface:PANEL").rejected == 1);
     CHECK (rig.send ("lane.show", { osc::Value::string (cue::panLaneKeyOf ("level")) }, "surface:PANEL").rejected == 1);
     rig.tickOnce();
     CHECK (rig.published ("/godot/surface/laneShown") == "eqB1Gain");
+
+    REQUIRE (rig.send ("lane.show", { osc::Value::string (loin) }, "surface:PANEL").applied == 1);
+    rig.tickOnce();
+    CHECK (rig.published ("/godot/surface/laneShown") == loin);
+    CHECK (rig.sendOf (loin).empty());                      // shown is not sent: no send is made by looking
 
     //  It is tonight's and nobody's decision (4.10): nothing in the show changes.
     const auto revision = rig.document.revision();
@@ -1277,6 +1283,32 @@ TEST_CASE ("lane record: a mix the cue does not send to, ridden, becomes a send 
 
     REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
     CHECK (rig.sendOf (loin).empty());
+}
+
+TEST_CASE ("lane record: a curve drawn on a mix the cue does not send to makes the send at nought, in one step (178)")
+{
+    /*  §178: the waveform's first curve on such a lane is `lane.write` from the
+        window, which a pass's end already was - a send at nought holding the
+        lane - and one Undo takes both away. Its pan lane needs a send first. */
+    Rig rig;
+    const auto loin = rig.mix ("Loin");
+
+    rig.document.beginTransaction ("lane.write", rig.tick, "window", {});
+    REQUIRE (rig.send ("lane.write", { osc::Value::string (rig.mediaId), osc::Value::string (loin),
+                                       osc::Value::string ("0 -10 2 -20"), osc::Value::string ("") }, "window")
+               .applied == 1);
+
+    const auto made = rig.sendOf (loin);
+    REQUIRE_FALSE (made.empty());
+    CHECK (rig.document.getAttribute ("/godot/send/" + made + "/level").value_or ("") == "0");
+    CHECK (doc::laneLevelDb (rig.laneOfSend (made), 1.0) == doctest::Approx (-15.0));
+
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.sendOf (loin).empty());
+
+    CHECK (rig.send ("lane.write", { osc::Value::string (rig.mediaId), osc::Value::string (cue::panLaneKeyOf (loin)),
+                                     osc::Value::string ("0 0.5"), osc::Value::string ("") }, "window")
+             .rejected == 1);
 }
 
 TEST_CASE ("lane record: an aux added after the mixes is a lane too - its fader flipped, its REC armed, its ride written into its send's lane (177)")

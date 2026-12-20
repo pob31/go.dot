@@ -1692,10 +1692,13 @@ TEST_CASE ("waveform: a send's lane is picked, drawn over the file and written a
         send's. A gesture on the picked one writes at ITS address, and a send
         that has gone gives the level lane back. */
     std::vector<std::pair<std::string, std::string>> written;
+    std::vector<std::string> madeOn;
 
     ui::WaveformEditorComponent::Actions actions;
     actions.set = [&] (const std::string& address, const std::string& value)
     { written.emplace_back (address, value); };
+    actions.writeLane = [&] (const std::string& cueId, const std::string& busId, const std::string&)
+    { madeOn.push_back (cueId + " " + busId); };
 
     ui::WaveformEditorComponent editor (model::Theme {}, actions);
     editor.setSize (900, 220);
@@ -1707,7 +1710,10 @@ TEST_CASE ("waveform: a send's lane is picked, drawn over the file and written a
     reading.file = "bed.wav";
     reading.fileLength = 10.0;
     reading.lane = { { 2.0, -12.0 } };                  // the level, down twelve
-    reading.sendLanes = { { "SND00001", "Loin", {} } }; // one send, no lane on it yet
+
+    //  One send, no lane on it yet; and a mix the cue does not send to yet (§178).
+    reading.sendLanes = { { "SND00001", "Loin", {}, "MIX00001" },
+                          { {}, "Face", {}, "MIX00002" } };
 
     editor.show (reading, nullptr);
 
@@ -1746,6 +1752,15 @@ TEST_CASE ("waveform: a send's lane is picked, drawn over the file and written a
     parsed = wfg::doc::readLevelLane (written.back().second);
     REQUIRE (parsed.problem.empty());
     CHECK (parsed.points.size() == 2u);
+
+    /*  A MIX WITH NO SEND YET (§178): picked, and a point there is
+        `lane.write` on the mix, which makes the send - nothing is `set`. */
+    editor.pickLaneAt (1);
+    doubleClick (editor.pointPosition ({ 4.0, 0.0 }));
+
+    REQUIRE (madeOn.size() == 1u);
+    CHECK (madeOn.back() == "CUE00001 MIX00002");
+    CHECK (written.size() == 2u);
 
     /*  A SEND THAT GOES gives the level lane back: picked, then the reading
         no longer has it, and the next point is the cue's again. */

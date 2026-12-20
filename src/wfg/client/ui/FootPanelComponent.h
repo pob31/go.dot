@@ -218,6 +218,9 @@ namespace wfg::client::ui
             //  And the lane the waveform draws, said to the surfaces (169, BSS).
             std::function<void (const std::string& laneKey)> laneShow;
 
+            //  And the first curve on a mix or aux with no send yet (§178).
+            std::function<void (const std::string& cueId, const std::string& busId, const std::string& lane)> writeLane;
+
             /*  COPY AND PASTE OF THE PART THE PANEL SHOWS (namespace draft
                 §38): its EQ, its sends, its chain, its time and loops - the
                 part's word, `model::partForPanel`'s. */

@@ -39941,3 +39941,49 @@ written into its send's lane (177)` (LaneRecordTests).
 His try on the D700 with an aux added late. Strip k is lane k and the flipped faders do not page: a show whose
 level, mixes and auxes outnumber a surface's strips leaves the last lanes unreachable there. That was true of the
 mixes already, and auxes make it likelier. Whether the flipped faders should page is his.
+
+## 178. SELECT on any flipped fader: a lane with no send yet is shown empty
+
+The author, 2026-12-21, after trying §177 on the D700: *"For some reason Select on the D700 only work on the
+first batch of Mix sends"*, and then: *"once I activate the Rec the automation is recorded but I still can't
+select this view until the automation recording is stopped."*
+
+What was there: SELECT on a flipped strip says `lane.show` (§169, BSS), and the engine refused it, `bad-value`,
+for a mix or aux the cue did not send to yet: no send, no curve. The refusal was said nowhere on the surface, so
+the press looked broken. A pass ridden on such a lane makes its send only when it ends (§34, UQ), so the lane
+could not be looked at during the very pass that was writing it. His session's log showed exactly that: the
+aux's SELECT refused before and during the pass, the window's picker accepted once the pass had made the send.
+
+One question was put to him, with my recommendation first, and he took it.
+
+### 178.1 Decisions
+
+- **BUL** (the author's) **SELECT always shows its strip's lane.** A mix or aux the cue does not send to yet is a
+  lane the waveform draws empty, named *Send to <name> - no send yet* in the picker and on its button. Its pan
+  lane still needs a send whose shape leans, and is refused without one.
+- **BUM** (mine) **The first curve drawn on such a lane makes the send**: the waveform says `lane.write`, as a
+  pass's end does, so the send is made at nought holding the lane, one step of undo. Looking makes nothing:
+  `lane.show` changes nothing in the show (§4.10).
+- **BUN** (mine) **The waveform keeps the picked send lane by its mix or aux**, not by its send, so a lane with no
+  send can be picked and stays picked when its send appears.
+
+### 178.2 Commands
+
+No new command. `lane.show` takes a mix or aux the cue does not send to; `lane.write` comes from the window too.
+
+### 178.3 As built
+
+- Engine: `lane.show` refuses only a name that is no lane, the level's pan, and a pan with no leaning send.
+- Window: `readFoot` gives a `SendLaneReading` for every mix and aux, with no `sendId` where there is no send;
+  the waveform's picker and its writes go by `busId`; `gesture::laneWrite` and the foot's `writeLane` action.
+
+Tests: `lane record: the lane looked at is the level's at a flip, a lane the cue has when asked, and nothing once
+flipped back (169)` now shows a mix with no send; `lane record: a curve drawn on a mix the cue does not send to
+makes the send at nought, in one step (178)` (LaneRecordTests); `client: the waveform's reading carries a lane
+for each mix and aux, a send's with its points` (ClientTests); `waveform: a send's lane is picked, drawn over the
+file and written at the send` draws on a mix with no send (RunPaneUiTests).
+
+### 178.4 Owed
+
+His try on the D700, SELECT during a pass on a lane with no send. The words *no send yet* are mine. The picker now
+lists every mix and aux of the show, which on a large show is a long menu.

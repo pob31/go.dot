@@ -1000,6 +1000,11 @@ namespace wfg::client
                 footActions.laneShow = [this] (const std::string& laneKey)
                                        { send (gesture::laneShow (laneKey)); };
 
+                //  And the first curve on a mix or aux the cue does not send to yet (§178).
+                footActions.writeLane = [this] (const std::string& cueId, const std::string& busId,
+                                                const std::string& lane)
+                                        { send (gesture::laneWrite (cueId, busId, lane)); };
+
                 auto content = std::make_unique<ui::Shell> (theme, std::move (actions),
                                                             std::move (listActions),
                                                             std::move (runActions),

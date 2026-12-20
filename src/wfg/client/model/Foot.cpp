@@ -587,14 +587,26 @@ namespace wfg::client::model
             if (const auto movie = at (cue + "lockedTo"); ! movie.empty() && at ("/godot/cue/" + movie + "/kind") == "video")
                 out.locked = true;
 
+            /*  EVERY MIX AND AUX IS A LANE (§178, the author's choice of
+                2026-12-21): one the cue does not send to yet is drawn empty,
+                its send made at nought by the first curve written on it - as a
+                pass gives one (UQ) - so a flipped strip's SELECT always has a
+                lane to show. Its written level is that nought, the engine's. */
             if (out.cueKind == "media")
                 for (const auto& strip : readSends (snapshot, out.subject.objectId))
-                    if (! strip.sendId.empty())
-                        out.sendLanes.push_back ({ strip.sendId, strip.name,
-                                                   readLaneAt (snapshot, sendLaneAddress (strip.sendId)),
-                                                   strip.busId, strip.levelDb,
-                                                   readLaneAt (snapshot, panLaneAddress (strip.sendId)),
-                                                   strip.leanRow(), strip.lean() });
+                {
+                    if (strip.sendId.empty())
+                    {
+                        out.sendLanes.push_back ({ {}, strip.name, {}, strip.busId, 0.0, {}, {}, 0.0 });
+                        continue;
+                    }
+
+                    out.sendLanes.push_back ({ strip.sendId, strip.name,
+                                               readLaneAt (snapshot, sendLaneAddress (strip.sendId)),
+                                               strip.busId, strip.levelDb,
+                                               readLaneAt (snapshot, panLaneAddress (strip.sendId)),
+                                               strip.leanRow(), strip.lean() });
+                }
 
             /*  AND ITS EQ'S AND DYNAMICS' LANES (namespace draft 153): each row
                 with its range and unit as the tree publishes it, so the axis is

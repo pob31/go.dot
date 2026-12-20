@@ -5750,12 +5750,13 @@ TEST_CASE ("client: the waveform's reading carries the cue's level lane, and the
     CHECK (model::readLane (*rig.publish (1), "P4GRP001").empty());
 }
 
-TEST_CASE ("client: the waveform's reading carries a lane for each send the cue has")
+TEST_CASE ("client: the waveform's reading carries a lane for each mix and aux, a send's with its points")
 {
     /*  Namespace draft §28, QB: the picker's entries after Level are the
-        cue's sends, by their mix's name, each with its own lane - and a mix
-        the cue does not send into is not one of them. The fixture's cue sends
-        into the foldback and not into the reverb. */
+        show's mixes and auxes by name, each with its own lane - and since
+        §178 one the cue does not send into yet is there too, with no send and
+        nothing drawn. The fixture's cue sends into the foldback and not into
+        the reverb. */
     Rig rig ("live");
 
     CHECK (model::sendLaneAddress ("RV000006") == "/godot/send/RV000006/levelLane");
@@ -5766,12 +5767,21 @@ TEST_CASE ("client: the waveform's reading carries a lane for each send the cue 
     const auto snapshot = rig.publish (1);
     const auto reading = model::readFoot (*snapshot, { model::Subject::Kind::waveform, "RV000002" });
 
-    REQUIRE (reading.sendLanes.size() == 1u);
-    CHECK (reading.sendLanes[0].sendId == "RV000006");
-    CHECK (reading.sendLanes[0].busName == "Foldback");
-    REQUIRE (reading.sendLanes[0].points.size() == 2u);
-    CHECK (reading.sendLanes[0].points[0].levelDb == doctest::Approx (-30.0));
-    CHECK (reading.sendLanes[0].points[1].seconds == doctest::Approx (3.0));
+    REQUIRE (reading.sendLanes.size() == 2u);
+
+    const auto foldback = std::find_if (reading.sendLanes.begin(), reading.sendLanes.end(),
+                                        [] (const model::SendLaneReading& send) { return send.sendId == "RV000006"; });
+    REQUIRE (foldback != reading.sendLanes.end());
+    CHECK (foldback->busName == "Foldback");
+    REQUIRE (foldback->points.size() == 2u);
+    CHECK (foldback->points[0].levelDb == doctest::Approx (-30.0));
+    CHECK (foldback->points[1].seconds == doctest::Approx (3.0));
+
+    //  The reverb: a lane with no send yet, nothing drawn, its mix named.
+    const auto& other = reading.sendLanes[foldback == reading.sendLanes.begin() ? 1u : 0u];
+    CHECK (other.sendId.empty());
+    CHECK_FALSE (other.busId.empty());
+    CHECK (other.points.empty());
 
     //  The level's own lane is the cue's, and none is drawn on it.
     CHECK (reading.lane.empty());

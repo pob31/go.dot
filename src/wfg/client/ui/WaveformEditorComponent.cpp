@@ -515,7 +515,7 @@ namespace wfg::client::ui
     {
         if (sendPicked())
             for (const auto& send : reading.sendLanes)
-                if (send.sendId == pickedSend)
+                if (send.busId == pickedSend)
                     return &send;
 
         return nullptr;
@@ -767,9 +767,14 @@ namespace wfg::client::ui
         if (const auto* param = pickedParamReading())
             return "/godot/cue/" + reading.subject.objectId + "/" + param->row + "Lane";
 
-        return ! sendPicked() ? model::laneAddress (reading.subject.objectId)
-             : pickedPan      ? model::panLaneAddress (pickedSend)
-                              : model::sendLaneAddress (pickedSend);
+        /*  A lane with no send yet has no address: its first curve goes
+            through `lane.write`, which makes the send (§178, `sendLane`). */
+        const auto* send = pickedSendReading();
+
+        return ! sendPicked()                       ? model::laneAddress (reading.subject.objectId)
+             : send == nullptr || send->sendId.empty() ? std::string {}
+             : pickedPan                            ? model::panLaneAddress (send->sendId)
+                                                    : model::sendLaneAddress (send->sendId);
     }
 
     /*  THE PICKER'S MENU: *Level*, then a line per send, the one drawn
@@ -788,12 +793,14 @@ namespace wfg::client::ui
             const auto& send = reading.sendLanes[at];
             const auto id = 2 + 2 * static_cast<int> (at);
 
-            menu.addItem (id, "Send to " + juce::String (send.busName), true,
-                          send.sendId == pickedSend && ! pickedPan);
+            //  One with no send yet says so (§178); drawing on it makes one.
+            menu.addItem (id, "Send to " + juce::String (send.busName)
+                                + (send.sendId.empty() ? juce::String (" - no send yet") : juce::String()),
+                          true, send.busId == pickedSend && ! pickedPan);
 
             if (! send.leanRow.empty())
                 menu.addItem (id + 1, "Send to " + juce::String (send.busName) + " - " + juce::String (send.leanRow),
-                              true, send.sendId == pickedSend && pickedPan);
+                              true, send.busId == pickedSend && pickedPan);
         }
 
         /*  AND THE EQ'S AND THE DYNAMICS' ROWS (namespace draft 153), a menu
@@ -945,7 +952,7 @@ namespace wfg::client::ui
         const auto at = static_cast<std::size_t> (sendIndex);
 
         pickedSend = sendIndex < 0 || at >= reading.sendLanes.size() ? std::string {}
-                                                                      : reading.sendLanes[at].sendId;
+                                                                      : reading.sendLanes[at].busId;
         pickedPan = pan && ! pickedSend.empty() && ! reading.sendLanes[at].leanRow.empty();
         pickedParam.clear();
         held.reset();
@@ -972,7 +979,9 @@ namespace wfg::client::ui
             word = juce::String (param->name);
         else if (const auto* send = pickedSendReading())
             word = "Send to " + juce::String (send->busName)
-                     + (pickedPan ? " - " + juce::String (send->leanRow) : juce::String());
+                     + (pickedPan              ? " - " + juce::String (send->leanRow)
+                        : send->sendId.empty() ? juce::String (" - no send yet")
+                                               : juce::String());
 
         lanePick.setButtonText (word + " " + juce::String::fromUTF8 ("\xe2\x96\xbe"));
         lanePick.setTooltip ("Which lane is drawn over the waveform: the level, a send's, or one of the EQ's or dynamics'");
@@ -1218,7 +1227,7 @@ namespace wfg::client::ui
             gives the level lane back, and whatever the hand held with it. */
         if (sendPicked()
               && std::none_of (reading.sendLanes.begin(), reading.sendLanes.end(),
-                               [this] (const model::SendLaneReading& send) { return send.sendId == pickedSend; }))
+                               [this] (const model::SendLaneReading& send) { return send.busId == pickedSend; }))
         {
             pickedSend.clear();
             pickedPan = false;
@@ -1597,8 +1606,18 @@ namespace wfg::client::ui
         laneBeforeSend = model::writeLane (shownLane());
         sentPasses = 0;
 
-        if (actions.set != nullptr)
+        /*  ON A MIX OR AUX THE CUE DOES NOT SEND TO YET (§178): `lane.write`,
+            which makes the send at nought and writes its lane in one step of
+            undo - what a pass ridden there does. */
+        if (const auto* send = pickedSendReading(); send != nullptr && send->sendId.empty() && ! pickedPan)
+        {
+            if (actions.writeLane != nullptr)
+                actions.writeLane (reading.subject.objectId, send->busId, text);
+        }
+        else if (actions.set != nullptr)
+        {
             actions.set (shownLaneAddress(), text);
+        }
 
         showPicked();
         repaint();
