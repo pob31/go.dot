@@ -520,9 +520,11 @@ namespace wfg::doc
         /*  A RANGE OF A CUE'S FILE, `in` to `out`. `toEnd` says it runs to the
             end of what the cue plays, however long that turns out to be
             (namespace draft §99, AXQ): `out` is then the length as the caller
-            knew it, for a reader that does not know the row. */
+            knew it, for a reader that does not know the row. `loops`, nought
+            or more, is the passes it is born with - nought for ever (namespace
+            draft §175); negative leaves the row's own one pass. */
         EditResult createRange (const std::string& cueId, double in, double out,
-                                const std::string& id = {}, bool toEnd = false);
+                                const std::string& id = {}, bool toEnd = false, int loops = -1);
 
         /*  ON A CUE WITH NO RANGES, `splitRange` cuts the whole of what it plays
             (namespace draft §81, "Add new slice"): a range from its start offset

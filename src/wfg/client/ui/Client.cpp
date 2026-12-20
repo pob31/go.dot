@@ -77,6 +77,7 @@
 #include <wfg/client/model/Problems.h>
 #include <wfg/client/model/Radios.h>
 #include <wfg/client/model/Reorder.h>
+#include <wfg/client/model/RowMenu.h>
 #include <wfg/client/model/RunModel.h>
 #include <wfg/client/model/DirectOuts.h>
 #include <wfg/client/model/OutputList.h>
@@ -388,6 +389,12 @@ namespace wfg::client
                 listActions.copy            = [this] { copyChosen(); };
                 listActions.paste           = [this] { pasteFromClipboard(); };
                 listActions.showGrid        = [this] (const std::string& cueId) { openGrid (cueId); };
+
+                /*  AND THE REST OF THE RIGHT-CLICK (the author, 2026-12-20;
+                    namespace draft §175): what model/RowMenu.h offers for the
+                    cue under the hand, and the line clicked sent. */
+                listActions.menuLines       = [this] (const std::string& cueId) { return rowMenuLines (cueId); };
+                listActions.menuChosen      = [this] (const model::RowMenuLine& line) { rowMenuChosen (line); };
 
                 /*  F AND SHIFT+F (the author, 2026-10-15; namespace draft §63):
                     the picked cues' flags written as one gesture, and the
@@ -2656,6 +2663,280 @@ namespace wfg::client
                                                : juce::String ("Flag the picked cue"))
                                        : (many ? juce::String ("Take the flags off the picked cues")
                                                : juce::String ("Take the flag off the picked cue"));
+            }
+
+            //======================================================================
+            /*  THE CUE LIST'S RIGHT-CLICK (the author, 2026-12-20; namespace draft
+                §175). What is offered is model/RowMenu.h's to decide; this hands
+                it what the tree does not say - the lock, what F would do, and of
+                a movie whether it still plays as a preview, which only opening
+                the file tells - and sends what the line clicked means: each a
+                command the window already had, or one `node.setMany`. */
+            std::vector<model::RowMenuLine> rowMenuLines (const std::string& cueId)
+            {
+                if (latest == nullptr || cueId.empty())
+                    return {};
+
+                model::RowMenuFacts facts;
+                facts.editable = ! model::isYes (last.locked);
+                facts.flagWords = flagPickedWords().toStdString();
+
+                const auto base = "/godot/cue/" + cueId + "/";
+
+                if (model::text (*latest, base + "kind") == "video" && model::text (*latest, base + "source") == "movie")
+                {
+                    const auto file = model::text (*latest, base + "file");
+
+                    facts.preview = playsAsPreview (file);
+                    facts.converting = conversionRunning (file);
+                    facts.ffmpeg = ! model::ffmpegPath (*latest).empty();
+                }
+
+                return model::rowMenu (*latest, show.rows(), cueId, selection.ids(), facts);
+            }
+
+            void rowMenuChosen (const model::RowMenuLine& line)
+            {
+                using Act = model::RowAct;
+
+                if (latest == nullptr || shell == nullptr || line.cues.empty())
+                    return;
+
+                //  The cue under the hand, for the lines that are about it alone.
+                const auto& clicked = line.cues.front();
+                const auto file = model::text (*latest, "/godot/cue/" + clicked + "/file");
+
+                /*  A flag is a state row, a folder shown is nothing of the show's,
+                    and a conversion is stopped under the lock as the Show menu
+                    stops it; every other line edits. */
+                const auto edits = line.act != Act::flag && line.act != Act::revealFile
+                                     && line.act != Act::stopConversion && line.act != Act::none;
+
+                if (edits && refusedWhileLocked())
+                    return;
+
+                const auto typeOf = [&line] (const std::vector<model::Choice>& choices) -> const model::Choice*
+                {
+                    return line.choice >= 0 && static_cast<std::size_t> (line.choice) < choices.size()
+                             ? &choices[static_cast<std::size_t> (line.choice)] : nullptr;
+                };
+
+                const auto who = line.cues.size() == 1 ? nameOf (clicked)
+                                                       : juce::String (static_cast<int> (line.cues.size())) + " cues";
+
+                switch (line.act)
+                {
+                    case Act::none:
+                        return;
+
+                    case Act::groupType:
+                        if (const auto* type = typeOf (model::groupChoices()))
+                        {
+                            send (gesture::setNodes (model::groupTypeWrites (line.cues, *type)));
+                            shell->transport.setNotice (who + ": " + juce::String::fromUTF8 (type->label.c_str()));
+                        }
+
+                        return;
+
+                    case Act::wrap:
+                        if (const auto* type = typeOf (model::groupChoices()))
+                            createFromChoice (*type, line.cues, {});
+
+                        return;
+
+                    case Act::preload:
+                    {
+                        std::vector<std::pair<std::string, std::string>> writes;
+
+                        for (const auto& cueId : line.cues)
+                            writes.emplace_back ("/godot/cue/" + cueId + "/preset", line.argument);
+
+                        send (gesture::setNodes (writes));
+                        shell->transport.setNotice (line.argument.empty()
+                            ? who + ": no longer prepared ahead"
+                            : who + ": prepared in " + nameOf (line.argument) + "'s header, and kept in "
+                                + (line.cues.size() == 1 ? "its place" : "their places"));
+                        return;
+                    }
+
+                    case Act::toHeader:
+                        moveIntoRole (carried (clicked), line.argument, "header");
+                        return;
+
+                    case Act::toFooter:
+                        moveIntoRole (carried (clicked), line.argument, "footer");
+                        return;
+
+                    case Act::aimed:
+                        if (const auto* made = typeOf (model::aimedChoices()))
+                            createAimedAt (*made, clicked);
+
+                        return;
+
+                    case Act::chooseFile:
+                        chooseFile (clicked);
+                        return;
+
+                    case Act::revealFile:
+                        if (const auto found = mediaFolder().getChildFile (juce::String::fromUTF8 (file.c_str()));
+                            ! file.empty() && found.existsAsFile())
+                            found.revealToUser();
+                        else
+                            shell->transport.setNotice (nameOf (clicked) + ": its file is not in the show's media folder");
+
+                        return;
+
+                    case Act::convert:
+                    {
+                        const auto parts = model::words (line.argument);
+
+                        if (parts.size() == 2 && ! file.empty())
+                            send (gesture::convertMovie (file, parts[0], parts[1], false));
+
+                        return;
+                    }
+
+                    case Act::stopConversion:
+                        if (! file.empty())
+                            send (gesture::cancelConversion (file));
+
+                        return;
+
+                    case Act::loop:
+                        loopFromList (line.cues, line.argument == "0" ? 0 : 1);
+                        return;
+
+                    case Act::repeats:
+                        askRepeats (line.cues);
+                        return;
+
+                    case Act::enable:
+                    {
+                        std::vector<std::pair<std::string, std::string>> writes;
+
+                        for (const auto& cueId : line.cues)
+                            writes.emplace_back ("/godot/cue/" + cueId + "/enabled", line.argument);
+
+                        send (gesture::setNodes (writes));
+                        shell->transport.setNotice (line.argument == "true" ? who + ": enabled"
+                                                                            : who + ": disabled, GO passes over "
+                                                                                + (line.cues.size() == 1 ? "it" : "them"));
+                        return;
+                    }
+
+                    case Act::flag:
+                        flagChosen();
+                        return;
+
+                    case Act::remove:
+                        removeChosen();
+                        return;
+                }
+            }
+
+            /*  A CUE MADE FOR THE ONE UNDER THE HAND: born aimed at it and placed
+                after it, picked once it lands as any new cue is. A bank, a pool
+                and a time group hold only what they play, so a fade made for one
+                of their members lands after the group, where the engine takes
+                it (`outsideASampler`'s rule, a level further for each). */
+            void createAimedAt (const model::Choice& line, const std::string& cueId)
+            {
+                if (latest == nullptr)
+                    return;
+
+                auto parent = model::text (*latest, "/godot/cue/" + cueId + "/parent");
+                auto after = cueId;
+
+                for (int depth = 0; depth < 64 && ! parent.empty(); ++depth)
+                {
+                    const cue::GroupMode mode { model::text (*latest, "/godot/cue/" + parent + "/mode"), {} };
+
+                    if (! cue::isSampler (mode) && ! cue::isPool (mode) && ! cue::isTimeGroup (mode))
+                        break;
+
+                    const auto above = model::text (*latest, "/godot/cue/" + parent + "/parent");
+
+                    if (above.empty())
+                        break;
+
+                    after = parent;
+                    parent = above;
+                }
+
+                if (parent.empty())
+                {
+                    shell->transport.setNotice ("no list to add a cue to");
+                    return;
+                }
+
+                auto bornWith = line.settings;
+                bornWith.emplace_back ("target", cueId);
+
+                const auto members = static_cast<int> (model::words (orderOf (parent)).size());
+                const auto index = model::positionAfter (orderOf (parent), after);
+                const auto at = index < 0 ? members : juce::jlimit (0, members, index);
+
+                send (gesture::createCue (parent, at, line.kind, "", bornWith));
+                creations.push_back ({ parent, at, line.kind, last.revision, 0 });
+            }
+
+            /*  A LOOP FROM THE LIST (§175): the one slice each cue has takes the
+                count, in one write; a cue with none is given one over the whole
+                of what it plays, born with the count; and the foot says what
+                was done and what was left. */
+            void loopFromList (const std::vector<std::string>& cues, int loops)
+            {
+                if (latest == nullptr || refusedWhileLocked())
+                    return;
+
+                const auto plan = model::loopPlan (*latest, cues, loops);
+
+                if (! plan.writes.empty())
+                    send (gesture::setNodes (plan.writes));
+
+                for (const auto& whole : plan.whole)
+                    send (gesture::createLoopedRange (whole.cue, whole.in, whole.out, loops));
+
+                if (! plan.said.empty())
+                    shell->transport.setNotice (juce::String::fromUTF8 (plan.said.c_str()));
+            }
+
+            void askRepeats (const std::vector<std::string>& cues)
+            {
+                if (latest == nullptr || cues.empty())
+                    return;
+
+                const auto ranges = model::readRanges (*latest, cues.front());
+                const auto now = ranges.size() == 1 && ranges.front().loops > 1 ? ranges.front().loops : 2;
+
+                auto* ask = new juce::AlertWindow ("Repeats",
+                                                   cues.size() == 1
+                                                     ? "How many times " + nameOf (cues.front()) + " plays: 1 is once through."
+                                                     : "How many times each of the " + juce::String (static_cast<int> (cues.size()))
+                                                         + " picked cues plays: 1 is once through.",
+                                                   juce::MessageBoxIconType::NoIcon);
+                ask->addTextEditor ("count", juce::String (now), "How many");
+                ask->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+                ask->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+                ask->enterModalState (true, juce::ModalCallbackFunction::create (
+                    [this, ask, cues, safe = juce::Component::SafePointer<ui::MainWindow> (window.get())] (int result)
+                    {
+                        const auto typed = ask->getTextEditorContents ("count").trim();
+
+                        if (safe == nullptr || result != 1)
+                            return;
+
+                        //  A count from one up, as the waveform's Repeats takes it; for ever is the line above.
+                        if (typed.isEmpty() || ! typed.containsOnly ("0123456789") || typed.length() > 3
+                              || typed.getIntValue() < 1)
+                        {
+                            shell->transport.setNotice ("a number of times, from 1 up: nothing was changed");
+                            return;
+                        }
+
+                        loopFromList (cues, typed.getIntValue());
+                    }), true);
             }
 
             /** For the factory, when a theme file was refused at start: shown where the author is looking. */

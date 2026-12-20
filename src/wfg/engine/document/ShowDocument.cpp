@@ -4148,7 +4148,7 @@ namespace wfg::doc
     }
 
     EditResult ShowDocument::createRange (const std::string& cueId, double in, double out,
-                                          const std::string& id, bool toEnd)
+                                          const std::string& id, bool toEnd, int loops)
     {
         auto cue = findById (cueId);
 
@@ -4184,6 +4184,14 @@ namespace wfg::doc
         if (made.ok && toEnd)
             if (const auto ended = setAttribute ("/godot/range/" + made.id + "/toEnd", "true"); ! ended.ok)
                 return ended;
+
+        /*  BORN WITH ITS PASSES (namespace draft §175): the cue list's Loop for
+            ever and Repeats on a sound with no range, the range and its count
+            one step of Undo. */
+        if (made.ok && loops >= 0)
+            if (const auto counted = setAttribute ("/godot/range/" + made.id + "/loops", std::to_string (loops));
+                ! counted.ok)
+                return counted;
 
         if (made.ok)
             keepSoundsAfter (findById (made.id), "in");

@@ -84,6 +84,7 @@
 #include <wfg/client/model/Sections.h>
 #include <wfg/client/model/View.h>
 #include <wfg/client/model/Reorder.h>
+#include <wfg/client/model/RowMenu.h>
 #include <wfg/client/model/RunModel.h>
 #include <wfg/client/model/Patch.h>
 #include <wfg/client/model/Problems.h>
@@ -19667,4 +19668,388 @@ TEST_CASE ("client: what is wrong with a sound trigger is said in words on its d
     //  Each said once in the warnings by page, as the files' are.
     CHECK (std::count_if (problems.begin(), problems.end(),
                           [] (const model::Problem& problem) { return problem.key == "sound:SND00021:source"; }) == 1);
+}
+
+//==============================================================================
+TEST_CASE ("client: the cue list's right-click offers what the cue under the hand can be made to do (§175)")
+{
+    /*  The author, 2026-12-20: a group's type, a preload, fades and stops, the
+        file, Hap, loop and repeat, on the list's right-click. What is offered
+        is decided with no window (model/RowMenu.h), so it is asserted here:
+        each line where it fits, none where the engine would refuse it, and
+        only what is not an edit under the lock. */
+    Rig rig;
+    const std::map<std::string, double> lengths { { "rain.wav", 8.0 } };
+    rig.parameters.setMediaDurations (&lengths);
+
+    const std::string list = "7K2QM9X4";
+
+    const auto make = [&rig] (const std::string& parent, int index, const char* kind, const char* name,
+                              const char* id, const doc::ShowDocument::Attributes& born = {})
+    {
+        REQUIRE (rig.document.createCue (parent, index, kind, name, id, born).ok);
+    };
+
+    //  A scene: a sound, an OSC cue, a MIDI cue, and a group of one sound inside it.
+    make (list, 0, "group", "Scene", "SCENE001");
+    make ("SCENE001", 0, "media", "Rain", "RAAN0001", { { "file", "rain.wav" } });
+    make ("SCENE001", 1, "osc", "Desk", "DESK0001");
+    make ("SCENE001", 2, "midi", "Scene 4", "MDDD0001");
+    make ("SCENE001", 3, "group", "Bed", "BEDD0001");
+    make ("BEDD0001", 0, "media", "Wind", "WAND0001");
+
+    //  And at the top of the list, a memo and a movie.
+    make (list, 1, "memo", "Note", "NTTE0001");
+    make (list, 2, "video", "Clip", "CCCP0001", { { "source", "movie" }, { "file", "clip.mp4" } });
+
+    auto snapshot = rig.publish (1);
+    model::ShowModel show;
+    REQUIRE (show.refresh (*snapshot, list));
+
+    using Line = model::RowMenuLine;
+
+    const auto menu = [&] (const std::string& clicked, std::vector<std::string> picked = {},
+                           model::RowMenuFacts facts = {})
+    {
+        return model::rowMenu (*snapshot, show.rows(), clicked, picked, facts);
+    };
+
+    const auto find = [] (const std::vector<Line>& lines, const std::string& starts) -> const Line*
+    {
+        for (const auto& line : lines)
+            if (line.kind == Line::Kind::item && line.text.rfind (starts, 0) == 0)
+                return &line;
+
+        return nullptr;
+    };
+
+    const auto under = [] (const std::vector<Line>& lines, const std::string& title)
+    {
+        std::vector<std::string> labels;
+
+        for (const auto& line : lines)
+            if (line.kind == Line::Kind::item && line.under == title)
+                labels.push_back (line.text.substr (0, line.text.find (" \xe2\x80\x94")));
+
+        return labels;
+    };
+
+    const auto send = [&rig] (std::int64_t tick, const Event& event)
+    {
+        rig.document.beginTransaction (event.command, tick, event.origin, event.args);
+        return rig.apply (tick, event.origin, event.command, event.args).applied == 1;
+    };
+
+    using Labels = std::vector<std::string>;
+
+    //----------------------------------------------------------------------
+    //  A GROUP'S TYPE: what it holds decides what it may become.
+    {
+        //  A scene with an OSC cue in it is no bank and no time group.
+        const auto lines = menu ("SCENE001");
+        CHECK (under (lines, "Group type") == Labels { "Timeline group", "Sequential group, on GO",
+                                                       "Sequential group, automatic", "Shuffle group" });
+
+        const auto* now = find (lines, "Sequential group, on GO");
+        REQUIRE (now != nullptr);
+        CHECK (now->ticked);
+        CHECK (now->act == model::RowAct::groupType);
+        CHECK_FALSE (find (lines, "Timeline group")->ticked);
+
+        //  One that holds a sound and nothing else may be either.
+        CHECK (under (menu ("BEDD0001"), "Group type").size() == model::groupChoices().size());
+
+        //  A sound is offered no type.
+        CHECK (under (menu ("RAAN0001"), "Group type").empty());
+    }
+
+    //  The line clicked is one write, and the engine takes it; the tick follows.
+    {
+        const auto& types = model::groupChoices();
+        const auto shuffle = std::find_if (types.begin(), types.end(),
+                                           [] (const model::Choice& c) { return c.label == "Shuffle group"; });
+        const auto automatic = std::find_if (types.begin(), types.end(),
+                                             [] (const model::Choice& c) { return c.label == "Sequential group, automatic"; });
+        REQUIRE (shuffle != types.end());
+        REQUIRE (automatic != types.end());
+
+        REQUIRE (send (2, gesture::setNodes (model::groupTypeWrites ({ "SCENE001", "BEDD0001" }, *shuffle))));
+        snapshot = rig.publish (3);
+        CHECK (model::text (*snapshot, "/godot/cue/SCENE001/selection") == "shuffle");
+        CHECK (model::text (*snapshot, "/godot/cue/BEDD0001/advance") == "auto");
+        CHECK (find (menu ("SCENE001", { "SCENE001", "BEDD0001" }), "Shuffle group")->ticked);
+        CHECK (find (menu ("SCENE001", { "SCENE001", "BEDD0001" }), "Shuffle group")->cues
+                 == std::vector<std::string> { "SCENE001", "BEDD0001" });
+
+        //  A shuffle made an automatic sequence plays in order again.
+        REQUIRE (send (4, gesture::setNodes (model::groupTypeWrites ({ "SCENE001" }, *automatic))));
+        snapshot = rig.publish (5);
+        CHECK (model::text (*snapshot, "/godot/cue/SCENE001/selection") == "sequential");
+        CHECK (find (menu ("SCENE001"), "Sequential group, automatic")->ticked);
+        CHECK_FALSE (find (menu ("SCENE001"), "Shuffle group")->ticked);
+
+        //  One Undo takes the type back whole.
+        REQUIRE (rig.apply (6, "window", "undo", {}).applied == 1);
+        snapshot = rig.publish (7);
+        CHECK (model::text (*snapshot, "/godot/cue/SCENE001/selection") == "shuffle");
+        CHECK (model::groupTypeOf ("sequence", "auto", "shuffle")
+                 == static_cast<int> (std::distance (types.begin(), shuffle)));
+        CHECK (model::groupTypeOf ("pool", "", "") == -1);
+    }
+
+    //----------------------------------------------------------------------
+    //  A SOUND IN A GROUP: its file, its loop, its preload, a fade and a stop.
+    {
+        const auto lines = menu ("RAAN0001");
+
+        CHECK (find (lines, "Change its sound file") != nullptr);
+        CHECK (find (lines, "Show its file in its folder") != nullptr);
+        CHECK (find (menu ("WAND0001"), "Choose its sound file") != nullptr);
+        CHECK (find (menu ("WAND0001"), "Show its file") == nullptr);
+
+        const auto* loop = find (lines, "Loop for ever");
+        REQUIRE (loop != nullptr);
+        CHECK_FALSE (loop->ticked);
+        CHECK (loop->argument == "0");
+        CHECK (find (lines, "Repeats") != nullptr);
+
+        const auto* preload = find (lines, "Preload in the header of Scene");
+        REQUIRE (preload != nullptr);
+        CHECK (preload->argument == "SCENE001");
+        CHECK_FALSE (preload->ticked);
+        CHECK (find (lines, "Move into the header of Scene") != nullptr);
+        CHECK (find (lines, "Move into the footer of Scene") != nullptr);
+
+        //  Aimed at it: the two fades, the stop, and no line that is a group's.
+        const auto aimed = under (lines, "New cue aimed at it");
+        REQUIRE (aimed.size() >= 3);
+        CHECK (aimed[0] == "Fade");
+        CHECK (aimed[1] == "Fade out and stop");
+        CHECK (aimed[2] == "Stop");
+        CHECK (std::find (aimed.begin(), aimed.end(), "Advance") != aimed.end());
+        CHECK (std::find (aimed.begin(), aimed.end(), "Stop after this round") == aimed.end());
+        CHECK (std::find (aimed.begin(), aimed.end(), "Rec") == aimed.end());
+
+        //  A group is offered its own two stops, and no advance.
+        const auto ofGroup = under (menu ("SCENE001"), "New cue aimed at it");
+        CHECK (std::find (ofGroup.begin(), ofGroup.end(), "Stop after this round") != ofGroup.end());
+        CHECK (std::find (ofGroup.begin(), ofGroup.end(), "Advance") == ofGroup.end());
+
+        CHECK (find (lines, "Disable") != nullptr);
+        CHECK (find (lines, "Delete") != nullptr);
+        CHECK (find (lines, "Flag") == nullptr);        // the window's words, when it gives them
+    }
+
+    //  Two groups deep, the nearer header first; the mark set is the line ticked, and clicked again it goes.
+    {
+        const auto lines = menu ("WAND0001");
+        std::vector<std::string> headers;
+
+        for (const auto& line : lines)
+            if (line.act == model::RowAct::preload)
+                headers.push_back (line.argument);
+
+        CHECK (headers == std::vector<std::string> { "BEDD0001", "SCENE001" });
+
+        REQUIRE (send (8, gesture::setNode ("/godot/cue/WAND0001/preset", "SCENE001")));
+        snapshot = rig.publish (9);
+        REQUIRE (show.refresh (*snapshot, list));
+
+        const auto again = menu ("WAND0001");
+        const auto* marked = find (again, "Preload in the header of Scene");
+        REQUIRE (marked != nullptr);
+        CHECK (marked->ticked);
+        CHECK (marked->argument.empty());
+        CHECK_FALSE (find (menu ("WAND0001"), "Preload in the header of Bed")->ticked);
+
+        //  Picked with a sound one group up, only the group round both is offered, for both.
+        const auto both = menu ("WAND0001", { "WAND0001", "RAAN0001" });
+        CHECK (find (both, "Preload in the header of Bed") == nullptr);
+        REQUIRE (find (both, "Preload in the header of Scene") != nullptr);
+        CHECK (find (both, "Preload in the header of Scene")->cues == std::vector<std::string> { "WAND0001", "RAAN0001" });
+        CHECK_FALSE (find (both, "Preload in the header of Scene")->ticked);
+    }
+
+    //----------------------------------------------------------------------
+    //  WHAT A HEADER CAN GET READY: an OSC cue is marked, a MIDI cue can only be moved there.
+    {
+        CHECK (find (menu ("DESK0001"), "Preload in the header of Scene") != nullptr);
+
+        const auto midi = menu ("MDDD0001");
+        CHECK (find (midi, "Preload") == nullptr);
+        CHECK (find (midi, "Move into the header of Scene") != nullptr);
+        CHECK (find (midi, "Loop for ever") == nullptr);
+        CHECK (find (midi, "Change its") == nullptr);
+
+        //  No fade for a cue with no level; a stop all the same.
+        const auto aimed = under (midi, "New cue aimed at it");
+        CHECK (std::find (aimed.begin(), aimed.end(), "Fade") == aimed.end());
+        CHECK (std::find (aimed.begin(), aimed.end(), "Stop") != aimed.end());
+
+        //  A memo at the top of the list: nothing to preload, nothing to aim at.
+        const auto memo = menu ("NTTE0001");
+        CHECK (find (memo, "Preload") == nullptr);
+        CHECK (find (memo, "Move into the header") == nullptr);
+        CHECK (under (memo, "New cue aimed at it").empty());
+        CHECK (find (memo, "Disable") != nullptr);
+    }
+
+    //----------------------------------------------------------------------
+    //  SEVERAL PICKED: the verbs count them, and the picked cues go in a new group.
+    {
+        const auto lines = menu ("RAAN0001", { "RAAN0001", "DESK0001", "MDDD0001" });
+
+        CHECK (find (lines, "Disable the 3 picked cues") != nullptr);
+        CHECK (find (lines, "Delete the 3 picked cues") != nullptr);
+        CHECK (find (lines, "Disable the 3 picked cues")->cues.size() == 3);
+
+        //  Not every one a sound: no bank and no time group round them.
+        CHECK (under (lines, "Put in a new group") == Labels { "Timeline group", "Sequential group, on GO",
+                                                               "Sequential group, automatic", "Shuffle group" });
+        CHECK (find (lines, "Timeline group")->act == model::RowAct::wrap);
+
+        //  The loop is the sounds' alone.
+        CHECK (find (lines, "Loop for ever")->cues == std::vector<std::string> { "RAAN0001" });
+
+        //  The row under the hand is among them, whatever the caller said.
+        CHECK (find (menu ("RAAN0001", {}), "Disable")->cues == std::vector<std::string> { "RAAN0001" });
+    }
+
+    //----------------------------------------------------------------------
+    //  A MOVIE: converted where it plays as a preview and FFmpeg is there.
+    {
+        CHECK (under (menu ("CCCP0001"), "Convert to Hap").empty());
+        CHECK (find (menu ("CCCP0001"), "Change its movie") != nullptr);
+
+        model::RowMenuFacts preview;
+        preview.preview = true;
+        preview.ffmpeg = true;
+
+        const auto offered = menu ("CCCP0001", {}, preview);
+        CHECK (under (offered, "Convert to Hap").size() == 6);
+        CHECK (find (offered, "The whole file, as Hap Q")->argument == "whole hapq");
+        CHECK (find (offered, "The part the cues use, as Hap, fast")->argument == "used hapfast");
+
+        //  No FFmpeg: a sentence, and nothing to click.
+        preview.ffmpeg = false;
+        const auto without = menu ("CCCP0001", {}, preview);
+        CHECK (under (without, "Convert to Hap").empty());
+        CHECK (std::any_of (without.begin(), without.end(), [] (const Line& line)
+                            { return line.kind == Line::Kind::note && line.text.find ("FFmpeg") != std::string::npos; }));
+
+        //  Being converted: the one line that stops it.
+        preview.converting = true;
+        const auto running = menu ("CCCP0001", {}, preview);
+        CHECK (find (running, "Stop its conversion to Hap") != nullptr);
+        CHECK (under (running, "Convert to Hap").empty());
+    }
+
+    //----------------------------------------------------------------------
+    //  UNDER THE LOCK: nothing that edits. The file's folder, and the flag.
+    {
+        model::RowMenuFacts locked;
+        locked.editable = false;
+        locked.flagWords = "Flag the picked cue";
+
+        const auto lines = menu ("RAAN0001", {}, locked);
+        std::vector<model::RowAct> acts;
+
+        for (const auto& line : lines)
+            if (line.kind == Line::Kind::item)
+                acts.push_back (line.act);
+
+        CHECK (acts == std::vector<model::RowAct> { model::RowAct::revealFile, model::RowAct::flag });
+        CHECK (menu ("SCENE001", {}, locked).size() == 1);
+    }
+
+    //  Not a cue of the list: nothing.
+    CHECK (menu ("NOSUCH00").empty());
+
+    //----------------------------------------------------------------------
+    //  THE LOOP: the whole of a sound with no slice, the one slice of a sound that has one.
+    {
+        //  No slice: one over the whole of it, to its length; nothing written beside.
+        const auto whole = model::loopPlan (*snapshot, { "RAAN0001" }, 0);
+        CHECK (whole.writes.empty());
+        REQUIRE (whole.whole.size() == 1);
+        CHECK (whole.whole.front().cue == "RAAN0001");
+        CHECK (whole.whole.front().in == doctest::Approx (0.0));
+        CHECK (whole.whole.front().out == doctest::Approx (8.0));
+        CHECK (whole.said == "Rain loops for ever");
+
+        //  Once through is what it plays already.
+        const auto once = model::loopPlan (*snapshot, { "RAAN0001" }, 1);
+        CHECK (once.writes.empty());
+        CHECK (once.whole.empty());
+
+        //  A length not known is said, and nothing is made.
+        const auto unknown = model::loopPlan (*snapshot, { "WAND0001" }, 0);
+        CHECK (unknown.whole.empty());
+        CHECK (unknown.said == "Wind: its length is not known yet");
+
+        //  The engine takes it as one step: the slice, to the end, for ever.
+        const auto made = gesture::createLoopedRange ("RAAN0001", whole.whole.front().in, whole.whole.front().out, 0);
+        REQUIRE (send (10, made));
+        snapshot = rig.publish (11);
+
+        auto ranges = model::readRanges (*snapshot, "RAAN0001");
+        REQUIRE (ranges.size() == 1);
+        CHECK (ranges.front().loops == 0);
+        CHECK (ranges.front().toEnd);
+
+        //  Now the line is ticked, and clicked it is once through - a write to that slice.
+        const auto looping = menu ("RAAN0001");
+        const auto* loop = find (looping, "Loop for ever");
+        REQUIRE (loop != nullptr);
+        CHECK (loop->ticked);
+        CHECK (loop->argument == "1");
+
+        const auto back = model::loopPlan (*snapshot, { "RAAN0001" }, 1);
+        CHECK (back.whole.empty());
+        CHECK (back.writes == std::vector<std::pair<std::string, std::string>> {
+                   { "/godot/range/" + ranges.front().id + "/loops", "1" } });
+        CHECK (back.said == "Rain plays once through");
+
+        const auto thrice = model::loopPlan (*snapshot, { "RAAN0001" }, 3);
+        CHECK (thrice.said == "Rain plays 3 times");
+        REQUIRE (send (12, gesture::setNodes (thrice.writes)));
+        snapshot = rig.publish (13);
+        CHECK (find (menu ("RAAN0001"), "Repeats")->ticked);
+        CHECK (find (menu ("RAAN0001"), "Repeats")->text.find ("3 now") != std::string::npos);
+
+        //  Several slices: a sentence in place of the lines, and the plan leaves it alone.
+        REQUIRE (rig.document.createRange ("RAAN0001", 1.0, 2.0).ok);
+        rig.parameters.markStale();
+        snapshot = rig.publish (14);
+
+        const auto sliced = menu ("RAAN0001");
+        CHECK (find (sliced, "Loop for ever") == nullptr);
+        CHECK (std::any_of (sliced.begin(), sliced.end(), [] (const Line& line)
+                            { return line.kind == Line::Kind::note && line.text.find ("2 slices") != std::string::npos; }));
+
+        const auto left = model::loopPlan (*snapshot, { "RAAN0001" }, 0);
+        CHECK (left.writes.empty());
+        CHECK (left.whole.empty());
+        CHECK (left.said.find ("Rain has several slices and is left as it is") == 0);
+    }
+
+    //  Every aimed line is one the engine makes, born with what the line says and its target.
+    auto tick = std::int64_t { 20 };
+
+    for (const auto& line : model::aimedChoices())
+    {
+        CHECK (line.aimed);
+
+        auto born = line.settings;
+        born.emplace_back ("target", "RAAN0001");
+
+        const auto event = gesture::createCue (list, 0, line.kind, "", born);
+        CAPTURE (line.label);
+        REQUIRE (send (tick++, event));
+
+        const auto after = rig.publish (tick++);
+        CHECK (model::text (*after, "/godot/cue/"
+                              + model::createdAt (model::text (*after, "/godot/list/" + list + "/order"), 0)
+                              + "/target") == "RAAN0001");
+    }
 }

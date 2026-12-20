@@ -14294,3 +14294,72 @@ TEST_CASE ("cart pads and surface panel: a pool is one pad and one strip, the cl
         write (strips, "surface-panel-pool.png");
     }
 }
+
+TEST_CASE ("cue list: the right-click's lines as a menu - a title is a submenu, a tick a tick, a sentence takes no click (§175)")
+{
+    using Line = model::RowMenuLine;
+
+    const auto line = [] (Line::Kind kind, const char* text, const char* under = "", bool ticked = false)
+    {
+        Line made;
+        made.kind = kind;
+        made.text = text;
+        made.under = under;
+        made.ticked = ticked;
+        made.act = kind == Line::Kind::item ? model::RowAct::enable : model::RowAct::none;
+        return made;
+    };
+
+    const std::vector<Line> lines {
+        line (Line::Kind::item, "Timeline group", "Group type"),
+        line (Line::Kind::item, "Sequential group, on GO", "Group type", true),
+        line (Line::Kind::separator, ""),
+        line (Line::Kind::item, "Loop for ever", "", true),
+        line (Line::Kind::note, "It plays 3 slices"),
+        line (Line::Kind::header, "Aimed at Rain", "New cue aimed at it"),
+        line (Line::Kind::item, "Fade", "New cue aimed at it"),
+        line (Line::Kind::item, "Delete"),
+    };
+
+    juce::PopupMenu menu;
+    ui::CueListComponent::addRowMenuLines (menu, lines, ui::CueListComponent::firstRowMenuId);
+
+    //  At the top: the two submenus by their titles, in their places, and the lines under no title.
+    juce::StringArray top;
+
+    for (juce::PopupMenu::MenuItemIterator item (menu); item.next();)
+        if (! item.getItem().isSeparator)
+            top.add (item.getItem().text + (item.getItem().subMenu != nullptr ? " >" : ""));
+
+    CHECK (top == juce::StringArray { "Group type >", "Loop for ever", "It plays 3 slices", "New cue aimed at it >", "Delete" });
+
+    //  Every line to click answers with its place among the lines; the ticks are the lines'; a sentence is greyed.
+    std::map<int, juce::String> answers;
+    juce::StringArray ticked, greyed;
+
+    for (juce::PopupMenu::MenuItemIterator item (menu, true); item.next();)
+    {
+        const auto& entry = item.getItem();
+
+        if (entry.subMenu != nullptr || entry.isSeparator || entry.isSectionHeader)
+            continue;
+
+        if (entry.isEnabled)
+            answers[entry.itemID] = entry.text;
+        else
+            greyed.add (entry.text);
+
+        if (entry.isTicked)
+            ticked.add (entry.text);
+    }
+
+    const auto first = ui::CueListComponent::firstRowMenuId;
+
+    CHECK (answers == std::map<int, juce::String> { { first + 0, "Timeline group" },
+                                                    { first + 1, "Sequential group, on GO" },
+                                                    { first + 3, "Loop for ever" },
+                                                    { first + 6, "Fade" },
+                                                    { first + 7, "Delete" } });
+    CHECK (ticked == juce::StringArray { "Sequential group, on GO", "Loop for ever" });
+    CHECK (greyed == juce::StringArray { "It plays 3 slices" });
+}

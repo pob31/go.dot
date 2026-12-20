@@ -487,19 +487,23 @@ namespace wfg::doc
                         "Adds a range to a media cue: a named region of its file, and one"
                         " entry in the playlist the cue plays instead of the whole thing. `toEnd`"
                         " true says it runs to the end of what the cue plays, however long that"
-                        " is, `out` being that length as the window knew it (namespace draft 99).",
+                        " is, `out` being that length as the window knew it (namespace draft 99)."
+                        " `loops` is how many passes it is born with, nought for ever - the cue"
+                        " list's Loop for ever on a sound with no range, one step (namespace draft"
+                        " 175); left out, one pass, as a range always was.",
                         { { "cue", 's', false }, { "in", 'd', false }, { "out", 'd', false },
-                          { "id", 's', true }, { "toEnd", 'T', true } },
+                          { "id", 's', true }, { "toEnd", 'T', true }, { "loops", 'i', true } },
                         true,
                         [&document] (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             const auto id = args.size() > 3 ? args[3].getString() : std::string {};
                             const auto toEnd = args.size() > 4 && args[4].isBool() && args[4].getBool();
+                            const auto loops = args.size() > 5 ? args[5].getInt32() : -1;
 
                             const auto edit = document.createRange (args[0].getString(),
                                                                     args[1].getFloat64(),
                                                                     args[2].getFloat64(),
-                                                                    id, toEnd);
+                                                                    id, toEnd, loops);
 
                             return fromEdit (edit, withId (args, 3, edit.id));
                         } });

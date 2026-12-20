@@ -228,6 +228,11 @@ namespace wfg::client::gesture
         draft §99), `out` being that length as the window knows it. */
     Event createRange (const std::string& cueId, double in, double out, bool toEnd = false);
 
+    /*  THE WHOLE OF WHAT A CUE PLAYS, LOOPING (namespace draft §175): a range
+        to the end, born with its passes - nought for ever - in one record: the
+        cue list's Loop for ever and Repeats on a sound with no range. */
+    Event createLoopedRange (const std::string& cueId, double in, double out, int loops);
+
     /*  Gives a media cue a send into one mix channel, born at `level` when one
         is given - the level a hand raising a silent fader asked for, so the
         voice never passes through the row's default of nought on its way

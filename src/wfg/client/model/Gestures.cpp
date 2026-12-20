@@ -556,6 +556,14 @@ namespace wfg::client::gesture
         return { origin::window, "range.create", std::move (args) };
     }
 
+    Event createLoopedRange (const std::string& cueId, double in, double out, int loops)
+    {
+        //  The identifier left for the engine to draw; to the end of what the cue plays.
+        return { origin::window, "range.create",
+                 { osc::Value::string (cueId), osc::Value::float64 (in), osc::Value::float64 (out),
+                   osc::Value::string ({}), osc::Value::boolean (true), osc::Value::int32 (loops) } };
+    }
+
     Event moveObject (const std::string& id, const std::string& parent, int index)
     {
         return { origin::window, "object.move",

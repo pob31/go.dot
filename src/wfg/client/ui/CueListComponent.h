@@ -46,6 +46,7 @@
 
 #include <wfg/client/model/Icons.h>
 #include <wfg/client/model/Reorder.h>
+#include <wfg/client/model/RowMenu.h>
 #include <wfg/client/model/ShowModel.h>
 #include <wfg/client/model/Theme.h>
 
@@ -130,6 +131,14 @@ namespace wfg::client::ui
                 was not picked is picked first, and a click on empty space
                 picks nothing, so a paste lands at the end of the list. */
             std::function<void()> cut, copy, paste;
+
+            /*  WHAT ELSE A RIGHT-CLICK ON A CUE OFFERS (the author, 2026-12-20;
+                namespace draft §175): the lines model/RowMenu.h decides - a
+                group's type, a preload, a fade or a stop made for the cue, its
+                file, its loop - asked when the menu opens, after the click has
+                picked its row, and the line clicked handed back. */
+            std::function<std::vector<model::RowMenuLine> (const std::string& cueId)> menuLines;
+            std::function<void (const model::RowMenuLine&)> menuChosen;
 
             /*  AN OSC CUE'S MESSAGES AS A GRID, in a window of their own (the
                 author, 2026-10-17; namespace draft §80): a double click on the
@@ -257,6 +266,21 @@ namespace wfg::client::ui
             is whether anything is picked now - said by the caller, since what
             this list holds as picked arrives a pass after a pick. */
         void popUpMenu (const std::string& cueId, bool picked);
+
+    public:
+        /*  THE LINES OF model/RowMenu.h AS A MENU, added to `menu`: a line under
+            a title goes in the submenu of that name, a ticked line is ticked,
+            a greyed sentence takes no click. A line to click answers with its
+            place in `lines` plus `firstId`. Apart from showing it, so a test
+            can look at what would be shown. */
+        static void addRowMenuLines (juce::PopupMenu& menu, const std::vector<model::RowMenuLine>& lines,
+                                     int firstId);
+
+        /*  Where the window's lines begin among the menu's answers: 1 is the
+            three pictures, and nought is JUCE's "closed without a click". */
+        static constexpr int firstRowMenuId = 100;
+
+    private:
 
         /*  ROWS `first` TO `last` BROUGHT INTO VIEW, as few rows scrolled as
             that takes; a span taller than the window is shown from `first`. */

@@ -463,6 +463,46 @@ TEST_CASE ("range.create: the command draws the identifier and the record carrie
     CHECK (rig.stored (id, "out") == "5");
 }
 
+TEST_CASE ("range.create: a range born with its passes is one step, and one Undo takes both back (§175)")
+{
+    /*  The cue list's Loop for ever on a sound with no range (namespace draft
+        §175): the range over the whole of it and its count in one record, so
+        Undo leaves the cue as it was and not with a range that plays once. */
+    RangeRig rig;
+
+    doc::registerDocumentCommands (rig.engine.commands(), rig.document);
+
+    rig.document.beginTransaction ("range.create", 0, origin::cli, {});
+    REQUIRE (rig.engine.submit (origin::cli, "range.create",
+                                { osc::Value::string (rig.cueId), osc::Value::float64 (0.0),
+                                  osc::Value::float64 (8.0), osc::Value::string ("RNGE0001"),
+                                  osc::Value::boolean (true), osc::Value::int32 (0) }));
+    REQUIRE (rig.engine.processTick (0).applied == 1);
+
+    CHECK (rig.stored ("RNGE0001", "loops") == "0");
+    CHECK (rig.stored ("RNGE0001", "toEnd") == "true");
+
+    //  A count is a count: three passes, and no end said.
+    rig.document.beginTransaction ("range.create", 1, origin::cli, {});
+    REQUIRE (rig.engine.submit (origin::cli, "range.create",
+                                { osc::Value::string (rig.cueId), osc::Value::float64 (8.0),
+                                  osc::Value::float64 (9.0), osc::Value::string ("RNGE0002"),
+                                  osc::Value::boolean (false), osc::Value::int32 (3) }));
+    REQUIRE (rig.engine.processTick (1).applied == 1);
+    CHECK (rig.stored ("RNGE0002", "loops") == "3");
+    CHECK (rig.stored ("RNGE0002", "toEnd") == "false");
+
+    //  One Undo each: the second range gone whole, then the first.
+    REQUIRE (rig.engine.submit (origin::cli, "undo", {}));
+    REQUIRE (rig.engine.processTick (2).applied == 1);
+    CHECK_FALSE (rig.document.findById ("RNGE0002").isValid());
+    CHECK (rig.document.findById ("RNGE0001").isValid());
+
+    REQUIRE (rig.engine.submit (origin::cli, "undo", {}));
+    REQUIRE (rig.engine.processTick (3).applied == 1);
+    CHECK_FALSE (rig.document.findById ("RNGE0001").isValid());
+}
+
 //==============================================================================
 /*  THE SCHEDULER'S HALF: passes counted, boundaries placed, edits honoured.
 

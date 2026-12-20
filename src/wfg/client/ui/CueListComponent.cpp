@@ -2614,6 +2614,55 @@ namespace wfg::client::ui
             popUpMenu ({}, false);
     }
 
+    void CueListComponent::addRowMenuLines (juce::PopupMenu& menu, const std::vector<model::RowMenuLine>& lines,
+                                            int firstId)
+    {
+        using Kind = model::RowMenuLine::Kind;
+
+        /*  A SUBMENU IS A RUN OF LINES UNDER ONE TITLE: gathered while the title
+            holds, and hung on the menu when it changes or the lines end. */
+        juce::PopupMenu sub;
+        std::string title;
+
+        const auto hang = [&menu, &sub, &title]
+        {
+            if (! title.empty())
+                menu.addSubMenu (juce::String::fromUTF8 (title.c_str()), sub);
+
+            sub = juce::PopupMenu();
+            title.clear();
+        };
+
+        for (std::size_t at = 0; at < lines.size(); ++at)
+        {
+            const auto& line = lines[at];
+
+            if (line.under != title)
+            {
+                hang();
+                title = line.under;
+            }
+
+            auto& into = title.empty() ? menu : sub;
+            const auto said = juce::String::fromUTF8 (line.text.c_str());
+
+            switch (line.kind)
+            {
+                case Kind::header:     into.addSectionHeader (said); break;
+                case Kind::separator:  into.addSeparator(); break;
+
+                //  A sentence, not a choice: greyed, and never answered.
+                case Kind::note:       into.addItem (-1, said, false); break;
+
+                case Kind::item:
+                    into.addItem (firstId + static_cast<int> (at), said, true, line.ticked);
+                    break;
+            }
+        }
+
+        hang();
+    }
+
     void CueListComponent::popUpMenu (const std::string& cueId, bool picked)
     {
         const auto chosenGlyph = std::make_shared<int> (-1);
@@ -2623,6 +2672,19 @@ namespace wfg::client::ui
                                                                   std::array<bool, 3> { picked && editable, picked, editable },
                                                                   chosenGlyph),
                             nullptr, "Cut, copy or paste");
+
+        /*  AND WHAT THE CUE UNDER THE HAND CAN BE MADE TO DO (namespace draft
+            §175): the window's lines, asked now - the click has picked the row
+            by this point - and kept for the answer, which names one by its
+            place among them. */
+        const auto lines = std::make_shared<std::vector<model::RowMenuLine>> (
+            ! cueId.empty() && actions.menuLines ? actions.menuLines (cueId) : std::vector<model::RowMenuLine> {});
+
+        if (! lines->empty())
+        {
+            menu.addSeparator();
+            addRowMenuLines (menu, *lines, firstRowMenuId);
+        }
 
         /*  COPY FOR A PATCH (namespace draft §65, AMJ): the box that fires the
             cue by its id, which a patch needs and the list does not show. */
@@ -2653,9 +2715,23 @@ namespace wfg::client::ui
         }
 
         menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
-                            [safe = juce::Component::SafePointer<CueListComponent> (this), chosenGlyph] (int result)
+                            [safe = juce::Component::SafePointer<CueListComponent> (this), chosenGlyph, lines] (int result)
                             {
-                                if (safe == nullptr || result != 1)
+                                if (safe == nullptr)
+                                    return;
+
+                                //  One of the window's lines, by its place among them.
+                                if (result >= firstRowMenuId)
+                                {
+                                    const auto at = static_cast<std::size_t> (result - firstRowMenuId);
+
+                                    if (at < lines->size() && safe->actions.menuChosen)
+                                        safe->actions.menuChosen ((*lines)[at]);
+
+                                    return;
+                                }
+
+                                if (result != 1)
                                     return;
 
                                 const std::function<void()>* verb = nullptr;

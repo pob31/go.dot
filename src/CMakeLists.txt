@@ -854,6 +854,8 @@ add_library(wfg_client_model STATIC
     wfg/client/model/NewCue.cpp
     wfg/client/model/NewCueMenus.h
     wfg/client/model/NewCueMenus.cpp
+    wfg/client/model/RowMenu.h
+    wfg/client/model/RowMenu.cpp
     wfg/client/model/Foot.h
     wfg/client/model/Foot.cpp
     wfg/client/model/Agent.h
