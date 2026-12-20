@@ -39723,3 +39723,103 @@ curve.
 Tests: `cue parts: every curve pasted replaces the target's whole...` (CuePartTests); `client: every curve of a
 sound pastes onto a sound only...` (ClientTests); `waveform: one curve copied from the picker...`
 (RunPaneUiTests). Owed: the author's try, and the words of the four lines.
+
+## 175. The cue list's right-click: a group's type, a preload, fades and stops, the file, Hap, loop and repeat
+
+The author, 2026-12-20, seven requests in one message, each "Can we add to the contextual menus…":
+
+1. *"on groups to change group types"*;
+2. *"of media cues in groups to preload them (header), same for OSC, MIDI cues and other types that can be added
+   to the header"*;
+3. *"of cues to create fades and stop cues"*;
+4. *"of media cues an item to change the linked media"*;
+5. *"of unconverted video files a option to convert to HAP"*;
+6. *"of media cues options to loop and repeat"*;
+7. *"of all types of cue list items copy, cut and paste"*;
+
+and *"You can come up with other suggestions..."*.
+
+What was there: a right-click on a row of the list picked it, if it was not picked, and opened cut, copy and
+paste as three pictures (his, 2026-10-17), then on a cue *Show its messages as a grid* (§80) and the three *Copy
+for…* lines (§65, §66). Everything asked for existed somewhere else: the type in the inspector's rows, the
+preload as a drop on a header band or Ctrl/Cmd-arrows (§30, QZ), a fade from "+ fade" and a stop from
+"+ transport", the file from the inspector's row, Hap from the Show menu and the file row's button, a slice's loop
+from the range table and the waveform's right-click (§173).
+
+Nothing was asked of him this round: the seven are his, and every reading of them below is mine, to be looked at.
+
+### 175.1 Decisions
+
+- **BTU** (the request is the author's, 1; the rest mine) **A group's right-click has *Group type*, a submenu of
+  the + group list's own six lines, the one it is now ticked.** A line makes every picked group that type, in one
+  write and one step of Undo. A line the engine would refuse is not there: no *Sampler group* for a group that
+  holds anything but sounds and pictures, no *Time group* for one a code could not start every member of, only
+  the two the machine paces for a member of a time group, and a pool is offered none - it is not one of the
+  list's types. A shuffle made an automatic sequence plays in order again: the line writes `selection` back.
+- **BTV** (the request is the author's, 2; the reading mine) **"Preload" is the mark, not a move**: *Preload in
+  the header of <group>*, one line per group the cue sits in, the nearest first, the one set ticked and a click
+  on it taking the mark off. It writes the cue's `preset` and the cue stays where it is - what he asked for on
+  2026-10-05 (*"The cues moved to the preset were not preloaded but started when the group was going to be
+  next"*, QZ). **Offered for what a header can get ready** (`Runner::isPreparable`): a sound, a mic, a picture,
+  and an OSC cue - which is pre-sent only when it is one message to a target that can be asked what it held.
+  **A MIDI cue, and every other kind, is offered the move**: *Move into the header of <group>*, which is a place
+  - the cue then plays at the group's GO, before its members. Marking a MIDI cue would have drawn a header line
+  that prepares nothing. Over several picked cues, the groups round every one of them.
+- **BTW** (the request is the author's, 3; the list mine) ***New cue aimed at it*, a submenu**: *Fade*, *Fade out
+  and stop* - a fade to silence that stops what it faded, the line he gave to "+ fade" on 2026-09-27 - then
+  *Stop* and the + transport list's other lines that take a target. Each where it fits: a fade for a sound, a
+  mic, a picture or a group; *after this member* and *after this round* for a group; *Advance* for a sound or a
+  movie; the take's four left to the button's own list. The cue is born aimed at the one under the hand, placed
+  after it and picked. A fade is born as "+ fade" makes one - to silence in nought seconds - so its length is the
+  first thing typed.
+- **BTX** (the author's, 4) ***Change its sound file…*, *its movie…*, *its picture…*** - the inspector's own
+  chooser, so the copy into the show's media and the question when a file is replaced are the same. And mine:
+  ***Show its file in its folder***, there under the lock too, since it edits nothing.
+- **BTY** (the author's, 5) ***Convert to Hap*, a submenu of the Show menu's six lines** - the part the cues use
+  or the whole file; Hap, Hap Q, or Hap, fast - **only on a movie that still plays as a preview**. Where the
+  machine has no FFmpeg it is one greyed sentence saying where to get it; while the movie is being converted it
+  is *Stop its conversion to Hap*.
+- **BTZ** (the request is the author's, 6; the reading mine) ***Loop for ever*, ticked while it does, and
+  *Repeats…*, which asks how many times.** A sound or a movie with one slice takes the count on that slice. One
+  with **no slice is given one over the whole of what it plays**, from its start offset to its end, born with
+  the count - so the line works on a sound nobody has cut, in one step of Undo. One with **several slices is
+  told so in a greyed sentence**: each loops from its own right-click on the waveform, and the list cannot say
+  which was meant. Not on a sound locked to a movie, nor on a pad of a take.
+- **BUA** (the author's, 7) **Cut, copy and paste were there, on every kind of row, and stay as the three
+  pictures at the head** he asked for on 2026-10-17. Nothing was changed. If the request means words in place
+  of the pictures, or a row where they did not come up, that is his to say.
+- **BUB** (mine, on "You can come up with other suggestions") **Four more lines**: *Disable* / *Enable*, the
+  picked cues' `enabled`; the flag, in the Edit menu's words (F); *Delete*; and *Put in a new group*, the
+  + group list's first part. Not built, and his to ask for: a duplicate; GO from this cue and a fire of it; a
+  rename; a cue's colour; the cue saved as a template.
+- **BUC** (mine) **A line that writes a value acts on every picked cue it fits** - PRD §4.12, repetition of an
+  assignment is multi-select edit - and a line that makes something is about the cue under the hand alone.
+  **Under the lock the lines that edit are not there**: what is left is the file's folder, the flag and Copy.
+
+### 175.2 Commands
+
+`range.create` takes one more optional argument, `loops` (`i`), after `toEnd`: the passes the range is born
+with, nought for ever. Left out, one pass, as before. Everything else the menu sends was already a command:
+`node.setMany`, `cue.create` with its pairs, `group.wrap`, `group.role`, `object.moveMany`, `media.convert`,
+`media.convert.cancel`, `object.delete`.
+
+### 175.3 As built
+
+- Engine: `ShowDocument::createRange`'s `loops`; `range.create`'s sixth argument.
+- Window: `model/RowMenu.h` - `rowMenu` decides the lines from the tree, the rows, the click, the pick and three
+  facts the tree does not hold (the lock, whether the movie plays as a preview, whether FFmpeg is there);
+  `aimedChoices`, `groupTypeOf`, `groupTypeWrites`, `loopPlan`; `gesture::createLoopedRange`. The list asks for
+  them when its menu opens (`Actions::menuLines`, `menuChosen`, `addRowMenuLines`) and the window sends what the
+  line means (`rowMenuChosen`, `createAimedAt`, `loopFromList`, `askRepeats`).
+
+Tests: `range.create: a range born with its passes is one step...` (RangeTests); `client: the cue list's
+right-click offers what the cue under the hand can be made to do` (ClientTests); `cue list: the right-click's
+lines as a menu...` (RunPaneUiTests).
+
+### 175.4 Owed
+
+His look at the menu, and every word in it. And his word on: whether a fade made from the menu should be born
+with a length; whether *Loop for ever* on a sound of several slices should mean its last slice, or all of them,
+in place of the sentence; whether the carts' pads and the timeline should have the same right-click, which they
+have not; and the lines of BUB he wants, or does not. A loop put on several picked sounds that had no slice is
+one step of Undo for each of those sounds, where everything else here is one step.
