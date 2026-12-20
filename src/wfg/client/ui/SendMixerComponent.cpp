@@ -51,7 +51,8 @@ namespace wfg::client::ui
         `Send` - a cross to take it away. The master strip is the same object
         with no bus and no cross, because the two behave identically under the
         hand and only differ in what they write. */
-    struct SendMixerComponent::Strip final : public juce::Component
+    struct SendMixerComponent::Strip final : public juce::Component,
+                                             public juce::SettableTooltipClient
     {
         /*  `at` IS THE MIXER'S INDEX AND NOT THE SEND'S: nought is the
             master and the sends run from one. One numbering for the whole
@@ -398,6 +399,10 @@ namespace wfg::client::ui
                 shown = model::dbForFraction (model::fractionForDb (held) + static_cast<double> (moved * scale));
             }
 
+            //  A strip that closes a feedback loop goes no higher than it stands (§176, BUE).
+            if (! isMaster && send().loops())
+                shown = std::min (shown, send().levelDb);
+
             /*  OVER SEVERAL CUES THE SAME NUMBER OF DECIBELS FOR ALL (RA): the
                 cap is the lead's, and every cue that sends here moves by what
                 the lead has moved. A mix none of them sent to is made on every
@@ -497,7 +502,15 @@ namespace wfg::client::ui
                 a send too. */
             const auto someOf = ! isMaster && owner.many() && send().having() < owner.reading.cues.size();
 
+            /*  A FEEDBACK LOOP SAYS SO in the place of what the output is
+                (§176, BUE): the hatch below is the shape, this is the word. */
+            const auto loop = ! isMaster && send().loops();
+
+            if (loop)
+                g.setColour (Look::colour (look, "failed"));
+
             g.drawFittedText (isMaster ? juce::String ("a DCA over everything below")
+                                       : loop ? juce::String ("feedback loop")
                                        : someOf ? juce::String (std::to_string (send().having()) + " of "
                                                                   + std::to_string (owner.reading.cues.size()) + " cues"
                                                                   + (send().live ? " - live" : ""))
@@ -561,6 +574,25 @@ namespace wfg::client::ui
 
             g.setColour (Look::colour (look, live ? "accent" : "ink-off"));
             g.fillRect (juce::Rectangle<int> (track.getX(), cap - 3, track.getWidth(), 6));
+
+            /*  AND WHERE THE HAND MAY NOT GO, HATCHED (namespace draft §176,
+                BUE): above the cap of a strip that closes a feedback loop -
+                the whole throw, where there is no send to lower. */
+            if (loop && cap - 3 > track.getY())
+            {
+                const auto barred = juce::Rectangle<int> (track.getX(), track.getY(), track.getWidth(),
+                                                          cap - 3 - track.getY()).toFloat();
+                const auto step = static_cast<float> (scaled (7, look));
+
+                g.saveState();
+                g.reduceClipRegion (barred.toNearestInt());
+                g.setColour (Look::colour (look, "ink-off"));
+
+                for (auto x = barred.getX() - barred.getHeight(); x < barred.getRight(); x += step)
+                    g.drawLine (x, barred.getBottom(), x + barred.getHeight(), barred.getY(), 1.0f);
+
+                g.restoreState();
+            }
         }
 
         void resized() override
@@ -870,6 +902,20 @@ namespace wfg::client::ui
                 strip->onSwitch.setButtonText (split ? "on " + juce::String (on) + " of " + juce::String (having)
                                                      : juce::String ("on"));
 
+                /*  A FEEDBACK LOOP (namespace draft §176, BUE): its switch may go
+                    off and not back on, and the strip says why under the hand.
+                    Words mine, owed the author's. */
+                const auto& here = strip->send();
+                strip->onSwitch.setEnabled (! (here.loops() && ! here.on));
+                strip->setTooltip (! here.loops() ? juce::String()
+                                   : juce::String (here.loop == "self"
+                                                     ? "Feedback loop: this is the aux itself - a send into it would make it hear itself."
+                                                     : "Feedback loop: " + here.name + " already comes back into this aux - a send"
+                                                       " into it would make this aux hear itself.")
+                                       + (here.present() ? " This send was there before: it can be lowered, switched off"
+                                                           " or taken away, never raised."
+                                                         : " No send is made here."));
+
                 /*  THE PLACE ROW (namespace draft §113), over one cue with a
                     send here whose shape hears a lean - and over several cues
                     none, their shapes being each their own. */
@@ -917,6 +963,10 @@ namespace wfg::client::ui
         }
 
         if (! reading.sends[at - 1].present() || ! actions.set)
+            return;
+
+        //  A feedback loop goes off and stays off (§176, BUE).
+        if (on && reading.sends[at - 1].loops() && ! reading.sends[at - 1].on)
             return;
 
         actions.set ("/godot/send/" + reading.sends[at - 1].sendId + "/on", on ? "true" : "false");
@@ -1001,7 +1051,7 @@ namespace wfg::client::ui
 
     void SendMixerComponent::levelWanted (std::size_t at, double decibels)
     {
-        const auto level = std::clamp (decibels, model::silenceDb, model::loudestDb);
+        auto level = std::clamp (decibels, model::silenceDb, model::loudestDb);
 
         //  Nought is the master strip; the sends are one along from it.
         if (at == 0)
@@ -1019,6 +1069,18 @@ namespace wfg::client::ui
             return;
 
         const auto& strip = reading.sends[which];
+
+        /*  A STRIP THAT CLOSES A FEEDBACK LOOP (namespace draft §176, BUE): no
+            send is made there, and one already there goes no higher than it
+            stands - the document's own rule, kept here so a hand is not
+            answered with a refusal for every frame of a drag. */
+        if (strip.loops())
+        {
+            if (! strip.present())
+                return;
+
+            level = std::min (level, strip.levelDb);
+        }
 
         /*  RAISING A STRIP THAT IS NOT THERE YET MAKES IT. The document holds
             a `Send` only where somebody set one, so the first move of a silent

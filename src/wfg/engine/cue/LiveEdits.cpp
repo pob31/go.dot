@@ -456,6 +456,10 @@ namespace wfg::cue
 
             const auto canonical = doc::Schema::formatValue (*target.attribute, value);
 
+            //  Nor a feedback loop made or raised live (namespace draft §176, BUF): the door's own refusal.
+            if (document.raisesALoop (target.node, target.attribute->name(), canonical))
+                return Outcome::rejected (reason::feedbackLoop);
+
             /*  WHAT THE SHOW ALREADY SAYS IS NO CHANGE: a knob turned back to
                 where the cue was saved leaves nothing riding, so the count the
                 window shows is of what really differs. */

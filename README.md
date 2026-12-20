@@ -132,7 +132,8 @@ has stood in front of the thing.
 - **Aux channels** (namespace draft §93). Shared rack channels the media and mic
   cues send into - a reverb or a delay return - each with its own plugins, EQ,
   level, output and sends, held by the show and moved for the night by fades;
-  an imported Live set's effects returns become auxes.
+  an imported Live set's effects returns become auxes. No send may make an aux
+  hear itself (§176): its strip is hatched and marked *feedback loop*.
 - **Dynamics and sidechain keys** (namespace draft §141). Every media cue, mic
   channel and aux has a compressor and a gate of its own after its EQ, with a
   filter on what they hear and peak or RMS detection. They, and any plugin with

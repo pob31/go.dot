@@ -32543,7 +32543,9 @@ The author's, asked 2026-10-19 (the options and their wording mine):
   plays everywhere else; it never fails its run for it.
 - **AVW** **Any aux may send into any aux, loops allowed.** *(Against my recommendation, only to a later
   aux.)* A path down the list is heard in the same audio block; a path back up it, or into itself, one block
-  later.
+  later. **Reversed 2026-12-20 by the author (§176, BUE-BUG):** a send that closes a loop is refused, greyed and
+  said; one a show already has is kept and heard, and may only come down. A path back up the list that closes
+  no loop is still one block late.
 - **AVX** **The import carries a return's plugins and notes Live's own devices.** A VST3 or AU on a Live
   return becomes that plugin on the aux's chain with its saved state; Live's Reverb, Delay and the rest cannot
   be loaded outside Live, so they leave the chain empty and a note names them. The sends come over on.
@@ -39830,3 +39832,64 @@ with a length; whether *Loop for ever* on a sound of several slices should mean 
 in place of the sentence; whether the carts' pads and the timeline should have the same right-click, which they
 have not; and the lines of BUB he wants, or does not. A loop put on several picked sounds that had no slice is
 one step of Undo for each of those sounds, where everything else here is one step.
+
+## 176. No aux made to hear itself: a feedback loop refused, greyed and said
+
+The author, 2026-12-20: *"When on a aux channel's send levels we should make itself a little more obvious. Maybe
+grey out the fader or eventually prevent the user from creating a feedback loop. I might have said otherwise
+before, relying on the user, but from a user's face they were a bit bothered by the idea."*
+
+What was there: an aux's own Sends page drew a strip for every mix and then every aux, **itself included**, each
+as free to raise as any other (§93, AVW: *any aux may send into any aux, loops allowed*; a loop is heard one audio
+block late). Nothing in the window, the document or the engine said a loop was one.
+
+Two questions were put to him, each with my recommendation first, and he took both.
+
+### 176.1 Decisions
+
+- **BUE** (the author's, reversing AVW) **A send that would make an aux hear itself is refused, greyed, and says
+  why.** That is a send from an aux into itself, or into an aux that already comes back to it through the sends
+  between auxes, directly or through any number of others. A cue is never in one: nothing sends into a cue. The
+  **document refuses it**, `feedback-loop`, so a surface's turn, the Stream Deck, OSC and the agent are held to
+  it as the window is; and **the aux's mixer greys the strip**: hatched where the hand may not go, *feedback
+  loop* in the place of what the output is (the hatch is the shape and the words say it again, PRD §4.8), the
+  reason under the hand, and no send made by a drag, a wheel, a double-click or a number typed there.
+- **BUF** (the author's) **A loop a show already has may come down, go off or go away, and nothing else.** Its
+  level is refused above where it stands, its switch refused back on, its bus refused onto a loop; a fade on the
+  aux is refused a target above where the show has it. The strip draws the hatch above its cap and its switch
+  greyed once off. A locked show's live layer refuses the same writes.
+- **BUG** (the author's) **Kept, heard, and said.** A show saved before BUE, or a Live set whose returns feed
+  each other, plays as it did: the importer keeps such a send and says so in its report, and the window lists
+  every send round a loop as a problem on the **Rack** page, *Feedback loop: Aux 1 sends into Aux 2, which comes
+  back to it*. Every send round a loop is one: taking any of them away ends it.
+- **BUH** (mine) **The judge is one function**, `cue::closesAuxLoop`, asked by the document, which refuses, and
+  by the window, which greys - so the strip greyed is exactly the send refused. A walk over the sends between
+  auxes, re-read each time; a show has a handful of auxes.
+
+### 176.2 Commands
+
+No new command. One new reason:
+
+| Reason | When | The desktop's line |
+|---|---|---|
+| `feedback-loop` | `send.create` from an aux into itself or into an aux that comes back to it; `node.set` / `node.setMany` raising such a send's `level`, turning its `on` back on, moving a send's `bus` onto a loop, or taking a fade's `sends` on an aux above where the show has a loop send | "Refused: that would make an aux hear itself (a feedback loop) - such a send can only be lowered, switched off or taken away" |
+
+`createSend`'s `keepLoop` is the importer's alone; no command can say it, so a log replays as the session ran.
+
+### 176.3 As built
+
+- Engine: `cue/AuxLoops.h` (`AuxEdge`, `closesAuxLoop`); `ShowDocument::closesALoop`, `raisesALoop`, the refusal
+  in `createSend` and `setAttribute`; `LiveEdits`'s locked path; `reason::feedbackLoop`; `AlsImport` keeps a
+  return's loop and notes it.
+- Window: `SendStrip::loop` (`self`, `back`), read in `readSendsMany`; `SendMixerComponent` greys, hatches,
+  clamps and says it; `ObjectIndex::loops`, listed by `machineProblems`; the refusal's sentence in `errorLine`.
+
+Tests: `client: a send that would make an aux hear itself is refused, greyed and said, and one a show has may only
+come down (namespace draft 176)` (ClientTests); the two aux runner cases that make a loop now keep it, as the
+importer does (AuxRunTests).
+
+### 176.4 Owed
+
+His look at the hatched strips, and every word: *feedback loop* on the strip, its tooltip, the refusal's line and
+the problem's sentence are mine. A surface's Send page still walks every aux: a turn up on a loop strip is refused
+and the knob's light stays where the send is, which may want a mark of its own on the D700 and the Stream Deck.

@@ -20,6 +20,7 @@
 #include <wfg/client/model/OutputList.h>
 #include <wfg/client/model/Rack.h>
 #include <wfg/client/model/Text.h>
+#include <wfg/engine/cue/AuxLoops.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/tree/Node.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
@@ -256,11 +257,31 @@ namespace wfg::client::model
         /*  AND EVERY AUX (namespace draft §93), after the mixes: a shared rack
             channel takes a send as a mix does, into its chain rather than onto
             the interface's channels - which is what its strip says in their
-            place. An aux's own mixer shows itself too: sending into itself is a
-            loop the show may ask for (AVW). */
+            place. An aux's own mixer shows itself too, and every aux that
+            would make it hear itself says so (§176, BUE, which reverses AVW):
+            itself, or one that comes back to it by the sends between auxes. */
+        std::vector<std::string> auxes;
+
         for (const auto& channel : readRack (snapshot).channels)
             if (channel.aux)
+            {
+                auxes.push_back (channel.id);
                 addStrip (channel.id, channel.name, channel.classWord(), "Aux");
+            }
+
+        if (std::find (auxes.begin(), auxes.end(), lead) != auxes.end())
+        {
+            std::vector<wfg::cue::AuxEdge> edges;
+
+            for (const auto& [id, one] : held)
+                if (std::find (auxes.begin(), auxes.end(), one.cue) != auxes.end())
+                    edges.push_back ({ one.cue, one.bus });
+
+            for (auto& strip : out)
+                if (strip.channelWord == "Aux")
+                    strip.loop = strip.busId == lead ? "self"
+                               : wfg::cue::closesAuxLoop (edges, lead, strip.busId) ? "back" : "";
+        }
 
         return out;
     }

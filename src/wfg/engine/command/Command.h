@@ -383,6 +383,14 @@ namespace wfg
             the movie, or to detach the sound (clear its `lockedTo`). */
         inline constexpr const char* lockedToMovie   = "locked-to-movie";
 
+        /*  A SEND BETWEEN AUXES THAT WOULD MAKE AN AUX HEAR ITSELF (namespace
+            draft §176, BUE): into the aux itself, or into one that already comes
+            back to it through the others. Refused when it would be made, and
+            when one a show already has would be raised or switched on - it may
+            be lowered, switched off or deleted. The remedy is to send elsewhere,
+            or to take away the send that brings the sound back. */
+        inline constexpr const char* feedbackLoop    = "feedback-loop";
+
         /*  A FROZEN EDIT (namespace draft §55, ADN) was asked to change its
             sections, or a section's row: the cue plays the bounce, which the
             change would not reach. The remedy is `media.unfreeze`, after which

@@ -27,6 +27,7 @@
 #include <wfg/client/model/Surfaces.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/client/model/Video.h>
+#include <wfg/engine/cue/AuxLoops.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/RangeEnd.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -426,6 +427,57 @@ namespace wfg::client::model
             out.rackChannels.push_back ({ { channel.id, channel.name, true }, std::move (chain) });
         }
 
+        /*  THE FEEDBACK LOOPS (namespace draft §176, BUG): each aux's sends, from
+            the derived `cue` and `bus` of every send, and each that closes a
+            loop said once. Words mine, owed the author's. */
+        {
+            std::map<std::string, std::string> auxName;
+
+            for (const auto& channel : readRack (snapshot).channels)
+                if (channel.aux)
+                    auxName[channel.id] = channel.name.empty() ? channel.id : channel.name;
+
+            if (! auxName.empty())
+            {
+                struct Between { std::string id, from, to; };
+                std::vector<Between> between;
+                std::vector<wfg::cue::AuxEdge> edges;
+                constexpr std::string_view sendPrefix = "/godot/send/";
+                constexpr std::string_view cueRow = "/cue";
+
+                for (const auto* node : snapshot.all())
+                {
+                    const auto& address = node->address;
+
+                    if (address.size() <= sendPrefix.size() + cueRow.size()
+                          || address.compare (0, sendPrefix.size(), sendPrefix) != 0
+                          || address.compare (address.size() - cueRow.size(), cueRow.size(), cueRow) != 0)
+                        continue;
+
+                    const auto id = address.substr (sendPrefix.size(), address.size() - sendPrefix.size() - cueRow.size());
+                    const auto from = text (node);
+                    const auto to = text (snapshot, std::string (sendPrefix) + id + "/bus");
+
+                    if (id.find ('/') != std::string::npos || ! auxName.count (from) || ! auxName.count (to))
+                        continue;
+
+                    between.push_back ({ id, from, to });
+                    edges.push_back ({ from, to });
+                }
+
+                for (const auto& send : between)
+                    if (wfg::cue::closesAuxLoop (edges, send.from, send.to))
+                        out.loops.push_back ({ pageName::rack, "loop:" + send.id, "feedback loop",
+                                               "Feedback loop: " + auxName[send.from]
+                                                 + (send.from == send.to ? " sends into itself"
+                                                                         : " sends into " + auxName[send.to]
+                                                                             + ", which comes back to it")
+                                                 + " - it is heard, and on " + auxName[send.from]
+                                                 + "'s sends it can be lowered, switched off or taken away,"
+                                                   " never raised" });
+            }
+        }
+
         const auto outputs = readOutputs (snapshot);
         out.outputChannels = outputChannelCount (outputs);
 
@@ -810,6 +862,9 @@ namespace wfg::client::model
         //  THE PAIR's own sentence (namespace draft §58): its banner says it too.
         if (const auto alarm = text (snapshot, "/godot/pair/alarm"); ! alarm.empty())
             add (out, pageName::redundancy, "pair", {}, alarm);
+
+        //  The feedback loops the show has (§176, BUG), read with the index.
+        out.insert (out.end(), index.loops.begin(), index.loops.end());
 
         return out;
     }

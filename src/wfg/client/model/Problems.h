@@ -162,6 +162,12 @@ namespace wfg::client::model
 
         std::vector<Heard> soundTriggers {};
 
+        /*  THE FEEDBACK LOOPS THE SHOW ALREADY HAS (namespace draft §176, BUG):
+            every send between auxes that makes an aux hear itself - saved before
+            they were refused, or brought in from a Live set - one problem each,
+            keyed `loop:<send>`, on the Rack page. Kept, heard, and said. */
+        std::vector<Problem> loops {};
+
         bool operator== (const ObjectIndex&) const = default;
     };
 

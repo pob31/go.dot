@@ -1036,9 +1036,19 @@ namespace wfg::import::als
                 if (target == busOf.end())
                     continue;
 
+                /*  A RETURN FEEDING A RETURN THAT COMES BACK TO IT is a loop
+                    the set was playing, and it comes over as it sounded
+                    (namespace draft §176, BUG): kept, said here, marked in the
+                    show - lowered, switched off or deleted there, never raised. */
                 const auto sendId = ids.of ("auxsend:" + mix->key + ":" + send.mix);
+                const auto loops = document.closesALoop (auxId, target->second);
                 const auto made = document.createSend (auxId, target->second, sendId,
-                                                       number (std::clamp (send.levelDb, -120.0, 12.0), 2));
+                                                       number (std::clamp (send.levelDb, -120.0, 12.0), 2), true);
+
+                if (made.ok && loops)
+                    said (Note::Kind::info, -1, mix->name, "its send into another return comes back to it - a feedback "
+                                                           "loop, kept as the set played it; Go.dot will let it be "
+                                                           "lowered, switched off or deleted, never raised");
 
                 if (made.ok && send.pan.has_value())
                     write ("/godot/send/" + sendId + "/pan", number (*send.pan, 2), -1);

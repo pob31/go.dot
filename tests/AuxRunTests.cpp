@@ -251,8 +251,10 @@ TEST_CASE ("aux runner: the show's aux reaches its track on the first tick, and 
     CHECK (near (rig.auxLevel(), -3.0));
     CHECK (rig.audio.eqs[auxTrack].hpf);
 
-    //  And it sends into itself - a loop the graph carries a block late.
-    REQUIRE (rig.document.createSend (rig.auxId, rig.auxId, {}, "-10").ok);
+    /*  And it sends into itself - a loop the graph carries a block late. One
+        no edit may make since §176 (BUE), and one a show may still have, from
+        before or from a Live set (BUG): kept, as the importer keeps it. */
+    REQUIRE (rig.document.createSend (rig.auxId, rig.auxId, {}, "-10", true).ok);
     rig.tickOnce();
 
     const auto feedback = static_cast<float> (juce::Decibels::decibelsToGain (-10.0));
@@ -378,7 +380,7 @@ TEST_CASE ("aux runner: an aux's own sound, sends and inserts are published wher
 {
     Rig rig;
 
-    const auto send = rig.document.createSend (rig.auxId, rig.auxId, {}, "-12").id;
+    const auto send = rig.document.createSend (rig.auxId, rig.auxId, {}, "-12", true).id;    // a loop kept (§176, BUG)
     REQUIRE_FALSE (send.empty());
 
     CHECK (rig.published ("/godot/slot/" + rig.auxId + "/level") == "-6");

@@ -244,6 +244,13 @@ namespace wfg::client::model
         if (fields[3] == "chain-full")
             return "Not added: a cue takes eight plugins at most";
 
+        /*  A FEEDBACK LOOP (namespace draft §176, BUE): a send, a surface's
+            turn or a fade that would make an aux hear itself, or hear itself
+            louder. Words mine, owed the author's. */
+        if (fields[3] == "feedback-loop")
+            return "Refused: that would make an aux hear itself (a feedback loop) - such a send can only be"
+                   " lowered, switched off or taken away";
+
         /*  DOH!'S REFUSALS IN WORDS (PRD §3.32, 2026-10-01), each naming
             what to do about it: the window and the debounce are Playback
             settings, and "trigger-after-go" is the author's own sentence. A

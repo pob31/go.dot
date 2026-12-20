@@ -17,7 +17,9 @@
 #include <wfg/engine/document/ShowDocument.h>
 
 #include <wfg/engine/cue/AutoName.h>
+#include <wfg/engine/cue/AuxLoops.h>
 #include <wfg/engine/cue/CueList.h>
+#include <wfg/engine/cue/FadeMoves.h>
 #include <wfg/engine/cue/FadeShape.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/InsertChain.h>
@@ -560,6 +562,37 @@ namespace wfg::doc
                 sound of its own - its sends, routes, inserts and direct out. */
             return cue.hasType ("Media") || cue.hasType ("Mic")
                      || (cue.hasType ("Channel") && cue["access"].toString() == "shared");
+        }
+
+        bool isAuxChannel (const juce::ValueTree& node)
+        {
+            return node.hasType ("Channel") && node["access"].toString() == "shared";
+        }
+
+        /*  WHETHER `owner` SENDING INTO `busId` MAKES AN AUX HEAR ITSELF
+            (namespace draft §176, BUE): `owner` an aux, and `busId` the aux
+            itself or one that comes back to it by the sends between the auxes
+            of its rack. A cue is never in a loop - nothing sends into a cue. */
+        bool sendClosesLoop (const juce::ValueTree& owner, const std::string& busId)
+        {
+            if (! isAuxChannel (owner))
+                return false;
+
+            std::vector<cue::AuxEdge> edges;
+
+            for (const auto& channel : owner.getParent())
+                if (isAuxChannel (channel))
+                    for (const auto& send : channel)
+                        if (send.hasType ("Send"))
+                            edges.push_back ({ channel[idProperty].toString().toStdString(),
+                                               send["bus"].toString().toStdString() });
+
+            return cue::closesAuxLoop (edges, owner[idProperty].toString().toStdString(), busId);
+        }
+
+        double levelOf (const juce::ValueTree& send)
+        {
+            return osc::parseDouble (send.getProperty ("level", "0").toString().toStdString()).value_or (0.0);
         }
 
         /*  THE ADDRESSES OF A `node.setMany`, as the key its writes coalesce
@@ -1974,6 +2007,58 @@ namespace wfg::doc
         return EditResult::succeeded (cueId);
     }
 
+    bool ShowDocument::closesALoop (const std::string& cueId, const std::string& busId) const
+    {
+        return sendClosesLoop (findById (cueId), busId);
+    }
+
+    bool ShowDocument::raisesALoop (const juce::ValueTree& node, std::string_view row, const std::string& canonical) const
+    {
+        if (node.hasType ("Send"))
+        {
+            const auto owner = node.getParent();
+
+            //  Sent somewhere else: whether that place is a loop is the question.
+            if (row == "bus")
+                return canonical != node["bus"].toString().toStdString() && sendClosesLoop (owner, canonical);
+
+            if (! sendClosesLoop (owner, node["bus"].toString().toStdString()))
+                return false;
+
+            if (row == "level")
+                return osc::parseDouble (canonical).value_or (0.0) > levelOf (node) + 1.0e-9;
+
+            if (row == "on")
+                return canonical == "true" && ! static_cast<bool> (node.getProperty ("on", true));
+
+            return false;
+        }
+
+        /*  A FADE ON AN AUX (namespace draft §93, AVU) moves its sends for the
+            night: none that closes a loop above where the show has it. One the
+            aux has not got moves nothing and is let be. */
+        if (node.hasType ("Fade") && row == "sends")
+        {
+            const auto aux = findById (node["aux"].toString().toStdString());
+
+            if (! isAuxChannel (aux))
+                return false;
+
+            for (const auto& [busId, decibels] : cue::parseMoveList (canonical))
+            {
+                if (! sendClosesLoop (aux, busId))
+                    continue;
+
+                for (const auto& send : aux)
+                    if (send.hasType ("Send") && send["bus"].toString().toStdString() == busId
+                          && decibels > levelOf (send) + 1.0e-9)
+                        return true;
+            }
+        }
+
+        return false;
+    }
+
     EditResult ShowDocument::setAttribute (const std::string& address, std::string_view text)
     {
         auto target = resolve (address);
@@ -2212,6 +2297,13 @@ namespace wfg::doc
 
         if (! parsed.ok)
             return EditResult::failed (reason::typeMismatch);
+
+        /*  NO WRITE THAT MAKES OR RAISES A FEEDBACK LOOP (namespace draft §176,
+            BUE, BUF): a send between auxes that closes one may come down, go
+            off or go away, and nothing else - nor may a fade on an aux take one
+            above where it stands. */
+        if (raisesALoop (target.node, target.attribute->name(), Schema::formatValue (*target.attribute, value)))
+            return EditResult::failed (reason::feedbackLoop);
 
         /*  A TIMECODE CUE'S START IS A LABEL (namespace draft §59, AHF): a
             string as far as the table can say, so a word got past the parse,
@@ -3967,7 +4059,8 @@ namespace wfg::doc
     EditResult ShowDocument::createSend (const std::string& cueId,
                                          const std::string& busId,
                                          const std::string& id,
-                                         const std::string& level)
+                                         const std::string& level,
+                                         bool keepLoop)
     {
         auto cue = findById (cueId);
 
@@ -3990,6 +4083,11 @@ namespace wfg::doc
             if (child.hasType ("Send")
                  && child.getProperty ("bus").toString().toStdString() == busId)
                 return EditResult::failed (reason::badValue);
+
+        /*  NO SEND THAT WOULD MAKE AN AUX HEAR ITSELF (namespace draft §176,
+            BUE): into itself, or into an aux that comes back to it. */
+        if (! keepLoop && sendClosesLoop (cue, busId))
+            return EditResult::failed (reason::feedbackLoop);
 
         /*  BORN AT ITS LEVEL WHEN ONE IS GIVEN: in the object before it is
             added, so no tick ever routes it at the default (see the command's

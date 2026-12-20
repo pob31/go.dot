@@ -492,9 +492,14 @@ namespace wfg::doc
         EditResult moveFx (const std::string& fxId, int position);
 
         /*  `level` empty is the row's default; otherwise the send is born at
-            it, checked like any written value (2026-09-25). */
+            it, checked like any written value (2026-09-25). A send between
+            auxes that would close a feedback loop is refused, `feedback-loop`
+            (namespace draft §176, BUE) - unless `keepLoop`, which only the
+            Live importer says: a set whose returns feed each other comes over
+            sounding as it did, and is marked (BUG). No command can say it. */
         EditResult createSend (const std::string& cueId, const std::string& busId,
-                               const std::string& id = {}, const std::string& level = {});
+                               const std::string& id = {}, const std::string& level = {},
+                               bool keepLoop = false);
 
         /*  CUTS A RANGE IN TWO where the playhead is (author, 2026-09-21:
             *"even if the ranges amount to the full file, pressing the [+]
@@ -944,6 +949,19 @@ namespace wfg::doc
             path: nothing else in the engine touches a property - but for the
             one below, which writes no attribute. */
         EditResult setAttribute (const std::string& address, std::string_view text);
+
+        /*  WHETHER WRITING `canonical` TO `row` OF `node` MAKES OR RAISES A
+            FEEDBACK LOOP (namespace draft §176, BUE, BUF): a send between auxes
+            that closes one, its level taken above where it stands, its switch
+            turned on, or its bus moved onto one; or a fade on an aux taking such
+            a send above where the show has it. `setAttribute` refuses it as
+            `feedback-loop`, and so does a locked show's live layer, which holds
+            the write instead of making it. A send that closes a loop may always
+            come down, go off or go away. */
+        bool raisesALoop (const juce::ValueTree& node, std::string_view row, const std::string& canonical) const;
+
+        /** Whether a send from `cueId` into `busId` closes a feedback loop - made or not (§176). */
+        bool closesALoop (const std::string& cueId, const std::string& busId) const;
 
         /*  THE OVERRIDE ON A CUE, FOR THIS RUN (namespace draft §27, PK): `on`, `off`,
             or `file` to take it away. Held on the node as `override`, a row that

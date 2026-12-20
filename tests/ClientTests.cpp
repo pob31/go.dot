@@ -99,6 +99,7 @@
 #include <wfg/client/model/Rack.h>
 #include <wfg/engine/plugin/PluginCommands.h>
 #include <wfg/client/model/Sends.h>
+#include <wfg/client/model/SettingsPages.h>
 #include <wfg/client/model/Timeline.h>
 #include <wfg/client/model/Scrub.h>
 #include <wfg/client/model/Selection.h>
@@ -11666,6 +11667,112 @@ TEST_CASE ("client: an insert's key is picked from what the show has, by name, a
     CHECK (reading.strips[0].key == "KN000001");
     CHECK_FALSE (model::keyIsThere (reading, "KN000001"));
     CHECK (model::keyWords (reading, "KN000001").find ("not in this show") != std::string::npos);
+}
+
+TEST_CASE ("client: a send that would make an aux hear itself is refused, greyed and said, and one a show has may only come down (namespace draft 176)")
+{
+    /*  BUE: into itself, or into an aux that comes back to it, refused at the
+        door and marked on the aux's mixer. BUF: one already there may be
+        lowered, switched off or deleted, never raised - nor taken higher by a
+        fade on the aux. BUG: kept, as the Live importer keeps one, and said. */
+    Rig rig ("first-sound");
+    const std::string cue = "B3N8R5TW", a = "KA000001", b = "KA000002", c = "KA000003";
+    std::int64_t tick = 0;
+
+    for (const auto& id : { a, b, c })
+        REQUIRE (rig.apply (++tick, "window", "aux.create",
+                            { osc::Value::string ("stereo"), osc::Value::string (id) }).applied == 1);
+
+    const auto send = [&rig, &tick] (const std::string& from, const std::string& to, const std::string& id)
+    {
+        return rig.apply (++tick, "window", "send.create", { osc::Value::string (from), osc::Value::string (to),
+                                                             osc::Value::string (id), osc::Value::string ("-6") });
+    };
+
+    const auto set = [&rig, &tick] (const std::string& address, const std::string& value)
+    {
+        return rig.apply (++tick, "window", "node.set", { osc::Value::string (address), osc::Value::string (value) });
+    };
+
+    const auto loopOf = [] (const std::vector<model::SendStrip>& strips, const std::string& bus)
+    {
+        for (const auto& strip : strips)
+            if (strip.busId == bus)
+                return strip.loop;
+
+        return std::string ("not there");
+    };
+
+    //  Into itself: refused, and the log says why.
+    CHECK (send (a, a, "KS000001").rejected == 1);
+    CHECK (rig.engine.lastError().find ("feedback-loop") != std::string::npos);
+
+    model::TransportReading refused;
+    refused.lastError = rig.engine.lastError();
+    CHECK (refused.errorLine().find ("a feedback loop") != std::string::npos);
+
+    //  Down a chain, A into B into C; C back into A, or into B, would come back.
+    CHECK (send (a, b, "KS000002").applied == 1);
+    CHECK (send (b, c, "KS000003").applied == 1);
+    CHECK (send (c, a, "KS000004").rejected == 1);
+    CHECK (send (c, b, "KS000005").rejected == 1);
+
+    //  A cue is never in one: nothing sends into a cue.
+    CHECK (send (cue, a, "KS000007").applied == 1);
+
+    auto snapshot = rig.publish (tick);
+
+    const auto ofA = model::readSends (*snapshot, a);
+    CHECK (loopOf (ofA, a) == "self");
+    CHECK (loopOf (ofA, b).empty());
+    CHECK (loopOf (ofA, c).empty());
+
+    const auto ofC = model::readSends (*snapshot, c);
+    CHECK (loopOf (ofC, c) == "self");
+    CHECK (loopOf (ofC, a) == "back");
+    CHECK (loopOf (ofC, b) == "back");
+
+    for (const auto& strip : model::readSends (*snapshot, cue))
+        CHECK_FALSE (strip.loops());
+
+    CHECK (model::indexObjects (*snapshot).loops.empty());
+
+    //  An A-into-B moved onto A itself is a loop made: refused.
+    CHECK (set ("/godot/send/KS000002/bus", a).rejected == 1);
+
+    //  ONE THE SHOW ALREADY HAS, as the importer keeps it: every send round the loop is one.
+    rig.document.beginTransaction ("send.create", tick, "test", {});
+    REQUIRE (rig.document.closesALoop (c, a));
+    REQUIRE (rig.document.createSend (c, a, "KS000006", "-6", true).ok);
+
+    snapshot = rig.publish (++tick);
+    CHECK (loopOf (model::readSends (*snapshot, c), a) == "back");
+
+    const auto loops = model::indexObjects (*snapshot).loops;
+    CHECK (loops.size() == 3u);
+    CHECK (std::any_of (loops.begin(), loops.end(), [] (const model::Problem& problem)
+                        { return problem.key == "loop:KS000006" && problem.page == model::settingsPages::rack
+                                   && problem.sentence.find ("Feedback loop") == 0; }));
+
+    //  Down, off, never up, never on again.
+    CHECK (set ("/godot/send/KS000006/level", "-3").rejected == 1);
+    CHECK (set ("/godot/send/KS000006/level", "-10").applied == 1);
+    CHECK (set ("/godot/send/KS000006/on", "false").applied == 1);
+    CHECK (set ("/godot/send/KS000006/on", "true").rejected == 1);
+
+    //  A fade on C takes its send into A no higher than the show has it.
+    REQUIRE (rig.apply (++tick, "window", "cue.create",
+                        { osc::Value::string ("7K2QM9X4"), osc::Value::int32 (0), osc::Value::string ("fade"),
+                          osc::Value::string ("Aux fade"), osc::Value::string ("KF000001") }).applied == 1);
+    REQUIRE (set ("/godot/cue/KF000001/aux", c).applied == 1);
+    CHECK (set ("/godot/cue/KF000001/sends", a + ":-3").rejected == 1);
+    CHECK (set ("/godot/cue/KF000001/sends", a + ":-20").applied == 1);
+
+    //  Taken away, the loop is gone, and so are its marks.
+    CHECK (rig.apply (++tick, "window", "object.delete", { osc::Value::string ("KS000006") }).applied == 1);
+    snapshot = rig.publish (tick);
+    CHECK (model::indexObjects (*snapshot).loops.empty());
+    CHECK (loopOf (model::readSends (*snapshot, c), a) == "back");     // still one, were it made again
 }
 
 TEST_CASE ("client: a sound's own dynamics are read as the voice is given them, keyed from what the show has, and opened at the foot (namespace draft 141)")

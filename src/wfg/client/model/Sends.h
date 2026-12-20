@@ -107,6 +107,16 @@ namespace wfg::client::model
 
         bool present() const noexcept { return ! sendId.empty(); }
 
+        /*  A FEEDBACK LOOP (namespace draft §176, BUE): on an aux's own mixer,
+            the strip of an aux that would make it hear itself - "self", the aux
+            itself, or "back", one that already comes back to it through the
+            others. Empty on every other strip, and on every cue's mixer: nothing
+            sends into a cue. Such a strip is refused a send, and one already
+            there may come down, go off or go away, never up. */
+        std::string loop;
+
+        bool loops() const noexcept { return ! loop.empty(); }
+
         /*  OVER SEVERAL PICKED CUES (namespace draft §30.11): every cue's send
             into this mix, in the reading's order - the first is the lead, whose
             values are the ones above, drawn as the fader's cap - and how they
