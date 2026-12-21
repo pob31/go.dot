@@ -3543,8 +3543,17 @@ namespace wfg::surface
             if (! box.banks.empty())
                 paintRecButton (box, tick);
 
-            if (! box.banks.empty() && box.bankCount() > 1)
-                paintBanks (box, tick);
+            /*  Flipped, the arrows are the sends' (§179) and lit by them;
+                otherwise a banked Mackie's, and dark on anything else. */
+            if (! box.banks.empty())
+            {
+                if (laneState().flipped)
+                    paintSendArrows (box, true);
+                else if (box.bankCount() > 1)
+                    paintBanks (box, tick);
+                else
+                    paintSendArrows (box, false);
+            }
 
             if (box.topology.hasRgb && ! box.banks.empty())
                 paintDial (box, tick);
@@ -3577,6 +3586,62 @@ namespace wfg::surface
             that bank blinks, and the display blinks its number, the nearest
             such bank's, until the faders are moved there. Nothing moves under
             the hands. */
+        /*  THE ARROWS LIT WHERE THERE ARE MORE SENDS TO PAGE TO (§179; the
+            author, 2026-12-21: "light the D700 arrows when there's more to
+            page"): while the faders are flipped, the left where the first send
+            on view is not the show's first, the right where the last on view
+            is not its last - the mixes, then the auxes, in the order the Send
+            pages walk and the lanes are laid (`sendTargetsOf`). Read off the
+            strips' own targets, so the lights say what the faders hold. Dark
+            when nothing is flipped and there are no banks to light them for. */
+        void paintSendArrows (Surface& box, bool flipped)
+        {
+            const auto* at = published.get();
+            auto left = false;
+            auto right = false;
+
+            if (flipped)
+            {
+                const auto targets = sendTargetsOf ([at] (const std::string& address)
+                                                    { return textAt (at, address); });
+                const auto first = box.firstShown();
+                const auto last = std::min (first + box.faders(), box.strips.size());
+                std::string firstKey, lastKey;
+
+                for (auto index = first; index < last; ++index)
+                    if (const auto& target = textAt (at, box.strips[index].targetAt); isSendLaneRide (target))
+                    {
+                        lastKey = laneKeyOf (target);
+
+                        if (firstKey.empty())
+                            firstKey = lastKey;
+                    }
+
+                if (! targets.empty() && ! firstKey.empty())
+                {
+                    left = firstKey != targets.front().id;
+                    right = lastKey != targets.back().id;
+                }
+            }
+
+            const auto& port = box.banks.front().port;
+            const auto leftLight = left ? Led::on : Led::off;
+            const auto rightLight = right ? Led::on : Led::off;
+
+            //  An arrow never lit is not sent dark: a surface that never pages is sent none of it.
+            if (static_cast<int> (leftLight) != box.bankLeftLed && (left || box.bankLeftLed != -1))
+            {
+                send (port, led (bankLeftNote, leftLight));
+                box.bankLeftLed = static_cast<int> (leftLight);
+            }
+
+            if (static_cast<int> (rightLight) != box.bankRightLed && (right || box.bankRightLed != -1))
+            {
+                send (port, led (bankRightNote, rightLight));
+                box.bankRightLed = static_cast<int> (rightLight);
+            }
+        }
+
         void paintBanks (Surface& box, std::int64_t tick)
         {
             const auto* at = published.get();

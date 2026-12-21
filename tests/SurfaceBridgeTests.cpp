@@ -5940,6 +5940,46 @@ TEST_CASE ("surface bridge: with the faders flipped the arrows move the sends al
         CHECK (desk.writes() == std::vector<std::string> { "lane.page -15.0" });
     }
 
+    /*  AND THE ARROWS ARE LIT WHERE THERE ARE MORE SENDS (the author: "light
+        the D700 arrows when there's more to page"): read off what the strips
+        hold against the show's mixes, in their order. */
+    {
+        PageDesk desk;
+
+        const auto lights = [&desk] (int note)
+        {
+            auto lit = false;
+
+            for (const auto& message : sentOn (desk.sink, "PORTBNK1"))
+                if (message.size() == 3u && message[0] == 0x90 && message[1] == note)
+                    lit = message[2] == 0x7f;
+
+            return lit;
+        };
+
+        desk.fake.text ("/godot/audio/mixes", "MIX00001 MIX00002 MIX00003");
+        desk.fake.text ("/godot/surface/lane", "CUE00001");
+        desk.fake.text ("/godot/slot/STRIP001/target", "/godot/surface/laneRide");
+        desk.fake.text ("/godot/slot/STRIP002/target", "/godot/bus/MIX00001/laneRide");
+        desk.settle (2);
+
+        CHECK_FALSE (lights (0x2e));                        // the first send is on view
+        CHECK (lights (0x2f));                              // the third is not
+
+        desk.fake.text ("/godot/slot/STRIP002/target", "/godot/bus/MIX00003/laneRide");
+        desk.settle (2);
+
+        CHECK (lights (0x2e));
+        CHECK_FALSE (lights (0x2f));
+
+        //  Flipped back: dark, as the D700's arrows are for the standby.
+        desk.fake.text ("/godot/surface/lane", "");
+        desk.settle (2);
+
+        CHECK_FALSE (lights (0x2e));
+        CHECK_FALSE (lights (0x2f));
+    }
+
     {
         PageDesk desk ("mcu", 8);
         desk.fake.text ("/godot/surface/lane", "CUE00001");

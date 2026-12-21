@@ -40023,8 +40023,13 @@ target. Tests: `lane record: lane.page moves the sends along the flipped strips.
 
 ### 179.4 Owed
 
-His try on the D700. Nothing on the surface yet says which sends are on view but the strips' own names; the
-arrows' lights are not lit for where there is somewhere to go, as a Mackie's are for its banks.
+His try on the D700. Nothing on the surface yet says which sends are on view but the strips' own names.
+
+**Added the same night (BUS, mine; the author: "light the D700 arrows when there's more to page"):** while the
+faders are flipped the arrows are lit where there are more sends to page to - the left where the first send on
+view is not the show's first, the right where the last on view is not its last - read off the strips' own
+targets against `sendTargetsOf`'s order; dark once the faders flip back. A Mackie's bank arrows the same while
+flipped. `SurfaceBridge::paintSendArrows`; checked in SurfaceBridgeTests.
 
 ## 180. Left, Right, Home and End move the waveform's playhead
 
