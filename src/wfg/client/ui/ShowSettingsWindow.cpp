@@ -90,7 +90,10 @@ namespace wfg::client::ui
             had been deleted, over nothing. A popup shut with or without a
             choice says nothing to the menu but that it is no longer open, so
             that is looked at, a few times a second while it is up; the choice
-            itself still arrives through `onChange`, after this. */
+            itself still arrives through `onChange`, after this. The Network
+            tab's PRESET has its own, wider than its button: left standing, it
+            covered FOUND and half of Show presets folder (the author,
+            2026-12-23). */
         class CellChooser final : public juce::ComboBox,
                                   private juce::Timer
         {
@@ -4379,7 +4382,7 @@ namespace wfg::client::ui
             juce::ListBox list;
             juce::TextButton addDevice { "ADD" };
             juce::TextButton addPreset { "PRESET" };
-            juce::ComboBox presetChooser;
+            CellChooser presetChooser;
             std::vector<model::PresetRow> presets;
             juce::TextButton showPresets { "Show presets folder" };
             juce::Label presetsLabel;

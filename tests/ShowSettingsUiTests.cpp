@@ -1544,6 +1544,12 @@ TEST_CASE ("inspector UI: over several cues a field is one write to all of them,
     CHECK (opened[0].second == "sends");
 }
 
+namespace wfg::test
+{
+    //  The system's own message queue, emptied, then a pause (UiPump.cpp).
+    void pumpWindowMessages (int milliseconds);
+}
+
 TEST_CASE ("show settings UI: the Network tab declares devices and switches the sender filter")
 {
     Rig rig;
@@ -1629,6 +1635,19 @@ TEST_CASE ("show settings UI: the Network tab declares devices and switches the 
     CHECK (rig.sent.back().command == "mount.createFromPreset");
     REQUIRE (rig.sent.back().args.size() == 1u);
     CHECK (rig.sent.back().args[0].getString() == "adm-osc");
+    CHECK_FALSE (chooser->isVisible());
+
+    /*  AND SHUT WITHOUT A CHOICE it goes away too (the author, 2026-12-23:
+        "Sometimes the buttons on the network paramter tab come up half drawn"):
+        it is wider than PRESET, and stayed over FOUND and half of the next. */
+    preset->onClick();
+    CHECK (chooser->isVisible());
+    juce::PopupMenu::dismissAllActiveMenus();
+    chooser->hidePopup();
+
+    for (auto tries = 0; tries < 100 && chooser->isVisible(); ++tries)
+        wfg::test::pumpWindowMessages (20);
+
     CHECK_FALSE (chooser->isVisible());
 
     /*  FOUND ASKS THE NETWORK AGAIN as its menu opens (namespace draft §76,
