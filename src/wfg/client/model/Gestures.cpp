@@ -571,6 +571,13 @@ namespace wfg::client::gesture
                    osc::Value::string ({}), osc::Value::boolean (true), osc::Value::int32 (loops) } };
     }
 
+    Event createSlice (const std::string& cueId, double in, double out, bool toEnd, int loops)
+    {
+        return { origin::window, "range.create",
+                 { osc::Value::string (cueId), osc::Value::float64 (in), osc::Value::float64 (out),
+                   osc::Value::string ({}), osc::Value::boolean (toEnd), osc::Value::int32 (loops) } };
+    }
+
     Event moveObject (const std::string& id, const std::string& parent, int index)
     {
         return { origin::window, "object.move",

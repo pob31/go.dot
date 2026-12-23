@@ -40052,3 +40052,86 @@ move the playhead...` (RunPaneUiTests).
 
 His try, and the step: a hundredth of the view is mine; a movie's frame, or a marker at a time, are the other
 choices.
+
+## 181. A pad plays once, a count or for ever, from its own Take panel; and the sampler says its steps
+
+The author, 2026-12-23, having asked how live sampling works: *"How can we layer several sounds? Is it possible to
+mark ranges to play one shot or looping?"* - and, told that a pad's slice could be made to loop in the engine but
+by no control of the window: *"You can add the one-shot/repeat/infinite-loop control. You can also add guidance
+for using the live sampler in the UI."*
+
+What was there. A pad (§105, AZQ-AZR) is a sound whose `take` names a sampling channel, its slice its first range
+and that range's `loops` its passes - read by `Runner::takeSliceOf`, played by `TakeVoice`, nought for ever. No
+hand could reach either. The pad's foot was the waveform, which said *This cue names no file yet* and hid the
+range table; the cue list's *Loop for ever* and *Repeats…* (§175) left pads out; the inspector lists no in, out
+or loops (§136). A pad was born at the loop's points by *Pad from loop*, once through, and stayed so. And an armed
+pad - at standby, or on a sampler strip - whose range was edited was not armed again: `armIsBehind` compares the
+launcher's ranges, of which a pad has none (AZZ), so the voice kept the slice and the passes of its arm.
+
+The Take panel said the take's state in a sentence and why Rec was greyed, and nothing of what to press next;
+its presses had no tooltips; nothing in the window said that pads are how slices are played and layered.
+
+### 181.1 Decisions
+
+The control and the guidance are the author's asks; where they are and every word are mine *(proposed)*.
+
+- **BUT** **A pad's passes are its range's `loops`, as any sound's**: one, a count, nought for ever. No new row.
+  Three buttons say it - **Once**, **Repeat** with its count in a box, **For ever** - the one in force lit, marked
+  by a bar under it, and said in the panel's sentence (§4.8). A pad with no range is given one over the whole
+  take, to its end, born with the passes: one `range.create`.
+- **BUU** **A pad's panel is the Take panel, where a sound has its waveform.** On a pad it draws the same picture
+  of the channel's take with the pad's slice shaded and its two edges to drag - written on the range's `in` and
+  `out`, a hundredth of a second apart at least and inside the take - and, in place of the presses and Keep, the
+  three buttons and **Slice from loop**, which gives the pad the loop's two points as they stand, in one step.
+  That is the way to hear a part before a pad takes it: the loop is moved in the mic cue's panel, sounding, and
+  taken here. The inspector's door on a pad is *Take*, not *Waveform*; the waveform no longer fits a pad; and the
+  foot follows a pick between a sound's waveform and a pad's Take panel as one seat, never shut for want of a fit
+  between the two. A pad's last panel is kept apart from a sound's (`media:pad`). The slice and the passes are
+  rows of the show - undone as any, refused under the lock, where the panel reads and offers nothing - while the
+  loop's points stay tonight's (CQ). A pad's edge is not put on the master dial, and a pad's panel asks no
+  surface for its Loop page, which rides a mic cue's take.
+- **BUV** **The cue list's *Loop for ever* and *Repeats…* take a pad**: its one slice, or the whole take.
+- **BUW** **An armed pad that was edited is armed again**, as a file's points are (§33, BDA): the run keeps the
+  slice and the passes its voice was given, and `armIsBehind` compares them. A pad that is sounding keeps what it
+  was launched with until its next press.
+- **BUX** **The panel says the next step, and holds every step on a card.** Under the picture, between its two
+  times, one line: on a mic cue the step the take is at - GO a mic cue, Rec, Rec again, a layer, the edges and a
+  pad - and on a pad what its panel is for. A **?** at the end of the head row opens the card, as the waveform's
+  does (§169): sampling on a channel, playing slices from pads and layering them, keeping the take. Rec, Loop,
+  Overdub, Undo and Clear each say what they do under the pointer.
+
+### 181.2 Rows and commands
+
+None new. `range.create` is sent with its `toEnd` and `loops` (`gesture::createSlice`); the passes are `node.set`
+on `/godot/range/<id>/loops`, the edges on `…/in` and `…/out`, *Slice from loop* one `node.setMany`.
+
+### 181.3 As built
+
+- **The engine**: `Run::armedTakeIn`, `armedTakeOut`, `armedTakeLoops`, kept in `requestArmOn`; `armIsBehind`
+  answers for a pad from `takeSliceOf` against them.
+- **The reading**: `model::readTake` opens on a sound with a `take` - `TakeReading::pad`, `rangeId`, `sliceIn`,
+  `sliceOut`, `sliceToEnd`, `passes`, with `sliceEnd`, `mayEditPad`, `mayDragSlice`, `mayTakeLoop`.
+  `takePanelWords` says *Plays 0.5 s to 2.0 s of Looper's take, 3 times.*; `takeNextStep` is the line;
+  `takeHelpWords` the card; `padEdgeSeconds` keeps a dragged edge where it may stand.
+- **The foot**: `panelFits` gives a pad the take and not the waveform; `footTypeOf` says `media:pad`;
+  `footAfterPick` passes between the two; `openersFor` offers *Take* for the source word `pad`.
+- **The panel**: `TakePanelComponent` lays out one row or the other as the cue under it is a pad or a mic cue;
+  `setPasses`, `sliceFromLoop`, `stepArea`, `makeHelpCard`; a pad with no range draws a dragged edge and makes
+  the range when the hand lets go.
+- **The list**: `canLoop` takes a pad; `loopPlan` gives one with no range the whole take.
+
+Tests: `take: a pad plays its slice as many times as its range says, and an armed pad edited is armed again`
+(TakeTests); `client: a pad's Take panel reads its slice...` and the foot's case (ClientTests); `take panel: on a
+pad it draws the pad's slice...` (RunPaneUiTests, with `take-panel-pad.png` and `take-panel-steps.png` under
+`WFG_SNAPSHOT_DIR`). C and fr_FR.
+
+Words mine, the author's to keep or change: *Once*, *Repeat*, *For ever*, *Slice from loop*, the sentences
+*Plays … of <channel>'s take, once / 3 times / for ever, until it is stopped*, every step line, the card, and the
+five tooltips.
+
+### 181.4 Owed
+
+His try: a pad made while the take loops, its slice dragged and set to *For ever*, fired from a sampler group on
+the D700's pads and from a key - held, let go, pressed again - with a second pad over it; *Slice from loop*; and
+his reading of every word. Not built: a pad's own playhead on the picture while it sounds; a passes change heard
+on a pad already sounding; a pad's slice on the master dial; the page at `/ui`, which has no Take panel (§19.10).

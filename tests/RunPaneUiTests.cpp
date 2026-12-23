@@ -8294,6 +8294,254 @@ TEST_CASE ("take panel: its five presses are the take verbs, offered only where 
     }
 }
 
+TEST_CASE ("take panel: on a pad it draws the pad's slice, with Once, Repeat and For ever, and the steps a click away (181)")
+{
+    /*  Namespace draft 181: on a pad - a sound that plays a slice of the take
+        - the panel has, in place of the presses and Keep, how the pad plays
+        and Slice from loop; its edges are the pad's slice, written on its
+        range; and under the picture, what to do next. With WFG_SNAPSHOT_DIR
+        set, take-panel-pad.png and take-panel-steps.png as well. */
+    std::vector<std::string> sent;
+
+    ui::TakePanelComponent::Actions actions;
+    actions.set = [&sent] (const std::string& address, const std::string& value)
+                  { sent.push_back ("set " + address + " " + value); };
+    actions.setMany = [&sent] (const std::vector<std::pair<std::string, std::string>>& writes)
+                      {
+                          std::string line = "many";
+
+                          for (const auto& [address, value] : writes)
+                              line += " " + address + "=" + value;
+
+                          sent.push_back (line);
+                      };
+    actions.slice = [&sent] (const std::string& cue, double in, double out, bool toEnd, int passes)
+                    {
+                        sent.push_back ("slice " + cue + " " + wfg::osc::formatDouble (in) + " " + wfg::osc::formatDouble (out)
+                                          + (toEnd ? " toEnd " : " ") + std::to_string (passes));
+                    };
+    actions.press = [&sent] (const std::string& verb, const std::string&) { sent.push_back ("press " + verb); };
+    actions.dial = [&sent] (const std::string& address) { sent.push_back ("dial " + address); };
+
+    ui::TakePanelComponent panel (model::Theme {}, actions);
+    panel.setSize (1400, 240);
+
+    model::FootReading reading;
+    reading.subject = { model::Subject::Kind::take, "PAD00001" };
+    reading.cueName = "Looper pad";
+    reading.cueKind = "media";
+
+    auto& take = reading.take;
+    take.present = true;
+    take.pad = true;
+    take.cueId = "PAD00001";
+    take.channelId = "TK000011";
+    take.channelName = "Looper";
+    take.state = "looping";
+    take.length = 4.0;
+    take.capacity = 10.0;
+    take.loopIn = 1.0;
+    take.loopOut = 3.25;
+    take.playhead = 2.1;
+    take.layers = 1;
+    take.maxLayers = 2;
+    take.rangeId = "RNG00001";
+    take.sliceIn = 0.5;
+    take.sliceOut = 2.0;
+    take.sliceToEnd = false;
+    take.passes = 1;
+
+    auto set = std::make_shared<wfg::audio::TakePictureSet>();
+    auto& picture = set->byChannel["TK000011"];
+    picture.sampleRate = 48000;
+    picture.binSamples = 4 * 256;
+    picture.slots = 2;
+    picture.bins = static_cast<int> (std::ceil (4.0 * 48000.0 / picture.binSamples));
+    picture.peaks.assign (static_cast<std::size_t> (picture.slots * picture.bins), 0.0f);
+
+    for (int bin = 0; bin < picture.bins; ++bin)
+        picture.peaks[static_cast<std::size_t> (bin)] = 0.3f + 0.2f * static_cast<float> (std::sin (bin * 0.15));
+
+    panel.show (reading, set);
+
+    std::map<std::string, juce::Button*> buttons;
+
+    for (auto* button : buttonsUnder (panel))
+        buttons[button->getButtonText().toStdString()] = button;
+
+    //  THE PAD'S ROW, and none of the presses: a pad records nothing.
+    for (const auto* name : { "Once", "Repeat", "For ever", "Slice from loop", "?" })
+    {
+        REQUIRE (buttons.count (name) == 1u);
+        CHECK (buttons[name]->isVisible());
+    }
+
+    for (const auto* name : { "Rec", "Loop", "Overdub", "Undo", "Clear", "Keep", "Keep as cue", "Pad from loop" })
+        CHECK_FALSE (buttons[name]->isVisible());
+
+    CHECK (buttons["Once"]->getToggleState());
+    CHECK_FALSE (buttons["Repeat"]->getToggleState());
+    CHECK_FALSE (buttons["For ever"]->getToggleState());
+
+    //  FOR EVER AND REPEAT write the range's passes; Once, which it is, writes nothing.
+    buttons["For ever"]->onClick();
+    buttons["Repeat"]->onClick();
+    buttons["Once"]->onClick();
+    CHECK (sent == std::vector<std::string> { "set /godot/range/RNG00001/loops 0", "set /godot/range/RNG00001/loops 2" });
+    sent.clear();
+
+    //  The count typed is what Repeat means from then on, and is written at once.
+    juce::Label* count = nullptr;
+
+    for (auto* child : panel.getChildren())
+        if (auto* label = dynamic_cast<juce::Label*> (child))
+            count = label;
+
+    REQUIRE (count != nullptr);
+    count->setText ("5", juce::sendNotificationSync);
+    buttons["Repeat"]->onClick();
+    CHECK (sent == std::vector<std::string> { "set /godot/range/RNG00001/loops 5", "set /godot/range/RNG00001/loops 5" });
+    sent.clear();
+
+    take.passes = 0;
+    panel.show (reading, set);
+    CHECK (buttons["For ever"]->getToggleState());
+    CHECK_FALSE (buttons["Once"]->getToggleState());
+
+    //  THE LOOP'S POINTS TAKEN AS THE SLICE: both rows in one step.
+    CHECK (buttons["Slice from loop"]->isEnabled());
+    buttons["Slice from loop"]->onClick();
+    CHECK (sent == std::vector<std::string> { "many /godot/range/RNG00001/in=1 /godot/range/RNG00001/out=3.25" });
+    sent.clear();
+
+    /*  AN EDGE DRAGGED is the slice's, on its range - never the loop's
+        point, and never the dial. The picture is the panel less ten pixels
+        each side, four seconds wide: the out edge stands at its middle. */
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const juce::ModifierKeys left { juce::ModifierKeys::leftButtonModifier };
+
+    const auto mouse = [&] (float x, bool dragged)
+    {
+        const juce::Point<float> at { x, 120.0f };
+        const auto now = juce::Time::getCurrentTime();
+        return juce::MouseEvent (source, at, left, juce::MouseInputSource::defaultPressure,
+                                 0.0f, 0.0f, 0.0f, 0.0f, &panel, &panel, now, at, now, 1, dragged);
+    };
+
+    const auto xOf = [&panel] (double seconds) { return 10.0f + static_cast<float> (seconds / 4.0) * static_cast<float> (panel.getWidth() - 20); };
+
+    panel.mouseDown (mouse (xOf (2.0), false));
+    panel.mouseDrag (mouse (xOf (3.0), true));
+    panel.mouseUp (mouse (xOf (3.0), true));
+    REQUIRE (sent.size() == 1u);
+    CHECK (sent.front().starts_with ("set /godot/range/RNG00001/out 3"));
+    sent.clear();
+
+    //  The in edge cannot cross the out: it stops a hundredth of a second short of it.
+    panel.mouseDown (mouse (xOf (0.5), false));
+    panel.mouseDrag (mouse (xOf (3.9), true));
+    panel.mouseUp (mouse (xOf (3.9), true));
+    CHECK (sent == std::vector<std::string> { "set /godot/range/RNG00001/in 1.99" });
+    sent.clear();
+
+    const auto shoot = [&panel] (const char* name)
+    {
+        juce::Image canvas (juce::Image::ARGB, panel.getWidth(), panel.getHeight(), true);
+        {
+            juce::Graphics g (canvas);
+            panel.paintEntireComponent (g, false);
+        }
+
+        if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+        {
+            const auto snapshot = panel.createComponentSnapshot (panel.getLocalBounds());
+            const juce::File file { juce::File (dir).getChildFile (name) };
+            file.getParentDirectory().createDirectory();
+            file.deleteFile();
+
+            juce::FileOutputStream out { file };
+            REQUIRE (out.openedOk());
+
+            juce::PNGImageFormat png;
+            CHECK (png.writeImageToStream (snapshot, out));
+            MESSAGE ("wrote " << file.getFullPathName().toStdString());
+        }
+    };
+
+    take.passes = 3;
+    panel.show (reading, set);
+    shoot ("take-panel-pad.png");
+
+    /*  A PAD WITH NO RANGE plays the whole take: For ever makes its range, to
+        the take's end, born looping; and an edge let go makes it where the
+        hand left it. */
+    take.rangeId.clear();
+    take.sliceIn = 0.0;
+    take.sliceOut = 0.0;
+    take.sliceToEnd = true;
+    take.passes = 1;
+    panel.show (reading, set);
+
+    buttons["For ever"]->onClick();
+    CHECK (sent == std::vector<std::string> { "slice PAD00001 0 4 toEnd 0" });
+    sent.clear();
+
+    panel.mouseDown (mouse (xOf (4.0), false));
+    panel.mouseDrag (mouse (xOf (1.0), true));
+    CHECK (sent.empty());                           // drawn, not written, until the hand lets go
+    panel.mouseUp (mouse (xOf (1.0), true));
+    REQUIRE (sent.size() == 1u);
+    CHECK (sent.front().starts_with ("slice PAD00001 0 1"));
+    CHECK (sent.front().ends_with (" 1"));
+    CHECK (sent.front().find ("toEnd") == std::string::npos);
+    sent.clear();
+
+    buttons["Slice from loop"]->onClick();
+    CHECK (sent == std::vector<std::string> { "slice PAD00001 1 3.25 1" });
+    sent.clear();
+
+    //  UNDER THE LOCK: read, said, and nothing offered - the slice is the show's.
+    take.rangeId = "RNG00001";
+    take.sliceIn = 0.5;
+    take.sliceOut = 2.0;
+    take.sliceToEnd = false;
+    take.locked = true;
+    panel.show (reading, set);
+
+    for (const auto* name : { "Once", "Repeat", "For ever", "Slice from loop" })
+        CHECK_FALSE (buttons[name]->isEnabled());
+
+    panel.mouseDown (mouse (xOf (2.0), false));
+    panel.mouseDrag (mouse (xOf (3.0), true));
+    panel.mouseUp (mouse (xOf (3.0), true));
+    CHECK (sent.empty());
+    take.locked = false;
+
+    //  BACK ON A MIC CUE: the presses again, and the pad's row gone.
+    take.pad = false;
+    take.rangeId.clear();
+    take.channelSounds = true;
+    take.holderRun = "RUN00001";
+    take.holderName = "Loop voice";
+    reading.cueKind = "mic";
+    panel.show (reading, set);
+
+    for (const auto* name : { "Rec", "Loop", "Overdub", "Undo", "Clear", "Keep", "Keep as cue", "Pad from loop", "?" })
+        CHECK (buttons[name]->isVisible());
+
+    for (const auto* name : { "Once", "Repeat", "For ever", "Slice from loop" })
+        CHECK_FALSE (buttons[name]->isVisible());
+
+    shoot ("take-panel-steps.png");
+
+    //  THE CARD: every step, in the font it is drawn in.
+    const auto card = ui::TakePanelComponent::helpText();
+    CHECK (card.contains ("SAMPLING LIVE ON A CHANNEL"));
+    CHECK (card.contains ("PLAYING SLICES OF THE TAKE"));
+    CHECK (card.contains ("KEEPING IT"));
+    CHECK (card.containsChar (juce::juce_wchar (0x2022)));      // the bullets came through as UTF-8
+}
+
 TEST_CASE ("run pane: a run at a speed other than one says so beside its name, after whatever else it says")
 {
     /*  Namespace draft §22.7: "×0.5" beside a media run, and after a

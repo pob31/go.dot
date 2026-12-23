@@ -233,6 +233,11 @@ namespace wfg::client::gesture
         cue list's Loop for ever and Repeats on a sound with no range. */
     Event createLoopedRange (const std::string& cueId, double in, double out, int loops);
 
+    /*  A PAD'S SLICE, on a pad that had no range (namespace draft 181): in and
+        out in its take, `toEnd` for one that runs to the take's end, and the
+        passes it is born with - nought for ever - in one record. */
+    Event createSlice (const std::string& cueId, double in, double out, bool toEnd, int loops);
+
     /*  Gives a media cue a send into one mix channel, born at `level` when one
         is given - the level a hand raising a silent fader asked for, so the
         voice never passes through the row's default of nought on its way

@@ -1851,7 +1851,13 @@ namespace wfg::client::model
             for it (2026-09-22); two doors to one room is not a trap. */
         if (kind == "media")
         {
-            offer ("Waveform, in and out points", "waveform");
+            /*  A PAD ON A LIVE TAKE HAS ITS TAKE WHERE A SOUND HAS ITS
+                WAVEFORM (namespace draft 181, BUU): no file to draw, and its
+                slice dragged on the take's picture. */
+            if (source == "pad")
+                offer ("Take, the slice of the live take it plays, and how many times", "take");
+            else
+                offer ("Waveform, in and out points", "waveform");
 
             /*  A MULTICHANNEL CUE'S OWN (namespace draft 156): after the file
                 and before what shapes it, which is where a mixdown stands on
@@ -2609,8 +2615,14 @@ namespace wfg::client::model
                                       || text (snapshot, "/godot/cue/" + cueId + "/multichannel") == "matrix"
                                       || osc::parseDouble (text (snapshot, "/godot/cue/" + cueId + "/channels")).value_or (0.0) > 2.0);
 
+            /*  And a pad on a live take (namespace draft 181, BUU), which a
+                take is never wide enough to be both: its Take where a sound
+                has its Waveform. */
+            const auto pad = out.kind == "media" && ! text (snapshot, "/godot/cue/" + cueId + "/take").empty();
+
             out.panels = openersFor (out.kind, cueId,
-                                     wide ? std::string ("multichannel") : text (snapshot, "/godot/cue/" + sourceOf + "/source"),
+                                     wide ? std::string ("multichannel")
+                                          : pad ? std::string ("pad") : text (snapshot, "/godot/cue/" + sourceOf + "/source"),
                                      out.kind == "fade" ? fadeAimKind (snapshot, cueId) : std::string {});
 
             if (out.kind == "fade")

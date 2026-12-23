@@ -409,6 +409,12 @@ namespace wfg::client::model
             if (const auto way = text (snapshot, "/godot/cue/" + cue + "/multichannel"); way == "mixdown" || way == "matrix")
                 return kind + ":multichannel";
 
+        /*  AND A PAD ON A LIVE TAKE (namespace draft 181, BUU): it has no file
+            to draw and its slice is in its Take panel, so what it was last
+            left on is not what a sound with a file was. */
+        if (kind == "media" && ! text (snapshot, "/godot/cue/" + cue + "/take").empty())
+            return kind + ":pad";
+
         return kind;
     }
 
@@ -427,17 +433,22 @@ namespace wfg::client::model
         const auto aim = cueKind == "fade" ? fadeAimKind (snapshot, cue) : std::string {};
         const auto fadeOnSound = aim == "media" || aim == "mic" || aim == "aux";
 
+        /*  A PAD ON A LIVE TAKE (namespace draft 181, BUU): a sound with no
+            file, whose slice is drawn on the take - so the Take panel is its,
+            and the waveform, which would have nothing to draw, is not. */
+        const auto pad = cueKind == "media" && ! text (snapshot, "/godot/cue/" + cue + "/take").empty();
+
         switch (kind)
         {
             case Subject::Kind::waveform:
-                return cueKind == "media"
+                return (cueKind == "media" && ! pad)
                     || (cueKind == "video" && text (snapshot, "/godot/cue/" + cue + "/source") == "movie");
 
             case Subject::Kind::sends:     return sound;
             case Subject::Kind::dyn:
             case Subject::Kind::fx:
             case Subject::Kind::eq:        return sound || fadeOnSound;
-            case Subject::Kind::take:      return cueKind == "mic";
+            case Subject::Kind::take:      return cueKind == "mic" || pad;
             case Subject::Kind::curve:     return cueKind == "fade";
 
             /*  A FADE'S MIXER IS ITS SENDS, or a DCA's or a group's trim: a
@@ -508,6 +519,20 @@ namespace wfg::client::model
 
         if (open.isOpen() && panelFits (snapshot, open.kind, picked))
             return onPick (open.kind);
+
+        /*  A PAD'S TAKE PANEL SITS WHERE A SOUND'S WAVEFORM DOES (namespace
+            draft 181, BUU): each is where its cue's time is drawn and its
+            slices are dragged. So a waveform open follows the pick onto a pad
+            as its Take panel, and a pad's Take panel follows it onto a sound
+            with a file, or a movie, as the waveform - never shut for want of a
+            fit between the two. A mic cue's Take panel is left as it was. */
+        if (open.kind == Subject::Kind::waveform && panelFits (snapshot, Subject::Kind::take, picked)
+              && text (snapshot, "/godot/cue/" + picked + "/kind") == "media")
+            return onPick (Subject::Kind::take);
+
+        if (open.kind == Subject::Kind::take && panelFits (snapshot, Subject::Kind::waveform, picked)
+              && text (snapshot, "/godot/cue/" + open.objectId + "/kind") == "media")
+            return onPick (Subject::Kind::waveform);
 
         //  Shut by a hand, it stays shut: only a panel shut for want of a fit comes back.
         if (! open.isOpen() && ! shutForFit)
@@ -695,6 +720,13 @@ namespace wfg::client::model
 
                 out.notice = std::string ("Nothing to show here for ") + article + what
                            + ": only an audio cue or a movie has a waveform and ranges.";
+            }
+            else if (const auto channel = at (cue + "take"); ! channel.empty())
+            {
+                //  A pad (namespace draft 181): reached only by a panel left open across an edit of its `take`.
+                const auto name = at ("/godot/slot/" + channel + "/name");
+                out.notice = "This cue plays " + (name.empty() ? channel : name)
+                           + "'s live take, not a file: its slice is in its Take panel.";
             }
             else if (out.file.empty())
                 out.notice = "This cue names no file yet.";

@@ -12373,6 +12373,7 @@ TEST_CASE ("client: a mic cue's take is read off its channel's rows, said in wor
     CHECK (reading.span() == doctest::Approx (10.0));
     CHECK (model::takePanelWords (reading) == "Empty: Rec records up to 10 s.");
     CHECK (model::takePressWhy (reading) == "Nothing sounds on Looper: GO a mic cue on it to record.");
+    CHECK (model::takeNextStep (reading) == "Step 1: GO a mic cue on Looper. Then Rec starts a take.");   // 181
 
     //  Scene 5's own rows: its GO loops what it finds, and it hears its input through.
     const auto scene = readNow (3, "TK000008");
@@ -12394,6 +12395,7 @@ TEST_CASE ("client: a mic cue's take is read off its channel's rows, said in wor
     CHECK (reading.holderName == "Loop voice");
     CHECK (model::takePressWhy (reading).empty());
     CHECK (model::takePanelWords (reading) == "Recording, up to 10 s: Rec again loops it.");
+    CHECK (model::takeNextStep (reading) == "Step 2: Rec again closes the take and loops it. Undo abandons it.");
 
     //  Closed by the recorder at 4.25 s: looping between the take's two ends, the playhead going round.
     takes.press ("TK000011", cue::TakeVerb::record, 2);
@@ -12407,6 +12409,7 @@ TEST_CASE ("client: a mic cue's take is read off its channel's rows, said in wor
     CHECK (reading.playhead == doctest::Approx (1.5));
     CHECK (reading.span() == doctest::Approx (4.25));
     CHECK (model::takePanelWords (reading) == "Looping 4.3 s, 0 of 2 layers on it.");
+    CHECK (model::takeNextStep (reading).starts_with ("Step 3: Rec lays a layer on top. Step 4: drag the in and out edges"));
 
     //  Both layers in use: section 19.3's sentence, which no refusal says where a hand would see it.
     for (int layer = 0; layer < 2; ++layer)
@@ -12420,6 +12423,7 @@ TEST_CASE ("client: a mic cue's take is read off its channel's rows, said in wor
     CHECK (reading.layersFull());
     CHECK (model::takePanelWords (reading)
              == "Looping 4.3 s, 2 of 2 layers on it. Looper holds its 2 layers: Undo one or Clear.");
+    CHECK (model::takeNextStep (reading).starts_with ("Undo takes the last layer off."));
 
     //  The cue let go: held, and nothing sounding to press it through.
     takes.release ("TK000011");
@@ -12471,6 +12475,160 @@ TEST_CASE ("client: a mic cue's take is read off its channel's rows, said in wor
     CHECK (keep.args[0].getString() == "TK000011");
     CHECK (keep.args[1].getBool());
     CHECK (keep.args[2].getString() == "TK000002");
+}
+
+//==============================================================================
+TEST_CASE ("client: a pad's Take panel reads its slice and how many times it plays, and says the next step (181)")
+{
+    /*  Namespace draft 181: a pad is a sound whose `take` names a sampling
+        channel. Its Take panel reads the channel's take and, beside it, the
+        pad's own - its first range, which is its slice, and that range's
+        passes: once, a count, for ever. Said in words, with what to do next;
+        and the loop from the list writes the same row. */
+    Rig rig ("take");
+    cue::TakeTable takes;
+    rig.parameters.setTakes (&takes);
+
+    const auto made = rig.document.createCue ("TK000001", 1, "media", "Looper pad");
+    REQUIRE (made.ok);
+    const auto pad = made.id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + pad + "/take", "TK000011").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + pad + "/channels", "2").ok);
+
+    const auto readNow = [&rig] (std::int64_t tick, const std::string& cueId)
+    {
+        rig.parameters.markStale();
+        return model::readTake (*rig.publish (tick), cueId);
+    };
+
+    //  NO TAKE YET: the whole of it, once, and what to do about the silence.
+    auto reading = readNow (1, pad);
+    REQUIRE (reading.present);
+    CHECK (reading.pad);
+    CHECK (reading.channelId == "TK000011");
+    CHECK (reading.channelName == "Looper");
+    CHECK (reading.rangeId.empty());
+    CHECK (reading.wholeTake());
+    CHECK (reading.passes == 1);
+    CHECK (reading.mayEditPad());
+    CHECK_FALSE (reading.mayDragSlice());
+    CHECK_FALSE (reading.mayPad());            // a pad makes no pads
+    CHECK (model::takePanelWords (reading)
+             == "Plays the whole of Looper's take, once. No take yet: it plays silence until Looper has recorded one.");
+    CHECK (model::takeNextStep (reading)
+             == "Nothing to play yet: GO a mic cue on Looper and press Rec in its Take panel.");
+
+    //  For ever, with no range to write it on: one over the whole take, to its end, as long as the take may get.
+    auto plan = model::loopPlan (*rig.publish (2), { pad }, 0);
+    CHECK (plan.writes.empty());
+    REQUIRE (plan.whole.size() == 1u);
+    CHECK (plan.whole.front().cue == pad);
+    CHECK (plan.whole.front().in == doctest::Approx (0.0));
+    CHECK (plan.whole.front().out == doctest::Approx (10.0));
+    CHECK (plan.said == "Looper pad loops for ever");
+
+    //  A TAKE, CLOSED AT 4.25 s: still the whole of it, and its edges may be dragged.
+    takes.press ("TK000011", cue::TakeVerb::record, 2);
+    takes.press ("TK000011", cue::TakeVerb::record, 2);
+    takes.closed ("TK000011", 4.25, "pressed", 10.0);
+    reading = readNow (3, pad);
+    CHECK (reading.state == "looping");
+    CHECK (reading.mayDragSlice());
+    CHECK (reading.sliceEnd() == doctest::Approx (4.25));
+    CHECK (model::takePanelWords (reading) == "Plays the whole of Looper's take, once.");
+    CHECK (model::takePressWhy (reading).empty());          // a pad records nothing: no Rec to explain
+    CHECK (model::takeNextStep (reading).starts_with ("Drag the in and out edges to choose the slice."));
+    CHECK (model::loopPlan (*rig.publish (3), { pad }, 0).whole.front().out == doctest::Approx (4.25));
+
+    //  ITS SLICE: its first range, as `take.pad` makes it at the loop's points.
+    const auto range = rig.document.createRange (pad, 0.5, 2.0);
+    REQUIRE (range.ok);
+    reading = readNow (4, pad);
+    CHECK (reading.rangeId == range.id);
+    CHECK_FALSE (reading.wholeTake());
+    CHECK (reading.sliceIn == doctest::Approx (0.5));
+    CHECK (reading.sliceEnd() == doctest::Approx (2.0));
+    CHECK (model::takePanelWords (reading) == "Plays 0.5 s to 2.0 s of Looper's take, once.");
+
+    //  The loop's points are another slice, there to be taken; not once the slice is the loop.
+    CHECK (reading.mayTakeLoop());
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/in", "0").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/out", "4.25").ok);
+    CHECK_FALSE (readNow (5, pad).mayTakeLoop());
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/in", "0.5").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/out", "2").ok);
+
+    //  HOW MANY TIMES: the range's passes, in words - and the list's loop writes that row.
+    plan = model::loopPlan (*rig.publish (6), { pad }, 0);
+    REQUIRE (plan.writes.size() == 1u);
+    CHECK (plan.writes.front().first == "/godot/range/" + range.id + "/loops");
+    CHECK (plan.writes.front().second == "0");
+    CHECK (plan.whole.empty());
+
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+    reading = readNow (7, pad);
+    CHECK (reading.passes == 0);
+    CHECK (model::takePanelWords (reading) == "Plays 0.5 s to 2.0 s of Looper's take, for ever, until it is stopped.");
+
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "3").ok);
+    reading = readNow (8, pad);
+    CHECK (reading.passes == 3);
+    CHECK (model::takePanelWords (reading) == "Plays 0.5 s to 2.0 s of Looper's take, 3 times.");
+    CHECK (model::passesWords (1) == "once");
+
+    //  A DRAGGED EDGE stays in the take and a hundredth of a second off the other.
+    CHECK (model::padEdgeSeconds (reading, true, 3.0) == doctest::Approx (1.99));
+    CHECK (model::padEdgeSeconds (reading, true, -1.0) == doctest::Approx (0.0));
+    CHECK (model::padEdgeSeconds (reading, false, 9.0) == doctest::Approx (4.25));
+    CHECK (model::padEdgeSeconds (reading, false, 0.1) == doctest::Approx (0.51));
+
+    //  A slice to the end is drawn to the take's end, and said by its seconds once the take is closed.
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/toEnd", "true").ok);
+    reading = readNow (9, pad);
+    CHECK (reading.sliceToEnd);
+    CHECK (reading.sliceEnd() == doctest::Approx (4.25));
+    CHECK (model::takePanelWords (reading) == "Plays 0.5 s to 4.3 s of Looper's take, 3 times.");
+
+    //  THE GESTURES are the ordinary doors: a range made with its passes, checked against the registry.
+    for (const auto& event : { gesture::createSlice (pad, 0.5, 2.0, false, 0),
+                               gesture::setNode ("/godot/range/" + range.id + "/loops", "0") })
+    {
+        const auto* command = rig.engine.commands().find (event.command);
+        REQUIRE (command != nullptr);
+        CHECK (CommandRegistry::checkArgs (*command, event.args).ok);
+        CHECK (event.origin == "window");
+    }
+
+    CHECK (gesture::createSlice (pad, 0.5, 2.0, false, 0).command == "range.create");
+
+    //  ITS DOOR IN THE INSPECTOR is its Take, where a sound's is its Waveform; and the foot opens on it.
+    const auto doors = model::openersFor ("media", pad, "pad");
+    REQUIRE_FALSE (doors.empty());
+    CHECK (doors.front().name == "take");
+    CHECK (model::openersFor ("media", pad).front().name == "waveform");
+    CHECK (model::inspect (*rig.publish (10), pad).panels.front().name == "take");
+
+    const auto foot = model::readFoot (*rig.publish (10), { model::Subject::Kind::take, pad });
+    CHECK (foot.take.present);
+    CHECK (foot.take.pad);
+    CHECK (foot.notice.empty());
+
+    //  UNDER THE LOCK it is read and said, and not changed.
+    REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+    reading = readNow (11, pad);
+    CHECK_FALSE (reading.mayEditPad());
+    CHECK_FALSE (reading.mayDragSlice());
+    CHECK (model::takePanelWords (reading).ends_with ("The show is locked: unlock it to change the slice or the repeats."));
+
+    //  A MIC CUE'S PANEL SAYS ITS STEP TOO, and the card holds them all.
+    REQUIRE (rig.document.setAttribute ("/godot/document/locked", "false").ok);
+    const auto mic = readNow (12, "TK000002");
+    CHECK_FALSE (mic.pad);
+    CHECK (model::takeNextStep (mic).starts_with ("GO a mic cue on Looper to loop this take or add to it."));
+
+    const auto card = model::takeHelpWords();
+    for (const auto* word : { "SAMPLING LIVE", "Pad from loop", "Once, Repeat or For ever", "Keep as cue", "sampler group" })
+        CHECK (card.find (word) != std::string::npos);
 }
 
 //==============================================================================
@@ -18888,9 +19046,33 @@ TEST_CASE ("client: a foot panel the new cue has nothing for falls back to the p
         { "/godot/cue/MEDG/kind", "media" },   { "/godot/cue/MEDG/parent", "GRP1" },
         { "/godot/cue/MOV1/kind", "video" },   { "/godot/cue/MOV1/source", "movie" },
         { "/godot/cue/PIC1/kind", "video" },   { "/godot/cue/PIC1/source", "picture" },
+        { "/godot/cue/PAD1/kind", "media" },   { "/godot/cue/PAD1/parent", "LIST" },
+        { "/godot/cue/PAD1/take", "RACK1" },
     });
 
     using Kind = model::Subject::Kind;
+
+    /*  A PAD ON A LIVE TAKE (namespace draft 181, BUU): its Take panel is
+        where a sound's waveform is, so the two follow a pick into each other;
+        a mic cue's Take panel does not turn into a waveform. */
+    CHECK (model::panelFits (snapshot, Kind::take, "PAD1"));
+    CHECK (model::panelFits (snapshot, Kind::take, "MIC1"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::take, "MED1"));
+    CHECK_FALSE (model::panelFits (snapshot, Kind::waveform, "PAD1"));
+    CHECK (model::panelFits (snapshot, Kind::eq, "PAD1"));
+    CHECK (model::footTypeOf (snapshot, "PAD1") == "media:pad");
+    CHECK (model::footTypeOf (snapshot, "MED1") == "media");
+    CHECK (model::footAfterPick (snapshot, { Kind::waveform, "MED1" }, "PAD1", {}, false)
+             == model::Subject { Kind::take, "PAD1" });
+    CHECK (model::footAfterPick (snapshot, { Kind::take, "PAD1" }, "MED1", {}, false)
+             == model::Subject { Kind::waveform, "MED1" });
+    CHECK (model::footAfterPick (snapshot, { Kind::take, "PAD1" }, "MOV1", {}, false)
+             == model::Subject { Kind::waveform, "MOV1" });
+    CHECK (model::footAfterPick (snapshot, { Kind::take, "PAD1" }, "MIC1", {}, false)
+             == model::Subject { Kind::take, "MIC1" });
+    CHECK_FALSE (model::footAfterPick (snapshot, { Kind::take, "MIC1" }, "MED1", {}, false).isOpen());
+    CHECK (model::footAfterPick (snapshot, { Kind::eq, "MED1" }, "PAD1", {}, false)
+             == model::Subject { Kind::eq, "PAD1" });
 
     //  What fits what.
     CHECK (model::panelFits (snapshot, Kind::waveform, "MED1"));

@@ -80,6 +80,9 @@ namespace wfg::client::ui
             /** `range.create`, asked for by the editor the panel is showing. */
             std::function<void (const std::string& cueId, double in, double out)> createRange;
 
+            /** A pad's slice made, with its passes (namespace draft 181): the Take panel on a pad. */
+            std::function<void (const std::string& cueId, double in, double out, bool toEnd, int passes)> createSlice;
+
             /** `object.delete` on one of a cue's children. */
             std::function<void (const std::string& objectId)> removeObject;
 

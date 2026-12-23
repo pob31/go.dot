@@ -196,9 +196,10 @@ namespace wfg::client::model
         {
             const auto kind = text (snapshot, base (cueId) + "kind");
 
+            /*  A pad on a live take too (namespace draft 181, BUV): its one
+                slice takes the count as a sound's does, its voice's to play. */
             if (kind == "media")
-                return text (snapshot, base (cueId) + "lockedTo").empty()
-                    && text (snapshot, base (cueId) + "take").empty();
+                return text (snapshot, base (cueId) + "lockedTo").empty();
 
             return kind == "video" && text (snapshot, base (cueId) + "source") == "movie";
         }
@@ -337,6 +338,22 @@ namespace wfg::client::model
             //  No range, and one pass asked for: what it plays already.
             if (loops == 1)
             {
+                done.push_back (name);
+                continue;
+            }
+
+            /*  A PAD WITH NO SLICE PLAYS THE WHOLE TAKE (namespace draft 181,
+                BUV), which has no length a file's would be read from: a range
+                from nought to the end - `range.create` is sent with `toEnd` -
+                its out the take as long as it is now, or as long as it may
+                get while there is none. */
+            if (const auto channel = text (snapshot, base (cueId) + "take"); ! channel.empty())
+            {
+                const auto slot = "/godot/slot/" + channel + "/";
+                const auto taken = osc::parseDouble (text (snapshot, slot + "takeLength")).value_or (0.0);
+                const auto longest = osc::parseDouble (text (snapshot, slot + "takeSeconds")).value_or (0.0);
+
+                plan.whole.push_back ({ cueId, 0.0, taken > 0.0 ? taken : longest > 0.0 ? longest : 1.0 });
                 done.push_back (name);
                 continue;
             }

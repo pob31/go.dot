@@ -354,6 +354,10 @@ namespace wfg::client::model
     /*  A FADE'S follow what it is aimed at (namespace draft §94): `aim` is
         `fadeAimKind`'s word - its target's EQ and chain for a sound or an aux,
         its picture for a video cue. */
+    /*  A SOUND has no source of its own: `source` is then `multichannel` for
+        one with a Channels panel (namespace draft 156), or `pad` for one that
+        plays a live take, which has its Take where the others have their
+        Waveform (namespace draft 181). */
     std::vector<Field> openersFor (const std::string& kind, const std::string& cueId,
                                    const std::string& source = {}, const std::string& aim = {});
 

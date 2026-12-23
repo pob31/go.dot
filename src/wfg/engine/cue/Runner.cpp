@@ -5216,6 +5216,11 @@ namespace wfg::cue
             request.takeIn = slice.in;
             request.takeOut = slice.out;
             request.takeLoops = slice.loops;
+
+            //  What the voice has from here on, for `armIsBehind` (namespace draft 181, BUW).
+            run.armedTakeIn = slice.in;
+            run.armedTakeOut = slice.out;
+            run.armedTakeLoops = slice.loops;
         }
 
         /*  WHAT THE SLOTS WILL HOLD, kept on the run (namespace draft §33): the
@@ -26494,6 +26499,21 @@ namespace wfg::cue
 
     bool Runner::armIsBehind (const Run& run, const juce::ValueTree& cue) const
     {
+        /*  A PAD ON THE LIVE TAKE (namespace draft 181, BUW): its slice and
+            its passes are its voice's, given at the arm and never read again,
+            and the launcher has no ranges for it - so it is behind when
+            either differs from what the voice was given. Before this an armed
+            pad told to loop for ever went on playing once through until
+            something else armed it again. */
+        if (! run.take.empty())
+        {
+            const auto slice = takeSliceOf (cue);
+
+            return ! juce::exactlyEqual (slice.in, run.armedTakeIn)
+                || ! juce::exactlyEqual (slice.out, run.armedTakeOut)
+                || slice.loops != run.armedTakeLoops;
+        }
+
         const auto ranges = rangesOf (cue);
         auto differs = ranges.size() != run.armedSlices.size();
 

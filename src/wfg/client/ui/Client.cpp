@@ -811,6 +811,12 @@ namespace wfg::client
                                                 latest != nullptr && model::reachesItsEnd (*latest, cueId, out)));
                 };
 
+                //  A pad's slice, on a pad that had no range (namespace draft 181).
+                footActions.createSlice = [this] (const std::string& cueId, double in, double out, bool toEnd, int passes)
+                {
+                    send (gesture::createSlice (cueId, in, out, toEnd, passes));
+                };
+
                 footActions.editPatch = [this] (const std::string& cueId) { send (gesture::editPatch (cueId)); };
                 footActions.getPd = [this] { askToDownloadPd(); };
                 footActions.patchHelp = [this] { send (gesture::patchHelp()); };
@@ -4357,7 +4363,12 @@ namespace wfg::client
                 }
                 else if (const auto now = shell->footSubject(); now.kind != footSeen.kind)
                 {
-                    const auto word = model::pageForFoot (now);
+                    /*  Not for a pad's Take panel (namespace draft 181): the
+                        Loop page rides a mic cue's take, and on a pad would
+                        say "no take" on every surface. */
+                    const auto padPanel = now.kind == model::Subject::Kind::take
+                                            && model::text (*snapshot, "/godot/cue/" + now.objectId + "/kind") != "mic";
+                    const auto word = padPanel ? std::string {} : model::pageForFoot (now);
 
                     if (! word.empty() && model::text (*snapshot, "/godot/surface/lane").empty()
                           && ! model::text (*snapshot, "/godot/surface/order").empty())
@@ -7700,7 +7711,12 @@ namespace wfg::client
                 if (picked.empty())
                     return;
 
-                shell->setFoot ({ model::Subject::Kind::waveform, picked });
+                /*  A PAD ON A LIVE TAKE has its Take panel where a sound has its
+                    waveform (namespace draft 181, BUU): no file to draw, and
+                    its slice dragged on the take's picture. */
+                const auto onPad = latest != nullptr && model::footTypeOf (*latest, picked) == "media:pad";
+
+                shell->setFoot ({ onPad ? model::Subject::Kind::take : model::Subject::Kind::waveform, picked });
                 menuItemsChanged();
             }
 

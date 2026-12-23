@@ -1049,6 +1049,14 @@ namespace wfg::cue
         std::int64_t rearmEditedAt = -1;
         double armedStartOffset = 0.0;
 
+        /*  AND A PAD'S SLICE AS ITS VOICE WAS GIVEN IT AT THE ARM (namespace
+            draft 181, BUW): in, out and passes, which the voice keeps until
+            it is armed again - so an armed pad whose slice or whose passes
+            were edited is found behind, as a file's points are. */
+        double armedTakeIn = 0.0;
+        double armedTakeOut = 0.0;
+        int armedTakeLoops = 1;
+
         /*  The first pass of the slice playing now, in samples, and the file's
             second it starts at: a moved slice's own, an unmoved one's the
             ordinary pass from the in-point. */

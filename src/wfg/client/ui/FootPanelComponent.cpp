@@ -384,6 +384,8 @@ namespace wfg::client::ui
                 taking.keep = actions.keepTake;
                 taking.pad = actions.padTake;
                 taking.dial = actions.dial;
+                taking.setMany = actions.setMany;
+                taking.slice = actions.createSlice;
                 taking.say = [this] (const juce::String& sentence)
                 {
                     note = sentence;

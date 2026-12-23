@@ -2,6 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 #include <wfg/client/ui/TakePanelComponent.h>
 
+#include <wfg/client/model/Ranges.h>
 #include <wfg/client/model/Take.h>
 #include <wfg/client/ui/Look.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -47,12 +48,69 @@ namespace wfg::client::ui
         undo.onClick = [this] { pressed ("undo"); };
         clear.onClick = [this] { pressed ("clear"); };
 
+        /*  WHAT EACH PRESS DOES, under the pointer (namespace draft 181): the
+            table of 19.3 a state at a time is the line under the picture;
+            these say the button whatever the state. */
+        rec.setTooltip ("Starts the take; again closes it and loops it; while it loops, lays a layer on top");
+        loop.setTooltip ("Closes the take or the layer being recorded and loops it, or plays a take that is held silent");
+        overdub.setTooltip ("Starts a layer on top of the take, or closes the one being laid");
+        undo.setTooltip ("Takes the last layer off, or abandons what is being recorded");
+        clear.setTooltip ("Empties the channel: the take and every layer");
+
+        /*  A PAD'S OWN (namespace draft 181): how many times it plays its
+            slice - a range's `loops`, one, a count, or nought for ever - and
+            the loop's points taken as that slice. */
+        for (auto* button : { &once, &repeat, &forEver, &fromLoop })
+        {
+            button->setWantsKeyboardFocus (false);
+            addChildComponent (*button);
+        }
+
+        once.setTooltip ("Plays its slice once through");
+        repeat.setTooltip ("Plays its slice the number of times in the box");
+        forEver.setTooltip ("Loops its slice until something stops it");
+        fromLoop.setTooltip ("Gives this pad the part of the take between the loop's in and out points as they stand:"
+                             " move the loop in the mic cue's Take panel to hear a part, then take it here");
+
+        once.onClick = [this] { setPasses (1); };
+        repeat.onClick = [this] { setPasses (juce::jmax (2, repeatCount)); };
+        forEver.onClick = [this] { setPasses (0); };
+        fromLoop.onClick = [this] { sliceFromLoop(); };
+
+        count.setEditable (true, true, false);
+        count.setJustificationType (juce::Justification::centred);
+        count.setTooltip ("How many times Repeat plays the slice");
+        count.setText ("2", juce::dontSendNotification);
+        count.onTextChange = [this]
+        {
+            //  A count from two up is a repeat; one typed is once through, as the waveform's box reads it.
+            const auto typed = juce::jlimit (1, 999, count.getText().getIntValue());
+
+            if (typed > 1)
+                repeatCount = typed;
+
+            setPasses (typed);
+        };
+        addChildComponent (count);
+
+        /*  THE STEPS, ON A CARD (namespace draft 181): sampling, pads and
+            Keep, a click away from where they are done. */
+        help.setTooltip ("How to sample live, play slices of the take from pads, and keep it");
+        help.setWantsKeyboardFocus (false);
+        help.onClick = [this] { showHelp(); };
+        addAndMakeVisible (help);
+
+        applyTheme (theme);
         updateButtons();
     }
 
     void TakePanelComponent::applyTheme (const model::Theme& themeToUse)
     {
         theme = themeToUse;
+        count.setFont (Look::font (theme, 13.0f));
+        count.setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
+        count.setColour (juce::Label::backgroundColourId, Look::colour (theme, "panel-in"));
+        count.setColour (juce::Label::outlineColourId, Look::colour (theme, "ink-off"));
         resized();
         repaint();
     }
@@ -65,6 +123,24 @@ namespace wfg::client::ui
 
         if (! take.present || take.state == "empty" || take.state == "recording")
             grabbed = hover = Edge::none;
+
+        /*  ON A PAD, THE PAD'S CONTROLS in place of the presses and Keep
+            (namespace draft 181): one row, laid out again when the cue under
+            the panel changes from one to the other. */
+        if (take.pad != padShown)
+        {
+            padShown = take.pad;
+            grabbed = hover = Edge::none;
+
+            for (auto* button : { &rec, &loop, &overdub, &undo, &clear, &keep, &keepAsCue, &pad })
+                button->setVisible (! padShown);
+
+            for (auto* button : { &once, &repeat, &forEver, &fromLoop })
+                button->setVisible (padShown);
+
+            count.setVisible (padShown);
+            resized();
+        }
 
         updateButtons();
         repaint();
@@ -89,6 +165,72 @@ namespace wfg::client::ui
         keep.setEnabled (take.mayKeep());
         keepAsCue.setEnabled (take.mayKeep() && ! take.locked);
         pad.setEnabled (take.mayPad());
+
+        /*  A PAD'S: which of the three it is, lit - and said in the sentence
+            and marked by the bar under it, since a colour alone says nothing
+            (PRD 4.8). The count keeps the last number of repeats asked for. */
+        const auto editable = take.mayEditPad();
+
+        if (take.pad && take.passes > 1)
+            repeatCount = take.passes;
+
+        once.setToggleState (take.pad && take.passes == 1, juce::dontSendNotification);
+        repeat.setToggleState (take.pad && take.passes > 1, juce::dontSendNotification);
+        forEver.setToggleState (take.pad && take.passes == 0, juce::dontSendNotification);
+
+        for (auto* button : { &once, &repeat, &forEver })
+            button->setEnabled (editable);
+
+        count.setEnabled (editable);
+
+        if (! count.isBeingEdited())
+            count.setText (juce::String (repeatCount), juce::dontSendNotification);
+
+        fromLoop.setEnabled (take.mayTakeLoop());
+    }
+
+    void TakePanelComponent::setPasses (int passes)
+    {
+        if (! take.mayEditPad())
+            return;
+
+        if (! take.rangeId.empty())
+        {
+            if (passes != take.passes && actions.set != nullptr)
+                actions.set (model::rangeAddress (take.rangeId, "loops"), std::to_string (passes));
+        }
+        else if (passes != 1 && actions.slice != nullptr)
+        {
+            /*  NO RANGE YET: the whole take, to its end, born with the
+                passes - one record, one step of undo. Its out is the take as
+                long as it is now, or as long as it may get. */
+            const auto out = take.length > 0.0 ? take.length : take.capacity > 0.0 ? take.capacity : 1.0;
+            actions.slice (take.cueId, 0.0, out, true, passes);
+        }
+
+        if (actions.say != nullptr)
+            actions.say ("plays " + juce::String (model::passesWords (passes)));
+    }
+
+    void TakePanelComponent::sliceFromLoop()
+    {
+        if (! take.mayTakeLoop())
+            return;
+
+        if (take.rangeId.empty())
+        {
+            if (actions.slice != nullptr)
+                actions.slice (take.cueId, take.loopIn, take.loopOut, false, take.passes);
+        }
+        else if (actions.setMany != nullptr)
+        {
+            actions.setMany ({ { model::rangeAddress (take.rangeId, "in"), osc::formatDouble (take.loopIn) },
+                               { model::rangeAddress (take.rangeId, "out"), osc::formatDouble (take.loopOut) } });
+        }
+
+        if (actions.say != nullptr)
+            actions.say ("slice " + juce::String (model::tenthsOfSeconds (take.loopIn)) + " to "
+                           + juce::String (model::tenthsOfSeconds (take.loopOut)));
     }
 
     void TakePanelComponent::pressed (const char* verb)
@@ -105,6 +247,30 @@ namespace wfg::client::ui
         const auto width = juce::roundToInt (58.0 * theme.type);
         const auto gap = juce::roundToInt (4.0 * theme.type);
 
+        //  The steps' card at the very end, on a mic cue and on a pad alike.
+        help.setBounds (strip.removeFromRight (strip.getHeight()));
+        strip.removeFromRight (gap);
+
+        if (padShown)
+        {
+            /*  A PAD'S ROW (namespace draft 181): how it plays on the left,
+                where the presses are on a mic cue, and the loop's points taken
+                on the right, where Pad from loop is. */
+            once.setBounds (strip.removeFromLeft (width));
+            strip.removeFromLeft (gap);
+            repeat.setBounds (strip.removeFromLeft (width));
+            strip.removeFromLeft (gap);
+            count.setBounds (strip.removeFromLeft (juce::roundToInt (40.0 * theme.type)));
+            strip.removeFromLeft (gap);
+            forEver.setBounds (strip.removeFromLeft (juce::roundToInt (66.0 * theme.type)));
+
+            fromLoop.setBounds (strip.removeFromRight (juce::roundToInt (112.0 * theme.type)));
+
+            wordsLeft = forEver.getRight();
+            wordsRight = fromLoop.getX();
+            return;
+        }
+
         for (auto* button : { &rec, &loop, &overdub, &undo, &clear })
         {
             button->setBounds (strip.removeFromLeft (width));
@@ -117,15 +283,63 @@ namespace wfg::client::ui
         keep.setBounds (strip.removeFromRight (width));
         strip.removeFromRight (gap);
         pad.setBounds (strip.removeFromRight (juce::roundToInt (104.0 * theme.type)));
+
+        wordsLeft = clear.getRight();
+        wordsRight = pad.getX();
     }
 
     juce::Rectangle<int> TakePanelComponent::wordsArea() const
     {
         const auto row = juce::roundToInt (theme.row * theme.type);
         auto strip = getLocalBounds().removeFromTop (row).reduced (10, 0);
-        strip.setLeft (clear.getRight() + juce::roundToInt (12.0 * theme.type));
-        strip.setRight (pad.getX() - juce::roundToInt (12.0 * theme.type));
+        strip.setLeft (wordsLeft + juce::roundToInt (12.0 * theme.type));
+        strip.setRight (wordsRight - juce::roundToInt (12.0 * theme.type));
         return strip;
+    }
+
+    juce::Rectangle<int> TakePanelComponent::stepArea() const
+    {
+        //  Under the picture, between the two times the ruler says at its ends.
+        const auto area = pictureArea();
+        const auto margin = juce::roundToInt (72.0 * theme.type);
+
+        return juce::Rectangle<int> (area.getX(), area.getBottom() + 2, area.getWidth(),
+                                     juce::roundToInt (14.0 * theme.type)).reduced (margin, 0);
+    }
+
+    void TakePanelComponent::showHelp()
+    {
+        juce::CallOutBox::launchAsynchronously (makeHelpCard(), help.getScreenBounds(), nullptr);
+    }
+
+    std::unique_ptr<juce::Component> TakePanelComponent::makeHelpCard() const
+    {
+        /*  As wide as its longest line and as tall as its lines, in the font it
+            is drawn in - never squeezed, never wrapped into a different list
+            (the waveform's card, namespace draft 169). */
+        const auto text = helpText();
+        const auto font = Look::font (theme, 13.0f);
+        const auto lines = juce::StringArray::fromLines (text);
+        auto widest = 0;
+
+        for (const auto& line : lines)
+            widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidthInt (font, line));
+
+        auto words = std::make_unique<juce::Label> (juce::String(), text);
+        words->setFont (font);
+        words->setMinimumHorizontalScale (1.0f);
+        words->setColour (juce::Label::textColourId, Look::colour (theme, "ink"));
+        words->setColour (juce::Label::backgroundColourId, Look::colour (theme, "panel-in"));
+        words->setJustificationType (juce::Justification::topLeft);
+        words->setBorderSize (juce::BorderSize<int> (10));
+        words->setSize (widest + 28, juce::roundToInt (font.getHeight() * 1.2f * static_cast<float> (lines.size())) + 24);
+
+        return words;
+    }
+
+    juce::String TakePanelComponent::helpText()
+    {
+        return juce::String::fromUTF8 (model::takeHelpWords().c_str());
     }
 
     juce::Rectangle<int> TakePanelComponent::pictureArea() const
@@ -166,6 +380,10 @@ namespace wfg::client::ui
         if (edge == grabbed && sentSeconds >= 0.0)
             return sentSeconds;
 
+        //  A pad's edges are its slice's (namespace draft 181), the loop's on a mic cue.
+        if (take.pad)
+            return edge == Edge::in ? take.sliceIn : take.sliceEnd();
+
         return edge == Edge::in ? take.loopIn : take.loopOut;
     }
 
@@ -177,8 +395,12 @@ namespace wfg::client::ui
               || ! pictureArea().expanded (edgeReach, 0).contains (where))
             return Edge::none;
 
-        const auto toIn = std::abs (where.x - xOf (take.loopIn));
-        const auto toOut = std::abs (where.x - xOf (take.loopOut));
+        //  A pad's slice is the show's, so not under the lock; the loop's points are tonight's.
+        if (take.pad && ! take.mayDragSlice())
+            return Edge::none;
+
+        const auto toIn = std::abs (where.x - xOf (pointOf (Edge::in)));
+        const auto toOut = std::abs (where.x - xOf (pointOf (Edge::out)));
 
         if (std::min (toIn, toOut) > edgeReach)
             return Edge::none;
@@ -220,6 +442,28 @@ namespace wfg::client::ui
         g.drawText ("0 s", ruler, juce::Justification::centredLeft, false);
         g.drawText (juce::String (model::tenthsOfSeconds (take.span())), ruler,
                     juce::Justification::centredRight, false);
+
+        /*  AND WHAT TO DO NEXT (namespace draft 181), between the two: the
+            step the take is at, in a line. */
+        if (const auto step = model::takeNextStep (take); ! step.empty())
+        {
+            g.setColour (Look::colour (theme, "ink-dim"));
+            g.setFont (Look::font (theme, 12.0f));
+            g.drawFittedText (juce::String::fromUTF8 (step.c_str()), stepArea(), juce::Justification::centred, 1, 0.7f);
+        }
+    }
+
+    void TakePanelComponent::paintOverChildren (juce::Graphics& g)
+    {
+        /*  WHICH OF ONCE, REPEAT AND FOR EVER THE PAD IS, by a bar under it:
+            a place, where the lit button alone would be a colour (PRD 4.8). */
+        if (! padShown || ! take.present)
+            return;
+
+        const auto& chosen = take.passes == 0 ? forEver : take.passes == 1 ? once : repeat;
+
+        g.setColour (Look::colour (theme, "picked"));
+        g.fillRect (chosen.getBounds().removeFromBottom (2).reduced (3, 0));
     }
 
     void TakePanelComponent::paintLoop (juce::Graphics& g, juce::Rectangle<int> area) const
@@ -331,8 +575,9 @@ namespace wfg::client::ui
                                                      : juce::Justification::centredRight, false);
         }
 
-        //  THE PLAYHEAD, going round.
-        if (take.state == "looping" || take.state == "overdubbing")
+        /*  THE PLAYHEAD, going round - the loop's, so not on a pad's panel,
+            where it would read as the pad's own place in its slice. */
+        if (! take.pad && (take.state == "looping" || take.state == "overdubbing"))
         {
             g.setColour (Look::colour (theme, "standby"));
             g.fillRect (xOf (take.playhead), area.getY(), 2, area.getHeight());
@@ -368,6 +613,10 @@ namespace wfg::client::ui
         grabbed = edgeAt (event.getPosition());
         sentSeconds = -1.0;
 
+        //  A pad's slice is not the dial's: the dial turns the take's live rows (rule BQ as amended).
+        if (take.pad)
+            return;
+
         /*  A PRESS ON AN EDGE PUTS IT ON THE MASTER DIAL too (rule BQ,
             amended by §19.7): the point is a number a hand may write. */
         if (grabbed != Edge::none && actions.dial != nullptr)
@@ -381,13 +630,26 @@ namespace wfg::client::ui
 
         /*  ONE WRITE PER MILLISECOND MOVED, not one per pixel event: the
             door clamps it to the take and keeps the two a loop apart. */
-        const auto seconds = std::round (secondsAt (event.x) * 1000.0) / 1000.0;
+        auto seconds = std::round (secondsAt (event.x) * 1000.0) / 1000.0;
+
+        /*  A PAD'S EDGE (namespace draft 181) is kept inside the take and off
+            the other edge here, since no door does it for a row of the show;
+            and it is written on its range - or, on a pad that has none yet,
+            only drawn until the hand lets go, when the range is made. */
+        if (take.pad)
+            seconds = model::padEdgeSeconds (take, grabbed == Edge::in, seconds);
 
         if (std::abs (seconds - sentSeconds) < 0.0005)
             return;
 
         sentSeconds = seconds;
-        actions.set (model::loopPointAddress (take.channelId, grabbed == Edge::in), osc::formatDouble (seconds));
+
+        if (! take.pad)
+            actions.set (model::loopPointAddress (take.channelId, grabbed == Edge::in), osc::formatDouble (seconds));
+        else if (! take.rangeId.empty())
+            actions.set (model::rangeAddress (take.rangeId, grabbed == Edge::in ? "in" : "out"), osc::formatDouble (seconds));
+        else
+            repaint();
 
         if (actions.say != nullptr)
             actions.say (juce::String (grabbed == Edge::in ? "in at " : "out at ")
@@ -396,6 +658,18 @@ namespace wfg::client::ui
 
     void TakePanelComponent::mouseUp (const juce::MouseEvent&)
     {
+        /*  A PAD THAT HAD NO RANGE IS GIVEN ONE where the hand left the edge
+            (namespace draft 181): from there to the take's end for the in
+            edge, from nought to there for the out - one record. */
+        if (take.pad && take.rangeId.empty() && grabbed != Edge::none && sentSeconds >= 0.0
+              && take.mayDragSlice() && actions.slice != nullptr)
+        {
+            if (grabbed == Edge::in)
+                actions.slice (take.cueId, sentSeconds, take.length, true, take.passes);
+            else
+                actions.slice (take.cueId, 0.0, sentSeconds, false, take.passes);
+        }
+
         grabbed = Edge::none;
         repaint();
     }

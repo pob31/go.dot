@@ -928,6 +928,80 @@ TEST_CASE ("take: a pad from the loop plays the live take's slice, arms with no 
     CHECK (rig.at ("/godot/cue/" + pad + "/file").empty());
 }
 
+TEST_CASE ("take: a pad plays its slice as many times as its range says, and an armed pad edited is armed again (181)")
+{
+    /*  Namespace draft 181, BUT and BUW: a pad's first range carries how many
+        times it plays - once, a count, or nought for ever - and its voice is
+        given that at the arm. A pad armed and not yet launched, at standby
+        here as on a sampler strip, whose passes or slice are then changed is
+        armed again once the edits stop: before, the launcher having no ranges
+        for a pad, nothing found it behind and it went on playing once. */
+    Rig rig;
+    REQUIRE (rig.fireAndLaunch ("TK000002") != nullptr);
+    REQUIRE (rig.applied ("take.record", { text (looper) }));
+    REQUIRE (rig.applied ("take.record", { text (looper) }));
+    rig.audio.reports.push_back ({ looper, "pressed", 2.5 });
+    rig.tickOnce();
+    rig.tickOnce();
+    REQUIRE (rig.applied ("node.set", { text ("/godot/slot/TK000011/loopIn"), osc::Value::float64 (0.5) }));
+    REQUIRE (rig.applied ("node.set", { text ("/godot/slot/TK000011/loopOut"), osc::Value::float64 (2.0) }));
+    REQUIRE (rig.applied ("take.pad", { text (looper) }));
+
+    const auto record = rig.appliedWith ("take.pad");
+    REQUIRE (record.size() == 7u);
+    const auto pad = record[4];
+    const auto range = record[5];
+
+    const auto armOf = [&rig, &pad] () -> std::optional<cue::ArmRequest>
+    {
+        const auto* run = rig.runOf (pad);
+
+        if (run == nullptr)
+            return std::nullopt;
+
+        std::optional<cue::ArmRequest> last;
+
+        for (const auto& each : rig.audio.arms)
+            if (each.runId == run->id)
+                last = each;
+
+        return last;
+    };
+
+    //  AT STANDBY: armed with the slice, once through.
+    rig.audio.arms.clear();
+    REQUIRE (rig.applied ("standby.set", { text (pad) }));
+    REQUIRE (rig.tickUntil ([&armOf] { return armOf().has_value(); }, 20));
+    CHECK (armOf()->takeLoops == 1);
+    CHECK (armOf()->takeIn == doctest::Approx (0.5));
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+
+    //  FOR EVER, said while it waits armed: armed again with nought passes, once the edit has settled.
+    REQUIRE (rig.applied ("node.set", { text ("/godot/range/" + range + "/loops"), osc::Value::int32 (0) }));
+    REQUIRE (rig.tickUntil ([&armOf] { return armOf().has_value(); }, 40));
+    CHECK (armOf()->takeLoops == 0);
+    CHECK (armOf()->takeChannel == looper);
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+
+    //  THREE TIMES, and the slice moved: the voice is given both.
+    REQUIRE (rig.applied ("node.set", { text ("/godot/range/" + range + "/loops"), osc::Value::int32 (3) }));
+    REQUIRE (rig.applied ("node.set", { text ("/godot/range/" + range + "/in"), osc::Value::float64 (1.0) }));
+    REQUIRE (rig.tickUntil ([&armOf] { return armOf().has_value(); }, 40));
+    CHECK (armOf()->takeLoops == 3);
+    CHECK (armOf()->takeIn == doctest::Approx (1.0));
+    CHECK (armOf()->takeOut == doctest::Approx (2.0));
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+
+    //  AND NOTHING EDITED, NOTHING ARMED: a tick of the show alone asks for no arm.
+    for (int n = 0; n < 30; ++n)
+        rig.tickOnce();
+
+    CHECK_FALSE (armOf().has_value());
+}
+
 TEST_CASE ("take: Keep as cue names what it makes from the channel and the file, alike on two machines")
 {
     /*  Namespace draft §58, AFX, RD.2: each machine of a pair records its own
