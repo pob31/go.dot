@@ -7555,7 +7555,7 @@ namespace wfg::client::ui
                 for (int at = 0; at < 3; ++at)
                     menu.addItem (at + 1, classes[at].second, true, channel.channelClass == classes[at].first);
 
-                menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&channelList),
+                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                                     [safe = juce::Component::SafePointer<RackPage> (this), id = channel.id,
                                      was = channel.channelClass] (int chosen)
                                     {
@@ -7606,7 +7606,7 @@ namespace wfg::client::ui
                 menu.addSeparator();
                 menu.addSubMenu ("Layers on top of the take", layers, channel.samples());
 
-                menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&channelList),
+                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                                     [safe = juce::Component::SafePointer<RackPage> (this), id = channel.id] (int chosen)
                                     {
                                         if (safe == nullptr || chosen <= 0 || ! safe->send)
@@ -7663,7 +7663,7 @@ namespace wfg::client::ui
                 menu.addItem (1, "Before the recorder - printed into the take", true, entry.side == "before");
                 menu.addItem (2, "After the player - heard as it loops", true, entry.side != "before");
 
-                menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chainList),
+                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                                     [safe = juce::Component::SafePointer<RackPage> (this), id = entry.id,
                                      was = entry.side] (int chosen)
                                     {
