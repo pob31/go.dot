@@ -185,6 +185,24 @@ def lead_of(latency_ticks: int, per_tick: int, block: int) -> int:
     return (latency_ticks + 1) * per_tick + 2 * block
 
 
+def told(log: Path) -> None:
+    """WHAT THE SESSION SAID OF ITS PRESSES, printed when a clip did not start the
+    lead after its crossing. The render says only how late; the log says which
+    step was: the tick each clip ended on (`run.ended`), the member made again
+    (`run.spawn`), its voice answering (`audio.armed`), the crossing
+    (`trigger.heard`) and the start (`run.started`), with the notes of a tick
+    thread behind. Hosted Windows runners, 2026-12-19 and 12-21: starts 144 to
+    603 ms after their crossings and growing, each about 0.9 s after the clip
+    before it ended, where a machine that keeps up has the member ready in 40 ms
+    - and no room kept to say whether the arm or the disk was the slow one."""
+    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    lines = text.splitlines()
+    print(f"         the session's log, {len(lines)} line(s):")
+
+    for line in lines[:200]:
+        print(f"           {line[:200]}")
+
+
 def run(locale: "str | None") -> int:
     report = Report(f"a sound presses a sampler member in a served show ({locale or 'C'})")
 
@@ -236,6 +254,8 @@ def run(locale: "str | None") -> int:
                          f"{hits}")
 
             #  Each start against its own crossing, as the log carries it.
+            before = len(report.failures)
+
             for (tick, heard), at, click in zip(hits, left, expected):
                 report.check(abs(heard - int(click * RATE)) <= BLOCK,
                              f"the crossing at {click:.1f} s is heard on its own sample",
@@ -243,6 +263,9 @@ def run(locale: "str | None") -> int:
                 report.check(abs(at - (heard + lead)) <= 2,
                              f"its clip starts the lead after it ({lead} samples, {1000.0 * lead / RATE:.1f} ms)",
                              f"{at - heard} samples after the crossing")
+
+            if len(report.failures) > before:
+                told(log)
 
             #  The held clip: as long as the pedal is down, each time.
             report.equal(len(right), len(PEDAL), "the held clip starts once each time the pedal goes down",
