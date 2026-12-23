@@ -42,23 +42,38 @@ Moving the Tracktion pin is in the root `README.md`, under *Bumping a pin*.
 
 Tracktion's own bugs that these patches mend are issues in its repository,
 `https://github.com/Tracktion/tracktion_engine/issues/<number>`. **Before moving the pin, look at
-each: one closed by a fix retires its part of a patch.** As read on 2026-12-19, every one is open
-and none has a comment. Tracktion's `develop` is at `b17c8d41` (2026-12-17) against our pin
-`a5e44996f5f` (2026-10-24), and has not touched `tracktion_WaveNode.cpp` since 2026-09-15 nor
-`tracktion_TimeStretch.cpp` since 2026-09-07, so nothing below but #558 is mended there yet.
+each: one closed by a fix retires its part of a patch, or meets it.** As read on 2026-12-23:
 
-| Issue | Tracktion's fault | Mended here by |
-|---|---|---|
-| #554 | `LagrangeResamplerReader` resamples each block at a rounded ratio and moves the file every block | 0002: the reader tracks the interpolator exactly |
-| #555 | the stretcher is primed as if input and output frames were the same, so it is misplaced at speeds other than one | 0002: primed at one, aimed for its speed, `TimeStretcher::getOutputLatencySamples()` |
-| #556 | a stretcher built before its file is in the cache primes on silence | 0002: primed again at its first read |
-| #557 | a cache miss during playback leaves a stretched clip behind for good | 0002: the place is kept across a miss |
-| #558 | `SlotControlNode` does not carry `wasPlaying` across a rebuild, so a playing launched clip ticks | nothing any more: **Tracktion mended it itself** in `e42d82f` (2026-10-08, its #458), which is in our pin, and 0002's hunk went on 2026-11-02. The issue describes code that is gone, and can be closed |
-| #559 | a beat-based clip's loop starts its stretcher again at every pass: a gap and a click | 0002: the loop below the stretcher, `UnrolledLoopReader` |
-| #560 | a request, not a bug: auto-tempo and launcher clips always get the default stretcher | 0001, whole |
-| #561 | `LagrangeResamplerReader` can ask for more frames than the scratch buffer or the file cache allow at high ratios | 0002: such a read is split |
-| #513 | `WaveNodeRealTime` takes the replaced node's per-channel state whatever its size: a clip given a wider file plays silence in the extra channels | 0002: the state is taken only when it is large enough |
-| #473 | `SignalsmithStretcher::getFramesNeeded` rounds every block, so the input drifts | 0002: the input carried from chunk to chunk (namespace draft §22.13) |
+- Our pin is `a5e44996f5f` (`develop`, 2026-10-24). `develop` is at `f222a3b2` (2026-12-19) and
+  still has not touched `tracktion_WaveNode.cpp` since 2026-09-15 nor `tracktion_TimeStretch.cpp`
+  since 2026-09-07: of everything below, only #558 is mended on `develop`.
+- The mending is on **`feature/v3.6`** (at `d17f07ae`, 2026-12-17), which reaches `develop` when
+  Tracktion's pull request #504 "v3.6" merges. It is open and a draft.
+- What is not yet mended there has a written plan, Tracktion's draft pull request **#565**
+  (2026-12-22, against `feature/v3.6`): nothing built, four questions waiting on Tracktion's own
+  answer. It says our patches were not opened to write it.
+
+| Issue | Tracktion's fault | Mended here by | Where it stands at Tracktion |
+|---|---|---|---|
+| #554 | `LagrangeResamplerReader` resamples each block at a rounded ratio and moves the file every block | 0002: the reader tracks the interpolator exactly | **closed** 2026-12-22: mended on `feature/v3.6` by its #466 (merged there 2026-11-25). Not on `develop` |
+| #555 | the stretcher is primed as if input and output frames were the same, so it is misplaced at speeds other than one | 0002: primed at one, aimed for its speed, `TimeStretcher::getOutputLatencySamples()` | open, in the plan #565: the same added call, the prime made at the read and at the clip's speed, by a count that "isn't quite the report's formula" |
+| #556 | a stretcher built before its file is in the cache primes on silence | 0002: primed again at its first read | open, in the plan #565 |
+| #557 | a cache miss during playback leaves a stretched clip behind for good | 0002: the place is kept across a miss | open, in the plan #565: silence fed for what was missed, as here |
+| #558 | `SlotControlNode` does not carry `wasPlaying` across a rebuild, so a playing launched clip ticks | nothing any more: 0002's hunk went on 2026-11-02 | **closed** 2026-12-22: mended by Tracktion's own `e42d82f` (2026-10-08, its #458), which is in our pin |
+| #559 | a beat-based clip's loop starts its stretcher again at every pass: a gap and a click | 0002: the loop below the stretcher, `UnrolledLoopReader` | **closed** 2026-12-22: mended on `feature/v3.6` by its #463, and #465 for a clip with a warp map (both merged there 2026-11-25). Not on `develop` |
+| #560 | a request, not a bug: auto-tempo and launcher clips always get the default stretcher | 0001, whole | open: the plan #565 would add `EngineBehaviour::autoTempoClipsUseDefaultTimeStretcher()` under our name for it, in a pull request of its own, if Tracktion says yes |
+| #561 | `LagrangeResamplerReader` can ask for more frames than the scratch buffer or the file cache allow at high ratios | 0002: such a read is split | open, in the plan #565 |
+| #513 | `WaveNodeRealTime` takes the replaced node's per-channel state whatever its size: a clip given a wider file plays silence in the extra channels | 0002: the state is taken only when it is large enough | open, in the plan #565: the same guard. The file cache's 32 channels stay out of it, so that part of 0002 stays ours |
+| #473 | `SignalsmithStretcher::getFramesNeeded` rounds every block, so the input drifts | 0002: the input carried from chunk to chunk (namespace draft §22.13) | open, in no plan, unanswered; `feature/v3.6` still rounds |
+
+**What a move onto v3.6 will meet.** The Lagrange reader and the loop are mended there in
+Tracktion's own way, on the very readers where 0002 also holds what is Go.dot's alone: the speed
+source, the low-pass above one, the loop points that move, the file read backwards. So those hunks
+do not simply go; they are written again over Tracktion's readers. And the plan #565 leaves out,
+by name, **a speed moved while the clip plays** (its numbers: from 1 to 2 mid-play the source is
+left 91 ms behind, from 1 to 0.5 49 ms ahead, until the next seek) - which is what a Go.dot speed
+fade on a stretched cue is. 0002 is no further on there: it aims a prime for the speed the
+stretcher has when it is primed, and nothing again when the speed moves (namespace draft §22.12).
 
 Where they came from:
 
@@ -73,21 +88,24 @@ Where they came from:
 - **#473** is another user's report, 2026-10-16, of the fault §22.13 found three days earlier. It
   proposes the same carry.
 - **#523** (2026-12-05, not ours and mended by nothing here) is a different fault in the function
-  #513 is about. Its proposed fix leaves alone the line our size guard sits on, so the two stack.
+  #513 is about. Tracktion's pull request for it is #535, open; the plan #565 says the two touch
+  neighbouring lines, do not contradict each other, and that #535 "keeps #513's bug as it is".
+- **#553** (2026-12-19, not ours): the sinc resampler starting from silence after a jump. In the
+  plan #565, which also gives the Lagrange reader its interpolator's whole history after a jump.
 
 Said back on the issues, 2026-12-19, from the author's account at his word ("You can add your
 notes to the GH issues"):
 
 - **#558**: that `e42d82f` already mends it and it can be closed; and, for anyone back-porting,
   that `wasPlaying` carried without `lastOffset` puts a ramp into every playing clip at each
-  rebuild (what namespace draft §60 found on 2026-10-14).
+  rebuild (what namespace draft §60 found on 2026-10-14). Tracktion closed it on that, with
+  thanks, 2026-12-22.
 - **#473**: that we mended the same rounding the same way, and what the carry uncovers -
   Signalsmith's sample of slack, a stretch near one 1.2 cents out of tune (§22.13) - with our
-  one-line change to `signalsmith-stretch.h` and the measurements.
+  one-line change to `signalsmith-stretch.h` and the measurements. No answer yet.
 
-Nothing was added to the others: their descriptions are right, and the wave node they describe is
-the one `develop` still has.
+Nothing was added to the others: their descriptions are right.
 
 Tracktion's reply of 2026-12-19 also says where reports go from now on: bugs and requests to
-GitHub Issues, questions to GitHub Discussions. The forum is no longer the route. Still unreported:
-what 0003 mends.
+GitHub Issues, questions to GitHub Discussions (its `f222a3b2` says so in its own documents). The
+forum is no longer the route. Still unreported: what 0003 mends.

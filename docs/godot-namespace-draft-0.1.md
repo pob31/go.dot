@@ -13183,6 +13183,32 @@ our pin holds and which took that hunk out of patch 0002 on 2026-11-02). The rep
 reports now go to GitHub Issues and questions to GitHub Discussions, not the forum. The table of
 issues against patch hunks, to read before the pin moves, is in `patches/tracktion_engine/README.md`.
 
+**Three closed, the rest planned, 2026-12-22** (read 2026-12-23).
+
+- **#558 closed** on the note left there on the 19th: Tracktion's own #458 had mended it.
+- **#554 and #559 closed as mended on Tracktion's `feature/v3.6`**, not on `develop`: the Lagrange
+  reader at the exact ratio (its #466), and the loop below the stretcher (its #463, and #465 for a
+  warped clip). All three were opened ten days after the report and merged into that branch on
+  2026-11-25. They reach `develop`, and so a pin of ours, when Tracktion's "v3.6" (#504) merges.
+- **#555, #556, #557, #561 and the wider file's #513 have a plan**, Tracktion's draft #565: nothing
+  built yet. It reproduced each one, and measured more than the report did - a stretcher primed
+  after a seek is further out than one primed from the file's start (206 ms late at half the
+  speed, where the report's 95 ms early was the start's). **#560**, the switch of patch 0001, is
+  proposed under the same name in a pull request of its own.
+- **Left out of the plan by name: a speed moved while the clip plays.** Its numbers: from 1 to 2
+  mid-play the source is left 91 ms behind, from 1 to 0.5 49 ms ahead, until the next seek, the
+  stretcher's output latency covering a different stretch of source at each speed. That is a
+  Go.dot speed fade on a stretched cue, and patch 0002 is no further on: it aims a prime for the
+  speed the stretcher has when it is primed - at the launch, at a jump (`primeStretcher`) - and
+  aims nothing again when the speed moves under a sounding cue. Only a time group's chaser
+  counts the lag at its speed, for its jumps (§60.7, `Player::stretchLeadSamples`). Whether a
+  speed fade on a stretched cue is heard out of place by that much is not measured: owed.
+
+So a pin moved onto v3.6 does not simply drop hunks: the Lagrange reader and the loop are mended
+there in Tracktion's way, on the readers where patch 0002 also holds the speed source, the
+low-pass (§22.11), the moving loop points (§33) and the file read backwards (§41). Those are
+written again over Tracktion's readers.
+
 ### 22.13 A stretched speed to the part of a frame (2026-10-13)
 
 Found by `blackbox.timegroup` (§60.7, TG.11's faults): a time group's timestretch chaser, asked for the
