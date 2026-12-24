@@ -319,3 +319,21 @@ test("Space held is one GO: the keyboard's repeats are kept from the page and se
   assert.deepEqual(packets.map((p) => p.address), ["/godot/cmd/go", "/godot/cmd/go"],
                    "let go and pressed again, it is the next GO");
 });
+
+test("F9 is Doh!, once a key-down, as it is in the window (audit 2026-12-24, A74)", () => {
+  const f9 = (fields = {}) => key({ key: "F9", code: "F9", keyCode: 120, ...fields });
+
+  const first = f9();
+  assert.equal(first.defaultPrevented, true);
+  assert.equal(packets.length, 1, "the press sends one command");
+
+  const sent = packets[0].address;
+  assert.match(sent, /doh/i, "and it is Doh!'s: " + sent);
+
+  f9({ repeat: true });
+  f9({ repeat: true });
+  assert.equal(packets.length, 1, "a held key's repeats send nothing");
+
+  f9();
+  assert.deepEqual(packets.map((p) => p.address), [sent, sent], "pressed again, it is another");
+});

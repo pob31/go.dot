@@ -290,6 +290,16 @@ jobs:
       - name: Build (Release)
         run: cmake --build --preset ci-linux-release
 
+      - name: Unit tests on the optimised build
+        # THE BUILD PEOPLE ARE GIVEN IS THE OPTIMISED ONE, and the suite had
+        # only ever run on the other (audit 2026-12-24, A66): an optimiser
+        # that leans on undefined behaviour, a variable the debug build
+        # happened to zero, a timing a slow build hides - each is a fault a
+        # release has and CI could not see. The unit shards, C locale, on the
+        # Release tree the step above has just built: the drivers stay with
+        # the debug run, which is where their timings were set.
+        run: ctest --test-dir build/ci-linux -C Release -R "^unit\.C\." --output-on-failure --parallel 4 --no-tests=error
+
       - name: Configure + build strict (-Werror on our code only)
         # Folded into this job rather than given its own: the ccache is already
         # warm from the two builds above, and wfg_thirdparty compiles identically
@@ -703,7 +713,17 @@ jobs:
         continue-on-error: true
         env:
           RTSAN_OPTIONS: suppressions=${{ github.workspace }}/tools/rtsan-suppressions.txt:halt_on_error=0
-        run: ctest --test-dir build/rtsan -C Debug --output-on-failure --parallel 4
+        # AND ITS LOG IS KEPT ASIDE AS IT ENDS (audit 2026-12-24, A59). The
+        # control below is another ctest run in this same tree, and every run
+        # writes LastTest.log afresh: the gate two steps on was reading the
+        # control's four hundred bytes, and had checked nothing of the suite
+        # since the control was given a step of its own on 2026-10-19. The
+        # copy is what the gate reads and what is uploaded.
+        run: |
+          status=0
+          ctest --test-dir build/rtsan -C Debug --output-on-failure --parallel 4 || status=$?
+          cp build/rtsan/Testing/Temporary/LastTest.log build/rtsan/Testing/Temporary/LastTest.suite.log || true
+          exit $status
 
       - name: The sanitizer heard its control
         # rtsan.control passes only when the sanitizer reported the violation
@@ -726,9 +746,11 @@ jobs:
         # here is always a real violation. Each test that printed one is named.
         if: always()
         run: |
-          log=build/rtsan/Testing/Temporary/LastTest.log
+          # THE SUITE'S LOG, kept aside by the step that ran it (A59): never
+          # LastTest.log, which the control's run has written over by now.
+          log=build/rtsan/Testing/Temporary/LastTest.suite.log
           if [ ! -f "$log" ]; then
-            echo "no LastTest.log: the tests did not run, so nothing was checked"
+            echo "no LastTest.suite.log: the tests did not run, so nothing was checked"
             exit 1
           fi
           python3 - "$log" <<'PY'
@@ -736,6 +758,12 @@ jobs:
           text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
           tell = "Realtime" + "Sanitizer"
           sections = re.split(r"\n(?=\d+/\d+ Testing: )", text)
+          # A LOG OF A HANDFUL OF TESTS IS NOT THE SUITE'S (A59): green on one
+          # is green on nothing. The suite is some two hundred and fifty.
+          tests = len(re.findall(r"^\d+/\d+ Testing: ", text, flags=re.M))
+          if tests < 100:
+              print(f"the log holds {tests} test(s), not the suite: nothing was checked")
+              sys.exit(1)
           hits = [s for s in sections if tell in s]
           for section in hits:
               name = section.splitlines()[0]
@@ -753,5 +781,5 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: rtsan-lasttest-log
-          path: build/rtsan/Testing/Temporary/LastTest.log
+          path: build/rtsan/Testing/Temporary/LastTest.suite.log
           if-no-files-found: ignore

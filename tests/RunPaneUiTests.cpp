@@ -10037,6 +10037,84 @@ TEST_CASE ("transport: the Doh notice is shown once when the report arrives, who
     CHECK (shown()->getText() == "standby.set refused: not-a-stop");
 }
 
+TEST_CASE ("transport: a refusal that comes after a notice is seen - the notice gives way to it")
+{
+    /*  A48 (audit 2026-12-24; namespace draft §184). A notice stands in front
+        of the error line. Only the Doh! report gave way to a newer sentence;
+        "1 cue copied" did not, so the refusal of the second of two quick GOs
+        - or a write that failed - was said behind it and never seen. */
+    const model::Theme theme;
+    ui::TransportComponent transport (theme, ui::TransportComponent::Actions {});
+    transport.setSize (1200, transport.preferredHeight());
+
+    const auto labelSaying = [&transport] (const juce::String& words) -> juce::Label*
+    {
+        for (auto* child : transport.getChildren())
+            if (auto* label = dynamic_cast<juce::Label*> (child))
+                if (label->getText().contains (words))
+                    return label;
+
+        return nullptr;
+    };
+
+    model::TransportReading reading;
+    reading.tick = "1000";
+    reading.status = "running";
+    transport.show (reading);
+
+    transport.setNotice ("1 cue copied");
+    REQUIRE (labelSaying ("1 cue copied") != nullptr);
+    CHECK (labelSaying ("1 cue copied")->isVisible());
+
+    //  A reading that says nothing new leaves the notice where it is.
+    reading.tick = "1050";
+    transport.show (reading);
+    REQUIRE (labelSaying ("1 cue copied") != nullptr);
+
+    //  A refusal arrives: it is what the line shows, and the notice is gone.
+    reading.tick = "1100";
+    reading.lastError = "1100 31 window not-a-stop standby.set";
+    transport.show (reading);
+
+    CHECK (labelSaying ("1 cue copied") == nullptr);
+    REQUIRE (labelSaying ("refused") != nullptr);
+    CHECK (labelSaying ("refused")->isVisible());
+
+    //  A notice set after it is the newer sentence again, and stands in front.
+    transport.setNotice ("2 cues copied");
+    REQUIRE (labelSaying ("2 cues copied") != nullptr);
+    CHECK (labelSaying ("2 cues copied")->isVisible());
+
+    //  And a write that fails takes the line from that one too.
+    reading.tick = "1200";
+    reading.writeError = "document.save at tick 1190: could not write show.xml";
+    transport.show (reading);
+
+    CHECK (labelSaying ("2 cues copied") == nullptr);
+    REQUIRE (labelSaying ("write failed") != nullptr);
+    CHECK (labelSaying ("write failed")->isVisible());
+}
+
+TEST_CASE ("shell: keys held for clips are let go of when the window loses the keyboard altogether")
+{
+    /*  A56 (audit 2026-12-24; namespace draft §184): the key's own let-go
+        goes to whatever took the keys, and the keyboard still reads it down. */
+    auto letGo = 0, asked = 0;
+
+    ui::Shell shell (model::Theme {}, {}, {}, {}, {}, {}, {}, {}, {});
+    shell.triggerKeysUp = [&asked] { ++asked; };
+    shell.triggerKeysLetGo = [&letGo] { ++letGo; };
+
+    //  Not on a screen, so nothing of it holds the keyboard: the loss is the window's.
+    shell.focusLost (juce::Component::focusChangedDirectly);
+    CHECK (letGo == 1);
+
+    //  The keys coming back asks the keyboard, as before, and forces nothing.
+    shell.focusGained (juce::Component::focusChangedDirectly);
+    CHECK (letGo == 1);
+    CHECK (asked == 1);
+}
+
 TEST_CASE ("transport: a refusal beside the show's name fades after a while and goes; the same one again is said afresh; a failed save stays")
 {
     /*  The author, 2026-10-24: "Can the errors reported next to the session

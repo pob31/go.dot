@@ -107,6 +107,7 @@
 #include <wfg/client/ui/OscMessagesComponent.h>
 #include <wfg/client/ui/PluginEditors.h>
 #include <wfg/client/ui/Shell.h>
+#include <wfg/client/ui/ShowKeys.h>
 #include <wfg/client/ui/StartWindow.h>
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/app/OnScreen.h>
@@ -1153,6 +1154,22 @@ namespace wfg::client
                         held = keysHeld.erase (held);
                     }
                 };
+
+                //  Every key held, let go of whatever the keyboard says (A56): the window has lost the keys.
+                shell->triggerKeysLetGo = [this]
+                {
+                    for (const auto& held : keysHeld)
+                        for (const auto& trigger : held.second)
+                            send (gesture::releaseTrigger (trigger));
+
+                    keysHeld.clear();
+                };
+
+                //  Space, F8 and F9 pressed in a window that is not this one come here (A57, ShowKeys.h).
+                ui::showKeys::mainWindow() = [this] (const juce::KeyPress& key)
+                {
+                    return shell != nullptr && shell->keyPressed (key);
+                };
                #if JUCE_MAC
                 juce::MenuBarModel::setMacMainMenu (this);
                #endif
@@ -1215,6 +1232,7 @@ namespace wfg::client
                 copier.stop();
                 *pasteAlive = false;
                 pasteStopping->store (true);
+                ui::showKeys::mainWindow() = nullptr;
                #if JUCE_MAC
                 juce::MenuBarModel::setMacMainMenu (nullptr);
                #endif
@@ -2282,6 +2300,16 @@ namespace wfg::client
                 //  A cue whose group is picked too is copied inside its group, once.
                 const auto ids = selection.outermost (show.rows());
 
+                /*  WHAT THIS COPY BRINGS BACK IS MIRRORED EVEN IF IT IS WHAT WAS
+                    MIRRORED LAST (audit 2026-12-24, A53; namespace draft
+                    §184). The mirror passed over a fragment it had seen, so
+                    the same cue copied a second time - after something else
+                    had been copied in another program - left the system's
+                    clipboard holding the something else, and paste said the
+                    clipboard held no cues. A copy asked for here forgets what
+                    was seen. */
+                clipboardSeen.clear();
+
                 send (gesture::copyCues (ids));
                 shell->transport.setNotice (juce::String (static_cast<int> (ids.size()))
                                               + (ids.size() == 1 ? " cue copied" : " cues copied"));
@@ -2480,6 +2508,7 @@ namespace wfg::client
                 if (cueId.empty())
                     return;
 
+                partClipboardSeen.clear();          // as `copyChosen` forgets its own (A53)
                 send (gesture::copyPart (part, cueId));
 
                 const auto name = latest != nullptr ? model::shownCueName (*latest, cueId)
@@ -4610,6 +4639,7 @@ namespace wfg::client
                 followTheClose();
                 followTheOtherWindowsAsk();
                 followTheFront();
+                probeNextMovie();           // a movie waiting to be asked about, once the show is no longer in use (A50)
             }
 
             /*  THE WINDOW GOES ONCE THE SHOW IS CLEAN (WW): saved, or put back
@@ -5195,9 +5225,27 @@ namespace wfg::client
                 later from the Show menu; Hap or Hap Q. With sound: bring it in
                 as a cue locked to the movie. One question at a time, in the
                 order the movies came. */
+            /*  WHETHER THE SHOW IS BEING RUN: locked, or with a cue running or
+                just run (audit 2026-12-24, A50; namespace draft §184). */
+            bool showIsInUse() const
+            {
+                return model::isYes (last.locked) || (latest != nullptr && ! model::readRuns (*latest).empty());
+            }
+
             void probeNextMovie()
             {
                 if (probingMovie || askingAboutMovie || movieOffers.empty() || mediaFolder() == juce::File())
+                    return;
+
+                /*  THE QUESTION ABOUT A MOVIE WAITS WHILE THE SHOW IS IN USE
+                    (A50). It opens by itself - when a probe ends, when
+                    FFmpeg's download does - and a box opening over the window
+                    takes the keys: Space and Esc went to it, in the middle of
+                    a show somebody had locked and started while the download
+                    ran. The movies wait in their line, and are asked about
+                    when the show is unlocked and nothing runs (`timerCallback`
+                    looks again). */
+                if (showIsInUse())
                     return;
 
                 probingMovie = true;
@@ -5226,6 +5274,10 @@ namespace wfg::client
                             return;
 
                         probingMovie = false;
+
+                        //  Locked or started while it was probed: it keeps its place, and is asked about later (A50).
+                        if (showIsInUse())
+                            return;
 
                         if (! movieOffers.empty())
                             movieOffers.pop_front();
@@ -6575,13 +6627,43 @@ namespace wfg::client
                     const auto made = making;
                     makingAPerformance.reset();
 
-                    if (made.templateMedia.isDirectory()
-                          && ! made.templateMedia.copyDirectoryTo (made.folder.getChildFile ("media")))
-                        shell->transport.setNotice ("the performance is made, but its template's own sounds were not all copied");
+                    const auto open = [this, made] (bool soundsCame)
+                    {
+                        const auto refused = host.openWindow (made.folder.getFullPathName().toStdString(), false);
 
-                    const auto refused = host.openWindow (made.folder.getFullPathName().toStdString(), false);
-                    shell->transport.setNotice (refused.empty() ? "opening the performance " + made.folder.getFileName()
-                                                                : juce::String (refused));
+                        shell->transport.setNotice (! refused.empty() ? juce::String (refused)
+                                                      : soundsCame ? "opening the performance " + made.folder.getFileName()
+                                                                   : juce::String ("the performance is made, but its template's own sounds were"
+                                                                                   " not all copied"));
+                    };
+
+                    if (! made.templateMedia.isDirectory())
+                    {
+                        open (true);
+                        return;
+                    }
+
+                    /*  ITS TEMPLATE'S SOUNDS ARE COPIED OFF THIS THREAD (audit
+                        2026-12-24, A51; namespace draft §184). They were copied
+                        here, on the thread that draws the window and takes its
+                        keys: a template with an evening of sound held the
+                        window still until the last file was across, GO button
+                        and Esc with it. A thread of its own does the copying
+                        and comes back here to open the performance, if this
+                        window is still there to be told. */
+                    shell->transport.setNotice ("copying the template's sounds into " + made.folder.getFileName() + "...");
+
+                    std::thread ([made, open, safe = juce::Component::SafePointer<ui::MainWindow> (window.get())]
+                    {
+                        const auto came = made.templateMedia.copyDirectoryTo (made.folder.getChildFile ("media"));
+
+                        juce::MessageManager::callAsync ([open, safe, came]
+                        {
+                            if (safe != nullptr)
+                                open (came);
+                        });
+                    }).detach();
+
                     return;
                 }
 
@@ -6686,6 +6768,10 @@ namespace wfg::client
                 the launcher's empty show went (§167). */
             void save()
             {
+                //  Notes still being typed are part of what is saved (A52).
+                if (shell != nullptr)
+                    shell->inspector.commitTyping();
+
                 send (gesture::save());
             }
 
@@ -6812,14 +6898,16 @@ namespace wfg::client
             {
                 send (gesture::saveAs (folder.getFullPathName().toStdString(), withSounds));
 
-                if (! withSounds)
-                {
-                    shell->transport.setNotice ("copy of the show written to " + folder.getFileName());
-                    return;
-                }
-
-                copyingTheShow = ShowCopy { folder, juce::Time::getCurrentTime(), last.writeError };
-                shell->transport.setNotice ("copying the show and its sounds to " + folder.getFileName() + "...");
+                /*  WRITTEN IS SAID WHEN IT IS WRITTEN, with sounds or without
+                    (audit 2026-12-24, A55; namespace draft §184). A copy
+                    without its sounds said "written" as the command left,
+                    before the writer had touched the disk: into a folder
+                    nobody may write to, that sentence stood and nothing was
+                    there. Both are followed to the disk now, and each says
+                    what happened to it. */
+                copyingTheShow = ShowCopy { folder, juce::Time::getCurrentTime(), last.writeError, withSounds };
+                shell->transport.setNotice (withSounds ? "copying the show and its sounds to " + folder.getFileName() + "..."
+                                                       : "copying the show to " + folder.getFileName() + "...");
             }
 
             /*  On every pass while a copy carries its sounds: the writer copies
@@ -6840,7 +6928,8 @@ namespace wfg::client
                 copyingTheShow.reset();
 
                 if (! failed)
-                    shell->transport.setNotice ("the show and its sounds were copied to " + copy.folder.getFileName());
+                    shell->transport.setNotice (copy.withSounds ? "the show and its sounds were copied to " + copy.folder.getFileName()
+                                                                : "copy of the show written to " + copy.folder.getFileName());
                 else if (copyLanded (copy.folder, copy.since))
                     shell->transport.setNotice ("the show was copied to " + copy.folder.getFileName()
                                                   + ", but not all of it: " + juce::String (last.writeError));
@@ -7828,6 +7917,7 @@ namespace wfg::client
                 juce::File folder;
                 juce::Time since;
                 std::string errorBefore;
+                bool withSounds = true;
             };
 
             std::optional<ShowCopy> copyingTheShow;

@@ -15,6 +15,7 @@
 */
 
 #include <wfg/client/ui/NetworkMonitorWindow.h>
+#include <wfg/client/ui/ShowKeys.h>
 
 #include <wfg/client/ui/Look.h>
 
@@ -456,9 +457,10 @@ namespace wfg::client::ui
     {
         /*  ESC IS PANIC HERE TOO, as it is in the settings window: the key an
             operator reaches for does what it always does, whichever window
-            happens to have the focus (§4.4). */
+            happens to have the focus (§4.4). And Space, F8 and F9 with it
+            (A57, ShowKeys.h). */
         if (key != juce::KeyPress (juce::KeyPress::escapeKey))
-            return false;
+            return showKeys::pass (key);
 
         if (actions.panic)
             actions.panic();

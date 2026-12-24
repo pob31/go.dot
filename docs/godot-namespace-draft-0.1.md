@@ -40323,3 +40323,131 @@ a fade takes a picture's opacity ...` and `video: a fade keeps what a later one 
 - `mount/port`'s description in the table still says Required, with no word of BVE.
 - None of the six was seen on real hardware or by the report's own Linux reproductions, and no test here was
   run against the code before its mend to see it fail; each has a test in the suite that passes with it.
+
+## 184. The audit's medium findings (2026-12-24)
+
+The author, 2026-12-24, with the six high pushed: *"You can set to work on the medium tier. Don't cut the release
+yet."* Thirty-eight findings in the report (`docs/godot-audit-2026-12-24.md`). Each was read against the code
+before it was touched. What follows is what was mended, in the report's groups, then what was not and why.
+
+### 184.1 Decisions
+
+All mine *(proposed)*; each is the author's to change.
+
+- **BVK** **A standby whose cue an undo or a redo takes away goes to the next stop still standing**, the one
+  after first as a delete sends it, then the one before; with neither, nowhere, which is a standby. And a GO on a
+  pointer naming a cue that is not there is refused (`unknown-id`) where it was applied and fired nothing.
+- **BVL** **A flood never pushes out a GO, a stop, a Doh! or what the engine told itself.** Everything else is
+  still let go of oldest first. A queue of nothing else grows to twice its cap and then loses its front, so a
+  sender flooding GO itself is bounded. What was dropped is a `dropped` record in the session's log
+  (`queue-full`, with how many) - in the log and not on the screen.
+- **BVM** **A renderer's failures are forgotten once it has stayed up thirty seconds**, not at its first heartbeat.
+- **BVN** **A filter that has heard infinity forgets it**: the EQ's state is cleared the block it goes non-finite,
+  and what that block wrote that is not finite is silence.
+- **BVO** **Imported file names are one name whatever their capitals**, on every system, so a show made on Linux
+  opens the same on the others; and a file already in `media/` is reused only for the same bytes. One that
+  differs is left alone and the newcomer takes the next name, where a file of another length used to be
+  overwritten.
+- **BVP** **A sentence newer than a notice takes the foot line from it**, whatever the notice; the warnings' line
+  comes back when the refusal has faded.
+- **BVQ** **Keys held for clips are let go of when the window loses the keyboard altogether.**
+- **BVR** **Space, F8 and F9 pressed in a secondary window are the main window's.** ASQ already said so of Space.
+- **BVS** **The question about a movie waits while the show is locked or a cue runs.**
+- **BVT** **Where the plugin worker spins, it naps a tenth of a millisecond every fifty, on Linux.**
+- **BVU** **Doh! says a picture its GO stopped was not put back.** Seating it again is not built.
+- **BVV** **What is sent to a voice still arming is sent again when its arm lands.**
+- **BVW** **A packet too large to keep is let go by for exactly its length** on an MQTT connection.
+- **BVX** **A copy of the show is said to be written when it is on the disk**, with its sounds or without.
+- **BVY** **A backup's command goes down the path it heard its main on last**, where it went down the first open
+  in the order given.
+- **BVZ** **A backup seated while pictures are up says it shows them as their cues write them.** Carrying a
+  picture's values in the position is not built.
+
+### 184.2 As built
+
+**GO, stops and Doh!**
+
+- **A5** - `EventQueue.cpp`, `isKept`; `Engine::processTick` writes the `dropped` record. The header promised the
+  count at `/godot/engine/errorCount`, which counts refused records and never held it; it says so now.
+- **A11** - `watchStandbys` and `standbyRepairs` in `ShowDocument.cpp`, round `undo`, `redo` and
+  `undoAgentStep`; the refusal in the `go` handler.
+- **A60** - `Run::eqOwed`, `Run::fxOwed`; `applyEq` and `applyFx` pass their revision gate for a run that is owed
+  and has landed. The report read it as an edit that found no track; the edit was sent, to a voice the arm then
+  wrote over, and the Runner believed it had landed.
+- **A4** - `cue::TakenRuns` (GroupJob.h): the runs a group's job has taken, in order for a backup's seat and by
+  name for the question every tick asks of every child.
+- **AG2** - `relaunchStopped` says it; `fireVideoFade` notes the stop a fade-and-stop brings.
+- **AG3** - `beginMoveFades` notes its stop as `beginFade` and `beginRateFade` do.
+
+**Audio**
+
+- **A2** - `CueEq::process`. **AG10** - `PluginHostChild`, `restAfterIdlePass`; read in the code, not seen on a
+  machine whose real-time comes from RealtimeKit.
+
+**Video**
+
+- **A32** - `movie::parse` carries the run a chunk belongs to; a table not in order is read the old way.
+- **A33** - the sound step of a conversion asks `cancelled` five times a second and ends FFmpeg.
+- **A34** - `VideoHost`, `settledAfter`.
+
+**Devices and files**
+
+- **AG12** - `SerialTable`, `heardByMqtt`, `skipping`. **A13** - `import::placeFile`, `sameBytes`.
+
+**The window**
+
+- **A48** - `TransportComponent::show`, and its timer. **A50** - `showIsInUse`, `probeNextMovie`.
+  **A51** - `followTheNewPerformance` copies on a thread and comes back. **A52** - `InspectorComponent::
+  commitTyping`, before the panel becomes another cue's and before a save. **A53** - `copyChosen` and
+  `copyPartShown` forget what the mirror saw. **A55** - `copyTheShow`, `followTheCopy`. **A56** -
+  `Shell::triggerKeysLetGo`. **A57** - `client/ui/ShowKeys.h`.
+
+**Main and backup**
+
+- **AG8** - `PeerLink`, `Path::heardAt`: with two paths and the first dead but not yet closed, every command
+  given on the backup went down it and nowhere, while the second kept the link reading as up.
+- **AG4** - `RunnerSeat`, a line in the seat's summary.
+
+**The page** - **A72**, the time left (`gogo.js`); **A74**, F9 (`keys.js`).
+
+**CI** - **A59**: the real-time job keeps the suite's log aside before the control's run writes over it, the
+gate reads the copy and fails on one that holds fewer than a hundred tests. **A66**: the Linux job runs the unit
+shards, C locale, on the Release tree it already builds. **A67**: the action handed the signing certificate is
+named by its commit.
+
+Tests: `document: a standby whose cue ...` and `engine: what a full queue dropped ...` (DocumentTests), `event
+queue: a flood never pushes out ...` (CommandTests), `go.doh: a fade that moves only an EQ band ...` and `media:
+an EQ edit made while a cue is still arming ...` (GoTests), `video: Doh! says a picture ...` (VideoTests), `cue
+eq: one infinite sample ...` (CueEqTests), `serial: an MQTT packet too large ...` (SerialTests), `import: two
+sounds whose names differ ...` (ImportRoutingTests), `transport: a refusal that comes after a notice ...` and
+`shell: keys held for clips ...` (RunPaneUiTests), two in `tests/console/keys.test.mjs`.
+
+### 184.3 Not mended, and why
+
+Ten of the thirty-eight are as the report found them.
+
+- **Wants the equipment.** **A1** (JACK, a buffer made smaller mid-show), **A30** (Windows, a graphics device
+  reset), **AG11** (a capture card that disappears), **A40** (a MIDI interface unplugged and plugged back). Each
+  is read in the code and none can be seen here; a mend nobody has watched work on the thing itself is a guess on
+  the path a show depends on. A40's likely mend is a look at the devices whenever the system says the list
+  changed, which Windows' MIDI service makes worth trying on a machine first.
+- **Wants a decision.** **A44**: a rate binding whose controller goes silent while pushed. A still joystick
+  sends nothing, so silence alone cannot let go; a timeout for OSC is a new row and a number, the author's, and
+  letting go when a MIDI input is lost waits on A40. **A61**: releases published without waiting for CI - which
+  is how the author has asked for them to be cut, CI's timing reds being what they are.
+- **Larger than this round.** **A10**: media copied in the writer's own queue, so Revert and Recover wait
+  behind a Save As with sounds; the copy wants a thread of its own, in the code a crash-safe save rests on.
+  **A29**: one thread opens, probes and reads every movie. **A68**: a value prepared for the next scene sent
+  before the current GO's own write to that address. **AG7**: a GO passed on by a backup as the link drops,
+  played by the main when it returns - an age in the relay is a change to what two machines say to each other,
+  and an older main would read a relay of three words as none.
+
+### 184.4 Owed
+
+- No test: A4 (held by the suite's own group tests), A32, A33, A34, AG4, AG8, AG10, A50, A51, A52, A53, A55, A57
+  - each wants a movie hours long, FFmpeg, a crashing renderer, two machines, RealtimeKit, or a window that
+  really has the keyboard.
+- A59's first honest run may be red: the gate has checked nothing since 2026-10-19. A66's first run is the first
+  time the suite meets an optimised build.
+- A5: nothing on screen says events were dropped; the log does.
+- AG2: a picture the GO stopped is still not seated again.

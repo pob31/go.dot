@@ -15,6 +15,7 @@
 */
 
 #include <wfg/client/ui/OscGridWindow.h>
+#include <wfg/client/ui/ShowKeys.h>
 
 #include <wfg/client/ui/Look.h>
 
@@ -579,8 +580,9 @@ namespace wfg::client::ui
     bool OscGridWindow::keyPressed (const juce::KeyPress& key)
     {
         //  ESC IS PANIC HERE TOO (§4.4): a box being typed in has taken it before it gets here.
+        //  And Space, F8 and F9 are the show's (A57, ShowKeys.h).
         if (key != juce::KeyPress (juce::KeyPress::escapeKey))
-            return false;
+            return showKeys::pass (key);
 
         if (panicAction)
             panicAction();

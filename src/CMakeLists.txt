@@ -1107,6 +1107,7 @@ add_library(wfg_client_ui STATIC
     wfg/client/ui/TimelineComponent.h
     wfg/client/ui/TimelineComponent.cpp
     wfg/client/ui/Shell.h
+    wfg/client/ui/ShowKeys.h
     wfg/client/ui/Shell.cpp
     wfg/client/ui/TransportComponent.h
     wfg/client/ui/TransportComponent.cpp)

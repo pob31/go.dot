@@ -341,5 +341,10 @@ namespace wfg::client::ui
     void Shell::focusLost (FocusChangeType)
     {
         transport.keyStateChanged (false);
+
+        /*  GONE FROM THE WINDOW, not to a box inside it: a child that takes
+            the keys still passes a key's let-go up to here. */
+        if (triggerKeysLetGo != nullptr && ! hasKeyboardFocus (true))
+            triggerKeysLetGo();
     }
 }

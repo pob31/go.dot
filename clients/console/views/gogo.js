@@ -188,7 +188,10 @@ function runRow(id, depth, out) {
         through the file, at the speed it plays. Its ranges are the window's to
         count; a run with ranges says no more than it did. */
     const rate = Math.abs(Number(tree.run(id, "rate", 1)));
-    const ranged = Number.isFinite(Number(tree.run(id, "range", NaN)));
+    /*  `run/range` reads -1 where a run has no ranges (audit 2026-12-24, A72):
+        asked whether it was a number at all, every run had some, and the time
+        left never showed. The same test the Advance action below makes. */
+    const ranged = Number(tree.run(id, "range", -1)) >= 0;
 
     if (timed && !ranged && rate > 0 && position <= length)
       bits.push("−" + clockOrSeconds((length - position) / rate) + " left");

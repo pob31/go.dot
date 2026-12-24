@@ -336,7 +336,11 @@ jobs:
 
       - name: Import the Developer ID certificate
         if: env.HAVE_CERT == 'true'
-        uses: apple-actions/import-codesign-certs@v6
+        # BY COMMIT, NOT BY A TAG ITS OWNER CAN MOVE (audit 2026-12-24, A67):
+        # this step is handed the Developer ID certificate and its password.
+        # fe74d46 is what `v6` named on 2026-12-24; a newer one is taken by
+        # reading it and writing its commit here.
+        uses: apple-actions/import-codesign-certs@fe74d46e82474f87e1ba79832ad28a4013d0e33a # v6
         with:
           p12-file-base64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           p12-password: ${{ secrets.MACOS_CERT_PASSWORD }}

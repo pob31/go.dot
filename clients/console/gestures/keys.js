@@ -259,6 +259,19 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  /*  F9 IS DOH! (PRD §3.32), once a key-down, as in the window (audit
+      2026-12-24, A74): the key was kept for it - no cue may be bound to F9 -
+      and nothing answered it here, so on the page it did nothing at all. What
+      it sends is what the Doh! button sends; the engine says whether there is
+      a GO to take back. */
+  if (event.key === "F9") {
+    event.preventDefault();
+
+    if (!event.repeat) gesture("doh", []);
+
+    return;
+  }
+
   /*  A KEY BOUND TO CUES (namespace draft §74, AQW) fires each of their
       triggers, once: a held key's repeats are its own and swallowed, and its
       let-go below releases them, so a hold member plays while it is down.

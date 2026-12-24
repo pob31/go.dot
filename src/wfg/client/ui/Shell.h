@@ -96,6 +96,14 @@ namespace wfg::client::ui
         std::function<bool (const juce::KeyPress&)> triggerKeys;
         std::function<void()> triggerKeysUp;
 
+        /*  AND LET GO OF BY FORCE when the keys leave this window altogether
+            (audit 2026-12-24, A56; namespace draft §184): the key's own
+            let-go then goes to another window, or to another program, and
+            the keyboard still reads it down, so `triggerKeysUp` lets nothing
+            go. A clip held by a key played on until that key was pressed and
+            let go again here. */
+        std::function<void()> triggerKeysLetGo;
+
         TransportComponent transport;
         FootPanelComponent foot;
         CueListComponent cues;

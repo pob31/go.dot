@@ -262,6 +262,16 @@ namespace wfg::client::ui
         /** Whether the key line is waiting for a key. */
         bool listeningForKey() const noexcept { return keyListener != nullptr; }
 
+        /*  WHAT IS BEING TYPED IN A LONG BOX - a cue's notes - WRITTEN NOW, TO
+            THE CUE IT WAS TYPED FOR (audit 2026-12-24, A52; namespace draft
+            §184). Such a box writes when the keys leave it. When the panel was
+            pointed at another cue without that happening - a cue made from the
+            Mac's own menu bar, which takes no focus - the text was still in
+            the box, and its let-go wrote it to the new cue; and a save meanwhile
+            saved a show without it. Called before the panel changes cue and
+            before a save; it writes nothing that is not being typed. */
+        void commitTyping();
+
         /*  A PRESS THAT LANDED ON `hit`: what mouseDown forwards to, and what a
             test drives without inventing a mouse event. */
         void pressedOn (const juce::Component* hit);
@@ -403,6 +413,9 @@ namespace wfg::client::ui
         juce::TextButton closeButton { "x" };
 
         std::vector<std::unique_ptr<Line>> lines;
+
+        //  This `show` pointed the same panel at another cue: its long boxes take that cue's text whoever has the keys (A52).
+        bool pointedElsewhere = false;
         std::string drawnCue;
 
         /*  The cue the panel bar opens on and is lit for: `drawnCue` for one

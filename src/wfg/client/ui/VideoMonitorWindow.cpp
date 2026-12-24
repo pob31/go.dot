@@ -15,6 +15,7 @@
 */
 
 #include <wfg/client/ui/VideoMonitorWindow.h>
+#include <wfg/client/ui/ShowKeys.h>
 
 #include <wfg/client/ui/Look.h>
 
@@ -259,8 +260,9 @@ namespace wfg::client::ui
 
     bool VideoMonitorWindow::keyPressed (const juce::KeyPress& key)
     {
+        //  Space, F8 and F9 are the show's here too (A57, ShowKeys.h).
         if (key != juce::KeyPress (juce::KeyPress::escapeKey))
-            return false;
+            return showKeys::pass (key);
 
         if (actions.panic)
             actions.panic();

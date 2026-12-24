@@ -1,6 +1,7 @@
 /* Go.dot — Copyright (C) 2026 Pierre-Olivier Boulant
    SPDX-License-Identifier: GPL-3.0-or-later */
 #include <wfg/client/ui/ShowSettingsWindow.h>
+#include <wfg/client/ui/ShowKeys.h>
 #include <wfg/client/ui/PointerKeys.h>
 
 #include <wfg/client/model/DeckPresses.h>
@@ -11942,7 +11943,8 @@ namespace wfg::client::ui
     void ShowSettingsWindow::closeButtonPressed() { panel->stopTest(); setVisible (false); closed = true; }
     bool ShowSettingsWindow::keyPressed (const juce::KeyPress& key)
     {
-        if (key != juce::KeyPress (juce::KeyPress::escapeKey)) return false;
+        //  Space, F8 and F9 are the show's here too (A57, ShowKeys.h).
+        if (key != juce::KeyPress (juce::KeyPress::escapeKey)) return showKeys::pass (key);
         panel->stopTest();
         if (panic) panic();
         return true;

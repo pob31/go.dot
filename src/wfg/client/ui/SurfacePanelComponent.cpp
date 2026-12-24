@@ -15,6 +15,7 @@
 */
 
 #include <wfg/client/ui/SurfacePanelComponent.h>
+#include <wfg/client/ui/ShowKeys.h>
 
 #include <wfg/client/ui/PointerKeys.h>
 
@@ -1507,8 +1508,9 @@ namespace wfg::client::ui
             return true;
         }
 
-        //  The number keys, when nothing inside has the keyboard to take them first.
-        return panel->keyPressed (key);
+        //  The number keys, when nothing inside has the keyboard to take them first;
+        //  then Space, F8 and F9, the show's (A57, ShowKeys.h).
+        return panel->keyPressed (key) || showKeys::pass (key);
     }
 
     bool SurfaceWindow::keyStateChanged (bool isKeyDown)

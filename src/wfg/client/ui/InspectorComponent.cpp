@@ -1078,8 +1078,35 @@ namespace wfg::client::ui
         repaint();
     }
 
+    void InspectorComponent::commitTyping()
+    {
+        for (auto& line : lines)
+        {
+            if (line == nullptr || line->isHeading || line->field.control != model::Control::longText
+                  || ! line->field.writable || ! line->editor.hasKeyboardFocus (true))
+                continue;
+
+            const auto text = line->editor.getText().toStdString();
+
+            if ((line->field.mixed && text == "(mixed)") || text == line->field.value)
+                continue;
+
+            commitField (line->field, text);
+
+            //  Said once: the box's own let-go, when it comes, finds nothing left to write.
+            line->field.value = text;
+        }
+    }
+
     void InspectorComponent::show (const model::Inspection& inspection)
     {
+        /*  WHAT IS BEING TYPED GOES TO THE CUE IT WAS TYPED FOR, before the
+            panel is another cue's (A52). */
+        const auto otherCue = inspection.cueId != drawnCue;
+
+        if (otherCue || shapeOf (inspection) != drawnShape)
+            commitTyping();
+
         /*  THE HEAD AND THE PANEL BAR FIRST, whichever way the rows go: both
             are about which cue this is, not about its rows. */
         const auto accentWas = headAccent;
@@ -1108,6 +1135,7 @@ namespace wfg::client::ui
         drawnCue = inspection.cueId;
         panelCue = inspection.panelCue.empty() ? inspection.cueId : inspection.panelCue;
         lightPanels();
+        pointedElsewhere = otherCue;
 
         heading.setText (headingFor (inspection), juce::dontSendNotification);
 
@@ -1259,7 +1287,11 @@ namespace wfg::client::ui
                         to twenty-five times a second, and a note half-written
                         put back to what the tree says is the one thing this
                         panel must not do. */
-                    if (! line.editor.hasKeyboardFocus (true))
+                    /*  BUT ALWAYS WHEN THE PANEL HAS BECOME ANOTHER CUE'S
+                        (A52): what was typed has been written to the cue it
+                        was for, and left in the box it would be written to
+                        this one when the keys leave. */
+                    if (pointedElsewhere || ! line.editor.hasKeyboardFocus (true))
                         line.editor.setText (shown (field), juce::dontSendNotification);
 
                     line.box.setText (shown (field), juce::dontSendNotification);

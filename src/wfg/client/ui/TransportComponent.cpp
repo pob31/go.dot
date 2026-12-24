@@ -304,6 +304,22 @@ namespace wfg::client::ui
         else if (holdsDoh && dohNow != text (last.dohNotice()))
             showDohNotice (dohNow);
 
+        /*  AND FROM ANY OTHER NOTICE (audit 2026-12-24, A48; namespace draft
+            §184). The rule above gave the line back from the Doh! report
+            alone. A notice set by hand - "1 cue copied" - or the warnings'
+            own line stood in front of the error line for as long as it stood,
+            so a refusal that came after it, or a write that failed, was never
+            seen: copy a cue, press Space twice, and the second GO's refusal
+            was behind "1 cue copied". A sentence newer than the notice is
+            what the line is for. The warnings come back once the refusal has
+            faded (`timerCallback`). */
+        if (lineMoved && said.isNotEmpty() && noticeLabel.getText().isNotEmpty())
+        {
+            noticeLabel.setText ({}, juce::dontSendNotification);
+            noticeLabel.setTooltip ({});
+            dohShown.clear();
+        }
+
         const auto audioMoved = ! shownOnce || reading.status != last.status;
         const auto pairWas = pairShowing;
         const auto seatWas = pairLabel.getText();
@@ -600,6 +616,13 @@ namespace wfg::client::ui
         errorLabel.setText ({}, juce::dontSendNotification);
         errorLabel.setTooltip ({});
         errorLabel.setAlpha (1.0f);
+
+        //  And the warnings a refusal stood in front of have the line again (A48).
+        if (noticeLabel.getText().isEmpty() && ! last.warningLine().empty())
+        {
+            noticeLabel.setText (text (last.warningLine()), juce::dontSendNotification);
+            settleFoot();
+        }
     }
 
     void TransportComponent::ageErrorForTest (juce::uint32 ms)
