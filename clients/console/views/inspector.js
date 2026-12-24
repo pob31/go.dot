@@ -146,6 +146,15 @@ const KIND_ORDER = {
   fade:    ["target", "dca", "levelOn", "level", "rateOn", "rate", "sends", "eq", "fx", "curve", "curveIntensity",
             "curveShape", "fallCurve", "fallIntensity", "fallShape", "law", "points", "stopWhenDone"],
   stop:    ["target", "verb", "thenNext", "curve"],
+  /*  THE KINDS THE ENGINE HAS MADE SINCE THIS TABLE WAS WRITTEN (audit
+      2026-12-24, A73): a transport cue is what a stop cue became, and its
+      rows - with a mic cue's, a timecode cue's and a radio cue's - had no
+      entry here, so the page showed them swept in among the cue's own with
+      no order. The engine's names, in the window's order. */
+  transport: ["target", "verb", "andGo", "thenNext", "range", "duration", "curve", "shape", "bpm", "beatsPerBar"],
+  mic:     ["input", "channel", "fadeIn", "onGo", "through"],
+  timecode: ["format", "from", "length"],
+  radio:   ["device", "channel"],
   start:   ["target"],
   // A process cue (namespace draft 51): its patch, then its MIDI.
   process: ["patch", "midiIn", "midiOut"],
@@ -989,6 +998,13 @@ function triggerSummary(id) {
   if (kind === "osc") return tree.trigger(id, "address", "") || "no address";
   if (kind === "clock") return tree.trigger(id, "at", "") || "no time";
   if (kind === "key") return tree.trigger(id, "key", "") || "no key yet";
+
+  //  A deck's key (namespace draft 95) is a key of a surface, not a MIDI message (A73).
+  if (kind === "deck") {
+    const surface = String(tree.trigger(id, "surface", ""));
+
+    return surface ? "deck key " + (Number(tree.trigger(id, "button", 0)) + 1) : "no deck yet";
+  }
 
   //  A sound (namespace draft 168): what it listens to, by name, and where it presses.
   if (kind === "sound") {

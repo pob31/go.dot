@@ -1575,6 +1575,31 @@ namespace wfg::client
                 and greyed; one not found now is greyed and stays listed (BAK),
                 for a drive not plugged in tonight. Kept as the menu showed
                 them, so the item picked is the line that was read. */
+            void lookForRecentShows (const std::vector<std::string>& shows)
+            {
+                if (lookingForRecent || shows.empty())
+                    return;
+
+                lookingForRecent = true;
+
+                std::thread ([this, shows, safe = juce::Component::SafePointer<ui::MainWindow> (window.get())]
+                {
+                    std::map<std::string, bool> there;
+
+                    for (const auto& show : shows)
+                        there[show] = juce::File (juce::String::fromUTF8 (show.c_str())).isDirectory();
+
+                    juce::MessageManager::callAsync ([this, safe, there]
+                    {
+                        if (safe == nullptr)
+                            return;
+
+                        recentThere = there;
+                        lookingForRecent = false;
+                    });
+                }).detach();
+            }
+
             void addRecentShows (juce::PopupMenu& menu)
             {
                 offeredRecent = host.recentShows ? host.recentShows() : std::vector<std::string> {};
@@ -1583,10 +1608,21 @@ namespace wfg::client
                 const auto lines = model::recentShowLines (offeredRecent);
                 const auto here = documentFolder();
 
+                /*  WHETHER EACH IS THERE WAS ASKED OF THE DISK HERE, on the thread
+                    that draws the window (audit 2026-12-24, A54; namespace
+                    draft §185): a show last opened from a network share that
+                    is not answering tonight held the menu, and the window with
+                    it, for as long as the system waited. It is asked on a
+                    thread of its own and remembered; the menu reads what was
+                    found last, takes a show nobody has asked about yet as
+                    there, and asks again for the next opening. */
+                lookForRecentShows (offeredRecent);
+
                 for (std::size_t at = 0; at < offeredRecent.size(); ++at)
                 {
                     const juce::File listed { juce::String::fromUTF8 (offeredRecent[at].c_str()) };
-                    const auto found = listed.isDirectory();
+                    const auto known = recentThere.find (offeredRecent[at]);
+                    const auto found = known == recentThere.end() || known->second;
                     const auto thisOne = here != juce::File() && listed == here;
 
                     juce::PopupMenu::Item entry { juce::String::fromUTF8 (lines[at].c_str())
@@ -7921,6 +7957,10 @@ namespace wfg::client
             };
 
             std::optional<ShowCopy> copyingTheShow;
+
+            //  Which of the recent shows were found, as a thread of its own last saw (A54).
+            std::map<std::string, bool> recentThere;
+            bool lookingForRecent = false;
 
             //  A save asked for so the template review reads it, and what runs after the review.
             struct ReviewAfterSave

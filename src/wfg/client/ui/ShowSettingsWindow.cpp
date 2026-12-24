@@ -3991,8 +3991,22 @@ namespace wfg::client::ui
                 const auto ports = serials;
                 const auto cables = midiPorts;
                 menu.showMenuAsync (juce::PopupMenu::Options(),
-                                    [this, id, ports, cables, row, width, firstMidi, firstMqtt] (int chosen)
+                                    [this, id, ports, cables, width, firstMidi, firstMqtt] (int chosen)
                                     {
+                                        /*  THE DEVICE'S ROW AS IT IS NOW, FOUND BY ITS NAME
+                                            (audit 2026-12-24, A58; namespace draft §185).
+                                            The row's number was kept from when the menu
+                                            opened; a device made or deleted while it was
+                                            open - by another window, by the page - moved
+                                            the rows, and the address then typed in place
+                                            went into another device. Gone meanwhile, there
+                                            is no row and nothing is opened. */
+                                        auto row = static_cast<int> (rows.size());
+
+                                        for (std::size_t at = 0; at < rows.size(); ++at)
+                                            if (rows[at].id == id)
+                                                row = static_cast<int> (at);
+
                                         if (chosen >= firstMqtt && send)
                                         {
                                             if (chosen == firstMqtt + 2)

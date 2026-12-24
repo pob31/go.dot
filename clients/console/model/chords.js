@@ -36,7 +36,13 @@ const SHORTCUTS = new Set([
   "Enter", "Tab", "Shift+Tab", "Delete", "Backspace", "Mod+Backspace",
   "Mod+A", "Mod+C", "Mod+L", "Mod+N", "Mod+O", "Mod+S", "Mod+Shift+S", "Mod+T",
   "Mod+V", "Mod+W", "Mod+X", "Mod+Y", "Mod+Z", "Mod+Shift+Z", "Mod+Shift+U", "Mod+Shift+R",
+  "Mod+Shift+V",
 ]);
+
+/** The list above, for the test that holds it to the engine's (audit 2026-12-24, A81). */
+export function shortcuts() {
+  return Array.from(SHORTCUTS);
+}
 
 /*  The key a browser's event names, in this spelling, or "" for one no
     spelling has. ON `code` FOR WHERE A KEY IS and on `key` for what a letter

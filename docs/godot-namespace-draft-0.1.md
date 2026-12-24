@@ -40451,3 +40451,87 @@ Ten of the thirty-eight are as the report found them.
   time the suite meets an optimised build.
 - A5: nothing on screen says events were dropped; the log does.
 - AG2: a picture the GO stopped is still not seated again.
+
+## 185. Two more of the medium tier, and the low (audit 2026-12-24)
+
+The author, 2026-12-24, asked what was left and then: *"Go on with A10 and A68, then the low tier"*. Each
+was read against the code first. Nineteen of the thirty-four low findings are mended; the fifteen that are not
+are in 185.3 with why.
+
+### 185.1 Decisions
+
+All mine *(proposed)*; each is the author's to change.
+
+- **BWA** **A copy that carries its sounds is made off the writer's queue**, on a thread of its own. `drain` -
+  a Revert, a Recover - does not wait for it, nor does a save or an autosave asked for meanwhile; a quit still
+  does. A copy without sounds stays in the queue, where it is small.
+- **BWB** **A pre-sent value that something has written over is sent again when its scene is entered.** The
+  header cue the horizon ran is left out at entry only while the tree still holds what it pre-sent. The report's
+  other mend - holding the pre-send until the scene before has written - would need to know what a running scene
+  has yet to write, which a scene with pre-waits, rounds and jumps does not know itself.
+- **BWC** **Esc forgets what a start cue or a jump cue still had to do**, as a double Esc already did.
+- **BWD** **A show a copy replaces is kept beside it**, in `replaced/`: one folder, holding what the last copy
+  replaced. Refusing a copy into a folder that holds a show would stop an archive being saved into every night.
+- **BWE** **Taking the other machine's show, failed half-way, lights the dot and names where this machine's show
+  was put.**
+- **BWF** **Mod+Shift+V is a key the clients keep**, with the rest of the menu's.
+- **BWG** **Three more drivers judge an engine's time** and take a lane: `sound-trigger`, `key-output`, `key-self`.
+- **BWH** **A pin is the commit README.md and THIRD_PARTY_NOTICES.md name**, checked by `check-pins.py` (i).
+
+### 185.2 As built
+
+- **A10** - `DocumentWriter::copyAside`, `copyInto`; `pending` counts a copy under way.
+- **A68** - `Runner::beginPhase`, `preSendStands`: the stale pre-send's run is taken by the job and the cue runs
+  again with the header.
+- **A8** - `Runner::noteEscape`. **A3** - a release fence after the odd count in `AudioHost::setBeatClock` and
+  `ProxyLane::publishClock`, as `clock::BlockStamp` has. **A42** - `EventLog::Writer::drain` puts its stream back
+  in order after a failed write and counts the line, said once on stderr.
+- **A14** - `Bundle::adoptShow`, `halfTaken`. **A15** - `F_FULLFSYNC` on the temp before its rename, on a Mac;
+  read in the documentation, not seen there. **A16** - `Bundle::saveCopy`. **A36** - `ffmpeg::Installer`: the
+  copy already here is moved aside until the new one is in place, and put back if it will not go.
+- **A37** - a helper (`plugin-host`, `plugin-editor`, `video-render`) closes every descriptor above its three
+  as it starts, on everything but Windows; `ChildLaunch.h` said the sockets carry close-on-exec, and they do
+  not. Not compiled or run here. **A47** - `StreamDecks`: only a debt to a deck that is open hurries the reads.
+- **A54** - `Client::lookForRecentShows`. **A58** - the Where menu finds its device's row by id when it answers.
+- **A73** - the page's `KIND_ORDER` has `transport`, `mic`, `timecode` and `radio`, and a deck's key is said as
+  one. **A75**, **A81** - `KeyChord.cpp` and `chords.js` both hold `Mod+Shift+V`; `chords.test.mjs` reads the
+  engine's list out of its source and holds the page's to it.
+- **A64** - `WFG_REALTIME_DRIVERS`. **A69** - `install-linux-deps.sh` leaves out Microsoft's package source on a
+  hosted runner only. **A70**, **A79** - THIRD_PARTY_NOTICES names the JUCE, Tracktion Engine and spatcore that
+  are pinned and the patches that exist, and gains Mbed TLS, in the binaries since 0.1.20 and missing from it;
+  README's spatcore; `check-pins.py` (i). **A80** - README: 0.2.0 brought the MCP server, the port announces
+  itself over mDNS, two changes of Go.dot's own to JUCE, three vendored folders, the `presets` and `agent-hub`
+  verbs; the two try-it-out guides say 0.2.
+
+Tests: `writer: a copy that carries its sounds ...` (DocumentWriterTests), `prepare: a pre-sent value something
+wrote over ...` (VerifiedCueTests), `esc: pressed in the tick of a start cue's GO ...` (GoTests), `the keys the
+clients keep are one list ...` (tests/console/chords.test.mjs).
+
+### 185.3 Not mended, and why
+
+- **Work on the tick thread that wants moving off it**: **A7** (arming looks at the file on disk), **A45** (a
+  device made from a preset reads and writes files), **A19** (turning the broker off, or changing its port,
+  joins its thread - a fifth of a second, on an editing gesture). Each is a small wait and a real restructuring.
+- **Wants the equipment or the system**: **A39** (two MIDI inputs of one name), **A43** (the SpaceMouse and
+  Stream Deck threads on a Mac), **A46** (quitting while Windows asks about its MIDI service).
+- **Larger, or a feature**: **AG5** (a movie holding its last frame in a gapless sequence), **A31** (a renderer
+  killed mid-write, one crash in thirteen hundred), **A76** (the page's times for movies and timecode, its sends
+  to auxes), **A77** (commands registered in four verbs), **A78** (`runServe` as one function).
+- **Wants something fetched**: **A26** - a checksum for the Pure Data download needs the file's own, which is
+  not to be had without downloading it and trusting what came.
+- **The drivers' own**: **A62** (`later.py` on CI, and waiting for both arms), **A65** (`pair-sample` logging
+  both servers), **A71** (fuzzing's seeds, targets and sanitizers).
+
+### 185.4 Owed
+
+- No test: A3, A14, A15, A16, A36, A37, A42, A47, A54, A58 - each wants a failing disk, a Mac, a Linux box, a
+  Stream Deck or a window. A10's test holds the order and not how long a real copy takes.
+- A15 and A37 are written for systems this machine cannot compile for; CI's Linux job is the first to build
+  A37, and nothing builds A15 until a macOS runner is to be had.
+- **What the suite found on its first optimised build** (A66, §184; CI run on fa2dd7d0, Linux, Release): eight
+  unit shards of ten green, and three cases that hold only in Debug - `AudioTests.cpp:1894` and `:1933`, the
+  real-time guard's own control counting no violation; `InputCaptureTests.cpp:229` and `:296`, 1747 frames of a
+  capture not the input on their sample; `ProcessTests.cpp:1031`, a stuck patch not found stuck. None is looked
+  into yet: each is a fault of the optimised build or a test that assumed the other, and the second of them is
+  about what a release records. The step is said and not a gate meanwhile, since red it skipped the strict
+  build. The real-time job's first honest run (A59) was green.

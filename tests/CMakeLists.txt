@@ -2552,12 +2552,18 @@ endif()
 
 message(STATUS "Go.dot: the drivers that judge an engine's time run ${WFG_REALTIME_LANES} at a time")
 
+# AND THE THREE THAT WERE IN NEITHER LIST (audit 2026-12-24, A64): the sound
+# trigger's driver, which judges how soon after its crossing a clip starts and
+# went red twice on the slowest hosted runners, and the two that read a sound
+# where one should be heard a key's length after it - they judge an engine's
+# time as the others here do, and ran beside the unit shards with no lane.
 set(WFG_REALTIME_DRIVERS
     first-sound phase3 phase4 phase6-sampler phase9a-eq doh
     lane-level lane-send lane-record rate-speed timecode timegroup
     phase9a-fx phase9b-width phase9b-mic phase9c-take later
     pair-link pair-follow pair-seat redundancy-failover
-    osc-curves process)
+    osc-curves process
+    sound-trigger key-output key-self)
 
 set(wfg_lane 0)
 

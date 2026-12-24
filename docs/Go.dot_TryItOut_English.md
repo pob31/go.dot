@@ -21,7 +21,7 @@ Three promises shape everything in it:
 - **Pause (new).** F8, or the **Pause** button beside Doh!, holds everything Go.dot is doing where it is - sound goes silent, fades, waits and movies stand still - until you press **Play** (the same button, the same key). Nothing new starts while paused: a GO is refused and says why.
 - **Nothing is lost.** Every edit can be undone, and the show is saved continuously so a crash costs you nothing.
 
-This is an **early release** (0.1). It is ready for trying things out, in rehearsal rooms and on your own machine, and not yet for opening night.
+This is an **early release** (0.2). It is ready for trying things out, in rehearsal rooms and on your own machine, and not yet for opening night.
 
 ## Getting it running
 

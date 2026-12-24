@@ -17,8 +17,8 @@ and enforced by `scripts/check-pins.py`.
 ## JUCE Framework
 
 - **Website**: https://juce.com
-- **Version**: 8.0.13+7 (`develop`), commit `37c894f83d379179b2070d437ccd0f1cd9af9576`,
-  **modified by Go.dot** (below)
+- **Version**: 9.0.4+26 (`develop`; it reports itself 9.0.5), commit
+  `7ff644f65d7daa1428c34b9738ebb5c449dc9172`, **modified by Go.dot** (below)
 - **Licence**: AGPLv3 or commercial JUCE Licence
 - **Copyright**: Raw Material Software Limited
 
@@ -32,22 +32,32 @@ Go.dot links `juce_core`, `juce_events`, `juce_data_structures`,
 `juce_audio_basics`, `juce_audio_formats`, `juce_audio_devices`,
 `juce_audio_processors`, `juce_audio_utils`, `juce_dsp` and `juce_osc`.
 `juce_graphics`, `juce_gui_basics` and `juce_gui_extra` arrive transitively
-through `juce_audio_processors` — an unbreakable chain in JUCE 8, which is why
+through `juce_audio_processors` — an unbreakable chain in JUCE, which is why
 this headless Phase 0 binary is nevertheless GUI-linked and why the Linux
 package list carries X11, freetype and fontconfig.
 
 **Modified.** Since 2026-10-14 Go.dot builds JUCE with fixes JUCE has already
 made in later releases, carried on the commit above because Tracktion Engine
-pins it. They are kept in `patches/JUCE/` and applied by the build to the
+pins it. (The first, `0001-string-malformed-utf8.patch`, went when the pin moved
+to JUCE 9 on 2026-11-02: the commit above has it.) They are kept in `patches/JUCE/` and applied by the build to the
 submodule's working tree (`cmake/WfgJucePatches.cmake`). The corresponding
 source of the JUCE in a Go.dot binary is therefore the commit above **plus** the
 patches that `patches/JUCE/series` lists, in its order. Every file a patch
 touches carries a notice saying Go.dot modified it, when, and in which patch -
 AGPL-3, section 5(a):
 
-- `0001-string-malformed-utf8.patch` (2026-10-14): JUCE's commit `330ef16fa0d0`
-  (in 8.0.16 and 9.0.4), so a `String` built from malformed UTF-8 is allocated
-  the bytes it is filled with.
+- `0002-wav-aiff-malformed.patch` (2026-11-02): JUCE's commits `8c0c0d9b25ca`
+  and `8493b2c3caae` (in 8.0.17 and 9.0.5), so a WAV or AIFF with a malformed
+  channel count or frame is refused where it is read.
+- `0003-xml-entities-depth.patch` (2026-11-02): JUCE's `f8a5c5d80f3b` and
+  `3342d409111e` (8.0.17, 9.0.5), so a parsed document reads no other file as
+  its DTD, and nesting and entity expansion have an end.
+- `0004-zip-links-sizes.patch` (2026-11-02): JUCE's `31b3b680639c` and
+  `2303b551cf51` (8.0.17, 9.0.5), so unzipping follows no link out of its
+  folder and trusts no entry's size.
+- `0005-png-gif-loaders.patch` (2026-11-02): JUCE's `ab9047fb26f2` and
+  `b90de9702124` (8.0.17, 9.0.5), so a PNG's dimensions and a GIF's codes are
+  checked before decoding.
 
 **And Go.dot's own changes** (since 2026-10-31), a second series kept in
 `patches/JUCE-local/` and applied by the same file after the fixes above, each
@@ -74,7 +84,7 @@ every Go.dot binary through `juce_graphics` are listed separately below. See
 ## Tracktion Engine
 
 - **Website**: https://github.com/Tracktion/tracktion_engine
-- **Version**: develop (3.5.0), commit `13b51326693e3227ddef91b224114d12af6433ce`,
+- **Version**: develop (3.5.0), commit `a5e44996f5f08dfa6af5f5d02d900fb3cfa37422`,
   **modified by Go.dot** (below)
 - **Licence**: GPLv3 or commercial Tracktion licence
 - **Copyright**: Tracktion Corporation
@@ -356,7 +366,7 @@ to need no OpenSSL.
 ## spatcore
 
 - **Website**: https://github.com/pob31/spatcore
-- **Version**: commit `5803830150e408ad76c296cd9edbd5d9eba35dc3` (main, after PR #18)
+- **Version**: commit `bf0368a5e6ba2ec7337e2e632869a2d74c1a5836` (main, after PR #40)
 - **Licence**: GPLv3
 - **Copyright**: Pierre-Olivier Boulant
 
@@ -444,6 +454,22 @@ compiled - `windows/hid.c` with its descriptor reconstruction, `mac/hid.c`, or
 `linux/hid.c` (hidraw, over libudev) - into a static library of its own,
 `wfg_hidapi` (`cmake/WfgThirdParty.cmake`). Full text:
 `ThirdParty/hidapi/LICENSE-bsd.txt`.
+
+---
+
+## Mbed TLS
+
+- **Website**: https://www.trustedfirmware.org/projects/mbed-tls/, https://github.com/Mbed-TLS/mbedtls
+- **Version**: tag `mbedtls-3.6.7` (3.6.7 LTS), commit `068ff080b369adfac81509f9b57b2afabaf82dc5`
+- **Licence**: Apache-2.0 OR GPL-2.0-or-later (Mbed TLS offers both; Go.dot takes Apache-2.0)
+- **Copyright**: The Mbed TLS Contributors
+
+TLS for the one place Go.dot speaks HTTPS: a radio-mic base station's own interface (namespace draft
+§124). A pinned submodule at `ThirdParty/mbedtls`, of which the files of `library/` are compiled, with
+its stock configuration, into a static library of Go.dot's own, `wfg_mbedtls`
+(`cmake/WfgThirdParty.cmake`); its `framework` submodule is not fetched. Nothing of it is modified.
+In Go.dot's binaries since 0.1.20, and missing from this file until 2026-12-24. Full text:
+`ThirdParty/mbedtls/LICENSE`.
 
 ---
 

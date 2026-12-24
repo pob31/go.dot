@@ -87,11 +87,19 @@ namespace wfg::cue
             window's menu table (`Client.cpp`, `keyFor`) and its panes, and the
             page's key table and `gestures/keys.js`: a trigger on one of these
             would be a key that does two things, or nothing at all. */
-        constexpr std::array<std::string_view, 29> clientShortcuts {
+        /*  AND Mod+Shift+V (audit 2026-12-24, A75): the window's menu took it
+            for showing the pictures on the main display (2026-12-17) and this
+            list was not told, so a cue could be given the key and the menu
+            then had it first - a trigger that never fired in the window. The
+            page's list (`clients/console/model/chords.js`) is this one word
+            for word, and `tests/console/chords.test.mjs` reads both and says
+            when they part. */
+        constexpr std::array<std::string_view, 30> clientShortcuts {
             "F5", "F", "Shift+F", "ArrowUp", "ArrowDown", "Mod+ArrowUp", "Mod+ArrowDown",
             "Enter", "Tab", "Shift+Tab", "Delete", "Backspace", "Mod+Backspace",
             "Mod+A", "Mod+C", "Mod+L", "Mod+N", "Mod+O", "Mod+S", "Mod+Shift+S", "Mod+T",
-            "Mod+V", "Mod+W", "Mod+X", "Mod+Y", "Mod+Z", "Mod+Shift+Z", "Mod+Shift+U", "Mod+Shift+R"
+            "Mod+V", "Mod+W", "Mod+X", "Mod+Y", "Mod+Z", "Mod+Shift+Z", "Mod+Shift+U", "Mod+Shift+R",
+            "Mod+Shift+V"
         };
     }
 

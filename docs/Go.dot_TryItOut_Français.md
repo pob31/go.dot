@@ -21,7 +21,7 @@ Trois engagements façonnent tout le reste :
 - **Pause (nouveau).** F8, ou le bouton **Pause** à côté de Doh!, fige tout ce que fait Go.dot là où il en est - le son se tait, les fondus, les attentes et les films s'arrêtent - jusqu'à ce que vous appuyiez sur **Lecture** (le même bouton, la même touche). Rien de nouveau ne part pendant la pause : un GO est refusé et dit pourquoi.
 - **Rien ne se perd.** Chaque modification peut être annulée, et le spectacle est sauvegardé en continu : un plantage ne vous coûte rien.
 
-Ceci est une **première version** (0.1), prête à essayer en salle de répétition ou chez soi, et pas encore pour une première.
+Ceci est une **première version** (0.2), prête à essayer en salle de répétition ou chez soi, et pas encore pour une première.
 
 L'interface du logiciel est en anglais ; les noms des menus et des boutons sont donc cités en anglais ci-dessous.
 

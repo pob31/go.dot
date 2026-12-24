@@ -21,7 +21,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { chordOf, isReserved, keyTriggersIn } from "../../clients/console/model/chords.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { chordOf, isReserved, keyTriggersIn, shortcuts } from "../../clients/console/model/chords.js";
 
 const event = (code, key, mods = {}) => ({ code, key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -75,4 +78,23 @@ test("the show's key triggers by their key: switched on, and never a key the sho
   assert.deepEqual(index.get("F6"), ["KEYTRG01", "KEYTRG02"]);
   assert.equal(index.get("F7"), undefined);
   assert.equal(index.get("Space"), undefined);
+});
+
+test("the keys the clients keep are one list: the page's and the engine's, word for word (audit 2026-12-24, A75, A81)", () => {
+  /*  The engine refuses a trigger on a key a client answers to, from its own
+      list (KeyChord.cpp); the page greys the same keys from this one. They
+      were kept in step by hand, and Mod+Shift+V - a menu shortcut since
+      2026-12-17 - was in neither. Read out of the source here, so the next
+      one added to either is added to both or this says so. */
+  const source = readFileSync(fileURLToPath(new URL("../../src/wfg/engine/cue/KeyChord.cpp", import.meta.url)), "utf8");
+  const block = /clientShortcuts\s*\{([^}]*)\}/.exec(source);
+
+  assert.ok(block, "KeyChord.cpp still has its clientShortcuts list");
+
+  const engine = Array.from(block[1].matchAll(/"([^"]+)"/g), (found) => found[1]).sort();
+  const page = shortcuts().sort();
+
+  assert.ok(engine.length >= 30);
+  assert.deepEqual(page, engine);
+  assert.ok(isReserved("Mod+Shift+V"), "the key the pictures' menu item takes is no cue's");
 });

@@ -438,6 +438,40 @@ def check_g(failures):
         )
 
 
+def check_i(failures):
+    """Every pin is the one README.md and THIRD_PARTY_NOTICES.md say it is.
+
+    Both files name each submodule's commit - the README for whoever builds,
+    the notices for whoever is handed a binary, where the commit IS the
+    corresponding source the licences ask to be named. They were kept by
+    hand and read by nothing: on 2026-12-24 the notices named a JUCE two
+    major versions old, a Tracktion Engine and a spatcore long moved on from,
+    and a patch that no longer existed, and the README a spatcore three pull
+    requests behind (audit 2026-12-24, A70, A79). A pin moved without both
+    files is now a red check.
+    """
+    r = git("ls-files", "-s")
+    pins = [line.split() for line in r.stdout.splitlines() if line.startswith("160000 ")]
+    documents = {name: (REPO_ROOT / name).read_text(encoding="utf-8")
+                 for name in ("README.md", "THIRD_PARTY_NOTICES.md")}
+    missing = []
+
+    for fields in pins:
+        sha, path = fields[1], fields[3]
+        for name, text in documents.items():
+            if sha not in text:
+                missing.append(f"{path} is pinned at {sha}, which {name} does not name")
+
+    if missing:
+        failures.append(
+            "a submodule's pin is not the commit the documents name.\n    "
+            + "\n    ".join(missing)
+            + "\n    Fix: write the pin's commit where each file names that dependency."
+        )
+    else:
+        print(f"  ok  (i) README.md and THIRD_PARTY_NOTICES.md name all {len(pins)} pins")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
@@ -461,6 +495,7 @@ def main() -> int:
     check_f(failures)
     check_g(failures)
     check_h(failures)
+    check_i(failures)
 
     if failures:
         print("\ncheck-pins: FAILED\n")

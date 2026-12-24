@@ -72,6 +72,21 @@ if ! command -v apt-get >/dev/null 2>&1; then
     exit 1
 fi
 
+# ON A HOSTED RUNNER ONLY, the package sources nothing here installs from are
+# taken out first (audit 2026-12-24, A69). GitHub's image lists Microsoft's
+# server among its sources; that server answers 403 some days, `apt-get update`
+# then fails, and a job that needed nothing from it was red before it had
+# built a line. A contributor's own machine is left as it is: what it lists is
+# its owner's business.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    for source in /etc/apt/sources.list.d/*; do
+        if [ -f "$source" ] && grep -q "packages.microsoft.com" "$source" 2>/dev/null; then
+            echo "==> leaving out $source for this run"
+            $SUDO rm -f "$source"
+        fi
+    done
+fi
+
 echo "==> apt-get update"
 $SUDO apt-get update
 
