@@ -491,6 +491,13 @@ are refused - and the submodule itself is left as pinned. On MSVC its POSIX
 threads come from Go.dot's own `src/wfg/engine/process/pthread-win32`. Full text:
 `ThirdParty/pure-data/LICENSE.txt`.
 
+The Pure Data application, which Go.dot can download on first use as a patch's
+editor, is not in Go.dot's binaries. It is fetched as its author publishes it
+for Windows and macOS - from a copy of the two archives, unchanged, kept with
+Pure Data's licence as the release `pd-0.56-5` of Go.dot's repository, or from
+https://msp.ucsd.edu/Software/ - and held to the archive's SHA-256 before it is
+unpacked (namespace draft §187).
+
 ---
 
 ## libpd

@@ -29,6 +29,8 @@
     Any thread; std only behind the header.
 */
 
+#include <mutex>
+
 namespace wfg::surface
 {
     class HidLibrary
@@ -39,5 +41,16 @@ namespace wfg::surface
 
         HidLibrary (const HidLibrary&) = delete;
         HidLibrary& operator= (const HidLibrary&) = delete;
+
+        /*  ONE THREAD AT A TIME LISTS OR OPENS (audit 2026-12-24, A43). On
+            macOS hidapi keeps one device manager for the process and brings
+            it up to date on the run loop of whichever thread asks, so the
+            SpaceMouse's thread and the Stream Decks', each looking for its
+            own once a second, could walk the manager's set together - one
+            handed entries the other was half-way through making. Held for a
+            listing, from `hid_enumerate` to `hid_free_enumeration`, and for
+            an open by path; never for a read or a write, which are one
+            device's own and may wait. */
+        static std::mutex& listing();
     };
 }

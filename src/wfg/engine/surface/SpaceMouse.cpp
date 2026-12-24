@@ -141,20 +141,25 @@ namespace wfg::surface
         //  Opens the first puck that will open: true when one did.
         void search()
         {
-            auto* const list = hid_enumerate (puckVendor, 0x0000);
             auto any = false;
             std::string named;
 
-            for (auto* at = list; at != nullptr && device == nullptr; at = at->next)
             {
-                any = true;
-                device = hid_open_path (at->path);
+                //  Listed and opened with no other thread listing (A43; HidLibrary.h).
+                const std::lock_guard<std::mutex> alone { HidLibrary::listing() };
+                auto* const list = hid_enumerate (puckVendor, 0x0000);
 
-                if (device != nullptr)
-                    named = narrowed (at->product_string);
+                for (auto* at = list; at != nullptr && device == nullptr; at = at->next)
+                {
+                    any = true;
+                    device = hid_open_path (at->path);
+
+                    if (device != nullptr)
+                        named = narrowed (at->product_string);
+                }
+
+                hid_free_enumeration (list);
             }
-
-            hid_free_enumeration (list);
 
             if (device != nullptr)
             {

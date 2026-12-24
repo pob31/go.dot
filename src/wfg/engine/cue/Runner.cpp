@@ -25695,7 +25695,19 @@ namespace wfg::cue
                 if (const auto* incoming = showingJobOf (run.joinOutBy))
                     heldUnder = incoming->spec.canvas == self->spec.canvas && incoming->spec.layer >= self->spec.layer;
 
-            if (! heldUnder)
+            /*  AND A MOVIE THAT HOLDS ITS LAST FRAME STAYS WHOLE (audit 2026-12-24,
+                AG5; namespace draft §187, BWS): in an automatic sequence the
+                join stops nobody, so one faded out here went on holding at
+                nothing, a run nobody could see. The author, 2026-12-24: "I
+                would run both in on top of each other" - an overlay over what
+                comes next, or a picture under one keyed. Its sound still
+                crosses, the level's own business. A manual act's join takes
+                the earlier member's place and stops it (`joinStopAt`), which
+                is left as it was. Read off the cue as BKR reads it. */
+            const auto holds = run.joinStopAt == 0 && run.kind == "video"
+                                 && static_cast<bool> (document.findById (run.cue)[juce::Identifier ("holdLast")]);
+
+            if (! heldUnder && ! holds)
                 factor *= join::gainOut (sample, run.joinOutFrom, run.joinSamples, run.joinCurve, true);
         }
 

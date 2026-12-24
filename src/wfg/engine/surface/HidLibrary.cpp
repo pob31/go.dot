@@ -45,6 +45,12 @@ namespace wfg::surface
             hid_init();
     }
 
+    std::mutex& HidLibrary::listing()
+    {
+        static std::mutex held;
+        return held;
+    }
+
     HidLibrary::~HidLibrary()
     {
         const std::lock_guard<std::mutex> held { guard() };

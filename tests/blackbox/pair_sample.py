@@ -112,6 +112,17 @@ def machine(scratch: Path, name: str):
     return bundle, engine, scratch / name / "render.wav"
 
 
+def told(log: Path, name: str) -> None:
+    """What a serve's session log says of the click's arm and launch, and of its own lateness."""
+    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    lines = [line for line in text.splitlines()
+             if any(word in line for word in (" go", " run.", " audio.arm", " pair.", "# note"))]
+    print(f"         the {name}'s log, {len(lines)} line(s) of {len(text.splitlines())}:")
+
+    for line in lines[:60]:
+        print(f"           {line[:240]}")
+
+
 def wait_for(predicate, seconds):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
@@ -206,12 +217,13 @@ def run() -> int:
 
         try:
             main = Server(main_bundle, locale=locale, engine_folder=main_engine, role="main", hosted=True,
-                          buffer_size=BLOCK, render=main_render, extra_args=[f"--link-timeout={TIMEOUT:g}"])
+                          buffer_size=BLOCK, render=main_render, log=scratch / "main" / "session.wfglog",
+                          extra_args=[f"--link-timeout={TIMEOUT:g}"])
             servers.append(main)
             read_main, send_main = reader(main), sender(main)
 
             backup = Server(backup_bundle, locale=locale, engine_folder=backup_engine, role="backup", hosted=True,
-                            buffer_size=BLOCK, render=backup_render,
+                            buffer_size=BLOCK, render=backup_render, log=scratch / "backup" / "session.wfglog",
                             extra_args=[f"--peer=127.0.0.1:{main.http_port}", f"--link-timeout={TIMEOUT:g}"])
             servers.append(backup)
             read_backup = reader(backup)
@@ -298,6 +310,8 @@ def run() -> int:
         report.check(onset_main > 0 and onset_backup > 0, "the click is in both renders",
                      f"main frame {onset_main}, backup frame {onset_backup}")
 
+        before = len(report.failures)
+
         if onset_main > 0 and onset_backup > 0 and zero_main > 0 and zero_backup > 0:
             at_main = zero_main + onset_main * 1.0e9 / RATE
             at_backup = zero_backup + onset_backup * 1.0e9 / RATE
@@ -309,6 +323,12 @@ def run() -> int:
             report.check(abs(apart) <= WITHIN,
                          f"the two onsets are within {WITHIN * 1000:.1f} ms of each other on the steady clock",
                          f"{apart * 1000:+.3f} ms apart")
+
+        # WHICH OF THE TWO WAS LATE (audit 2026-12-24, A65): two frame numbers apart do not say, and
+        # each serve's own log does - its arm, its launch and how late it called it, its ticks.
+        if len(report.failures) > before:
+            for name in ("main", "backup"):
+                told(scratch / name / "session.wfglog", name)
 
     return report.finish()
 

@@ -1413,6 +1413,18 @@ set_tests_properties(blackbox.pairing.C blackbox.pairing.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>;PYTHONUNBUFFERED=1" TIMEOUT 400)
 
 # -----------------------------------------------------------------------------
+# WHAT `wfg tree` PRINTS HAS EVERY COMMAND A SERVE PUBLISHES (audit 2026-12-24,
+# A77): the verbs each write out which commands they register, and the tree's
+# list had fallen six behind serve's - the bundle's own, save among them. One
+# print and one serve of the same bundle, compared by name.
+add_test(NAME blackbox.tree-commands.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/tree_commands.py" --wfg-locale=C)
+add_test(NAME blackbox.tree-commands.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/tree_commands.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.tree-commands.C blackbox.tree-commands.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>;PYTHONUNBUFFERED=1" TIMEOUT 200)
+
+# -----------------------------------------------------------------------------
 # THE LINK BETWEEN A MAIN AND ITS BACKUP (namespace draft §58, RD.5): two serves
 # on one machine, each on a copy of one fixture and a temporary engine folder -
 # `--role=main`, then `--role=backup --peer=127.0.0.1:<the main's port>`. Both

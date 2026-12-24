@@ -4475,6 +4475,72 @@ TEST_CASE ("video: an automatic Gapless sequence of movies places each on the en
     CHECK (rig.runOf (second)->shownAtSample == rig.runOf (first)->shownAtSample + 2 * 48000);
 }
 
+TEST_CASE ("video: in an automatic Crossfade a movie that holds its last frame stays whole while the next comes up, where one that does not is faded (audit 2026-12-24, AG5)")
+{
+    /*  The author, 2026-12-24: "I would run both in on top of each other.
+        Maybe in this case the litteral hold the last frame and trigger at the
+        same time is correct. This could be a overleay with an animation beofre
+        it or an underlaying image with B keyed". The first is put ABOVE the
+        second, where nothing comes up on top of it and the join fades it. */
+    for (const auto holds : { false, true })
+    {
+        CAPTURE (holds);
+        VideoRig rig;
+        const std::map<std::string, double> lengths { { "clip.mov", 2.0 } };
+        rig.runner.setMediaDurations (&lengths);
+
+        const auto chain = groupIn (rig, 0, "sequence");
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + chain + "/advance", "auto").ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + chain + "/join", "crossfade").ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + chain + "/joinLength", "1").ok);
+
+        const auto first = videoCueIn (rig, chain, 0, "movie", "clip.mov", "Overlay");
+        const auto second = videoCueIn (rig, chain, 1, "movie", "clip.mov", "Under");
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + first + "/layer", "2").ok);
+
+        if (holds)
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + first + "/holdLast", "true").ok);
+
+        REQUIRE (rig.submitAndTick ("cue.fire", { osc::Value::string (chain) }).rejected == 0);
+
+        for (int n = 0; n < 400 && (rig.runOf (second) == nullptr || rig.runOf (second)->shownAtSample == 0); ++n)
+            rig.tickOnce();
+
+        REQUIRE (rig.runOf (first) != nullptr);
+        REQUIRE (rig.runOf (second) != nullptr);
+        const auto firstRun = rig.runOf (first)->id;
+        const auto secondRun = rig.runOf (second)->id;
+
+        //  The next one a second before the first one's end, in both.
+        CHECK (rig.runOf (second)->shownAtSample == rig.runOf (first)->shownAtSample + 48000);
+
+        //  Past the crossfade and the first one's end, the second still playing.
+        rig.ticks (75);
+
+        auto lowest = 1.0;
+
+        for (const auto& point : dissolveOf (rig, firstRun))
+            lowest = std::min (lowest, point.value);
+
+        if (holds)
+        {
+            CHECK (lowest == doctest::Approx (1.0));
+            CHECK_FALSE (rig.runs.find (firstRun)->isFinished());
+            CHECK (rig.sink.removed.empty());
+        }
+        else
+        {
+            CHECK (lowest < 0.1);
+        }
+
+        //  And the one coming in rises from nothing either way.
+        const auto rise = dissolveOf (rig, secondRun);
+        REQUIRE (rise.size() >= 2u);
+        CHECK (rise.front().value == doctest::Approx (0.0));
+        CHECK (rise.back().value == doctest::Approx (1.0));
+    }
+}
+
 TEST_CASE ("video: a text cue of a family the show carries is drawn from its file, the face chosen by bold and italic, and drawn again when the fonts change (§62, AKZ)")
 {
     VideoRig rig;

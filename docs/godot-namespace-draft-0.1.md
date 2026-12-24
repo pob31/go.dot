@@ -40627,3 +40627,126 @@ stall alone added), `follow: a relay on a connection running later than the time
 - The whole suite, Debug, this machine: 259 of 262. `blackbox.timegroup` in both locales, as on every loaded
   run, and `blackbox.mcp.fr_FR` once - which then passed twenty-six times alone and four at a time. What it
   said was written over by the rerun; not traced.
+
+## 187. The audit's lists gone through with the author, on the equipment (2026-12-24 and 25)
+
+The author, 2026-12-24, in the evening: *"You should have the Mac mini availabe online and the Digiface Dante
+is connected too. We can have a look at the remaining items of the lists. Can we go through these issues
+together?"* What §186.4 owed was tried on what was on the desk, the two decisions were put to him, and of the
+fifteen low findings §185.3 left, five were mended - *"We can start with the suggested batch of fixes."* Two
+faults older than the audit were found on the way, both in the download of Pure Data.
+
+### 187.1 Seen
+
+- **A40, A44** - the D700 unplugged and plugged back under a show bound to it, on Windows. The author:
+  *"snappy MIDI loss notification and recovery."* Windows' MIDI service does say its list changed.
+- **A sound card gone and back, and its buffer changed** - the Digiface Dante (ASIO, 48 kHz, 128), which is
+  §6.2's recovery and not A1's own case. The author: *"Unplugging the Digiface Dante while a sound is running
+  causes the playhead to pause instantly. Plugging it back it take 15s to resume. Go triggered while the
+  soundcard is disconnected doesn't trigger anything while paused nor when resuming. Changing the buffer size
+  while playing stops the running sounds. But after this the next cues fire normally with the new buffer
+  size."* The session's log has the refusal (`audio-reconnecting`) and `audio.clockMoved` with 256, then 128.
+  Go.dot asks for the interface once a second; how much of the fifteen seconds is the interface's and how
+  much Windows' was not timed apart.
+- **AG7** - this PC the backup, the Mac mini the main, one cable between them pulled by the author for eight
+  seconds by his count, 15.7 s as the PC saw the Mac gone. The backup took over 0.88 s in, with its alarm; a
+  GO given on it as the link went was played by neither machine and stood as one unconfirmed; the two were
+  linked again 0.15 s after the Mac answered, and both said "Both machines are sending". The late GO never
+  reached the main: Windows had given the connection up before the cable was back. So the main was held
+  still for five seconds instead, the cable in: the GO arrived late, was refused, and the main's log has one
+  GO before and one after. The refusal was counted and said nowhere on the main, which BWV mends.
+- **The Mac mini**, Debug, both locales, at cd56fba5: 254 of 254. CI on cd56fba5: green, every job, the
+  first of that day. The whole suite on this PC with everything of this section in, Debug: 264 of 264.
+- **A66's three, on the Mac's optimised build**: the two real-time controls fail there as on Linux
+  (`AudioTests.cpp:1894`, `1933`, `1934`); the other two (`InputCaptureTests.cpp:229`,
+  `ProcessTests.cpp:1031`) pass there, as on Windows. The controls were the test's own fault - 187.3.
+
+### 187.2 Decisions
+
+The author's:
+
+- **A61 stays as it is.** *"since there have been so many flaky tests, and I sometimes don't have the time to
+  wait around for the CI to turn red more often than green, I did take the liberty to force cutting a release
+  ahead of the CI answering. The servers at GH that run the CI are not always available with a light load."*
+- **A44's silence timeout for an OSC rate control is not built.** *"We can look into this when the pratical
+  use case comes up. For now this is a bit theoretical. It happens in a show that nothing happens for a
+  while. It's best to have the system ready to pick up as soon as the next cue comes."*
+- **BWS** **AG5: a movie that holds its last frame and the member after it are both up.** *"I would run both
+  in on top of each other. Maybe in this case the litteral hold the last frame and trigger at the same time
+  is correct. This could be a overleay with an animation beofre it or an underlaying image with B keyed
+  (alpha or colour)..."* Gapless already did that. In a Crossfade the holding movie was faded out where
+  nothing came up on top of it, and then held at nothing; it now stays whole while the next comes up. The
+  scene goes on running with the held frame up after the next member ends, as with a still, until something
+  takes it down - both readings put to him, 2026-12-25: *"Okay for AG5 readings."* Mine within it: its sound
+  still crosses, and a manual act's join, which takes the earlier member's place and stops it, is as it was.
+- **BWQ** **Pure Data is asked of Go.dot's own copy first.** *"We can mirror Pd on GH."* The two archives,
+  byte for byte, and Pd's licence are the release `pd-0.56-5` of Go.dot's repository; its author's address is
+  asked second. The release is not the latest and its tag is not `v` and three numbers, so §78's check and
+  the release workflow do not see it.
+
+Mine *(proposed)*, each the author's to change:
+
+- **BWP** **What is downloaded as Pure Data is held to a fingerprint** before anything of it is unpacked
+  (A26). Pd's author publishes none, so it is the archive's own SHA-256 as it was on 2026-12-24: it holds the
+  download to what it was then and cannot vouch for that day's file.
+- **BWR** **On a Mac the disk image inside the archive is opened**, out of sight, and its application copied
+  out. An archive that holds an application is left as it is.
+- **BWT** **One thread at a time asks the system for its USB devices or opens one** (A43): the SpaceMouse's
+  and the Stream Deck's threads share hidapi, whose listing is not safe from two at once on every system.
+  Held for the listing and the open, never for a read or a write.
+- **BWU** **`wfg tree` lists every command `serve` publishes** (A77), and a test holds the two to each other.
+- **BWV** **A relay the main refused as late is said in the main's log**, with how many.
+
+### 187.3 As built
+
+- **A62** - `tests/blackbox/later.py` waits for both sounds to be armed before its GO and checks it; on a
+  hosted runner its "not late again" is voided, not failed.
+- **A65** - `tests/blackbox/pair_sample.py` gives each of its two machines a session log and prints their
+  GO, run, arm and pair lines when its last checks fail.
+- **A43** - `surface::HidLibrary::listing()`, a mutex; `SpaceMouse::search` and `StreamDeck::look` and its
+  open-by-path loop hold it.
+- **A26, BWQ, BWR** - `process/PatchEditor.cpp`: `Archive` carries two addresses and a SHA-256; `Installer::run`
+  fetches each in turn and takes the first whose file has that fingerprint. On the Mac, when the unpacked
+  archive holds no Pd, each `.dmg` in it is attached by `hdiutil` at a mount point inside the staging folder
+  (`-nobrowse -readonly -noautoopen`), its `.app` copied out by `ditto`, and detached. `downloadSource()`
+  names the first address, so the question the window asks says github.com.
+- **A77** - `runTree` registers the bundle commands with a session and a writer of its own;
+  `tests/blackbox/tree_commands.py` (`blackbox.tree-commands`) prints `wfg tree` and requires every command
+  under a serve's `/godot/cmd` to be in it. Seen failing on the build before with the six that were missing:
+  `document.autosave`, `discardRecovery`, `recover`, `revert`, `save`, `saveAs`.
+- **AG5** - `Runner::videoJoinFactorAt`: a video run whose cue has `holdLast` and that the join will not
+  stop (`joinStopAt == 0`) is not faded by `joinOut`.
+- **AG7** - `Console.cpp`, after `linkStream.afterTick`: what `relaysLate()` has grown by is a note.
+- **A66** - `allocateAndFree` in `AudioTests.cpp`. The controls wrote `volatile auto* p = new int`, which
+  makes the int volatile and not the pointer; Clang's optimiser may omit a new-expression's allocation and
+  did, so the instrument read zero. A call to `::operator new` by name is an ordinary call. The Mac's
+  optimised build: 3764 of 3766 before, 3768 of 3768 after.
+
+**The two faults in Pure Data's download**, both older than the audit:
+
+- On a Mac it never installed anything: `pd-0.56-5.macos.zip` holds `Pd-0.56-5.dmg` and nothing else, and
+  Go.dot looked for an application in what it unpacked - "the download held no Pd". BWR.
+- On Windows it cannot be reached: since 2026-08-31 msp.ucsd.edu's certificate is signed by an authority
+  ("emSign Root CA - G1") that is not among the 545 roots of Microsoft's list as fetched on 2026-12-24, and
+  the system's own download service, which JUCE uses, refuses the connection. A machine that had Pd before
+  that date never showed it. BWQ. The fingerprints were read on the Mac, where the certificate is accepted.
+
+Tests: `video: in an automatic Crossfade a movie that holds its last frame stays whole ...` (VideoTests; the
+same sequence without the switch is its control, and is faded); `process: Pure Data downloaded, held to its
+fingerprint, unpacked and put in place` (ProcessTests; skipped unless `WFG_PD_DOWNLOAD` is set, as FFmpeg's
+is) - run for real on Windows and on the Mac, both from github.com, both "done"; on the Mac a fingerprint
+with one digit changed was refused and nothing installed.
+
+### 187.4 Left, and owed
+
+- **A1** on JACK itself: the NUC was off. **A30**: `dxcap -forcetdr`, when the author says. **AG11**: no
+  capture box here.
+- A43 was not seen with a SpaceMouse and a Stream Deck both plugged in. A65's print runs only on a failure
+  and was not seen printing.
+- The other two of A66's three hold on Windows and the Mac and fail on Linux's optimised build only
+  (`InputCaptureTests.cpp:229`, `ProcessTests.cpp:1031`): a Linux machine is wanted. A66's step stays said
+  and not a gate until then.
+- Of the low tier: A7 (arming's look at the file, off the tick thread) is a piece of its own; A71 and A76
+  later; A45, A19, A39, A46, A31, A78 left. `blackbox.mcp.fr_FR`'s one red is still not traced.
+- The copy of Pd on GitHub is one more thing to move when Pd's pin moves: a new release named for the new
+  version, two addresses and two fingerprints in `PatchEditor.cpp`.

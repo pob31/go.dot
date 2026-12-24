@@ -1871,6 +1871,24 @@ TEST_CASE ("audio commands: a mangled count is refused rather than clamped")
     These are the enforcement, and every PR from here adds its scenario to them.
 */
 
+namespace
+{
+    /*  AN ALLOCATION THE OPTIMISER MAY NOT TAKE AWAY (audit 2026-12-24, A66).
+        The compiler may omit the allocation of a new-expression whose object
+        it can do without, and these controls wrote `volatile auto*` to forbid
+        it - which makes what is pointed at volatile, not the pointer, and
+        forbids nothing. On the optimised builds of Clang (Linux CI, and the
+        Mac's, seen 2026-12-24) the pair went and the instrument read zero:
+        the control failed, the code it controls was never at fault. A call to
+        the allocation function by its name is an ordinary call, which no
+        compiler may drop, and the pointer is the volatile thing. */
+    void allocateAndFree()
+    {
+        void* volatile held = ::operator new (sizeof (int));
+        ::operator delete (held);
+    }
+}
+
 TEST_CASE ("rt: the counter can count, which is the first thing to establish")
 {
     /*  A test that only ever asserted zero would pass beautifully against an
@@ -1884,11 +1902,8 @@ TEST_CASE ("rt: the counter can count, which is the first thing to establish")
     {
         const rt::ScopedRealtimeCheck inside { rt::Region::ours };
 
-        /*  volatile so the optimiser cannot decide this allocation is
-            unobservable and remove it, which in a release build it otherwise
-            would - taking the test's whole subject with it. */
-        volatile auto* leaked = new int (7);
-        delete leaked;
+        //  One the optimiser cannot remove - it would take the test's whole subject with it.
+        allocateAndFree();
     }
 
     CHECK (rt::violations() >= 1);
@@ -1898,8 +1913,7 @@ TEST_CASE ("rt: the counter can count, which is the first thing to establish")
     const auto after = rt::violations();
 
     {
-        volatile auto* elsewhere = new int (9);
-        delete elsewhere;
+        allocateAndFree();
     }
 
     CHECK (rt::violations() == after);
@@ -1920,14 +1934,12 @@ TEST_CASE ("rt: a dependency's allocations are counted apart from ours, and the 
         {
             const rt::ScopedRealtimeCheck inner { rt::Region::foreign };
 
-            volatile auto* theirs = new int (1);
-            delete theirs;
+            allocateAndFree();
         }
 
         /*  Back in our region, because the inner scope restored it rather than
             clearing it. This allocation is ours. */
-        volatile auto* ours = new int (2);
-        delete ours;
+        allocateAndFree();
     }
 
     CHECK (rt::violations() >= 1);

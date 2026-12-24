@@ -22,8 +22,10 @@
 #include <wfg/engine/video/PipedChild.h>
 
 #include <juce_core/juce_core.h>
+#include <juce_cryptography/juce_cryptography.h>
 
 #include <algorithm>
+#include <array>
 
 
 namespace wfg::process::editor
@@ -111,17 +113,40 @@ namespace wfg::process::editor
             return juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
         }
 
+        /*  THE FILE, AND ITS FINGERPRINT (audit 2026-12-24, A26). The version
+            is fixed, so the bytes are: what comes is compared with the SHA-256
+            of the archive as it was on 2026-12-24, and anything else is not
+            installed. Pd's author publishes no fingerprint of his own, so
+            these are the files' own, read that day over a connection whose
+            certificate was checked - they hold the download to what it was
+            then, which is all a fingerprint taken from the file can do. A new
+            version is a new address and a new line here.
+
+            ASKED OF GO.DOT'S OWN COPY FIRST (namespace draft §187, BWQ; the
+            author, 2026-12-25: "We can mirror Pd on GH"). Since 2026-08-31
+            msp.ucsd.edu's certificate is signed by an authority Windows does
+            not carry, so the system refuses the connection and every install
+            on Windows ended in "the download could not be reached". The same
+            two archives, byte for byte, are a release of Go.dot's repository
+            named for Pd's version, with Pd's licence beside them; the author's
+            own address is asked second, for the day that copy is not there.
+            The fingerprint is what makes the address not matter. */
         struct Archive
         {
-            const char* url;
+            std::array<const char*, 2> urls;
+            const char* sha256;
         };
 
         std::optional<Archive> archive()
         {
            #if JUCE_WINDOWS
-            return Archive { "https://msp.ucsd.edu/Software/pd-0.56-5.msw.zip" };
+            return Archive { { "https://github.com/pob31/go.dot/releases/download/pd-0.56-5/pd-0.56-5.msw.zip",
+                               "https://msp.ucsd.edu/Software/pd-0.56-5.msw.zip" },
+                             "73f031bcc28304323c9a41ac03c874c7a1a5a92b5c665a9b301576e7b8de1b68" };
            #elif JUCE_MAC
-            return Archive { "https://msp.ucsd.edu/Software/pd-0.56-5.macos.zip" };
+            return Archive { { "https://github.com/pob31/go.dot/releases/download/pd-0.56-5/pd-0.56-5.macos.zip",
+                               "https://msp.ucsd.edu/Software/pd-0.56-5.macos.zip" },
+                             "e524e8d0c714399c699c6c02445215a408b2202c427b66e7866577310d6dab82" };
            #else
             return std::nullopt;
            #endif
@@ -201,7 +226,8 @@ namespace wfg::process::editor
     std::string downloadSource()
     {
         const auto from = archive();
-        return from.has_value() ? juce::URL (from->url).getDomain().toStdString() : std::string {};
+        //  The one asked first: where it comes from unless that is not there.
+        return from.has_value() ? juce::URL (from->urls.front()).getDomain().toStdString() : std::string {};
     }
 
     std::vector<std::string> commandFor (const Found& program, const std::string& file,
@@ -317,55 +343,81 @@ namespace wfg::process::editor
         }
 
         const auto zip = staging.getChildFile ("pd.zip");
-        int status = 0;
-        auto in = juce::URL (from->url).createInputStream (
-            juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                .withConnectionTimeoutMs (20000)
-                .withNumRedirectsToFollow (10)
-                .withStatusCode (&status));
 
-        if (in == nullptr || status >= 400)
+        /*  ONE ADDRESS, FETCHED AND CHECKED: what went wrong, or nothing when
+            the file on the disk is the one Go.dot knows. Left on `stopping`
+            with whatever it had, which the caller reads before the answer. */
+        const auto fetch = [this, &zip, &from] (const char* url) -> std::string
         {
-            set ("failed", 0, std::string ("the download could not be reached (") + from->url + ")");
-            staging.deleteRecursively();
-            return;
+            int status = 0;
+            auto in = juce::URL (url).createInputStream (
+                juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                    .withConnectionTimeoutMs (20000)
+                    .withNumRedirectsToFollow (10)
+                    .withStatusCode (&status));
+
+            if (in == nullptr || status >= 400)
+                return std::string ("the download could not be reached (") + url + ")";
+
+            {
+                //  A stream on a file that is there adds to it: what the address before left goes first.
+                zip.deleteFile();
+
+                const auto total = in->getTotalLength();
+                juce::FileOutputStream out (zip);
+                if (! out.openedOk())
+                    return "the download could not be saved";
+
+                juce::HeapBlock<char> buffer (1 << 16);
+                std::int64_t got = 0;
+                for (;;)
+                {
+                    if (stopping)
+                        return "stopped";
+
+                    const auto read = in->read (buffer, 1 << 16);
+                    if (read <= 0)
+                        break;
+                    out.write (buffer, static_cast<std::size_t> (read));
+                    got += read;
+                    const auto share = total > 0 ? static_cast<double> (got) / static_cast<double> (total) : 0.0;
+                    set ("downloading", static_cast<int> (share * 100.0));
+                }
+                out.flush();
+
+                if (got == 0 || (total > 0 && got < total))
+                    return "the download stopped part way";
+            }
+
+            //  IS IT THE FILE GO.DOT KNOWS (A26): nothing of another one is unpacked, let alone run.
+            if (! juce::SHA256 (zip).toHexString().equalsIgnoreCase (from->sha256))
+                return "what was downloaded is not the Pure Data this Go.dot knows, and was not installed";
+
+            return {};
+        };
+
+        //  Each address in turn, the first that gives the file; the last one's trouble is the one said.
+        std::string problem;
+
+        for (const auto* url : from->urls)
+        {
+            problem = fetch (url);
+
+            if (stopping)
+            {
+                staging.deleteRecursively();
+                return;
+            }
+
+            if (problem.empty())
+                break;
         }
 
+        if (! problem.empty())
         {
-            const auto total = in->getTotalLength();
-            juce::FileOutputStream out (zip);
-            if (! out.openedOk())
-            {
-                set ("failed", 0, "the download could not be saved");
-                staging.deleteRecursively();
-                return;
-            }
-
-            juce::HeapBlock<char> buffer (1 << 16);
-            std::int64_t got = 0;
-            for (;;)
-            {
-                if (stopping)
-                {
-                    staging.deleteRecursively();
-                    return;
-                }
-                const auto read = in->read (buffer, 1 << 16);
-                if (read <= 0)
-                    break;
-                out.write (buffer, static_cast<std::size_t> (read));
-                got += read;
-                const auto share = total > 0 ? static_cast<double> (got) / static_cast<double> (total) : 0.0;
-                set ("downloading", static_cast<int> (share * 100.0));
-            }
-            out.flush();
-
-            if (got == 0 || (total > 0 && got < total))
-            {
-                set ("failed", 0, "the download stopped part way");
-                staging.deleteRecursively();
-                return;
-            }
+            set ("failed", 0, problem);
+            staging.deleteRecursively();
+            return;
         }
 
         /*  UNPACKED: by JUCE on Windows; on the Mac by `ditto`, which keeps an
@@ -383,6 +435,54 @@ namespace wfg::process::editor
             ditto.readAll();
             ok = ditto.wait (600000) == 0;
         }
+
+        /*  PD FOR THE MAC IS A DISK IMAGE INSIDE ITS ARCHIVE (seen 2026-12-24,
+            on a Mac, while the fingerprint was being tried for real):
+            pd-0.56-5.macos.zip holds Pd-0.56-5.dmg and nothing else, so the
+            unpacked folder held no application and every install on a Mac
+            ended in "the download held no Pd". The image is mounted inside the
+            staging folder, shown in no Finder, its application copied out
+            beside it by `ditto` as an archive's would have been, and let go
+            of. An archive that does hold an application is left as it is. */
+        if (ok && ! pdIn (unpacked).has_value())
+            for (const auto& image : unpacked.findChildFiles (juce::File::findFiles, false, "*.dmg"))
+            {
+                const auto mounted = staging.getChildFile ("image");
+                mounted.createDirectory();
+
+                video::PipedChild attach;
+                auto attached = attach.start ({ "/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen",
+                                                "-mountpoint", mounted.getFullPathName().toStdString(),
+                                                image.getFullPathName().toStdString() });
+                if (attached)
+                {
+                    attach.readAll();
+                    attached = attach.wait (120000) == 0;
+                }
+
+                if (attached)
+                {
+                    for (const auto& app : mounted.findChildFiles (juce::File::findDirectories, false, "*.app"))
+                    {
+                        video::PipedChild copy;
+                        if (copy.start ({ "/usr/bin/ditto", app.getFullPathName().toStdString(),
+                                          unpacked.getChildFile (app.getFileName()).getFullPathName().toStdString() }))
+                        {
+                            copy.readAll();
+                            copy.wait (600000);
+                        }
+                    }
+
+                    video::PipedChild detach;
+                    if (detach.start ({ "/usr/bin/hdiutil", "detach", mounted.getFullPathName().toStdString(), "-force" }))
+                    {
+                        detach.readAll();
+                        detach.wait (60000);
+                    }
+                }
+
+                image.deleteFile();
+            }
        #else
         juce::ZipFile archiveFile (zip);
         const auto ok = archiveFile.getNumEntries() > 0 && ! archiveFile.uncompressTo (unpacked, true).failed();

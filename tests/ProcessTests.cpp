@@ -3131,3 +3131,54 @@ TEST_CASE ("process: two patches loading abstractions and making objects at once
     CHECK (firstTrouble.empty());
     CHECK (answered == rounds * ticksPerRound * 2);
 }
+
+/*  PURE DATA DOWNLOADED ON FIRST USE (namespace draft §65, §187): fetched from
+    Go.dot's own copy, or from its author's address, held to its fingerprint
+    (audit 2026-12-24, A26), unpacked and put in place - into a folder of the
+    test's own, never the machine's `Go.dot/pd`. Skipped unless WFG_PD_DOWNLOAD
+    is set: it is thirteen megabytes from servers CI does not own. */
+TEST_CASE ("process: Pure Data downloaded, held to its fingerprint, unpacked and put in place")
+{
+    if (juce::SystemStats::getEnvironmentVariable ("WFG_PD_DOWNLOAD", {}).isEmpty()
+          || ! wfg::process::editor::canDownload())
+        return;
+
+    const auto folder = std::filesystem::temp_directory_path()
+                          / ("wfg-pd-install-" + std::to_string (std::random_device {}()));
+    const auto into = folder / "pd";
+    REQUIRE (std::filesystem::create_directories (folder));
+
+    {
+        wfg::process::editor::Installer installer { into.string() };
+        REQUIRE (installer.start());
+
+        auto status = installer.status();
+
+        for (int waited = 0; waited < 1200 && status.state != "done" && status.state != "failed"; ++waited)
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds (500));
+            status = installer.status();
+        }
+
+        MESSAGE ("Pure Data from " << wfg::process::editor::downloadSource() << ": " << status.state << " "
+                 << status.problem);
+        REQUIRE (status.state == "done");
+    }
+
+    //  A program in it, and nothing of the download left beside it.
+    auto programs = 0;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator (into))
+    {
+        const auto name = entry.path().filename().string();
+
+        if (name == "pd.exe" || name == "pd.com" || name == "Pd")
+            ++programs;
+    }
+
+    CHECK (programs >= 1);
+    CHECK_FALSE (std::filesystem::exists (folder / "pd-downloading"));
+
+    std::error_code ignored;
+    std::filesystem::remove_all (folder, ignored);
+}

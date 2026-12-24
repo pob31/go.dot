@@ -200,26 +200,32 @@ namespace wfg::surface
         void look()
         {
             std::map<std::string, Seen> found;
-            auto* const list = hid_enumerate (deckVendor, 0x0000);
 
-            for (auto* at = list; at != nullptr; at = at->next)
             {
-                const auto spec = deckSpecFor (at->product_id);
+                //  Listed with no other thread listing (audit 2026-12-24, A43; HidLibrary.h).
+                const std::lock_guard<std::mutex> alone { HidLibrary::listing() };
+                auto* const list = hid_enumerate (deckVendor, 0x0000);
 
-                if (! spec.has_value() || at->path == nullptr)
-                    continue;
+                for (auto* at = list; at != nullptr; at = at->next)
+                {
+                    const auto spec = deckSpecFor (at->product_id);
 
-                auto serial = narrowed (at->serial_number);
+                    if (! spec.has_value() || at->path == nullptr)
+                        continue;
 
-                if (serial.empty())
-                    serial = std::string ("path:") + at->path;
+                    auto serial = narrowed (at->serial_number);
 
-                auto& seenDeck = found[serial];
-                seenDeck.spec = *spec;
-                seenDeck.paths.emplace_back (at->path);
+                    if (serial.empty())
+                        serial = std::string ("path:") + at->path;
+
+                    auto& seenDeck = found[serial];
+                    seenDeck.spec = *spec;
+                    seenDeck.paths.emplace_back (at->path);
+                }
+
+                hid_free_enumeration (list);
             }
 
-            hid_free_enumeration (list);
             seen = std::move (found);
 
             //  A deck that has gone is no longer busy; one that is back may open now.
@@ -255,9 +261,13 @@ namespace wfg::surface
 
                 hid_device* device = nullptr;
 
-                for (const auto& path : found->second.paths)
-                    if ((device = hid_open_path (path.c_str())) != nullptr)
-                        break;
+                {
+                    const std::lock_guard<std::mutex> alone { HidLibrary::listing() };
+
+                    for (const auto& path : found->second.paths)
+                        if ((device = hid_open_path (path.c_str())) != nullptr)
+                            break;
+                }
 
                 if (device == nullptr)
                 {

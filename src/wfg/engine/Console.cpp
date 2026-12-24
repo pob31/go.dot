@@ -1583,6 +1583,18 @@ namespace
         wfg::audio::registerAudioCommands (engine.commands(), audioState);
         wfg::audio::registerAudioSettingsCommands (engine, document, runner, runs, audioState);
 
+        /*  THE BUNDLE'S COMMANDS, so the tree lists them (audit 2026-12-24,
+            A77): `document.save`, `saveAs`, `autosave`, `recover`, `revert` and
+            `discardRecovery` were in what a serve publishes and not in what
+            this prints, the list written out here having missed one line of
+            serve's. A session with nowhere to stamp and a writer never
+            started, as the commands listing has them: nothing here invokes
+            one. tests/blackbox/tree_commands.py holds the two lists together. */
+        const juce::File unsaved;
+        wfg::doc::DocumentSession treeSession { unsaved, document.showRevision() };
+        wfg::doc::DocumentWriter treeWriter;
+        wfg::doc::registerBundleCommands (engine.commands(), document, treeSession, treeWriter);
+
         //  The pairing's commands, so the tree lists them; a machine not paired (RD.4).
         wfg::pair::Pairing pairing;
         wfg::pair::registerPairCommands (engine.commands(), pairing);
@@ -7079,6 +7091,7 @@ namespace
         std::int64_t clockSaidAt = -1000000;
         int clockSaidLead = -1, clockSaidDelay = -1;
         auto clockSaidOnTicks = false, clockSaidHosts = false;
+        std::int64_t lateRelaysSaid = 0;
 
         /*  THE SAME SHOW, CHECKED (namespace draft §58, RD.10; the author's AFU;
             pair/ShowCheck.h): the worker that fingerprints this machine's show
@@ -9597,6 +9610,20 @@ namespace
 
                                 linkStream.setPass (ticks.passCount());
                                 linkStream.afterTick (outcome.tick, pairing.inForce.timeout);
+
+                                /*  WHAT THE BACKUP PASSED ON AND THIS MACHINE DID
+                                    NOT PLAY, SAID (audit 2026-12-24, AG7; BWO): a
+                                    command refused for coming down a connection
+                                    running later than the link's timeout was
+                                    counted and read by nobody, and it is the
+                                    main's log the morning after is read in. */
+                                if (const auto refused = linkStream.relaysLate(); refused > lateRelaysSaid)
+                                {
+                                    engine.log().note ("pair: " + std::to_string (refused - lateRelaysSaid)
+                                                       + " command(s) the backup passed on arrived later than the link's"
+                                                         " timeout and were not played");
+                                    lateRelaysSaid = refused;
+                                }
                                 linkReceiver.drain (wfg::pair::LinkClock::now(), pairing.inForce.timeout);
 
                                 /*  THE OTHER MACHINE'S QUESTIONS ABOUT THIS ONE'S
