@@ -32,8 +32,22 @@ namespace wfg::tree
             so a reader never sees half a file. Nothing is written when the
             file is already there - a second device from the same preset, or a
             replay whose bundle kept it. */
+        /*  WHETHER `file` IS IN THE BUNDLE'S namespaces/ (audit 2026-12-24),
+            which is where every preset's file is kept and the only place one
+            is written. The command makes the name itself; a replay, and
+            anybody who sends the record's long form, gives it - and
+            `getChildFile` takes `../` and a whole path as readily as a name,
+            so the preset's text was written wherever the sender said. */
+        bool isInNamespaces (const juce::File& bundleFolder, const std::string& file)
+        {
+            return bundleFolder.getChildFile (juce::String (file)).isAChildOf (bundleFolder.getChildFile ("namespaces"));
+        }
+
         bool keepInBundle (const juce::File& bundleFolder, const std::string& file, const std::string& text)
         {
+            if (! isInNamespaces (bundleFolder, file))
+                return false;
+
             const auto target = bundleFolder.getChildFile (juce::String (file));
 
             if (target.existsAsFile())
@@ -292,6 +306,9 @@ namespace wfg::tree
                             if (! rowsWouldBeTaken (writes))
                                 return Outcome::rejected (reason::typeMismatch);
 
+                            if (! isInNamespaces (bundleFolder, file))
+                                return Outcome::rejected (reason::badNamespace);
+
                             if (! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
                             {
                                 if (preset == nullptr)
@@ -369,6 +386,9 @@ namespace wfg::tree
                                 return Outcome::rejected (preset == nullptr ? reason::unknownPreset
                                                                             : reason::badNamespace);
                             }
+
+                            if (! isInNamespaces (bundleFolder, file))
+                                return Outcome::rejected (reason::badNamespace);
 
                             if (! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
                             {

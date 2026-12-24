@@ -11205,7 +11205,25 @@ namespace
                 clientHost.makeTemplate = [&target] { return wfg::doc::Template::makeTemplate (target); };
 
                 //  An Ableton Live set, imported into a new show (§29).
-                clientHost.readImportScenes = [] (const std::vector<std::string>& sets) { return readImportScenes (sets); };
+                /*  A SET NEVER TAKES THE APP WITH IT EITHER (audit 2026-12-24),
+                    as a workspace below does not: the scenes are read on the
+                    message thread and the import on a thread of its own with
+                    nothing above it, and what either throws on somebody
+                    else's file - no memory left for it, above all - is a set
+                    not read, said in the window. */
+                clientHost.readImportScenes = [] (const std::vector<std::string>& sets)
+                {
+                    try
+                    {
+                        return readImportScenes (sets);
+                    }
+                    catch (const std::exception& problem)
+                    {
+                        wfg::ImportScenes out;
+                        out.error = std::string ("the set could not be read: ") + problem.what();
+                        return out;
+                    }
+                };
                 clientHost.findAlsFiles = [] (const std::vector<std::string>& sets, const std::vector<std::string>& folders)
                 {
                     try
@@ -11222,7 +11240,16 @@ namespace
                 clientHost.importSets = [] (const wfg::ImportRequest& request,
                                             const std::function<void (const std::string&)>& progress)
                 {
-                    return importSets (request, progress);
+                    try
+                    {
+                        return importSets (request, progress);
+                    }
+                    catch (const std::exception& problem)
+                    {
+                        wfg::ImportResult failed;
+                        failed.said = std::string ("the set was not imported: ") + problem.what();
+                        return failed;
+                    }
                 };
 
                 //  A QLab workspace, imported into a new show (§46).

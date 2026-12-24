@@ -129,7 +129,7 @@ namespace wfg::video::movie
         return static_cast<int> (std::distance (frames.begin(), after)) - 1;
     }
 
-    bool parse (const std::uint8_t* moov, std::size_t size, Info& out, std::string& why)
+    bool parse (const std::uint8_t* moov, std::size_t size, Info& out, std::string& why, std::uint64_t fileBytes)
     {
         out = {};
 
@@ -208,6 +208,24 @@ namespace wfg::video::movie
             if (sameSize == 0 && static_cast<std::size_t> (sampleCount) * 4 > stsz->size - 12)
             {
                 why = "the video track's sample sizes run short";
+                return false;
+            }
+
+            /*  AS MANY FRAMES AS THE FILE CAN HOLD, AND NO MORE (audit
+                2026-12-24). A table of sizes is checked against its own length
+                above; ONE SIZE FOR ALL came with a count nothing checked, and
+                room is made for every frame it says: a file of 314 bytes
+                saying four thousand million frames asked for 103 GB while the
+                show opened, and nothing there catches that. A frame is a byte
+                at least, so they cannot be more than the file is long; and
+                sixteen million - three days at sixty a second - is past any
+                movie, whichever way the sizes are said. */
+            constexpr std::uint32_t framesMost = 1u << 24;
+
+            if (sampleCount > framesMost
+                  || (sameSize != 0 && fileBytes != 0 && static_cast<std::uint64_t> (sampleCount) * sameSize > fileBytes))
+            {
+                why = "the video track says more frames than its file holds";
                 return false;
             }
 
@@ -359,7 +377,7 @@ namespace wfg::video::movie
                     return false;
                 }
 
-                return parse (moov.data(), moov.size(), details, why);
+                return parse (moov.data(), moov.size(), details, why, static_cast<std::uint64_t> (total));
             }
 
             /*  A BOX THAT RUNS PAST THE FILE ends the walk, as boxesIn ends
@@ -382,6 +400,15 @@ namespace wfg::video::movie
             return false;
 
         const auto& frame = details.frames[static_cast<std::size_t> (index)];
+
+        /*  A FRAME THE FILE DOES NOT HOLD is not read, and no room is made for
+            it (audit 2026-12-24): its size is the index's word, up to four
+            gigabytes of it, and the file's length is the file's. */
+        const auto total = static_cast<std::uint64_t> (std::max<juce::int64> (0, impl->stream->getTotalLength()));
+
+        if (frame.offset > total || frame.size > total - frame.offset)
+            return false;
+
         out.resize (frame.size);
 
         return impl->stream->setPosition (static_cast<std::int64_t> (frame.offset))

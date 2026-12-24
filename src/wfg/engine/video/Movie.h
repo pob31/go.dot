@@ -83,8 +83,10 @@ namespace wfg::video::movie
     };
 
     /*  The `moov` box's contents - after its own header - to the first video
-        track's frames. False, with `why` said, for a movie that will not read. */
-    bool parse (const std::uint8_t* moov, std::size_t size, Info& out, std::string& why);
+        track's frames. False, with `why` said, for a movie that will not read.
+        `fileBytes` is how long the file the box came from is, which bounds how
+        many frames it may say it has; nought when there is no file to ask. */
+    bool parse (const std::uint8_t* moov, std::size_t size, Info& out, std::string& why, std::uint64_t fileBytes = 0);
 
     /*  A FILE OPEN FOR READING FRAMES. Not shared between threads: each reader
         has its own. */

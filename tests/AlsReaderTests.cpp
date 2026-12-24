@@ -519,6 +519,17 @@ TEST_CASE ("als: the file as Live writes it, gzipped, reads the same as the XML"
     CHECK (gzipped.set->scenes.size() == plain.scenes.size());
     CHECK (gzipped.set->tracks.size() == plain.tracks.size());
     CHECK (gzipped.set->scenes[0].annotation == plain.scenes[0].annotation);
+
+    /*  AND NO LARGER THAN A SET IS (audit 2026-12-24): unpacked a piece at a
+        time and given up once past the bound, gzipped or plain - here a bound
+        a test can reach, under the fixture's own size. */
+    const auto tooLarge = readSet (temporary.getFile(), 4096);
+    CHECK_FALSE (tooLarge.set.has_value());
+    CHECK (tooLarge.error == "the set is larger than Go.dot reads");
+
+    const auto plainTooLarge = readSet (fixture ("session.als.xml"), 4096);
+    CHECK_FALSE (plainTooLarge.set.has_value());
+    CHECK (plainTooLarge.error == "the set is larger than Go.dot reads");
 }
 
 TEST_CASE ("als: Live's Compressor, Glue Compressor and Gate read with their sidechains - the author's set (namespace draft §141, BIC)")

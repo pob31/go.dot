@@ -130,6 +130,49 @@ TEST_CASE ("agent rules: the show's lock is the operator's")
     CHECK (inMany->code == "lock");
 }
 
+TEST_CASE ("agent rules: this computer's own rows are never an agent's, alone or beside a show row")
+{
+    /*  Audit 2026-12-24: a `node.setMany` of one show row and the machine's
+        was taken whole, because the question asked of it was the backup
+        link's - is EVERY address this machine's - and one show row answers
+        that no. */
+    Rig rig;
+
+    for (const bool open : { false, true })
+    {
+        CAPTURE (open);
+
+        const auto alone = rig.ask ("node.set", { text ("/godot/audio/bufferSize"), osc::Value::int32 (256) }, open);
+        REQUIRE (alone.has_value());
+        CHECK (alone->code == "not-for-agents");
+
+        const auto all = rig.ask ("node.setMany", { text ("/godot/audio/bufferSize"), osc::Value::int32 (256),
+                                                    text ("/godot/audio/outputDevice"), text ("x") }, open);
+        REQUIRE (all.has_value());
+        CHECK (all->code == "not-for-agents");
+
+        for (const bool machineFirst : { false, true })
+        {
+            CAPTURE (machineFirst);
+
+            const std::vector<osc::Value> showRow { text ("/godot/cue/B3N8R5TW/name"), text ("x") };
+            const std::vector<osc::Value> machineRow { text ("/godot/audio/outputDevice"), text ("x") };
+
+            auto mixed = machineFirst ? machineRow : showRow;
+            const auto& second = machineFirst ? showRow : machineRow;
+            mixed.insert (mixed.end(), second.begin(), second.end());
+
+            const auto refused = rig.ask ("node.setMany", mixed, open);
+            REQUIRE (refused.has_value());
+            CHECK (refused->code == "not-for-agents");
+        }
+    }
+
+    //  And a set of show rows alone is still an agent's.
+    CHECK_FALSE (rig.ask ("node.setMany", { text ("/godot/cue/B3N8R5TW/name"), text ("x"),
+                                            text ("/godot/cue/B3N8R5TW/notes"), text ("y") }).has_value());
+}
+
 TEST_CASE ("agent rules: running the show, stops included, waits for the operator's switch")
 {
     Rig rig;

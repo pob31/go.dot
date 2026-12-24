@@ -40161,3 +40161,65 @@ His try: a pad made while the take loops, its slice dragged and set to *For ever
 the D700's pads and from a key - held, let go, pressed again - with a second pad over it; *Slice from loop*; and
 his reading of every word. Not built: a pad's own playhead on the picture while it sounds; a passes change heard
 on a pad already sounding; a pad's slice on the master dial; the page at `/ui`, which has no Take panel (§19.10).
+
+## 182. What the port takes from a web page, and five bounds (audit 2026-12-24)
+
+An audit's security annex, read again against the code on 2026-12-24 and found right but for three details. The
+author, on what to weigh it by: *"Security-wise the app is mostly meant to run on a closed network where the
+network access is the major line of defense and left to the user to setup."* Then: *"Fix them in the order you
+recommend."* Seven of its ten were mended, in that order: the two a faulty client of our own can set off, the one
+that crosses the closed network, the agent's rule, and three bounds on files and paths. AGB stands: the port has
+no password, and whoever can reach it is taken.
+
+### 182.1 Decisions
+
+All mine *(proposed)*; the suffixes and every number are the author's to change.
+
+- **BUY** **A web page from somewhere else opens no WebSocket on the port.** A closed network keeps people out,
+  and a browser inside it carries a page's requests in. A browser says on every handshake which page asks
+  (`Origin`); Go.dot's own page is served from the port, so its Origin is the host and port the request went to.
+  Taken: no Origin at all - the tablet's app, another Go.dot, a console, a script - this port's own, and a page
+  this computer serves to itself (a loopback Origin, any port). Anything else reads 403 and has no connection.
+- **BUZ** **The port answers to this machine's names only**, over HTTP and at the handshake. A page may point a
+  public name of its own at an address inside the network, and the browser then takes the port for that page's
+  own; what gives it away is the `Host` header, which still says the public name. Taken: no Host, an IP address,
+  `localhost`, a name with no dot, a name under a suffix no public DNS serves (`.local`, `.localhost`, `.lan`,
+  `.home`, `.corp`, `.internal`, `.localdomain`, `.home.arpa`), and a name whose first label is this computer's
+  name. Anything else reads 421 and a sentence saying what the port answers to. The risk taken: a venue whose
+  DNS gives this computer a public-style name that does not start with its own is refused until it is reached
+  by address.
+- **BVA** **A show's text arriving is taken only by a machine that asked for it, in at most 65 536 parts and
+  256 MB.** The addresses of RD.10 are open to anyone on the port, as the link is; the count of parts is the
+  sender's word, and room was made for all of them at once.
+- **BVB** **A movie has at most 2^24 frames**, and with one size for all, no more than its file is long; a frame
+  the file does not hold is not read.
+- **BVC** **An Ableton set is at most 512 MB unpacked**, and says so past that.
+
+### 182.2 As built
+
+- **A request cut short** (annex A17): a chunked body whose sender left before its closing line called a handler
+  nobody had set, and the server's thread ended with the port still open. juce_simpleweb guards the two calls and
+  sets a handler that does nothing; it also gains `acceptHandshake`, asked before the 101.
+- **BUY, BUZ** (A18): `oscquery/RequestGuard.{h,cpp}`, pure; `OscQueryServer` sets `acceptHandshake` and asks
+  `hostIsOurs` first in `handleHTTPRequest`.
+- **BVA** (AG9): `ShowCheck::take`, `wire::showTextPartsMost`, `wire::showBytesMost`.
+- **The agent and this computer's rows** (A20): `agentRefusal` refuses any written address that is a machine
+  row, not only a set made of nothing else - a `node.setMany` with one show row in it was taken whole.
+- **BVB** (A35): `movie::parse` takes the file's length; `MovieFile::readFrame`.
+- **BVC** (A12): `als::readSet` unpacks a piece at a time; `readImportScenes` and `importSets` are caught in the
+  window as the QLab import is.
+- **A preset's file stays in `namespaces/`** (A21): `mount.createFromPreset` and `mount.refreshPreset` refuse a
+  file named anywhere else (`bad-namespace`).
+
+Tests: `request guard: ...`, `oscquery: a page from elsewhere ...` (OscQueryTests), `same show: a follower
+compares ...` (SameShowTests), `agent rules: this computer's own rows ...` (AgentRulesTests), `movie: a QuickTime
+file's HAP frames ...` (MovieTests), `als: the file as Live writes it ...` (AlsReaderTests), `preset command: the
+record rebuilds ...` (AuthoringTests).
+
+### 182.3 Owed
+
+Three of the annex's ten are left as they are, within what a closed network is trusted for (A22, A23, A24): the
+annex, kept on the author's machine, says them, and they are his to weigh. Not built: a dead server said and
+started again (`serverInitError`); engine- and machine-class commands refused from the network. `readQlabLists`
+and `findQlabFiles` are still called with nothing to catch what they throw. WFS-DIY, XOA and Tight-WFS carry
+copies of juce_simpleweb and have not taken its two changes.

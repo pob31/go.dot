@@ -1178,6 +1178,27 @@ TEST_CASE ("preset command: the record rebuilds the device with no preset instal
         CHECK_FALSE (refused.document.findById (deviceId).isValid());
     }
 
+    /*  A FILE NAMED OUTSIDE THE BUNDLE'S namespaces/ - up and out of it, or by
+        a whole path - is refused, and the preset's text is written nowhere
+        (audit 2026-12-24): the record's long form is anybody's to send. */
+    const auto outside = folder.getSiblingFile (folder.getFileName() + "-outside.json");
+
+    for (const auto& elsewhere : { std::string ("../") + outside.getFileName().toStdString(),
+                                   outside.getFullPathName().toStdString(),
+                                   std::string ("stray.json") })
+    {
+        CAPTURE (elsewhere);
+        AuthoringRig refused;
+        tree::MountTable none;
+        tree::registerPresetCommands (refused.engine.commands(), refused.document, none, folder, &installedPresets());
+        auto bad = recorded;
+        bad[3] = osc::Value::string (elsewhere);
+        REQUIRE (refused.apply ("window", "mount.createFromPreset", bad).rejected == 1u);
+        CHECK (refused.lastRecord().reason == reason::badNamespace);
+        CHECK_FALSE (outside.existsAsFile());
+        CHECK_FALSE (folder.getChildFile ("stray.json").existsAsFile());
+    }
+
     //  With no table and no file, there is nothing to make it from.
     folder.deleteRecursively();
     AuthoringRig bare;

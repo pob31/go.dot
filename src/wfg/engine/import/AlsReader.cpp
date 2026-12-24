@@ -1031,8 +1031,20 @@ namespace wfg::import::als
         return out;
     }
 
-    ReadResult readSet (const juce::File& file)
+    ReadResult readSet (const juce::File& file, std::size_t mostBytes)
     {
+        /*  NO LARGER THAN A SET IS (audit 2026-12-24). The text is unpacked
+            inside the process that is playing the show, and gzip makes a
+            megabyte of a gigabyte of one letter: unpacked whole and then
+            copied, with the only question about its size asked after both, a
+            small file somebody was handed could take the machine's memory
+            and the show with it. Unpacked a piece at a time now, and given up
+            the moment it passes the bound - said as what it is. */
+        const ReadResult tooLarge { std::nullopt, "the set is larger than Go.dot reads" };
+
+        if (file.getSize() > static_cast<juce::int64> (mostBytes))
+            return tooLarge;
+
         juce::MemoryBlock bytes;
 
         if (! file.loadFileAsData (bytes))
@@ -1047,15 +1059,26 @@ namespace wfg::import::als
             juce::MemoryInputStream compressed (bytes, false);
             juce::GZIPDecompressorInputStream gzip (&compressed, false, juce::GZIPDecompressorInputStream::gzipFormat);
 
-            juce::MemoryBlock xml;
-            juce::MemoryOutputStream sink (xml, false);
-            sink.writeFromInputStream (gzip, -1);
-            sink.flush();
+            std::string xml;
+            std::vector<char> piece (std::size_t (1) << 16);
 
-            if (xml.getSize() == 0)
+            while (! gzip.isExhausted())
+            {
+                const auto got = gzip.read (piece.data(), static_cast<int> (piece.size()));
+
+                if (got <= 0)
+                    break;
+
+                if (static_cast<std::size_t> (got) > mostBytes - xml.size())
+                    return tooLarge;
+
+                xml.append (piece.data(), static_cast<std::size_t> (got));
+            }
+
+            if (xml.empty())
                 return { std::nullopt, "the set is gzip but did not decompress" };
 
-            return readSetXml (std::string (static_cast<const char*> (xml.getData()), xml.getSize()));
+            return readSetXml (xml);
         }
 
         return readSetXml (std::string (static_cast<const char*> (bytes.getData()), bytes.getSize()));

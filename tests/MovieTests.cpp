@@ -239,6 +239,23 @@ TEST_CASE ("movie: a QuickTime file's HAP frames found, timed and read")
     CHECK_FALSE (wrapped.open (wrap.getFullPathName().toStdString(), why));
     CHECK (video::movie::durationOf (wrap.getFullPathName().toStdString()) < 0.0);
 
+    /*  ONE SIZE FOR ALL, AND MORE FRAMES THAN THE FILE HOLDS (audit
+        2026-12-24): room was made for every frame the count said before
+        anything asked whether the file could hold them - four thousand
+        million of them, from a file of 314 bytes, was 103 GB wanted while a
+        show opened. Here a hundred thousand of a kilobyte each, in a file of
+        a few: refused for that, and not for what could not be placed after. */
+    auto lying = hapMovie (16, 8, frames, 25);
+    const std::uint8_t tag[4] { 's', 't', 's', 'z' };
+    const auto stsz = std::search (lying.begin(), lying.end(), std::begin (tag), std::end (tag));
+    REQUIRE (lying.end() - stsz >= 16);
+    const std::uint8_t said[8] { 0, 0, 4, 0, 0, 1, 0x86, 0xA0 };
+    std::copy (std::begin (said), std::end (said), stsz + 8);       // after the tag and the version: the size, the count
+    const auto lie = writeMovie (folder, "lie.mov", lying);
+    video::movie::MovieFile liar;
+    CHECK_FALSE (liar.open (lie.getFullPathName().toStdString(), why));
+    CHECK (why == "the video track says more frames than its file holds");
+
     folder.deleteRecursively();
 }
 

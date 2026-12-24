@@ -16,6 +16,7 @@
 
 #include <wfg/engine/command/AgentRules.h>
 #include <wfg/engine/command/CommandClass.h>
+#include <wfg/engine/document/Schema.h>
 #include <wfg/engine/pair/MachineLocal.h>
 
 namespace wfg
@@ -88,13 +89,23 @@ namespace wfg
                                       " else." };
         }
 
+        const std::string machinesRow = "That value belongs to this computer, not to the show, and an agent may only"
+                                        " change the show.";
+
         if (pair::isMachineLocal (command, args))
-            return AgentRefusal { "not-for-agents",
-                                  "That value belongs to this computer, not to the show, and an agent may only"
-                                  " change the show." };
+            return AgentRefusal { "not-for-agents", machinesRow };
 
         for (const auto& address : addressesWritten (command.name, args))
         {
+            /*  ANY ONE OF THEM (audit 2026-12-24). `isMachineLocal` above is
+                the backup link's question - is this whole record this
+                machine's, and so not the other's to follow - and a
+                `node.setMany` that names one show row beside the machine's
+                answers it no: asked alone, it let an agent choose the audio
+                interface by putting a cue's name in front of it. */
+            if (doc::Schema::isMachineAddress (address))
+                return AgentRefusal { "not-for-agents", machinesRow };
+
             if (! underShow (address))
                 return AgentRefusal { "outside-show",
                                       address + " is not the show's: an agent may read a device's values but"

@@ -355,9 +355,15 @@ namespace wfg::import::als
         std::string error;          ///< why there is no set at all: not gzip, not XML, not Live
     };
 
+    /*  THE MOST A SET'S TEXT MAY BE, unpacked: half a gigabyte, several times
+        the largest set anybody has shown Go.dot. One that unpacks to more is
+        not read, and says so (audit 2026-12-24). */
+    inline constexpr std::size_t setBytesMost = std::size_t (512) << 20;
+
     /*  THE SET IN A FILE: gzipped as Live writes it, or plain XML, which is how
-        a hand-made fixture is kept readable in a repository. */
-    ReadResult readSet (const juce::File& file);
+        a hand-made fixture is kept readable in a repository. `mostBytes` is a
+        test's way to the bound. */
+    ReadResult readSet (const juce::File& file, std::size_t mostBytes = setBytesMost);
 
     /** The same, from the XML text itself. */
     ReadResult readSetXml (const std::string& xml);
