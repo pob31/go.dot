@@ -1862,3 +1862,65 @@ TEST_CASE ("writer: a show its own reader would refuse is written all the same, 
     CHECK (session.writeError.empty());
     CHECK (nameInBundle (temp.folder) == "Still not one that opens");
 }
+
+//==============================================================================
+TEST_CASE ("writer: a copy that carries its sounds is made off the queue - a save asked for after it does not wait for it, nor does a drain")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    /*  A10 (audit 2026-12-24; namespace draft §185). The copy was a job in the
+        writer's queue, gigabytes long, and a Revert or a Recover drains that
+        queue on the tick thread: no tick, and no GO, until the copy ended.
+        It is on a thread of its own now. What this holds is the order: the
+        queue runs dry without it, it still arrives among the completions,
+        and a stop waits for it. How long a real copy takes is a disk's to
+        say and is not measured here. */
+    TempBundle temp { "phase3" };
+    REQUIRE (juce::File (juce::String (std::string (WFG_TEST_FIXTURES_DIR)) + "/bundles/phase3").copyDirectoryTo (temp.folder));
+    writeBytes (temp.folder.getChildFile ("media").getChildFile ("segments.wav"), std::string (4 * 1024 * 1024, 's'));
+
+    ShowDocument document;
+    REQUIRE (Bundle::open (temp.folder, document).ok);
+
+    DocumentSession session { temp.folder, document.showRevision() };
+    Wiring wiring { document, session, DocumentWriter::Mode::background };
+    REQUIRE (wiring.writer.start());
+
+    const auto archive = temp.parent.getChildFile ("carried").getChildFile ("archive");
+
+    CHECK (wiring.invoke ("document.saveAs", { osc::Value::string (archive.getFullPathName().toStdString()),
+                                               osc::Value::boolean (true) }, 5).applied);
+
+    //  Counted as work in hand from the moment it is asked for.
+    CHECK (wiring.writer.pending() >= 1u);
+
+    //  A save of the session's own show, asked for behind it, and the queue run dry.
+    const auto added = document.createList ("Added after the copy was asked for");
+    REQUIRE (added.ok);
+    CHECK (wiring.invoke ("document.save", {}, 6).applied);
+    wiring.writer.drain();
+    wiring.settleNow();
+
+    //  The save has landed, whatever the copy is doing.
+    CHECK_FALSE (isDirty (document, session));
+    {
+        ShowDocument saved;
+        REQUIRE (Bundle::open (temp.folder, saved).ok);
+        CHECK (saved.findById (added.id).isValid());
+    }
+
+    //  And a stop waits for the copy: it is whole, sounds and all, and said nothing.
+    wiring.writer.stop();
+    wiring.settleNow();
+
+    CHECK (wiring.writer.pending() == 0u);
+    CHECK (session.writeError.empty());
+    CHECK (session.folder == temp.folder);
+
+    ShowDocument copied;
+    CHECK (Bundle::open (archive, copied).ok);
+    CHECK (archive.getChildFile ("media").getChildFile ("segments.wav").getSize() == 4 * 1024 * 1024);
+
+    //  The copy is of the show as it was when asked for: the edit made since is not in it.
+    CHECK_FALSE (copied.findById (added.id).isValid());
+}

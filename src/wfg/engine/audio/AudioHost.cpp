@@ -3548,6 +3548,17 @@ namespace wfg::audio
         {
             const auto odd = clockSeq.load (std::memory_order_relaxed) + 1u;
             clockSeq.store (odd, std::memory_order_release);
+
+            /*  AND A FENCE BEFORE WHAT IT GUARDS IS WRITTEN (audit 2026-12-24,
+                A3; namespace draft §185), as `clock::BlockStamp` has. A
+                release store keeps what came BEFORE it from being seen after;
+                it says nothing of the writes that follow, and a processor
+                that orders stores loosely - an ARM, so every Mac sold now -
+                may let a reader see part of the new state under the old even
+                count: a tempo half of one clock and half of another. On x86
+                this is no instruction at all. */
+            std::atomic_thread_fence (std::memory_order_release);
+
             clockGiven = state;
             clockSeq.store (odd + 1u, std::memory_order_release);
         }

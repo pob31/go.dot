@@ -87,6 +87,7 @@
 #include <juce_core/juce_core.h>
 
 #include <atomic>
+#include <memory>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -323,6 +324,39 @@ namespace wfg::doc
         //  The write itself; `perform` is it and then `afterLanding`.
         WriteCompletion write (const WriteJob& job);
 
+        /*  A COPY THAT CARRIES ITS SOUNDS IS MADE ON A THREAD OF ITS OWN (audit
+            2026-12-24, A10; namespace draft §185). It was a job in the queue
+            like any other, and gigabytes long: `drain` - which a Revert and a
+            Recover call on the tick thread - waited for it, three seconds of
+            no tick behind a 3 GB copy, GO and Esc with them; and every save
+            and autosave asked for meanwhile stood behind it too, the show's
+            own work unprotected for as long as somebody else's copy took.
+
+            Nothing orders it with the queue. It writes another folder, from a
+            snapshot it carries, and reads only what the queue never writes -
+            the source's `media/` and `namespaces/`. So it is handed to a
+            thread of its own, and what it comes to arrives among the
+            completions when it is done, as a queued job's does. `drain` does
+            not wait for it; `stop` does, so a quit still lets a copy end.
+
+            Only where the writer's own thread is running: a synchronous
+            writer performs on its caller, and one never started keeps the job
+            queued for whoever performs the queue - a replay, a test. */
+        void copyAside (WriteJob job);
+
+        //  The copy itself: the sounds when asked, then the show. On whichever thread makes it.
+        void copyInto (const WriteJob& job, WriteCompletion& done);
+
+        struct Copier
+        {
+            std::thread thread;
+            std::shared_ptr<std::atomic<bool>> over;
+        };
+
+        /*  Touched by `submit` on the tick thread and by `stop` on the verb's,
+            after the tick thread is joined - never at once, as `thread` is. */
+        std::vector<Copier> copiers;
+
         std::function<void (const juce::File& folder)> afterLanding;
 
         /*  Performs everything queued on the calling thread. Only when no
@@ -366,6 +400,9 @@ namespace wfg::doc
 
         bool stopping = false;
         bool threadRunning = false;
+
+        //  Copies under way on threads of their own (A10): counted in `pending`.
+        std::size_t copying = 0;
         juce::File offerLocation;
         juce::File consumedLocation;
         bool markersSettled = false;

@@ -24601,3 +24601,47 @@ TEST_CASE ("media: an EQ edit made while a cue is still arming reaches its voice
 
     CHECK (quiet.audio.eqPushes == 0);
 }
+
+//==============================================================================
+TEST_CASE ("esc: pressed in the tick of a start cue's GO, its target does not start afterwards")
+{
+    /*  A8 (audit 2026-12-24; namespace draft §185). A start cue's fire is
+        submitted by the next tick's hook. A double Esc forgot it; a graceful
+        Esc did not, so the target started a tick after the stop and played
+        on - six times in six. */
+    Rig rig;
+    const auto starter = rig.document.createCue (rig.listId, 2, "start", "Start the thunder").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + starter + "/target", rig.mediaId).ok);
+
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (starter) }).rejected == 0);
+    rig.tickOnce();
+
+    for (const char* press : { "run.stopAll", "run.killAll" })
+    {
+        INFO ("the press: " << std::string (press));
+
+        REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (starter) }).rejected == 0);
+        rig.tickOnce();
+
+        REQUIRE (rig.engine.submit ("cli", "go", {}));
+        REQUIRE (rig.engine.submit ("cli", press, {}));
+        rig.tickOnce();
+
+        for (int n = 0; n < 10; ++n)
+            rig.tickOnce();
+
+        //  Nothing of the target was made: the press came before it would have started.
+        CHECK (rig.runs.liveRunOf (rig.mediaId) == nullptr);
+        CHECK (rig.runOf (rig.mediaId).empty());
+    }
+
+    //  And without a press, the same GO starts it, as ever.
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (starter) }).rejected == 0);
+    rig.tickOnce();
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+
+    for (int n = 0; n < 5; ++n)
+        rig.tickOnce();
+
+    CHECK_FALSE (rig.runOf (rig.mediaId).empty());
+}

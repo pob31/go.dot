@@ -460,7 +460,17 @@ namespace wfg::surface
                         break;
 
                     want = wanted;
-                    anyOwed = ! owed.empty();
+
+                    /*  OWED TO A DECK THAT IS HERE (audit 2026-12-24, A47;
+                        namespace draft §185). A picture queued for a deck
+                        just unplugged stays owed - there is nobody to send
+                        it to - and while anything was owed every other deck
+                        was read with no wait at all: this thread on one
+                        whole core until the deck came back or the show let
+                        it go. What a deck that is not open is owed waits for
+                        it without hurrying the others. */
+                    for (const auto& debt : owed)
+                        anyOwed = anyOwed || open.count (debt.first) > 0;
                 }
 
                 const auto now = Clock::now();

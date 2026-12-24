@@ -21,6 +21,7 @@
 #include <atomic>
 #include <charconv>
 #include <sstream>
+#include <iostream>
 
 namespace wfg
 {
@@ -242,11 +243,28 @@ namespace wfg
                 return;
 
             std::int64_t count = 0;
+            std::int64_t lostNow = 0;
 
             for (auto* next = tail->next.load (std::memory_order_acquire); next != nullptr;
                  next = tail->next.load (std::memory_order_acquire))
             {
                 *stream << next->line << '\n';
+
+                /*  A LINE THE DISK WOULD NOT TAKE IS COUNTED, AND THE NEXT IS
+                    STILL TRIED (audit 2026-12-24, A42; namespace draft §185).
+                    A stream that has failed once refuses every write after it
+                    until it is told otherwise: one error - a disk full for a
+                    moment, a share that dropped - and the session's log, the
+                    one account of what a show did, stopped for the rest of
+                    the evening with nothing to say it had. The stream is put
+                    back in order after each failure, so a disk with room
+                    again is written to again. */
+                if (! stream->good())
+                {
+                    stream->clear();
+                    ++lostNow;
+                }
+
                 next->line.clear();
                 delete tail;
                 tail = next;
@@ -256,15 +274,32 @@ namespace wfg
             if (count > 0)
             {
                 stream->flush();
+
+                if (! stream->good())
+                    stream->clear();
+
                 written.fetch_add (count, std::memory_order_release);
             }
+
+            if (lostNow > 0)
+            {
+                /*  SAID ONCE, where a terminal or the session's own captured
+                    output has it: this thread is the log's, not the sound's,
+                    and there is no log to say it in. */
+                if (lost.fetch_add (lostNow, std::memory_order_relaxed) == 0)
+                    std::cerr << "wfg: the session log could not be written - lines are being lost\n";
+            }
         }
+
+        //  How many lines the disk refused, ever (A42).
+        std::int64_t linesLost() const noexcept { return lost.load (std::memory_order_relaxed); }
 
         std::unique_ptr<std::ofstream> stream;
         juce::WaitableEvent wake;
         std::atomic<Node*> head;
         Node* tail;
         std::atomic<std::int64_t> queued { 0 }, written { 0 };
+        std::atomic<std::int64_t> lost { 0 };
     };
 
     //==============================================================================

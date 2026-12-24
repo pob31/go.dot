@@ -291,15 +291,36 @@ namespace wfg::video::ffmpeg
             }
         }
 
-        destination.deleteRecursively();
+        /*  THE COPY ALREADY HERE IS MOVED ASIDE, NOT DELETED, UNTIL THE NEW ONE
+            IS IN ITS PLACE (audit 2026-12-24, A36; namespace draft §185). It
+            was deleted first: a move that then failed - a scanner holding a
+            file, a disk full - left a machine that had an FFmpeg with none,
+            and every movie that is not HAP with nothing to convert or preview
+            it. Aside, it is put back when the new one will not go in, and
+            removed only once it has. */
+        const auto previous = destination.getSiblingFile (destination.getFileName() + ".previous");
+        previous.deleteRecursively();
+
+        const auto hadOne = destination.exists();
+
+        if (hadOne && ! destination.moveFileTo (previous))
+        {
+            set ("failed", 0, "the FFmpeg already here could not be moved out of the way");
+            staging.deleteRecursively();
+            return;
+        }
 
         if (! holding.moveFileTo (destination))
         {
+            if (hadOne)
+                previous.moveFileTo (destination);
+
             set ("failed", 0, "it could not be put in place");
             staging.deleteRecursively();
             return;
         }
 
+        previous.deleteRecursively();
         staging.deleteRecursively();
         set ("done", 100);
     }

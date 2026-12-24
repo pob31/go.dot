@@ -25,7 +25,9 @@
     waiting for the server to close a connection waited for a process that
     never would. So on Windows the child is created here, with inheritance off
     and no console window; on the other platforms JUCE's fork-and-exec is
-    used, where the sockets carry close-on-exec.
+    used, and the child itself closes what it inherited as it starts
+    (Console.cpp, before the helpers are dispatched): this said until
+    2026-12-24 that the sockets carry close-on-exec there, and they do not.
 
     Two kinds of child use it: the voice child that plays a plugin for every
     voice (ProxyHost), and the editing helper that shows one plugin's own

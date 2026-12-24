@@ -44,6 +44,7 @@
 #else
  #include <cerrno>
  #include <cstdio>           // std::rename
+ #include <fcntl.h>          // open, F_FULLFSYNC on a Mac
  #include <system_error>
  #include <unistd.h>         // getpid
 #endif
@@ -477,6 +478,24 @@ namespace wfg::doc
                     return false;
                 }
             }
+
+            /*  AND OUT OF THE DRIVE'S OWN CACHE, ON A MAC (audit 2026-12-24, A15;
+                namespace draft §185). `fsync` there hands the bytes to the
+                drive and returns; the drive may hold them in its cache for
+                seconds, and a power cut inside those loses a save the system
+                said was made - while the recovery copy that would have covered
+                it is deleted the moment the save lands. The system's own word
+                for "on the platter" is F_FULLFSYNC, asked of the temp before
+                its name can become the show's. A file system that does not
+                know the word answers with an error, and the fsync above
+                stands. Read in the documentation and not seen on a Mac. */
+           #if JUCE_MAC
+            if (const auto descriptor = ::open (temp.getFullPathName().toRawUTF8(), O_RDONLY); descriptor >= 0)
+            {
+                ::fcntl (descriptor, F_FULLFSYNC);
+                ::close (descriptor);
+            }
+           #endif
 
             /*  AND THE LENGTH, read back off the disk. `flush` discards the
                 result of writing out its last buffer (juce_FileOutputStream.cpp,
@@ -1351,6 +1370,31 @@ namespace wfg::doc
                 copyProblems.push_back ("could not copy " + fonts.getFullPathName().toStdString()
                                         + " into " + destination.getFullPathName().toStdString());
 
+        /*  A SHOW ALREADY IN THAT FOLDER IS KEPT BESIDE THE COPY THAT REPLACES
+            IT (audit 2026-12-24, A16; namespace draft §185). The window asks
+            for an empty folder and nothing holds anybody to it: a copy saved
+            into a folder that held another show wrote over it, and that show
+            was gone with no word. Its show.xml and state.xml go into
+            `replaced/` first - one folder, holding whatever the LAST copy
+            replaced, so an archive saved into every night does not grow by a
+            folder a night. `open` reads none of it: it holds no manifest. A
+            copy that cannot be kept is said and does not stop the save, as a
+            description that cannot follow does not. */
+        if (destination != source)
+            if (const auto there = showFile (destination); there.existsAsFile())
+            {
+                const auto aside = destination.getChildFile ("replaced");
+                auto kept = aside.createDirectory().wasOk()
+                              && there.copyFileTo (aside.getChildFile (there.getFileName()));
+
+                if (const auto state = stateFile (destination); kept && state.existsAsFile())
+                    kept = state.copyFileTo (aside.getChildFile (state.getFileName()));
+
+                if (! kept)
+                    copyProblems.push_back ("could not keep the show already in "
+                                            + destination.getFullPathName().toStdString() + " before replacing it");
+            }
+
         auto result = save (destination, snapshot);
 
         for (auto& problem : copyProblems)
@@ -1516,20 +1560,39 @@ namespace wfg::doc
 
         asideUsed = aside.getFileName().toStdString();
 
+        /*  FROM HERE ON A FAILURE LEAVES THE FOLDER PART THIS MACHINE'S AND PART
+            THE OTHER'S (audit 2026-12-24, A14; namespace draft §185), and two
+            things were not said. The error named the file that failed and not
+            where this machine's whole show had just been put, which is the one
+            thing somebody needs to know then. And the session went on reading
+            as saved, though what the folder holds is no longer the show on
+            screen: a quit lost nothing by the dot's account and left a show
+            nobody had made. So each failure below names the folder set aside,
+            and the dot is lit - a save puts this machine's show back whole. */
+        const auto halfTaken = [&session, &aside] (const std::string& why)
+        {
+            session.savedRevision = ~std::uint64_t { 0 };    // no revision the document will ever have
+            session.savedShow.clear();
+
+            return ReadResult::failed (why + "; the show this machine had is whole in "
+                                       + aside.getFullPathName().toStdString()
+                                       + ", and saving puts it back");
+        };
+
         //  Then written over, each file whole or not at all.
         std::string error;
 
         if (! writeBytesAtomically (showFile (folder), showText, error)
               || ! writeBytesAtomically (stateFile (folder), stateText, error))
-            return ReadResult::failed (error);
+            return halfTaken (error);
 
         const auto namespaces = namespacesFolder (folder);
 
         if (! descriptions.empty() || namespaces.isDirectory())
         {
             if (const auto made = namespaces.createDirectory(); made.failed())
-                return ReadResult::failed ("cannot create " + namespaces.getFullPathName().toStdString() + ": "
-                                           + made.getErrorMessage().toStdString());
+                return halfTaken ("cannot create " + namespaces.getFullPathName().toStdString() + ": "
+                                  + made.getErrorMessage().toStdString());
 
             std::set<std::string> kept;
 
@@ -1539,14 +1602,13 @@ namespace wfg::doc
 
                 if (! writeBytesAtomically (namespaces.getChildFile (juce::String (description.name)),
                                             description.bytes, error))
-                    return ReadResult::failed (error);
+                    return halfTaken (error);
             }
 
             //  A description of this machine's own the other's show has not: set aside above, gone from here.
             for (const auto& file : namespaces.findChildFiles (juce::File::findFiles, false))
                 if (kept.count (file.getFileName().toStdString()) == 0 && ! file.deleteFile())
-                    return ReadResult::failed ("could not take " + file.getFullPathName().toStdString()
-                                               + " away; it is set aside in " + aside.getFullPathName().toStdString());
+                    return halfTaken ("could not take " + file.getFullPathName().toStdString() + " away");
         }
 
         /*  RELOADED AS A REVERT RELOADS: through a scratch document, so a
@@ -1556,7 +1618,8 @@ namespace wfg::doc
                                              [&folder] (ShowDocument& scratch) { return open (folder, scratch); });
 
         if (! reloaded.ok)
-            return reloaded;
+            return halfTaken (reloaded.problems.empty() ? std::string ("the show taken did not read back")
+                                                        : reloaded.problems.front());
 
         /*  AND THE SESSION AS A REVERT LEAVES IT: the folder holds this show,
             so the dot goes out and this session's `recovery/` - a copy of the

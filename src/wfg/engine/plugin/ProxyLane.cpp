@@ -519,6 +519,10 @@ namespace wfg::plugin
             they hold; the child reads again on an odd count or one that moved. */
         const auto odd = header->gridSeq.load (std::memory_order_relaxed) + 1u;
         header->gridSeq.store (odd, std::memory_order_release);
+
+        //  The fence `AudioHost::setBeatClock` has, for its reason (audit 2026-12-24, A3).
+        std::atomic_thread_fence (std::memory_order_release);
+
         header->gridAnchorSample.store (static_cast<std::uint64_t> (std::max<std::int64_t> (0, state.anchorSample)),
                                         std::memory_order_relaxed);
         header->gridAnchorBeat.store (state.clock.anchorBeat, std::memory_order_relaxed);

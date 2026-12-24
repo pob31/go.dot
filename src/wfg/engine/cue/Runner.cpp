@@ -10983,6 +10983,18 @@ namespace wfg::cue
         /*  AND NO SCENE A DOH PUT OFF comes back after an Esc (D3, GV): Esc
             stopped everything, and a Doh never undoes an Esc. */
         pendingRelaunches.clear();
+
+        /*  NOR WHAT A START CUE OR A JUMP CUE STILL HAS TO DO (audit 2026-12-24,
+            A8; namespace draft §185). Their fire and their move are submitted
+            by the NEXT tick's hook. A double Esc already forgets them
+            (`dropOutputs`); a graceful Esc did not, so one pressed in the tick
+            of a start cue's GO stopped everything there was to stop - and the
+            target started a tick later, after the stop, and played on: six
+            times in six. Esc stops what is running; a cue that would start
+            only after the press is not started by it. A hook's lists, as
+            there: a replay never had them. */
+        startsToFire.clear();
+        jumpsToMake.clear();
     }
 
     //==============================================================================
@@ -21327,13 +21339,54 @@ namespace wfg::cue
         /*  THE HEADER'S REMAINDER, when a horizon ran part of it already. Empty
             in every other case, so this costs a group nobody prepared nothing
             at all. See `GroupJob::prepared`. */
+        /*  UNLESS WHAT IT PRE-SENT NO LONGER STANDS (audit 2026-12-24, A68;
+            namespace draft §185). A header cue the horizon ran is left out
+            because its pre-send was its execution: the value is already at
+            the device. That holds only while nothing has written the address
+            since. The scene before this one may write it too - later in its
+            own time, or a tick after the GO that made this one the next,
+            when the device answered the pre-send's question faster than the
+            scene reached its cue: twelve runs in a hundred and twenty of one
+            driver. The device then held the earlier scene's value, this scene
+            was entered believing its own was there, and nothing sent it
+            again. So a prepared cue is left out only while the tree still
+            holds what it pre-sent; otherwise it runs with the rest of the
+            header and writes, as a cue nobody prepared does. */
+        const auto preSendStands = [this, &job] (const std::string& cueId)
+        {
+            if (mounts == nullptr)
+                return true;
+
+            for (const auto* child : runs.childrenOf (job.run))
+            {
+                if (child->cue != cueId || child->kind != "osc" || child->restoreAddress.empty()
+                      || child->preSentAtom.empty())
+                    continue;
+
+                if (const auto* now = mounts->valueOf (child->restoreAddress);
+                    now != nullptr && osc::atomsOf (*now) != child->preSentAtom)
+                {
+                    /*  AND ITS RUN IS THIS JOB'S AND OVER, so the phase below
+                        makes a run of the cue rather than taking this one for
+                        it: a run nobody has taken is adopted in place of a
+                        spawn, and this one has already written. */
+                    job.taken.push_back (child->id);
+                    askedFor (child->id);           // and no longer a preparation: the scene is entered
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
         if (phase == groupPhase::header && ! job.prepared.empty())
             cues.erase (std::remove_if (cues.begin(), cues.end(),
-                                        [&job] (const std::string& cueId)
+                                        [&job, &preSendStands] (const std::string& cueId)
                                         {
                                             return std::find (job.prepared.begin(),
                                                               job.prepared.end(), cueId)
-                                                     != job.prepared.end();
+                                                     != job.prepared.end()
+                                                   && preSendStands (cueId);
                                         }),
                         cues.end());
 

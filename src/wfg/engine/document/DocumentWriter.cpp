@@ -191,6 +191,14 @@ namespace wfg::doc
             stopping = false;
         }
 
+        /*  AND THE COPIES ON THREADS OF THEIR OWN END BEFORE THIS RETURNS (A10):
+            a quit lets a copy finish, as it did when the copy was in the queue. */
+        for (auto& copier : copiers)
+            if (copier.thread.joinable())
+                copier.thread.join();
+
+        copiers.clear();
+
         /*  AND ANYTHING STILL QUEUED IS PERFORMED HERE: jobs handed to a
             background writer that was never started, which is how a test holds
             a job still to look at the disk before it lands. With the thread
@@ -222,6 +230,12 @@ namespace wfg::doc
             return;
         }
 
+        if (job.kind == WriteJob::Kind::saveAs && job.withMedia && isRunning())
+        {
+            copyAside (std::move (job));
+            return;
+        }
+
         {
             /*  A PUSH AND NOTHING ELSE UNDER THE LOCK. The job was moved in,
                 and a deque push of a moved job moves its strings rather than
@@ -233,6 +247,73 @@ namespace wfg::doc
         }
 
         wake.notify_one();
+    }
+
+    void DocumentWriter::copyAside (WriteJob job)
+    {
+        //  Those that have ended are joined as the next one is made, so the list stays a handful.
+        for (auto at = copiers.begin(); at != copiers.end();)
+        {
+            if (at->over->load())
+            {
+                at->thread.join();
+                at = copiers.erase (at);
+            }
+            else
+            {
+                ++at;
+            }
+        }
+
+        {
+            const std::lock_guard<std::mutex> lock { guard };
+            ++copying;
+        }
+
+        auto over = std::make_shared<std::atomic<bool>> (false);
+
+        copiers.push_back ({ std::thread ([this, over, asked = std::move (job)]
+        {
+            WriteCompletion done;
+            done.kind = asked.kind;
+            done.revision = asked.snapshot.revision;
+            done.tick = asked.tick;
+
+            copyInto (asked, done);
+
+            //  As `perform` judges and follows a queued job.
+            if (done.landed && done.problem.empty())
+                if (const auto refused = wouldNotReopen (asked.snapshot.show); ! refused.empty())
+                    done.problem = "written, but this show would not open again as it is - " + refused;
+
+            if (afterLanding && done.landed)
+                afterLanding (asked.folder);
+
+            {
+                const std::lock_guard<std::mutex> lock { guard };
+                completed.push_back (std::move (done));
+                finished.store (completed.size(), std::memory_order_relaxed);
+                --copying;
+            }
+
+            over->store (true);
+        }), over });
+    }
+
+    void DocumentWriter::copyInto (const WriteJob& job, WriteCompletion& done)
+    {
+        /*  THE SOUNDS FIRST, for the reason `saveCopy` copies the
+            descriptions first: the manifest is what makes the folder a
+            show, and once it is there everything else must be. A
+            window following the copy waits for the manifest. */
+        const auto mediaProblems = job.withMedia ? Bundle::carryMedia (job.folder, job.source, job.named)
+                                                 : std::vector<std::string>();
+
+        auto written = Bundle::saveCopy (job.folder, job.snapshot, job.source);
+        written.problems.insert (written.problems.end(), mediaProblems.begin(), mediaProblems.end());
+
+        done.landed = written.ok;
+        done.problem = describe (written);
     }
 
     void DocumentWriter::drain()
@@ -277,7 +358,7 @@ namespace wfg::doc
     std::size_t DocumentWriter::pending() const
     {
         const std::lock_guard<std::mutex> lock { guard };
-        return queued.size() + (busy ? std::size_t { 1 } : std::size_t { 0 });
+        return queued.size() + (busy ? std::size_t { 1 } : std::size_t { 0 }) + copying;
     }
 
     void DocumentWriter::setOffer (const juce::File& where)
@@ -622,21 +703,8 @@ namespace wfg::doc
             }
 
             case WriteJob::Kind::saveAs:
-            {
-                /*  THE SOUNDS FIRST, for the reason `saveCopy` copies the
-                    descriptions first: the manifest is what makes the folder a
-                    show, and once it is there everything else must be. A
-                    window following the copy waits for the manifest. */
-                const auto mediaProblems = job.withMedia ? Bundle::carryMedia (job.folder, job.source, job.named)
-                                                         : std::vector<std::string>();
-
-                auto written = Bundle::saveCopy (job.folder, job.snapshot, job.source);
-                written.problems.insert (written.problems.end(), mediaProblems.begin(), mediaProblems.end());
-
-                done.landed = written.ok;
-                done.problem = describe (written);
+                copyInto (job, done);
                 break;
-            }
 
             case WriteJob::Kind::discardRecovery:
             {

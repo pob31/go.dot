@@ -193,6 +193,10 @@
 #include <chrono>
 #include <thread>
 #include <csignal>
+
+#if ! defined (_WIN32)
+ #include <unistd.h>         // sysconf, close: a helper's inherited descriptors (A37)
+#endif
 #include <iostream>
 #include <functional>
 #include <map>
@@ -11544,6 +11548,34 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
     if (const auto setAside = wfg::plugin::setAsideLv2PathOnWindows(); ! setAside.empty())
         std::cerr << "wfg: LV2_PATH (" << setAside << ") is set aside: JUCE reads it with Unix separators,"
                      " which a Windows drive letter breaks; scan an LV2 folder by name instead" << std::endl;
+
+    /*  A HELPER KEEPS NOTHING ITS PARENT HAD OPEN (audit 2026-12-24, A37;
+        namespace draft §185). On Windows the child is made with inheritance
+        off (plugin/ChildLaunch.h). Elsewhere it is forked, and ChildLaunch.h
+        said the sockets carry close-on-exec; they do not - the server's are
+        asio's and JUCE's, which set no such flag - so the plugin host, a
+        plugin's window and the renderer each held the engine's listening
+        port, and one of them hung after a crash of the engine kept the port
+        from the next start. A helper is handed nothing by descriptor - its
+        region and its ring are named by path - so the first thing it does is
+        close every one above the three it was started with. */
+   #if ! defined (_WIN32)
+    if (argc > 1)
+    {
+        const std::string_view helper { argv[1] };
+
+        if (helper == "plugin-host" || helper == "plugin-editor" || helper == "video-render")
+        {
+            auto most = ::sysconf (_SC_OPEN_MAX);
+
+            if (most <= 0 || most > 4096)
+                most = 4096;
+
+            for (int descriptor = 3; descriptor < static_cast<int> (most); ++descriptor)
+                ::close (descriptor);
+        }
+    }
+   #endif
 
     /*  TRACKTION'S SCAN CHILD, dispatched before any verb is read (Phase 9a,
         §17.7): a plugin scan launches this same binary with a pipe option,

@@ -4787,3 +4787,75 @@ TEST_CASE ("follow: the main's read-back reaches a following backup after the ba
     CHECK (backupHeard - backupFired == mainHeard - mainFired);
     CHECK (backupFired - mainFired == follower.offset());
 }
+
+//==============================================================================
+TEST_CASE ("prepare: a pre-sent value something wrote over is sent again when its scene is entered, and one that stands is not")
+{
+    /*  A68 (audit 2026-12-24; namespace draft §185). A header cue the horizon
+        ran is left out at entry, its pre-send having been its execution. If
+        the address was written since - by the scene before, most often - the
+        device held that other value, and nothing sent this scene's again. */
+    SUBCASE ("written over since: sent again at entry")
+    {
+        VerifiedRig rig;
+        rig.anticipate();
+        REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
+        rig.device.target.says ({ osc::Value::float32 (0.2f) });
+
+        //  Another cue that writes the same fader, somewhere the GO does not reach.
+        const auto other = sendOf (rig, rig.listId, rig.index++, "Fader, by hand", "/desk/fader", "f:0.5");
+
+        const PreparedScene scene { rig, "f:0.8", "none" };
+        rig.setStandby (scene.group);
+        REQUIRE (tickUntilDeskHolds (rig, 0.8f));
+
+        //  It writes after the pre-send: the fader is at 0.5, not at the scene's 0.8.
+        rig.engine.submit ("cli", "cue.fire", { osc::Value::string (other) });
+        REQUIRE (tickUntilDeskHolds (rig, 0.5f));
+
+        //  The scene is entered: its value is what the fader must hold.
+        rig.engine.submit ("cli", "go", {});
+        CHECK (tickUntilDeskHolds (rig, 0.8f));
+
+        //  By a run of the cue the entry made: the one the horizon made had written already, and is over.
+        auto ofTheCue = 0;
+
+        for (const auto& run : rig.runs.all())
+            if (run.cue == scene.cue)
+            {
+                ++ofTheCue;
+                CHECK (run.prepare.empty());
+            }
+
+        CHECK (ofTheCue == 2);
+    }
+
+    SUBCASE ("still standing: nothing is sent a second time")
+    {
+        VerifiedRig rig;
+        rig.anticipate();
+        REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
+        rig.device.target.says ({ osc::Value::float32 (0.2f) });
+
+        const PreparedScene scene { rig, "f:0.8", "none" };
+        rig.setStandby (scene.group);
+        REQUIRE (tickUntilDeskHolds (rig, 0.8f));
+        ticksOf (rig, 5);
+
+        const auto runsBefore = rig.runs.all().size();
+
+        rig.engine.submit ("cli", "go", {});
+        ticksOf (rig, 20);
+
+        //  The header's cue was not run again: no run of it was made by the entry.
+        auto ofTheCue = 0;
+
+        for (const auto& run : rig.runs.all())
+            if (run.cue == scene.cue)
+                ++ofTheCue;
+
+        CHECK (ofTheCue == 1);
+        CHECK (rig.runs.all().size() >= runsBefore);
+        CHECK (tickUntilDeskHolds (rig, 0.8f));
+    }
+}
