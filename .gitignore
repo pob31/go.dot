@@ -62,6 +62,10 @@ __pycache__/
 .pytest_cache/
 
 # ---------------------------------------------------------------------------
+# Audit reports and their scripts: working papers, kept on this machine only.
+/audit/
+
+# ---------------------------------------------------------------------------
 # OS cruft
 .DS_Store
 .DS_Store?
