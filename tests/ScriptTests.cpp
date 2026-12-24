@@ -791,6 +791,75 @@ TEST_CASE ("script: a Lua script that eats memory is stopped by the cap, and say
     CHECK (tickOnce (*script, { { "/fine", {} } }).sent.size() == 1u);
 }
 
+/*  A SCRIPT'S ERROR IS THE SCRIPT'S (audit 2026-12-24, A28; namespace draft
+    §183). Two roads led out of every `lua_pcall`, and an error on either had
+    nothing to catch it: Lua called its panic function and the process ended,
+    show and all. Each of these cases was that, so a failure here is not a red
+    line but this binary gone. */
+TEST_CASE ("script: a Lua error that will not be read as text fails its script, and names what was thrown")
+{
+    for (const char* thrown : { "setmetatable({}, {__tostring = function () return nil end})",
+                                "setmetatable({}, {__tostring = function () error('no') end})",
+                                "setmetatable({}, {__tostring = function () return {} end})" })
+    {
+        INFO (std::string (thrown));
+
+        //  Thrown as the script is read.
+        auto atLoad = lua();
+        REQUIRE (atLoad->make());
+        REQUIRE (atLoad->finished (5s));
+        REQUIRE (atLoad->made());
+        REQUIRE (atLoad->open ("error(" + std::string (thrown) + ")\n"));
+        REQUIRE (atLoad->finished (5s));
+        CHECK_FALSE (atLoad->opened());
+        INFO ("problem: " << atLoad->problem());
+        CHECK (atLoad->problem().find ("an error that is not text (a table value)") != std::string::npos);
+
+        //  And from a handler, on a tick: said, and the script runs on.
+        auto atTick = lua();
+        makeAndOpen (*atTick, "godot.hear('/throw', function () error(" + std::string (thrown) + ") end)\n"
+                              "godot.hear('/fine', function () godot.send('/ok') end)\n");
+        CHECK_FALSE (tickOnce (*atTick, { { "/throw", {} } }).printed.empty());
+        CHECK (tickOnce (*atTick, { { "/fine", {} } }).sent.size() == 1u);
+    }
+
+    //  One that reads as text still says its own words.
+    auto worded = lua();
+    REQUIRE (worded->make());
+    REQUIRE (worded->finished (5s));
+    REQUIRE (worded->open ("error(setmetatable({}, {__tostring = function () return 'the desk is off' end}))\n"));
+    REQUIRE (worded->finished (5s));
+    CHECK_FALSE (worded->opened());
+    CHECK (worded->problem().find ("the desk is off") != std::string::npos);
+}
+
+TEST_CASE ("script: a Lua script at its memory cap fails the tick that brings it more, and the process goes on")
+{
+    /*  The script keeps what it can until Lua refuses it more, and keeps it.
+        The next tick's inputs - sixty-four words of a megabyte each - are a
+        table Lua must make before the script runs, with no room to make it. */
+    auto script = lua();
+    makeAndOpen (*script, "hold = {}\n"
+                          "godot.hear('/big', function () end)\n"
+                          "godot.hear('/fill', function ()\n"
+                          "    pcall (function () for i = 1, 1e9 do hold[i] = string.rep('x', 65536) .. i end end)\n"
+                          "    godot.send('/full')\n"
+                          "end)\n");
+
+    tickOnce (*script, { { "/fill", {} } });
+
+    std::vector<Atom> words;
+    for (int n = 0; n < 64; ++n)
+        words.push_back (Atom::of (std::string (std::size_t { 1 } << 20, static_cast<char> ('a' + n % 26))));
+
+    for (int again = 0; again < 2; ++again)
+    {
+        const auto outbox = tickOnce (*script, { { "/big", words } });
+        REQUIRE_FALSE (outbox.printed.empty());
+        CHECK (outbox.printed[0].find ("memory") != std::string::npos);
+    }
+}
+
 TEST_CASE ("script: Lua's prelude has every function the JavaScript card names")
 {
     const auto prelude = std::string (wfg::process::luaPrelude());

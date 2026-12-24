@@ -372,7 +372,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (event.code === "Space") { event.preventDefault(); press("Space"); }
+  /*  SPACE IS GO ONCE A KEY-DOWN (audit 2026-12-24, A49), as F8 is above: a
+      held Space repeated, and each repeat that outlived the engine's
+      debounce fired the next cue. The repeat is still kept from the page. */
+  if (event.code === "Space") { event.preventDefault(); if (!event.repeat) press("Space"); }
   else if (event.code === "ArrowDown") { event.preventDefault(); press("ArrowDown"); }
   else if (event.code === "ArrowUp") { event.preventDefault(); press("ArrowUp"); }
 });

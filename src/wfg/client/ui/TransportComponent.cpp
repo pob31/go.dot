@@ -991,9 +991,16 @@ namespace wfg::client::ui
 
     bool TransportComponent::keyPressed (const juce::KeyPress& key)
     {
+        /*  SPACE IS GO, ONCE PER KEY-DOWN (audit 2026-12-24, A49). A held
+            Space repeated, and each repeat that outlived the engine's
+            debounce was another cue: three in a second on a list of
+            memos. The repeat is still this component's key - answered,
+            so it goes nowhere else - and does nothing. */
         if (key == juce::KeyPress (juce::KeyPress::spaceKey))
         {
-            if (actions.go) actions.go();
+            if (goKey->firstPress (juce::KeyPress::spaceKey) && actions.go)
+                actions.go();
+
             return true;
         }
 
@@ -1076,6 +1083,8 @@ namespace wfg::client::ui
     bool TransportComponent::keyStateChanged (bool isKeyDown)
     {
         juce::ignoreUnused (isKeyDown);
+
+        goKey->look();
 
         if (dohKeyDown && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::F9Key))
             dohKeyDown = false;

@@ -9824,6 +9824,69 @@ TEST_CASE ("transport: F9 held sends one Doh!, through the Shell as the window d
     CHECK (dohs == 3);
 }
 
+TEST_CASE ("transport: Space held is one GO whichever of the list and the strip takes it, and the press after it is let go is the next")
+{
+    /*  A49 (audit 2026-12-24; namespace draft §183). Space had no latch: every
+        repeat of a held key was a GO, and the engine's debounce let one through
+        each time it ran out. The keyboard here is a stand-in, so the test says
+        when the key is down. */
+    auto fromStrip = 0, fromList = 0;
+
+    ui::TransportComponent::Actions strip;
+    strip.go = [&fromStrip] { ++fromStrip; };
+
+    ui::CueListComponent::Actions list;
+    list.go = [&fromList] { ++fromList; };
+
+    ui::Shell shell (model::Theme {}, strip, list, {}, {}, {}, {}, {}, {});
+
+    juce::SharedResourcePointer<ui::KeyOnce> latch;
+    auto down = false;
+    latch->isDown = [&down] (int code) { return down && code == juce::KeyPress::spaceKey; };
+
+    struct PutBack
+    {
+        ui::KeyOnce& once;
+        ~PutBack() { once.isDown = nullptr; once.look(); }
+    } putBack { *latch };
+
+    const juce::KeyPress space { juce::KeyPress::spaceKey };
+
+    //  Down, and repeating as a held key does: answered every time, one GO.
+    down = true;
+    CHECK (shell.keyPressed (space));
+    CHECK (shell.keyPressed (space));
+    CHECK (shell.keyPressed (space));
+    CHECK (fromStrip + fromList == 1);
+
+    //  The strip alone is asked while it is still held - the keys changed hands: still that one press.
+    CHECK (shell.transport.keyPressed (space));
+    CHECK (fromStrip + fromList == 1);
+
+    //  Up, and the Shell is told: the next press is a GO.
+    down = false;
+    shell.keyStateChanged (false);
+    down = true;
+    CHECK (shell.keyPressed (space));
+    CHECK (fromStrip + fromList == 2);
+
+    /*  UP WHERE NOBODY HERE WAS TOLD - over a text box, another window: the
+        latch looks at the keyboard itself, so the next press is not
+        swallowed. `look` is what its timer calls. */
+    down = false;
+    latch->look();
+    down = true;
+    CHECK (shell.keyPressed (space));
+    CHECK (fromStrip + fromList == 3);
+
+    //  And a press with no key down in this process - a plugin's window handing it on - is a press each time.
+    down = false;
+    latch->look();
+    CHECK (shell.keyPressed (space));
+    CHECK (shell.keyPressed (space));
+    CHECK (fromStrip + fromList == 5);
+}
+
 /*  PAUSE / PLAY ON THE TRANSPORT (PRD §3.34; the author, 2026-10-25: "Next to
     Doh, can we add a pause button to hold all actions until toggled back to
     play?"): its own button, left of Doh! on GO's row and never in the air

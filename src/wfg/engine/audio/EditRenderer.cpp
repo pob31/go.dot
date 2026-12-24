@@ -477,6 +477,27 @@ namespace wfg::audio
         const std::lock_guard<std::mutex> lock { guard };
         auto out = std::move (replaced);
         replaced.clear();
+
+        /*  NOTHING A CUE STILL PLAYS FROM (audit 2026-12-24, AG6; namespace
+            draft §183). A render is named by its source and its edit, so two
+            cues with the same cuts - a cue and its pasted copy - share one
+            file. When one of them was trimmed, or deleted, its old file was
+            handed over here and removed unless a run was playing it; nobody
+            asked whether the other cue still named it, and that cue's next GO
+            failed `media-missing` while the readout said `done`. Asked here,
+            under the lock the entries change under, so every road a name
+            takes to this list - a new offer, a cue forgotten, a render that
+            landed late - is covered by the one question. A file kept for this
+            is simply not stale: the cue that names it hands it over itself
+            the day its own edit changes. */
+        out.erase (std::remove_if (out.begin(), out.end(),
+                                   [this] (const std::string& file)
+                                   {
+                                       return std::any_of (known->begin(), known->end(),
+                                                           [&file] (const auto& entry) { return entry.second.file == file; });
+                                   }),
+                   out.end());
+
         return out;
     }
 
@@ -656,7 +677,9 @@ namespace wfg::audio
 
         /*  A RENDER OF THIS VERY EDIT IS THERE ALREADY - an edit put back as it
             was, an unfreeze: it is the render, and nothing is read. */
-        if (target.existsAsFile())
+        const auto thereAlready = target.existsAsFile();
+
+        if (thereAlready)
         {
             entry.state = renderState::done;
             entry.percent = 100;
@@ -729,7 +752,19 @@ namespace wfg::audio
             would say the older edit is the cue's - done, while the newer one
             waits in the queue to be judged stale against it (2026-10-13). */
         if (! publishIfCurrent (entry))
+        {
             superseded (entry);
+            return;
+        }
+
+        /*  A RENDER FOUND ALREADY THERE IS LOOKED FOR AGAIN ONCE IT IS NAMED
+            (audit 2026-12-24, AG6). Between the look above and the entry
+            naming it, the file was nobody's: another cue that shared it may
+            have just let go of it, and the tick may have removed it. From here
+            on it is named, and `takeStale` hands over nothing an entry names -
+            so if it is gone it went in that gap, and it is rendered now. */
+        if (thereAlready && ! target.existsAsFile())
+            render (job);
     }
 
     void EditRenderer::runSweep (const std::vector<RenderJob>& openEdits)

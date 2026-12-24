@@ -298,3 +298,24 @@ test("Esc in a seek box sends no seek: a second typed and abandoned moves no cue
   assert.equal(packets[0].address, "/godot/cmd/run/seek");
   assert.deepEqual(packets[0].args, [["s", "RUN00001"], ["d", 30]]);
 });
+
+test("Space held is one GO: the keyboard's repeats are kept from the page and send nothing (audit 2026-12-24, A49)", () => {
+  const space = (fields = {}) => key({ key: " ", code: "Space", keyCode: 32, ...fields });
+
+  const first = space();
+  assert.equal(first.defaultPrevented, true);
+
+  const sent = packets.map((p) => p.address);
+  assert.deepEqual(sent, ["/godot/cmd/go"], "the press is a GO");
+
+  for (let n = 0; n < 5; n++) {
+    const again = space({ repeat: true });
+    assert.equal(again.defaultPrevented, true, "a repeat still never scrolls the page");
+  }
+
+  assert.deepEqual(packets.map((p) => p.address), ["/godot/cmd/go"], "the repeats send nothing");
+
+  space();
+  assert.deepEqual(packets.map((p) => p.address), ["/godot/cmd/go", "/godot/cmd/go"],
+                   "let go and pressed again, it is the next GO");
+});

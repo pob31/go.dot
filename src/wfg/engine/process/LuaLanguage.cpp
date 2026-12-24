@@ -266,7 +266,7 @@ end
 
                 if (luaL_loadbufferx (state, prelude, std::char_traits<char>::length (prelude), "=godot", "t") != LUA_OK)
                 {
-                    preludeProblem = "Go.dot's Lua prelude failed: " + std::string (lua_tostring (state, -1));
+                    preludeProblem = "Go.dot's Lua prelude failed: " + said (-1);
                     lua_pop (state, 1);
                     return;
                 }
@@ -278,7 +278,7 @@ end
 
                 if (lua_pcall (state, 4, 1, 0) != LUA_OK || ! lua_isfunction (state, -1))
                 {
-                    preludeProblem = "Go.dot's Lua prelude failed: " + std::string (luaL_tolstring (state, -1, nullptr));
+                    preludeProblem = "Go.dot's Lua prelude failed: " + said (-1);
                     lua_settop (state, 0);
                     return;
                 }
@@ -304,7 +304,7 @@ end
 
                 if (luaL_loadbufferx (state, source.data(), source.size(), "=script", "t") != LUA_OK)
                 {
-                    problem = luaProblem (lua_tostring (state, -1));
+                    problem = said (-1);
                     lua_settop (state, 0);
                     return false;
                 }
@@ -323,29 +323,9 @@ end
                 if (state == nullptr || tickFunction == LUA_NOREF)
                     return;
 
-                lua_rawgeti (state, LUA_REGISTRYINDEX, tickFunction);
-                lua_createtable (state, static_cast<int> (inputs.size()), 0);
-
-                lua_Integer at = 1;
-                for (const auto& input : inputs)
-                {
-                    lua_createtable (state, static_cast<int> (input.atoms.size()) + 1, 1);
-                    lua_pushlstring (state, input.to.data(), input.to.size());
-                    lua_rawseti (state, -2, 1);
-
-                    lua_Integer slot = 2;
-                    for (const auto& atom : input.atoms)
-                    {
-                        if (atom.isNumber)
-                            pushNumber (atom.number);
-                        else
-                            lua_pushlstring (state, atom.word.data(), atom.word.size());
-                        lua_rawseti (state, -2, slot++);
-                    }
-                    lua_pushinteger (state, slot - 1);
-                    lua_setfield (state, -2, "n");
-                    lua_rawseti (state, -2, at++);
-                }
+                //  Neither push allocates: a C function with nothing closed over, and a pointer.
+                lua_pushcfunction (state, &LuaLanguage::tickProtected);
+                lua_pushlightuserdata (state, const_cast<void*> (static_cast<const void*> (&inputs)));
 
                 if (lua_pcall (state, 1, 0, 0) != LUA_OK)
                 {
@@ -380,7 +360,7 @@ end
 
             /*  A whole number goes in as Lua's integer, so a MIDI note prints
                 60 and not 60.0; any other as a float. */
-            void pushNumber (double value)
+            static void pushNumber (lua_State* L, double value)
             {
                 if (std::isfinite (value) && std::abs (value) < 9.0e15)
                 {
@@ -388,18 +368,102 @@ end
                     const auto back = static_cast<double> (whole);
                     if (! (back < value) && ! (value < back))
                     {
-                        lua_pushinteger (state, whole);
+                        lua_pushinteger (L, whole);
                         return;
                     }
                 }
-                lua_pushnumber (state, value);
+                lua_pushnumber (L, value);
             }
 
+            /*  WHAT AN ERROR SAYS, READ WITHOUT RUNNING ANYTHING UNPROTECTED
+                (audit 2026-12-24, A28; namespace draft §183). An error value
+                is whatever the script threw, and `luaL_tolstring` runs its
+                `__tostring` to read it - here, outside any `lua_pcall`. One
+                that fails there (`__tostring` answering nil is enough) has
+                nothing to catch it, Lua calls its panic function, and that
+                ends the process: a script cue's mistake took the show with it
+                inside a tenth of a second. So text is read as text, which runs
+                nothing, and anything else is converted inside a call of its
+                own; one that cannot even be converted is named by its type. */
             std::string said (int index)
             {
                 if (lua_touserdata (state, index) == &interruptMark)
                     return "interrupted: stuck past the budget";
-                return luaProblem (luaL_tolstring (state, index, nullptr));
+
+                const auto textAt = [this] (int at)
+                {
+                    std::size_t length = 0;
+                    const auto* text = lua_tolstring (state, at, &length);
+                    return text != nullptr ? std::string (text, length) : std::string {};
+                };
+
+                if (lua_type (state, index) == LUA_TSTRING)
+                    return luaProblem (textAt (index));
+
+                const std::string kind = lua_typename (state, lua_type (state, index));
+                const auto value = lua_absindex (state, index);
+                std::string text;
+
+                if (lua_checkstack (state, 3) != 0)
+                {
+                    lua_pushcfunction (state, &LuaLanguage::toText);
+                    lua_pushvalue (state, value);
+
+                    if (lua_pcall (state, 1, 1, 0) == LUA_OK && lua_type (state, -1) == LUA_TSTRING)
+                        text = textAt (-1);
+
+                    lua_pop (state, 1);
+                }
+
+                return text.empty() ? "an error that is not text (a " + kind + " value)"
+                                    : luaProblem (text);
+            }
+
+            static int toText (lua_State* L)
+            {
+                luaL_tolstring (L, 1, nullptr);
+                return 1;
+            }
+
+            /*  ONE TICK, BUILT AND RUN INSIDE ONE PROTECTED CALL (audit
+                2026-12-24, A28). The table of what arrived was made before the
+                `lua_pcall` that runs the script, so the allocation that found
+                the state at its 64 MB (AMX) raised a memory error with nothing
+                to catch it - the same panic, the same end. A script that keeps
+                all it hears gets there by itself. In here the error is the
+                call's, and the script fails alone, as AMX says it does. */
+            static int tickProtected (lua_State* L)
+            {
+                auto& self = of (L);
+                const auto& inputs = *static_cast<const std::vector<Input>*> (lua_touserdata (L, 1));
+
+                luaL_checkstack (L, 8, "the tick's inputs");
+                lua_rawgeti (L, LUA_REGISTRYINDEX, self.tickFunction);
+                lua_createtable (L, static_cast<int> (inputs.size()), 0);
+
+                lua_Integer at = 1;
+                for (const auto& input : inputs)
+                {
+                    lua_createtable (L, static_cast<int> (input.atoms.size()) + 1, 1);
+                    lua_pushlstring (L, input.to.data(), input.to.size());
+                    lua_rawseti (L, -2, 1);
+
+                    lua_Integer slot = 2;
+                    for (const auto& atom : input.atoms)
+                    {
+                        if (atom.isNumber)
+                            pushNumber (L, atom.number);
+                        else
+                            lua_pushlstring (L, atom.word.data(), atom.word.size());
+                        lua_rawseti (L, -2, slot++);
+                    }
+                    lua_pushinteger (L, slot - 1);
+                    lua_setfield (L, -2, "n");
+                    lua_rawseti (L, -2, at++);
+                }
+
+                lua_call (L, 1, 0);
+                return 0;
             }
 
             static void* allocate (void* self, void* block, std::size_t oldSize, std::size_t newSize)

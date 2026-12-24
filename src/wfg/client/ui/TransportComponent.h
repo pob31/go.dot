@@ -48,6 +48,7 @@
 #include <wfg/client/model/Theme.h>
 #include <wfg/client/model/Transport.h>
 #include <wfg/client/ui/Icons.h>
+#include <wfg/client/ui/KeyOnce.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -251,6 +252,11 @@ namespace wfg::client::ui
             the key is up. And F8's, for Pause / Play. */
         bool dohKeyDown = false;
         bool pauseKeyDown = false;
+
+        /*  SPACE'S, shared with the cue list, which answers Space too (audit
+            2026-12-24, A49): a held Space is one GO, whichever of the two
+            has the keys and whether or not they change hands meanwhile. */
+        juce::SharedResourcePointer<KeyOnce> goKey;
 
         int rowHeight() const noexcept;
         juce::Rectangle<int> bannerArea() const;

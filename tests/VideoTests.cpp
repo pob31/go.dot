@@ -1515,6 +1515,122 @@ TEST_CASE ("video: a fade cue moves a picture's opacity, scale, offset and turn,
     CHECK (rig.runs.find (picture)->isFinished());
 }
 
+/*  TWO FADES ON ONE PICTURE (audit 2026-12-24, AG1; namespace draft §183, BVG).
+    Both went on placing points, so when the newer one arrived the older had
+    the picture again: up to 100 %, and straight back down. */
+TEST_CASE ("video: a fade takes a picture's opacity from the fade before it, which still brings the stop it was bringing")
+{
+    VideoRig rig;
+
+    const auto fade = [&rig] (int index, const char* id, const char* name, const char* seconds, const char* moves)
+    {
+        REQUIRE (rig.submitAndTick ("cue.create", { osc::Value::string ("VD000001"), osc::Value::int32 (index),
+                                                    osc::Value::string ("fade"), osc::Value::string (name),
+                                                    osc::Value::string (id),
+                                                    osc::Value::string ("target"), osc::Value::string ("VD000002"),
+                                                    osc::Value::string ("duration"), osc::Value::string (seconds),
+                                                    osc::Value::string ("video"), osc::Value::string (moves) }).applied >= 1);
+    };
+
+    fade (2, "VD000050", "Out", "4", "opacity:0");
+    fade (3, "VD000051", "Back up", "0.5", "opacity:100");
+    REQUIRE (rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/VD000050/stopWhenDone"),
+                                              osc::Value::string ("true") }).applied >= 1);
+
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000002") });
+    rig.ticks (80);
+    const auto picture = rig.runOf ("VD000002")->id;
+
+    //  Four seconds down to nothing, and a second into it...
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000050") });
+    rig.ticks (50);
+    REQUIRE_FALSE (rig.sink.points[picture].empty());
+    CHECK (rig.sink.points[picture].back().value < 0.9);
+    CHECK (rig.sink.points[picture].back().value > 0.5);
+
+    //  ...half a second back up to full.
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000051") });
+    rig.ticks (40);
+
+    CHECK (rig.runOf ("VD000051")->isFinished());
+    CHECK (rig.sink.points[picture].back().value == doctest::Approx (1.0));
+
+    //  And it stays there: nothing places the older fade's value after it.
+    const auto arrived = rig.sink.points[picture].size();
+    rig.ticks (60);
+
+    for (auto n = arrived; n < rig.sink.points[picture].size(); ++n)
+        CHECK (rig.sink.points[picture][n].value == doctest::Approx (1.0));
+
+    /*  THE STOP THAT WAS COMING STILL COMES, on the tick it was always going
+        to (the sound's rule, the author's of 2026-09-06): the older fade is
+        still running, and at its four seconds the picture goes. */
+    CHECK_FALSE (rig.runOf ("VD000050")->isFinished());
+    CHECK (rig.sink.removed.empty());
+    CHECK_FALSE (rig.runs.find (picture)->isFinished());
+
+    rig.ticks (70);
+
+    REQUIRE (rig.sink.removed.size() == 1);
+    CHECK (rig.sink.removed.front().first == picture);
+    CHECK (rig.runOf ("VD000050")->isFinished());
+}
+
+TEST_CASE ("video: a fade keeps what a later one does not name, and ends when the last of it is taken")
+{
+    VideoRig rig;
+
+    const auto fade = [&rig] (int index, const char* id, const char* name, const char* seconds, const char* moves)
+    {
+        REQUIRE (rig.submitAndTick ("cue.create", { osc::Value::string ("VD000001"), osc::Value::int32 (index),
+                                                    osc::Value::string ("fade"), osc::Value::string (name),
+                                                    osc::Value::string (id),
+                                                    osc::Value::string ("target"), osc::Value::string ("VD000002"),
+                                                    osc::Value::string ("duration"), osc::Value::string (seconds),
+                                                    osc::Value::string ("video"), osc::Value::string (moves) }).applied >= 1);
+    };
+
+    fade (2, "VD000050", "Drift", "4", "opacity:50 scale:150");
+    fade (3, "VD000051", "Back up", "0.5", "opacity:100");
+    fade (4, "VD000052", "Back in", "0.5", "scale:100");
+
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000002") });
+    rig.ticks (80);
+    const auto picture = rig.runOf ("VD000002")->id;
+
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000050") });
+    rig.ticks (30);
+
+    //  The opacity is taken; the scale is still the first fade's, and it runs on.
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000051") });
+    rig.ticks (40);
+
+    CHECK (rig.runOf ("VD000051")->isFinished());
+    CHECK_FALSE (rig.runOf ("VD000050")->isFinished());
+    CHECK (rig.sink.points[picture].back().value == doctest::Approx (1.0));
+
+    const auto& scales = rig.sink.geometry[picture][video::Property::scale];
+    REQUIRE_FALSE (scales.empty());
+    const auto partWay = scales.back().value;
+    CHECK (partWay > 100.0);
+    CHECK (partWay < 150.0);
+
+    rig.ticks (10);
+    CHECK (rig.sink.geometry[picture][video::Property::scale].back().value > partWay);
+    CHECK (rig.sink.points[picture].back().value == doctest::Approx (1.0));
+
+    //  The scale taken too: the first fade has nothing left, and its run ends well before its four seconds.
+    rig.submitAndTick ("cue.fire", { osc::Value::string ("VD000052") });
+    rig.ticks (5);
+    CHECK (rig.runOf ("VD000050")->isFinished());
+
+    rig.ticks (40);
+    CHECK (rig.runOf ("VD000052")->isFinished());
+    CHECK (rig.sink.geometry[picture][video::Property::scale].back().value == doctest::Approx (100.0));
+    CHECK (rig.sink.removed.empty());
+    CHECK_FALSE (rig.runs.find (picture)->isFinished());
+}
+
 TEST_CASE ("video: Doh! puts back what a GO's fade moved on a picture, and leaves what a hand moved since (namespace draft §94)")
 {
     VideoRig rig;

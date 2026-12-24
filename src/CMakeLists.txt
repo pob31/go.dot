@@ -1010,6 +1010,7 @@ target_link_libraries(wfg_client_model
 add_library(wfg_client_ui STATIC
     wfg/client/ui/ShowSettingsWindow.h
     wfg/client/ui/ShowSettingsWindow.cpp
+    wfg/client/ui/KeyOnce.h
     wfg/client/ui/PointerKeys.h
     wfg/client/ui/CartPadsComponent.h
     wfg/client/ui/CartPadsComponent.cpp

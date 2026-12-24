@@ -40223,3 +40223,103 @@ annex, kept on the author's machine, says them, and they are his to weigh. Not b
 started again (`serverInitError`); engine- and machine-class commands refused from the network. `readQlabLists`
 and `findQlabFiles` are still called with nothing to catch what they throw. WFS-DIY, XOA and Tight-WFS carry
 copies of juce_simpleweb and have not taken its two changes.
+
+## 183. The six high findings of the audit (2026-12-24)
+
+The audit's main report (`docs/godot-audit-2026-12-24.md`, on its own branch when this was written) lists 78
+findings, six of them high. The author, 2026-12-24, once the security annex was out in 0.2.11: *"You can start
+with the six high"*. Each was read against the code first; all six stood. Nothing below changes a decision of
+the author's but where it says so.
+
+### 183.1 Decisions
+
+All mine *(proposed)*; each is the author's to change.
+
+- **BVD** **An output made wider or narrower keeps each route's rows.** Gains are rows as wide as their output,
+  so a list written for two channels did not divide into three, and the reader refused the saved show. Each row
+  keeps the coefficients of the channels that stay and gains a nought for each new one - a channel nobody routed
+  anything to receives nothing - in the resize's own step of undo. The precedent is beside it: a matrix made
+  narrower already lost the trims of the outputs it lost (§156). The other answer, refusing the resize while any
+  cue routes there with gains, would make an output's width something nobody could change once cues existed.
+- **BVE** **A device nobody has given a port yet is a device, not a broken file.** ADD DEVICE makes one and the
+  port is typed after; saved in between, the show did not open, and a device reached over MIDI or a serial port
+  never had a port to type. `mount/port` keeps no default, for the reason its description gives; absent stays
+  absent, the device sends nowhere and says so (`mount/problem`, "no usable port"), as it does in the session
+  that made it. This narrows the row's "Required": required to send, no longer required to open.
+- **BVF** **The writer reads back what it wrote, and says so when the next open would refuse it.** On its own
+  thread, of its own copy of the text, for a save, an autosave and a copy. The show is written all the same - the
+  bytes are the work - and the reader's first sentence goes to `document/writeError` behind *"written, but this
+  show would not open again as it is"*, until a save that opens lands. Refusing the save instead would keep the
+  older show on the disk and lose the session if it ended there; the author may prefer it.
+- **BVG** **A fade on a picture takes over from the fades before it, what it names and no more; a stop already
+  coming still comes.** The rule a sound's level has had since 2026-09-06, the author's then: riding the level
+  back up does not withdraw the stop. So a ten-second fade-out that stops, met four seconds in by a fade to
+  100 %, leaves the picture at 100 % - and takes it away at ten seconds, at full. If a picture should be let off
+  its stop by a later fade, that is one line and his to say.
+- **BVH** **What the reader refuses about two objects at once, the door refuses of the one being written**: an
+  OSC trigger given an address under `/godot` or under a device's prefix; a device made at, or moved to, a prefix
+  an OSC trigger listens under; a cue told to wait for verification - or one that already does, re-aimed - where
+  no device can be asked; a route or a feed pointed at a destination its gains do not divide into (the hazard
+  §14.6 left for the author, by the remedy it names); an output made narrower than a processor input it carries.
+  All `bad-value`. An object born with its settings is judged as one written after.
+- **BVI** **A device reached by UDP is reached by its IP address, four numbers with dots.** The table always said
+  so; only the network's list of what answered checked it. A name is refused where devices load and where a
+  retyped address reaches the table, with a sentence on the device's line saying what to type, and the engine's
+  socket sends nothing to a name whoever asks. A connection, a broker, HTTPS and a Sennheiser receiver's own
+  socket are opened on threads of their own and keep their names. `localhost` is a name.
+- **BVJ** **Space is GO once per key-down**, in the window and on the page. Esc is left as §162.2 rules it, and
+  the report's question of where a held Esc becomes the immediate stop is answered: the keyboard's own repeat
+  (the author, 2026-12-24: *"The pressed Esc can do a hard stop on the key repeat rate. So no change there."*).
+
+### 183.2 As built
+
+- **A9** - a show saved that did not open again. BVE in `CanonicalXml` (the required-attribute rule passes
+  `Mount/port`). BVH in `ShowDocument`: `reopenRefuses`, asked by `setAttribute` of the object as the write would
+  leave it and by `insertObject` of the one about to be born; the route and feed check beside it; the slot check
+  and BVD in `applyLayout`. BVF in `DocumentWriter::perform` (`wouldNotReopen`).
+  **A sixth, which the report did not list and the new refusal found**: the reader's rule for a device that can
+  be asked was OSCQuery alone, written before §57 gave two more ways (`get`, and a console's `notify`, AFL). The
+  engine asks all three and the door took a cue verified by any, so a show with a cue verified by a `get` device
+  or a Yamaha console was refused at its next open. One function now, `mountCanBeAsked`, in the words of
+  `tree::MountDeclaration::canBeAsked`, asked by the reader and the door (blackbox.wires went red on the door
+  alone, which is how it was seen).
+- **A38** - a device's address typed as a name stopped the tick for the DNS timeout, ten seconds measured, and GO
+  and Esc with it. `osc::isIpv4Literal`; `UdpEndpoint::send` sends nothing to a name; `loadMountFromBundle`
+  refuses one for a datagram device and unloads what was loaded under its name; `refreshMountDeclarations` no
+  longer takes a retyped name by the road that keeps the nodes.
+- **AG6** - trimming or deleting one copy of a cut sound silenced the others. A render is named by its source and
+  its edit, so identical cues share a file. `EditRenderer::takeStale` hands over nothing an entry still names;
+  a render found already on disk is looked for again once it is named, and made if it went in between.
+- **A49** - a held Space fired cue after cue. `client/ui/KeyOnce.h`, one latch the transport strip and the cue
+  list share, which asks the keyboard itself forty times a second while a key is latched, so a key let go over
+  a text box or another window does not swallow the next GO. The page tests `event.repeat`.
+- **A28** - a script error could end the process. Lua's panic was reached two ways, both outside any
+  `lua_pcall`: reading an error value whose `__tostring` fails, and building a tick's inputs with the state at
+  its 64 MB. `said` reads text as text and converts anything else in a call of its own; the inputs are built
+  inside the call that runs the script (`tickProtected`).
+- **AG1** - two fades on one picture both kept writing. BVG in `fireVideoFade`; `advanceVideoFades` ends the run
+  of a fade with nothing left to move and no stop to bring.
+
+Tests: `door: ...` (four, DocumentTests), `writer: a show its own reader would refuse ...` (DocumentWriterTests),
+`udp: a host is four numbers ...` and `mount: a device reached by UDP ...` (MountTests), `edit renderer: a render
+two cues share ...` (MediaEditRenderTests), `transport: Space held is one GO ...` (RunPaneUiTests), `script: a Lua
+error that will not be read as text ...` and `script: a Lua script at its memory cap ...` (ScriptTests), `video:
+a fade takes a picture's opacity ...` and `video: a fade keeps what a later one does not name ...` (VideoTests).
+
+### 183.3 Owed
+
+- **A9 is closed at the doors the report named, and said everywhere else.** An edit to ANOTHER object can still
+  leave a show the reader refuses: a device deleted, or its readback, query port or description changed, while a
+  cue waits to be verified by it. That is written and said (BVF), not refused. Whether the reader should take
+  those as warnings, as it takes a deleted output, or the door refuse them, is the author's; no test yet walks
+  every command through a save and a reopen.
+- A device with several prefixes is asked as one string by the trigger rule, at the door as in the reader.
+- A38: no IPv6; the Address cell takes a name and the device's line says why, where the report asked the cell to
+  refuse; a QLab patch's name is imported as written and then says the same.
+- A49: F9 on the page (A74) is not built.
+- A28: no `lua_atpanic`; the JavaScript side was not read for the same fault.
+- AG1: Doh! still does not bring back a picture a GO stopped (AG2).
+- AG6: a render removed by hand while the show is open is still `media-missing` until its cue is edited.
+- `mount/port`'s description in the table still says Required, with no word of BVE.
+- None of the six was seen on real hardware or by the report's own Linux reproductions, and no test here was
+  run against the code before its mend to see it fail; each has a test in the suite that passes with it.

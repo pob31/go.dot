@@ -23425,6 +23425,43 @@ namespace wfg::cue
                     note ("rate", shown->rate, job.rateTo);
             }
 
+        /*  A FADE TAKES OVER FROM THE FADES BEFORE IT, WHAT IT MOVES AND NO
+            MORE (audit 2026-12-24, AG1; namespace draft §183, BVG). A sound's
+            level, a speed and a device's value have had this since Phase 2
+            (`resolveTakeover`); a picture's fades did not, and two on one
+            picture both went on placing points. The later point at a sample
+            wins, so the newer fade was seen while it ran - and the tick after
+            it arrived the older one, still placing, had the picture again: up
+            to 100 %, then straight back down to wherever a ten-second
+            fade-out had got to.
+
+            So each value this fade names is taken from every earlier fade on
+            the run, and the speed with them; an earlier fade keeps what this
+            one does not name, the way a level fade leaves a speed fade moving
+            (§22.6).
+
+            AND A STOP ALREADY COMING STILL COMES, by the rule a sound's has
+            (the author, 2026-09-06: riding the level back up does not withdraw
+            the stop). An earlier fade that stops when done stays in the list
+            with nothing left to move, and takes the picture away on the tick
+            it was always going to. One with nothing left and no stop is over,
+            and `advanceVideoFades` ends its run - there, because only the tick
+            hook reports. */
+        for (auto& earlier : videoFades)
+        {
+            if (earlier.done || earlier.target != job.target)
+                continue;
+
+            std::erase_if (earlier.to, [&job] (const auto& moved)
+            {
+                return std::any_of (job.to.begin(), job.to.end(),
+                                    [&moved] (const auto& taken) { return taken.first == moved.first; });
+            });
+
+            if (job.movesRate)
+                earlier.movesRate = false;
+        }
+
         videoFades.push_back (std::move (job));
         return true;
     }
@@ -23852,6 +23889,20 @@ namespace wfg::cue
             auto* target = runs.find (fade.target);
 
             if (job == showing.end() || job->removed || target == nullptr || target->isFinished())
+            {
+                if (! fade.putBack)
+                    engine.submit (origin::engine, "run.ended", one (fade.self));
+
+                fade.done = true;
+                continue;
+            }
+
+            /*  TAKEN OVER WHOLE (audit 2026-12-24, AG1): every value it moved
+                is a later fade's now (`fireVideoFade`) and it has no stop to
+                bring, so its work is somebody else's and its run ends - the
+                rule `resolveTakeover` keeps for a sound's fade, or a group
+                waiting on it would wait for ever. */
+            if (fade.to.empty() && ! fade.movesRate && ! fade.stopWhenDone)
             {
                 if (! fade.putBack)
                     engine.submit (origin::engine, "run.ended", one (fade.self));

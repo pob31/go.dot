@@ -894,3 +894,75 @@ TEST_CASE ("media.freeze: a movie is frozen with its sound once both renders are
 
     renderer.stop();
 }
+
+//==============================================================================
+TEST_CASE ("edit renderer: a render two cues share is kept while either names it, and let go of when the last one changes")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    /*  A CUT SOUND AND ITS PASTED COPY (audit 2026-12-24, AG6; namespace draft
+        §183). A render is named by its source and its edit, so the two cues
+        have one file between them. Trimming the copy handed that file over as
+        stale, serve removed it - no run was playing it - and the original's
+        next GO failed `media-missing` with its readout still saying done. */
+    Scratch scratch;
+    doc::ShowDocument document;
+    audio::MediaInfo media { document, scratch.media.getFullPathName().toStdString() };
+    audio::EditRenderer renderer { media, scratch.media.getFullPathName().toStdString() };
+    REQUIRE (renderer.start());
+
+    const auto doneWith = [&renderer] (const std::string& cue, const std::vector<Section>& sections)
+    {
+        const auto s = renderer.snapshot();
+        const auto f = s->find (cue);
+        return f != s->end() && f->second.state == audio::renderState::done
+                 && f->second.editText == doc::editText (sections);
+    };
+
+    //  What serve does on every tick the renders move.
+    const auto letGo = [&renderer] { for (const auto& file : renderer.takeStale()) renderer.discard (file); };
+    const auto onDisk = [&scratch] (const std::string& file) { return scratch.media.getChildFile (juce::String (file)).existsAsFile(); };
+
+    const std::vector<Section> cut { piece ("B", 3.0, 4.0), piece ("A", 0.0, 1.0) };
+    const std::vector<Section> trimmed { piece ("B", 3.0, 4.0), piece ("A", 0.0, 0.5) };
+    const std::vector<Section> trimmedAgain { piece ("B", 3.0, 3.5), piece ("A", 0.0, 0.5) };
+
+    renderer.offer (jobFor ("ORIGINAL", cut));
+    REQUIRE (soon ([&] { return doneWith ("ORIGINAL", cut); }));
+    renderer.offer (jobFor ("THECOPY1", cut));
+    REQUIRE (soon ([&] { return doneWith ("THECOPY1", cut); }));
+
+    const auto shared = renderer.snapshot()->at ("ORIGINAL").file;
+    REQUIRE (renderer.snapshot()->at ("THECOPY1").file == shared);
+    REQUIRE (onDisk (shared));
+
+    //  The copy is trimmed: the file is still the original's, and stays.
+    renderer.offer (jobFor ("THECOPY1", trimmed));
+    letGo();
+    REQUIRE (soon ([&] { return doneWith ("THECOPY1", trimmed); }));
+    letGo();
+    CHECK (onDisk (shared));
+    CHECK (renderer.snapshot()->at ("ORIGINAL").file == shared);
+
+    //  The copy is deleted: the same.
+    const auto copys = renderer.snapshot()->at ("THECOPY1").file;
+    renderer.forget ("THECOPY1");
+    letGo();
+    CHECK (onDisk (shared));
+    CHECK_FALSE (onDisk (copys));
+
+    //  A copy again, and this time the ORIGINAL is the one deleted: the copy keeps it.
+    renderer.offer (jobFor ("THECOPY2", cut));
+    REQUIRE (soon ([&] { return doneWith ("THECOPY2", cut); }));
+    renderer.forget ("ORIGINAL");
+    letGo();
+    CHECK (onDisk (shared));
+
+    //  And when the last cue naming it changes, it goes as any stale render does.
+    renderer.offer (jobFor ("THECOPY2", trimmedAgain));
+    REQUIRE (soon ([&] { return doneWith ("THECOPY2", trimmedAgain); }));
+    letGo();
+    CHECK_FALSE (onDisk (shared));
+
+    renderer.stop();
+}

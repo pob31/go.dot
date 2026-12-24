@@ -3030,9 +3030,12 @@ namespace wfg::client::ui
             return true;
         }
 
+        //  Once per key-down, as the transport strip's is (audit 2026-12-24, A49).
         if (key == juce::KeyPress (juce::KeyPress::spaceKey))
         {
-            if (actions.go) actions.go();
+            if (goKey->firstPress (juce::KeyPress::spaceKey) && actions.go)
+                actions.go();
+
             return true;
         }
 
@@ -3098,6 +3101,8 @@ namespace wfg::client::ui
             than read off this call, which says only that SOME key moved. */
         if (flagKeyDown && ! juce::KeyPress::isKeyCurrentlyDown ('f'))
             flagKeyDown = false;
+
+        goKey->look();
 
         return false;
     }

@@ -49,6 +49,7 @@
 #include <wfg/client/model/RowMenu.h>
 #include <wfg/client/model/ShowModel.h>
 #include <wfg/client/model/Theme.h>
+#include <wfg/client/ui/KeyOnce.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -443,6 +444,10 @@ namespace wfg::client::ui
             a held F would flag and unflag the picked cues as fast as it
             repeated. Shut by the first press, opened by `keyStateChanged`. */
         bool flagKeyDown = false;
+
+        /*  AND ONE GO PER SPACE (audit 2026-12-24, A49), the latch the
+            transport strip shares: see KeyOnce.h. */
+        juce::SharedResourcePointer<KeyOnce> goKey;
 
         /*  WHAT THE LAST CLICK ON A ROW DID (the author, 2026-10-24): picked a
             cue, so the plain arrows step the pick while the show is open for
