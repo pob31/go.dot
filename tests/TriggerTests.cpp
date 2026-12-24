@@ -910,13 +910,23 @@ TEST_CASE ("validate: an OSC trigger may not listen inside the engine or a mount
     REQUIRE (mount.ok);
 
     const auto inside = rig.add (triggerKind::osc);
-    rig.set (inside, "address", "/godot/cmd/go");
+
+    /*  THE DOOR REFUSES IT TOO (audit 2026-12-24, A9), so a show carrying one
+        was written by hand: the address is put on the node as a file's
+        reader would have found it, past the door. */
+    const auto address = "/godot/trigger/" + inside + "/address";
+    auto node = rig.document.findById (inside);
+    REQUIRE (node.isValid());
+
+    CHECK (rig.document.setAttribute (address, "/godot/cmd/go").reason == reason::badValue);
+    node.setProperty (juce::Identifier ("address"), "/godot/cmd/go", nullptr);
 
     auto problems = rig.document.validate();
     CHECK (problems.size() == 1u);
     CHECK (problems.front().find ("/godot/cmd/go") != std::string::npos);
 
-    rig.set (inside, "address", "/ext/console/fader/1");
+    CHECK (rig.document.setAttribute (address, "/ext/console/fader/1").reason == reason::badValue);
+    node.setProperty (juce::Identifier ("address"), "/ext/console/fader/1", nullptr);
     problems = rig.document.validate();
     CHECK (problems.size() == 1u);
     CHECK (problems.front().find ("/ext/console") != std::string::npos);

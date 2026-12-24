@@ -846,6 +846,11 @@ TEST_CASE ("mount: the grammar refuses a target with nowhere to send")
     /*  Required and ranged, so it is the document layer that says no - before
         a mount table exists, before a socket exists, and in the same breath as
         every other thing wrong with the file. */
+    /*  NO PORT AT ALL IS A DEVICE NOBODY HAS GIVEN ONE YET, and opens (audit
+        2026-12-24, A9; namespace draft §183, BVE): ADD DEVICE saved before
+        its port was typed is this file, and it was a show that did not open
+        again. It sends nowhere and says so - `mount: the document is what the
+        table follows` holds that half. */
     SUBCASE ("no port at all")
     {
         const auto bundle = scratchBundleWith (" port=\"8000\"", "");
@@ -853,11 +858,10 @@ TEST_CASE ("mount: the grammar refuses a target with nowhere to send")
         doc::ShowDocument document;
         const auto opened = doc::Bundle::open (bundle, document);
 
-        CHECK_FALSE (opened.ok);
-        REQUIRE_FALSE (opened.problems.empty());
+        for (const auto& problem : opened.problems)
+            INFO (problem);
 
-        INFO (opened.problems.front());
-        CHECK (opened.problems.front().find ("port") != std::string::npos);
+        CHECK (opened.ok);
     }
 
     SUBCASE ("a port no machine has")
@@ -4860,6 +4864,16 @@ TEST_CASE ("network cue: a verified cue at a device asked on the wire sends its 
     holo.rx = true;
     REQUIRE (rig.mounts.load (holo, R"JSON({"FULL_PATH": "/track", "GODOT": {"GET": "/get {address}"}, "CONTENTS": {"1": {"FULL_PATH": "/track/1", "CONTENTS": {"gain": {"FULL_PATH": "/track/1/gain", "TYPE": "f", "ACCESS": 3, "VALUE": [0.0]}}}}})JSON").ok);
     rig.sender.setMounts (&rig.mounts);
+
+    /*  AND IN THE SHOW, as in the table: a cue is told to wait for
+        verification only where the document has a device that can be asked
+        (audit 2026-12-24, A9) - and `get` is one of the three ways to ask. */
+    {
+        const auto declared = rig.document.createMount (holo.prefix, holo.namespaceFile);
+        REQUIRE (declared.ok);
+        REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/port", std::to_string (holo.port)).ok);
+        REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/readback", "get").ok);
+    }
 
     const auto cueId = rig.makeOsc ("/track/1/gain", "f:-6", "verified");
     rig.fire (cueId);

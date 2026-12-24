@@ -16,6 +16,9 @@
 
 #include <wfg/engine/document/DocumentWriter.h>
 
+#include <wfg/engine/document/CanonicalXml.h>
+#include <wfg/engine/document/ShowDocument.h>
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -90,6 +93,34 @@ namespace wfg::doc
 
             return kind == WriteJob::Kind::save
                 && failed == commandNameOf (WriteJob::Kind::autosave);
+        }
+
+        /*  WHAT WAS WRITTEN, READ BACK AS THE NEXT OPEN WILL READ IT (audit
+            2026-12-24, A9; namespace draft §183, BVF). The write doors are
+            meant to refuse whatever the reader refuses, and five times they
+            did not: a show was saved, closed, and did not open. Nothing asked
+            until the next open, which is the worst moment to be told. So the
+            writer asks, on its own thread and of its own copy of the text,
+            into a document nobody else holds: the first sentence the reader
+            would say, or nothing.
+
+            IT WRITES ALL THE SAME. The bytes are the work, and a show that
+            needs one word put right is worth more on the disk than in a
+            process that may not live; what changes is that it is said now,
+            beside the Save that caused it, while the show is open to mend. */
+        std::string wouldNotReopen (const std::string& show)
+        {
+            if (show.empty())
+                return {};
+
+            ShowDocument scratch;
+            const auto read = CanonicalXml::read (show, scratch);
+
+            if (read.ok)
+                return {};
+
+            return read.problems.empty() ? std::string ("the reader refuses it")
+                                         : read.problems.front();
         }
     }
 
@@ -362,6 +393,10 @@ namespace wfg::doc
     WriteCompletion DocumentWriter::perform (const WriteJob& job)
     {
         auto done = write (job);
+
+        if (done.landed && done.problem.empty() && job.kind != WriteJob::Kind::discardRecovery)
+            if (const auto refused = wouldNotReopen (job.snapshot.show); ! refused.empty())
+                done.problem = "written, but this show would not open again as it is - " + refused;
 
         if (afterLanding && done.landed
               && (job.kind == WriteJob::Kind::save || job.kind == WriteJob::Kind::saveAs))

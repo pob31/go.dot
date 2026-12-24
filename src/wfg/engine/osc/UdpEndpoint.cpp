@@ -35,6 +35,37 @@ namespace wfg::osc
     }
 
     //==============================================================================
+    bool isIpv4Literal (std::string_view text) noexcept
+    {
+        int parts = 0, digits = 0, value = 0;
+
+        for (const auto c : text)
+        {
+            if (c == '.')
+            {
+                if (digits == 0 || ++parts > 3)
+                    return false;
+
+                digits = 0;
+                value = 0;
+            }
+            else if (c >= '0' && c <= '9')
+            {
+                value = value * 10 + (c - '0');
+
+                if (++digits > 3 || value > 255)
+                    return false;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return parts == 3 && digits > 0;
+    }
+
+    //==============================================================================
     std::string Datagram::origin() const
     {
         return "udp:" + senderIp + ":" + std::to_string (senderPort);
@@ -159,6 +190,15 @@ namespace wfg::osc
                             const std::uint8_t* data, std::size_t size)
     {
         if (data == nullptr || size == 0 || destinationPort <= 0)
+            return false;
+
+        /*  A NUMBER, OR NOTHING IS SENT (audit 2026-12-24, A38). Most callers
+            are on the tick thread, and the socket resolves a name before it
+            writes: a device typed as `desk.example` on a network whose DNS
+            does not answer stopped the tick, and GO and Esc with it, for ten
+            seconds a send. The send fails as one to nobody does, and
+            `loadMountFromBundle` says why on the device's own line. */
+        if (! isIpv4Literal (host))
             return false;
 
         /*  A sender of its own when this endpoint is not receiving, so a caller

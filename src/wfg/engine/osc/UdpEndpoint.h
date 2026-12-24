@@ -54,6 +54,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -62,6 +63,15 @@ namespace wfg::monitor { class TrafficTap; }
 
 namespace wfg::osc
 {
+    /*  WHETHER A HOST IS A NUMBER AND NOT A NAME: four parts of 0 to 255 with
+        dots between, and nothing else (audit 2026-12-24, A38; namespace draft
+        §183). A socket given a name looks it up before it sends, and a lookup
+        nobody answers holds its caller for as long as the system waits - ten
+        seconds was measured, on the thread GO is taken on. So `send` below
+        takes a number or sends nothing, whoever calls it, and the loader says
+        why to whoever typed the name. */
+    bool isIpv4Literal (std::string_view text) noexcept;
+
     /** One datagram, and who sent it. */
     struct Datagram
     {

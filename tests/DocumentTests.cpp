@@ -4271,3 +4271,209 @@ TEST_CASE ("time group: kept by a persistent section, named for what starts it")
     CHECK (names.of (document.findById (kept)) == "Time group on the wall clock");
     CHECK (names.of (document.findById (ignored)).empty());
 }
+
+//==============================================================================
+/*  WHAT A SAVE WRITES OPENS AGAIN (audit 2026-12-24, A9; namespace draft §183).
+    Five edits the doors took made a show its own reader refused: a device with
+    no port yet, a cue waiting to be verified by a device nobody can ask, an OSC
+    trigger where the engine or a device answers, a device made over a trigger,
+    and an output resized under a route's gains. Each is put here the way the
+    report put it, and the show is written and read back after every step. */
+namespace
+{
+    //  Nothing when the reader takes what the writer wrote; its sentences otherwise.
+    std::string reopenSays (const ShowDocument& document)
+    {
+        ShowDocument again;
+        const auto read = CanonicalXml::read (CanonicalXml::write (document), again);
+
+        std::string said;
+
+        for (const auto& problem : read.problems)
+            said += problem + "\n";
+
+        return read.ok ? std::string {} : (said.empty() ? std::string ("refused") : said);
+    }
+}
+
+TEST_CASE ("door: a device made and saved before its port is typed opens again, with no port")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    ShowDocument document;
+    REQUIRE (document.startNewShow (4).ok);
+
+    const auto desk = document.createMount ("/desk", "");
+    REQUIRE (desk.ok);
+    CHECK (reopenSays (document) == "");
+
+    ShowDocument again;
+    REQUIRE (CanonicalXml::read (CanonicalXml::write (document), again).ok);
+    CHECK (again.getAttribute ("/godot/mount/" + desk.id + "/port") == std::optional<std::string> (""));
+
+    //  And one given its port reads it back.
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/port", "8000").ok);
+    ShowDocument typed;
+    REQUIRE (CanonicalXml::read (CanonicalXml::write (document), typed).ok);
+    CHECK (typed.getAttribute ("/godot/mount/" + desk.id + "/port") == std::optional<std::string> ("8000"));
+}
+
+TEST_CASE ("door: a cue waits to be verified only by a device that can be asked, born so or written after")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    ShowDocument document;
+    REQUIRE (document.startNewShow (4).ok);
+
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+
+    const auto desk = document.createMount ("/desk", "");
+    REQUIRE (desk.ok);
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/port", "8000").ok);
+
+    const auto cue = document.createCue (list.id, 0, "osc", "Snapshot", {}, { { "address", "/desk/scene" } });
+    REQUIRE (cue.ok);
+    const auto wait = "/godot/cue/" + cue.id + "/wait";
+
+    //  The device declares no readback: refused, and nothing written.
+    const auto refused = document.setAttribute (wait, "verified");
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason == reason::badValue);
+    CHECK (document.getAttribute (wait) != std::optional<std::string> ("verified"));
+    CHECK_FALSE (document.createCue (list.id, 1, "osc", "Born", {},
+                                     { { "address", "/desk/scene" }, { "wait", "verified" } }).ok);
+    CHECK (document.setAttribute (wait, "sent").ok);
+    CHECK (reopenSays (document) == "");
+
+    //  One that describes itself and answers OSCQuery: taken.
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/namespace", "namespaces/desk.json").ok);
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/readback", "oscquery").ok);
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/queryPort", "8001").ok);
+    CHECK (document.setAttribute (wait, "verified").ok);
+    CHECK (reopenSays (document) == "");
+
+    /*  THE OTHER TWO WAYS TO ASK (namespace draft §57, AFL): a question on the
+        wire, and a console's notify. The reader knew OSCQuery alone until
+        2026-12-24, so a cue the engine verifies this way was a show refused. */
+    for (const char* way : { "get", "notify" })
+    {
+        INFO ("readback: " << std::string (way));
+        REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/readback", way).ok);
+        REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/queryPort", "0").ok);
+        REQUIRE (document.setAttribute (wait, "sent").ok);
+        CHECK (document.setAttribute (wait, "verified").ok);
+        CHECK (reopenSays (document) == "");
+    }
+
+    //  One that only tells, and is never asked, is refused as one that says nothing.
+    REQUIRE (document.setAttribute (wait, "sent").ok);
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/readback", "xremote").ok);
+    CHECK_FALSE (document.setAttribute (wait, "verified").ok);
+
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/readback", "oscquery").ok);
+    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/queryPort", "8001").ok);
+    REQUIRE (document.setAttribute (wait, "verified").ok);
+
+    //  And not re-aimed where nobody can be asked while it waits so.
+    CHECK_FALSE (document.setAttribute ("/godot/cue/" + cue.id + "/address", "/elsewhere/scene").ok);
+    CHECK (document.setAttribute ("/godot/cue/" + cue.id + "/address", "/desk/other").ok);
+    CHECK (reopenSays (document) == "");
+}
+
+TEST_CASE ("door: an OSC trigger listens nowhere the engine or a device answers, and no device is made over one")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    ShowDocument document;
+    REQUIRE (document.startNewShow (4).ok);
+
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto cue = document.createCue (list.id, 0, "memo", "Curtain");
+    REQUIRE (cue.ok);
+
+    const auto desk = document.createMount ("/desk", "");
+    REQUIRE (desk.ok);
+
+    const auto trigger = document.createTrigger (cue.id, "osc");
+    REQUIRE (trigger.ok);
+    const auto address = "/godot/trigger/" + trigger.id + "/address";
+
+    CHECK_FALSE (document.setAttribute (address, "/godot/cmd/go").ok);
+    CHECK_FALSE (document.setAttribute (address, "/desk/go").ok);
+    CHECK_FALSE (document.setAttribute (address, "/desk").ok);
+    CHECK_FALSE (document.createTrigger (cue.id, "osc", {}, { { "address", "/desk/go" } }).ok);
+    CHECK (document.setAttribute (address, "/desktop/go").ok);
+    CHECK (document.setAttribute (address, "/stage/go").ok);
+    CHECK (reopenSays (document) == "");
+
+    //  A device made, or moved, to where the trigger listens.
+    const auto over = document.createMount ("/stage", "");
+    CHECK_FALSE (over.ok);
+    CHECK (over.reason == reason::badValue);
+    CHECK_FALSE (document.setAttribute ("/godot/mount/" + desk.id + "/prefix", "/stage").ok);
+    CHECK (document.setAttribute ("/godot/mount/" + desk.id + "/prefix", "/console").ok);
+    CHECK (reopenSays (document) == "");
+
+    //  A trigger of another kind keeps whatever its address says: it listens on no OSC port.
+    const auto key = document.createTrigger (cue.id, "key");
+    REQUIRE (key.ok);
+    CHECK (reopenSays (document) == "");
+
+    //  And one that becomes an OSC trigger is asked then.
+    const auto midi = document.createTrigger (cue.id, "midi");
+    REQUIRE (midi.ok);
+    REQUIRE (document.setAttribute ("/godot/trigger/" + midi.id + "/address", "/console/go").ok);
+    CHECK_FALSE (document.setAttribute ("/godot/trigger/" + midi.id + "/kind", "osc").ok);
+    CHECK (reopenSays (document) == "");
+}
+
+TEST_CASE ("door: an output made wider or narrower keeps each route's rows, and a route is not pointed where its gains do not divide")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    ShowDocument document;
+    REQUIRE (document.startNewShow (8).ok);
+
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto cue = document.createCue (list.id, 0, "media", "Thunder");
+    REQUIRE (cue.ok);
+
+    const auto pair = document.createBus ("direct", 2);
+    REQUIRE (pair.ok);
+    const auto route = document.createRoute (cue.id, pair.id);
+    REQUIRE (route.ok);
+    const auto gains = "/godot/route/" + route.id + "/gains";
+
+    //  A stereo sound onto a stereo out, left to left and right to right.
+    REQUIRE (document.setAttribute (gains, "1 0 0 1").ok);
+    CHECK (reopenSays (document) == "");
+
+    //  Three wide: each row gains a nought, and the show opens.
+    REQUIRE (document.resizeBus (pair.id, 3).ok);
+    CHECK (document.getAttribute (gains) == std::optional<std::string> ("1 0 0 0 1 0"));
+    CHECK (reopenSays (document) == "");
+
+    //  One wide: each row keeps its first.
+    REQUIRE (document.resizeBus (pair.id, 1).ok);
+    CHECK (document.getAttribute (gains) == std::optional<std::string> ("1 0"));
+    CHECK (reopenSays (document) == "");
+
+    //  And back to two, then pointed at an output three wide: four gains do not divide by three.
+    REQUIRE (document.resizeBus (pair.id, 2).ok);
+    CHECK (document.getAttribute (gains) == std::optional<std::string> ("1 0 0 0"));
+
+    const auto triple = document.createBus ("direct", 3);
+    REQUIRE (triple.ok);
+    const auto repointed = document.setAttribute ("/godot/route/" + route.id + "/bus", triple.id);
+    CHECK_FALSE (repointed.ok);
+    CHECK (repointed.reason == reason::badValue);
+    CHECK (reopenSays (document) == "");
+
+    //  With no gains it goes anywhere: an empty matrix fits every width.
+    REQUIRE (document.setAttribute (gains, "").ok);
+    CHECK (document.setAttribute ("/godot/route/" + route.id + "/bus", triple.id).ok);
+    CHECK (reopenSays (document) == "");
+}

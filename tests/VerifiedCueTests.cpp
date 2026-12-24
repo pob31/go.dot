@@ -521,6 +521,21 @@ namespace
 
             listId = document.createList ("Cues").id;
 
+            /*  AND THE DESK IS IN THE SHOW, as it is in the table: a cue is
+                told to wait for verification only where the document has a
+                device that can be asked (audit 2026-12-24, A9). Until then
+                this rig's show had none, and was one its own reader refused. */
+            {
+                const auto made = document.createMount (mountDeclaration.prefix, mountDeclaration.namespaceFile,
+                                                        mountDeclaration.id);
+                REQUIRE (made.ok);
+
+                const auto base = "/godot/mount/" + made.id + "/";
+                REQUIRE (document.setAttribute (base + "port", std::to_string (mountDeclaration.port)).ok);
+                REQUIRE (document.setAttribute (base + "readback", mountDeclaration.readback).ok);
+                REQUIRE (document.setAttribute (base + "queryPort", std::to_string (mountDeclaration.queryPort)).ok);
+            }
+
             /*  DOH!'S WINDOW AT ITS WIDEST, sixty seconds - three thousand
                 ticks (2026-10-13). This rig's ticks are not a show's time:
                 while it waits for the desk - a sweep's question over HTTP, its
@@ -832,9 +847,20 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
     document.setAttribute ("/godot/cue/" + cueId + "/address", "/desk/fader");
     document.setAttribute ("/godot/cue/" + cueId + "/value", "f:0.5");
 
+    /*  THE DOOR REFUSES THE SAME CUE (audit 2026-12-24, A9), so a show that
+        carries one was written by hand: where a case needs it, the word is
+        put on the node as a file's reader would have found it. */
+    auto cueNode = document.findById (cueId);
+    REQUIRE (cueNode.isValid());
+    const auto byHand = [&cueNode] (const char* row, const char* text)
+    {
+        cueNode.setProperty (juce::Identifier (row), text, nullptr);
+    };
+
     SUBCASE ("a mount that declares no readback")
     {
-        document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified");
+        CHECK (document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").reason == reason::badValue);
+        byHand ("wait", "verified");
 
         const auto problems = document.validate();
 
@@ -846,8 +872,8 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
 
     SUBCASE ("an address under no mount at all")
     {
-        document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified");
-        document.setAttribute ("/godot/cue/" + cueId + "/address", "/nowhere/fader");
+        byHand ("wait", "verified");
+        byHand ("address", "/nowhere/fader");
 
         const auto problems = document.validate();
 
@@ -870,7 +896,7 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
         mount.setProperty (juce::Identifier ("readback"), "oscquery", nullptr);
         mount.setProperty (juce::Identifier ("queryPort"), 5005, nullptr);
 
-        document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified");
+        CHECK (document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").ok);
         CHECK (document.validate().empty());
     }
 
@@ -880,7 +906,8 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
             promise unkept, so it is the same refusal. */
         mount.setProperty (juce::Identifier ("readback"), "oscquery", nullptr);
 
-        document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified");
+        CHECK (document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").reason == reason::badValue);
+        byHand ("wait", "verified");
         CHECK (document.validate().size() == 1u);
     }
 }
@@ -1964,7 +1991,7 @@ TEST_CASE ("go.doh: what the GO committed to a device left to its operator is ne
 
     /*  The console, declared in the show as well as mounted: Doh!'s setting
         is the document's. Said nothing about, so left to its operator. */
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
 
     const PreparedScene scene { rig, "f:0.8", "none" };
 
@@ -2189,7 +2216,7 @@ TEST_CASE ("go.doh: an act the GO entered, nobody heard, the next scene's block 
     /*  The console declared in the show and left at its default: the horizon's
         preparation of the next scene follows §23.3's rule whatever the setting
         (§24, L34) - given back, its pre-send put back. */
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
 
     const auto act = rig.document.createCue (rig.listId, rig.index++, "group", "Act").id;
     const auto first = rig.document.createCue (act, 0, "group", "Scene one").id;
@@ -2255,7 +2282,7 @@ TEST_CASE ("go.doh: an unheard scene's pre-send that takes back is put back befo
     rig.anticipate();
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
     REQUIRE (rig.document.setAttribute ("/godot/mount/K3PV7WRB/doh", "takeBack").ok);
 
     //  Something outside the scene for its fade to move: a timeline that holds for a minute.
@@ -2321,7 +2348,7 @@ TEST_CASE ("go.doh: a pre-send whose read-back had not come back by the Doh is n
     rig.anticipate();
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
 
     const PreparedScene scene { rig, "f:0.8", "none" };
     const auto hold = rig.document.createCue (scene.group, 0, "memo", "Hold").id;
@@ -3361,7 +3388,7 @@ TEST_CASE ("go.doh: a prepared scene fired early and caught before its first sou
     rig.anticipate();
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
 
     SUBCASE ("at the top of the list")
     {
@@ -3492,7 +3519,7 @@ TEST_CASE ("go.doh: a scene started over from the top is prepared again without 
     rig.anticipate();
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
 
     const PreparedScene scene { rig, "f:0.8", "none" };
     const auto intro = rig.document.createCue (rig.document.createRole (scene.group, "header").id, 1,
@@ -3684,7 +3711,7 @@ TEST_CASE ("go.doh: a value the next scene pre-sent after the GO goes back to wh
     VerifiedRig rig;
     rig.anticipate();
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
     REQUIRE (rig.document.setAttribute ("/godot/mount/K3PV7WRB/doh", "takeBack").ok);
     rig.mounts.noteObservation ("/desk/fader", osc::Value::float32 (0.2f));       // before the GO
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
@@ -3792,7 +3819,7 @@ TEST_CASE ("go.doh: a desk that echoes a quantised value still gets its value ba
         said. The echo is kept through a pre-send's later write to the same
         address, which would otherwise forget it. Before D3 nothing went back. */
     ObservingRig rig;
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
     REQUIRE (rig.document.setAttribute ("/godot/mount/K3PV7WRB/doh", "takeBack").ok);
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
 
@@ -3868,7 +3895,7 @@ TEST_CASE ("go.doh: a pre-send the GO committed is its address's first writer - 
     VerifiedRig rig;
     rig.anticipate();
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
     rig.device.target.says ({ osc::Value::float32 (0.25f) });
 
     const auto port = audiblePort (rig);
@@ -3974,7 +4001,7 @@ TEST_CASE ("go.doh: a paused scene's pre-sends go back only for a cue that takes
     VerifiedRig rig;
     rig.anticipate();
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
 
     const auto port = audiblePort (rig);
@@ -4074,7 +4101,7 @@ TEST_CASE ("go.doh: the horizon's fresh block leaves out the cue left to the con
     rig.anticipate();
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
 
     /*  Where it listens, as a saved show says it: a show that names a device
         with no port cannot be read back, and the replay reads the show first. */
@@ -4151,7 +4178,7 @@ TEST_CASE ("go.doh: a scene forgotten by a second press, or over inside the wind
     VerifiedRig rig;
     rig.anticipate();
     REQUIRE (rig.document.setAttribute ("/godot/list/goDebounce", "0").ok);
-    REQUIRE (rig.document.createMount ("/desk", "namespaces/desk.json", "K3PV7WRB").ok);
+    REQUIRE (rig.document.findById ("K3PV7WRB").isValid());      // the rig declares it (A9)
     rig.device.target.says ({ osc::Value::float32 (0.2f) });
 
     const auto port = audiblePort (rig);

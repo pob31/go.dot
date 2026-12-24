@@ -50,6 +50,7 @@
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <chrono>
+#include <wfg/engine/osc/UdpEndpoint.h>
 #include <wfg/engine/tree/TreeCommands.h>
 #include <wfg/engine/oscquery/OscQueryClient.h>
 #include <wfg/engine/midi/MidiSink.h>
@@ -3018,4 +3019,90 @@ TEST_CASE ("mount: a device on an MQTT broker needs the mqtt wire, filters a bro
     REQUIRE (loadMountFromBundle (rig.document, rig.mounts, rig.folder, id).ok);
     CHECK (rig.mounts.problemOf (id).empty());
     CHECK (rig.mounts.declarationOf (id)->host.empty());
+}
+
+//==============================================================================
+/*  A NUMBER, NOT A NAME, WHERE THE ENGINE'S OWN SOCKET SENDS (audit 2026-12-24,
+    A38; namespace draft §183). A device's address typed as a name was looked up
+    before every datagram, on the tick thread: with a DNS that does not answer,
+    ten seconds without a tick, and GO and Esc waiting behind it. */
+
+TEST_CASE ("udp: a host is four numbers with dots between, and a name is never looked up to send")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    for (const char* number : { "127.0.0.1", "192.168.1.20", "10.0.0.1", "255.255.255.255", "0.0.0.0", "239.255.0.1" })
+    {
+        INFO ("host: " << number);
+        CHECK (osc::isIpv4Literal (number));
+    }
+
+    for (const char* other : { "", "desk.example", "localhost", "desk", "192.168.1", "192.168.1.20.4", "192.168.1.256",
+                               "192.168..20", ".168.1.20", "192.168.1.", "1921.68.1.2", "192.168.1.2x", " 192.168.1.20",
+                               "::1", "fe80::1", "0x7f.0.0.1" })
+    {
+        INFO ("host: \"" << other << "\"");
+        CHECK_FALSE (osc::isIpv4Literal (other));
+    }
+
+    /*  THE SOCKET ITSELF: a name sends nothing and returns at once - the
+        suffix `.invalid` is one no resolver answers for, and a resolver that
+        was asked would be the wait this test would then take. */
+    osc::UdpEndpoint endpoint;
+    const std::vector<std::uint8_t> bytes { '/', 'g', 'o', 0, ',', 0, 0, 0 };
+
+    const auto before = juce::Time::getMillisecondCounterHiRes();
+    CHECK_FALSE (endpoint.send ("desk.audit-a38.invalid", 8000, bytes));
+    CHECK_FALSE (endpoint.send ("localhost", 8000, bytes));
+    CHECK (juce::Time::getMillisecondCounterHiRes() - before < 500.0);
+}
+
+TEST_CASE ("mount: a device reached by UDP whose address is a name is refused and says why, made so or retyped; a connection keeps its name")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    Rig rig;
+    const auto made = rig.document.createMount ("/desk", {}, {});
+    REQUIRE (made.ok);
+    const auto id = made.id;
+    const auto base = "/godot/mount/" + id + "/";
+
+    REQUIRE (rig.document.setAttribute (base + "port", "8000").ok);
+    refreshMountDeclarations (rig.document, rig.mounts, rig.folder);
+    REQUIRE (rig.mounts.isLoaded (id));
+
+    //  Retyped as a name: it stops being a device, and its line says what to type.
+    REQUIRE (rig.document.setAttribute (base + "host", "desk.example").ok);
+    refreshMountDeclarations (rig.document, rig.mounts, rig.folder);
+    CHECK_FALSE (rig.mounts.isLoaded (id));
+    INFO ("problem: " << rig.mounts.problemOf (id));
+    CHECK (rig.mounts.problemOf (id).find ("\"desk.example\" is a name") != std::string::npos);
+    CHECK (rig.mounts.problemOf (id).find ("192.168.1.20") != std::string::npos);
+
+    //  And still refused by a refresh that changes nothing, as a show opened with it is.
+    refreshMountDeclarations (rig.document, rig.mounts, rig.folder);
+    CHECK_FALSE (rig.mounts.isLoaded (id));
+    CHECK_FALSE (loadMountFromBundle (rig.document, rig.mounts, rig.folder, id).ok);
+
+    //  A number again: a device again, with nothing to say.
+    REQUIRE (rig.document.setAttribute (base + "host", "192.168.1.20").ok);
+    refreshMountDeclarations (rig.document, rig.mounts, rig.folder);
+    CHECK (rig.mounts.isLoaded (id));
+    CHECK (rig.mounts.problemOf (id).empty());
+    REQUIRE (rig.mounts.declarationOf (id) != nullptr);
+    CHECK (rig.mounts.declarationOf (id)->host == "192.168.1.20");
+
+    /*  OVER A CONNECTION the name stays: the link opens it on a thread of its
+        own, where a slow answer costs nobody a GO. */
+    REQUIRE (rig.document.setAttribute (base + "transport", "tcp").ok);
+    REQUIRE (rig.document.setAttribute (base + "host", "desk.example").ok);
+    refreshMountDeclarations (rig.document, rig.mounts, rig.folder);
+    CHECK (rig.mounts.isLoaded (id));
+    CHECK (rig.mounts.problemOf (id).empty());
+
+    //  And back onto datagrams with the name still there: refused again.
+    REQUIRE (rig.document.setAttribute (base + "transport", "udp").ok);
+    refreshMountDeclarations (rig.document, rig.mounts, rig.folder);
+    CHECK_FALSE (rig.mounts.isLoaded (id));
+    CHECK (rig.mounts.problemOf (id).find ("is a name") != std::string::npos);
 }

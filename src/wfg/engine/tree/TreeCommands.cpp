@@ -24,6 +24,7 @@
 #include <wfg/engine/command/Event.h>
 #include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/osc/OscValue.h>
+#include <wfg/engine/osc/UdpEndpoint.h>
 
 #include <optional>
 #include <string>
@@ -51,6 +52,19 @@ namespace wfg::tree
                 return std::nullopt;
 
             return std::string (origin::localClientOf (*context.origin));
+        }
+
+        /*  A DEVICE THE ENGINE'S OWN SOCKET SENDS TO, GIVEN A NAME FOR AN
+            ADDRESS (audit 2026-12-24, A38; namespace draft §183). The table has
+            always said `mount/host` is a number and why - a name is looked up
+            on every send, on the tick thread - and only the network's list of
+            what answered checked it. A connection, a broker and a Sennheiser
+            receiver's own socket are opened on threads of their own, where a
+            name costs nobody a GO, so those keep theirs. */
+        bool namesItsUdpHost (const MountDeclaration& declaration)
+        {
+            return declaration.transport == "udp" && declaration.wire != "ssc"
+                     && ! osc::isIpv4Literal (declaration.host);
         }
     }
 
@@ -369,6 +383,22 @@ namespace wfg::tree
                            " on; nothing can be inferred and UDP will never tell you it"
                            " was wrong");
 
+        /*  AND AN ADDRESS THAT IS A NUMBER. Whatever was loaded under this
+            name goes first: a device moved from a connection onto datagrams
+            with a name still in its address would otherwise stay the device
+            it was, and the show would say one thing and send another. */
+        if (namesItsUdpHost (*declaration))
+        {
+            mounts.unload (mountId);
+
+            return refuse (declaration->host.empty()
+                             ? std::string ("no address. A device reached by UDP is reached by its IP address,"
+                                            " four numbers with dots between, such as 192.168.1.20")
+                             : "\"" + declaration->host + "\" is a name, and a device reached by UDP is reached by"
+                               " its IP address, four numbers with dots between, such as 192.168.1.20 - a name is"
+                               " looked up before every message, and a slow answer would hold GO");
+        }
+
         /*  A DEVICE THAT DESCRIBES NOTHING IS DECLARED AND NOT READ.
 
             This used to be the first refusal in this function, and it made the
@@ -473,7 +503,21 @@ namespace wfg::tree
             /*  EVERYTHING ELSE KEEPS THE NODES. A retyped port is a different
                 destination for the same device, not a different device. */
             if (! (*held == *wanted))
+            {
+                /*  BUT NOT INTO A DECLARATION THE LOADER REFUSES FOR ITS ADDRESS
+                    (audit 2026-12-24, A38): an address retyped as a name came
+                    this way and was taken, where the same show opened afresh
+                    was refused. The device stops being one until its address
+                    is a number again, and says why on its line, as a show
+                    opened with that name in it does. */
+                if (namesItsUdpHost (*wanted))
+                {
+                    loadMountFromBundle (document, mounts, bundleFolder, id);
+                    continue;
+                }
+
                 mounts.updateDeclaration (*wanted);
+            }
         }
 
         /*  AND A DEVICE SOMEBODY DELETED STOPS BEING ONE. Without this its

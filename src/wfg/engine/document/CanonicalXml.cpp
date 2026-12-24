@@ -492,6 +492,19 @@ namespace wfg::doc
                           || attribute.isList())
                         continue;
 
+                    /*  A DEVICE NOBODY HAS GIVEN A PORT YET IS A DEVICE, NOT A
+                        BROKEN FILE (audit 2026-12-24, A9; namespace draft §183,
+                        BVE). ADD DEVICE makes one and the port is typed after;
+                        a save in between was a show that did not open again,
+                        and a device reached over MIDI or a serial port never
+                        had a port to type. The row keeps no default, for the
+                        reason its description gives - no number could be right
+                        - so absent stays absent: the device sends nowhere and
+                        says so (`mount/problem`), as it does in the session
+                        that made it. */
+                    if (elementName == "Mount" && attribute.name() == "port")
+                        continue;
+
                     const juce::String attributeName { std::string (attribute.name()) };
 
                     if (! xml.hasAttribute (attributeName))

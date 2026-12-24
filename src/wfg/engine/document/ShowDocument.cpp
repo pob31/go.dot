@@ -525,6 +525,139 @@ namespace wfg::doc
             return target.hasProperty (width) ? static_cast<int> (target[width]) : 1;
         }
 
+        /*  WHAT A REOPEN REFUSES ABOUT TWO OBJECTS AT ONCE, ASKED AT THE DOOR
+            (audit 2026-12-24, A9; namespace draft §183). `validate()` refuses
+            the FILE for an OSC trigger listening under /godot or under a
+            device's prefix, and for a cue that waits to be verified by a device
+            nobody can ask. The door took both, a save wrote them, and the show
+            did not open again. These say `validate()`'s sentences in its own
+            words - the same `under`, the same owner (the last device whose
+            prefix the address sits below), the same three things a device must
+            declare to be asked - and DoorTests holds the two together: whatever
+            these let through is saved and read back. */
+        bool addressUnder (const std::string& address, const std::string& prefix)
+        {
+            return address == prefix || address.rfind (prefix + "/", 0) == 0;
+        }
+
+        template <typename Visit>
+        void eachMount (const juce::ValueTree& show, Visit&& visit)
+        {
+            for (const auto& mounts : show)
+                if (mounts.getType().toString() == "Mounts")
+                    for (const auto& mount : mounts)
+                        if (mount.hasProperty (juce::Identifier ("prefix")))
+                            visit (mount);
+        }
+
+        bool triggerCollides (const juce::ValueTree& show, const std::string& address)
+        {
+            if (address.empty())
+                return false;
+
+            auto collides = addressUnder (address, "/godot");
+
+            eachMount (show, [&] (const juce::ValueTree& mount)
+            {
+                const auto prefix = mount[juce::Identifier ("prefix")].toString().toStdString();
+
+                if (! prefix.empty() && addressUnder (address, prefix))
+                    collides = true;
+            });
+
+            return collides;
+        }
+
+        bool isOscTrigger (const juce::ValueTree& node)
+        {
+            if (node.getType().toString() != "Trigger")
+                return false;
+
+            const auto kind = node[juce::Identifier ("kind")].toString();
+            return kind.isEmpty() || kind == "osc";
+        }
+
+        bool anyOscTriggerUnder (const juce::ValueTree& node, const std::string& prefix)
+        {
+            if (prefix.empty())
+                return false;
+
+            if (isOscTrigger (node))
+                if (const auto address = node[juce::Identifier ("address")].toString().toStdString();
+                    ! address.empty() && addressUnder (address, prefix))
+                    return true;
+
+            for (const auto& child : node)
+                if (anyOscTriggerUnder (child, prefix))
+                    return true;
+
+            return false;
+        }
+
+        /*  WHETHER A DEVICE CAN BE ASKED, in the document's terms and in the
+            words `tree::MountDeclaration::canBeAsked` uses at run time: one
+            that describes itself, and answers OSCQuery at a query port, or a
+            `get` on the wire, or a console's `notify` (namespace draft §57,
+            AFL; DP.10).
+
+            `validate()` SAID ONLY THE FIRST OF THE THREE until 2026-12-24. It
+            was written when OSCQuery was the one way to ask and was not moved
+            with §57, so a cue verified by a `get` device or a Yamaha console -
+            which the engine asks and the door took - was a show the reader
+            refused: the fault of audit A9 once more, found by the door's own
+            new refusal failing blackbox.wires. One function now, asked by
+            both. */
+        bool mountCanBeAsked (const juce::ValueTree& mount)
+        {
+            if (mount[juce::Identifier ("namespace")].toString().isEmpty())
+                return false;
+
+            const auto readback = mount[juce::Identifier ("readback")].toString();
+
+            if (readback == "oscquery")
+                return static_cast<int> (mount[juce::Identifier ("queryPort")]) > 0;
+
+            return readback == "get" || readback == "notify";
+        }
+
+        bool canBeVerified (const juce::ValueTree& show, const std::string& address)
+        {
+            juce::ValueTree owner;
+
+            eachMount (show, [&] (const juce::ValueTree& mount)
+            {
+                const auto prefix = mount[juce::Identifier ("prefix")].toString().toStdString();
+
+                if (address.size() > prefix.size()
+                      && address.compare (0, prefix.size(), prefix) == 0
+                      && address[prefix.size()] == '/')
+                    owner = mount;
+            });
+
+            return owner.isValid() && mountCanBeAsked (owner);
+        }
+
+        /*  A whole object asked at once: one about to be born, or one as a
+            write would leave it. Empty when a reopen would take it. */
+        bool reopenRefuses (const juce::ValueTree& show, const juce::ValueTree& node)
+        {
+            const auto text = [&node] (const char* row)
+            {
+                return node[juce::Identifier (row)].toString().toStdString();
+            };
+
+            if (isOscTrigger (node))
+                return triggerCollides (show, text ("address"));
+
+            if (node.getType().toString() == "Osc")
+                return text ("wait") == "verified" && ! canBeVerified (show, text ("address"));
+
+            if (node.getType().toString() == "Mount")
+                return anyOscTriggerUnder (show, text ("prefix"));
+
+            return false;
+        }
+
         std::vector<std::string> splitAddress (const std::string& address)
         {
             std::vector<std::string> parts;
@@ -2481,6 +2614,47 @@ namespace wfg::doc
                                 target.node[idProperty].toString().toStdString()))
             return EditResult::failed (reason::badValue);
 
+        /*  AND WHAT A REOPEN WOULD REFUSE ABOUT TWO OBJECTS AT ONCE (audit
+            2026-12-24, A9; namespace draft §183): an OSC trigger given an
+            address the engine or a device answers at, a device given a prefix
+            an OSC trigger already listens under, a cue told to wait for
+            verification from a device nobody can ask. Each was applied, saved,
+            and was a show that did not open. Asked of the object as the write
+            would leave it - its own words and no child, so a cue of five
+            thousand messages costs what a memo does. */
+        {
+            const auto& element = target.attribute->element;
+            const auto name = target.attribute->name();
+
+            if ((element == "Trigger" && (name == "address" || name == "kind"))
+                  || (element == "Osc" && (name == "address" || name == "wait"))
+                  || (element == "Mount" && name == "prefix"))
+            {
+                juce::ValueTree after { target.node.getType() };
+                after.copyPropertiesFrom (target.node, nullptr);
+                after.setProperty (juce::Identifier (juce::String (std::string (name))),
+                                   juce::String (std::string (text)), nullptr);
+
+                if (reopenRefuses (showNode, after))
+                    return EditResult::failed (reason::badValue);
+            }
+
+            /*  A ROUTE OR A FEED POINTED AT A DESTINATION OF ANOTHER WIDTH with
+                gains that no longer divide into it: the hazard §14.6 left for
+                the author, by the remedy it names. */
+            if ((element == "Route" && name == "bus") || (element == "Feed" && name == "slot"))
+            {
+                juce::ValueTree after { target.node.getType() };
+                after.copyPropertiesFrom (target.node, nullptr);
+                after.setProperty (juce::Identifier (juce::String (std::string (name))),
+                                   juce::String (std::string (text)), nullptr);
+
+                if (! coefficientsFit (countTokens (after[juce::Identifier ("gains")].toString().toStdString()),
+                                       destinationWidth (*this, after)))
+                    return EditResult::failed (reason::badValue);
+            }
+        }
+
         /*  THE HISTORY THE ROW BELONGS ON, which is the document's for a
             `persist == show` value and nothing at all for a state one: undo
             restores what someone decided, and where the operator is standing is
@@ -2961,6 +3135,16 @@ namespace wfg::doc
 
             node.setProperty (juce::Identifier (juce::String (std::string (name))),
                               toVar (value), nullptr);
+        }
+
+        /*  AND BORN AS A REOPEN WOULD TAKE IT (audit 2026-12-24, A9; namespace
+            draft §183): a trigger born with its address, a cue born waiting to
+            be verified, a device born at a prefix, each judged as
+            `setAttribute` judges one written after. */
+        if (reopenRefuses (showNode, node))
+        {
+            registry.release (objectId);
+            return EditResult::failed (reason::badValue);
         }
 
         /*  THE INDEX IS A MEMBER POSITION, translated here into the raw child
@@ -3668,6 +3852,21 @@ namespace wfg::doc
               && (edit.width < 1 || edit.width > 8))
             return EditResult::failed (reason::badValue);
 
+        /*  AN OUTPUT IS NOT MADE NARROWER THAN A PROCESSOR INPUT IT CARRIES
+            (audit 2026-12-24, A9; namespace draft §183): `validate()` refuses
+            the file for a slot that runs off the end of its bus, so the resize
+            that would leave one is refused here, before anything has moved. */
+        if (outputs && edit.kind == LayoutEdit::Kind::resize)
+            for (const auto& mounts : showNode)
+                if (mounts.getType().toString() == "Mounts")
+                    for (const auto& mount : mounts)
+                        for (const auto& slot : mount)
+                            if (slot.getType().toString() == "Slot"
+                                  && slot[juce::Identifier ("bus")].toString().toStdString() == id
+                                  && static_cast<int> (slot.getProperty ("firstChannel", 0))
+                                       + static_cast<int> (slot.getProperty ("width", 1)) > edit.width)
+                                return EditResult::failed (reason::badValue);
+
         /*  WHERE THE LIST LIVES: <Audio> for the buses, its <Inputs> for the
             named inputs - made by the first input, after every check above has
             passed, so a refused create leaves no container behind. */
@@ -3899,6 +4098,61 @@ namespace wfg::doc
                         return result;
                 }
             }
+
+        /*  AND EVERY ROUTE INTO AN OUTPUT MADE WIDER OR NARROWER KEEPS ITS ROWS
+            (audit 2026-12-24, A9; namespace draft §183, BVD). Gains are rows
+            as wide as their output, so a list written for the old width did
+            not divide into the new one, and `validate()` refused the saved
+            show: a stereo out made three wide was a show that did not open.
+            Each row keeps the coefficients of the channels that stay and gains
+            a nought for each new one - a channel nobody has routed anything to
+            receives nothing - in the resize's own step of undo. A list that
+            was no whole number of rows before is left as it was found. */
+        if (outputs && edit.kind == LayoutEdit::Kind::resize)
+        {
+            auto was = 1;
+
+            for (const auto& shape : before)
+                if (shape.id == id)
+                    was = std::max (1, shape.width);
+
+            const auto now = std::max (1, edit.width);
+            const auto* gainsRow = Schema::instance().attribute ("Route", "gains");
+
+            const std::function<void (const juce::ValueTree&)> reshape = [&] (const juce::ValueTree& node)
+            {
+                for (auto child : node)
+                {
+                    if (child.getType().toString() == "Route"
+                          && child[juce::Identifier ("bus")].toString().toStdString() == id)
+                    {
+                        juce::StringArray old;
+                        old.addTokens (child[juce::Identifier ("gains")].toString(), " ", {});
+                        old.removeEmptyStrings();
+
+                        if (old.isEmpty() || old.size() % was != 0)
+                            continue;
+
+                        juce::StringArray rows;
+
+                        for (int row = 0; row < old.size() / was; ++row)
+                            for (int column = 0; column < now; ++column)
+                                rows.add (column < was ? old[row * was + column] : juce::String ("0"));
+
+                        std::string canonical;
+
+                        if (Schema::parseList (*gainsRow, rows.joinIntoString (" ").toStdString(), canonical).ok)
+                            child.setProperty (juce::Identifier ("gains"), juce::String (canonical),
+                                               historyFor (*gainsRow));
+                    }
+
+                    reshape (child);
+                }
+            };
+
+            if (was != now && gainsRow != nullptr)
+                reshape (showNode);
+        }
 
         /*  AND THE PATCH LAST. `patchChanged` is false in the two cases that
             must not write: a show still following its list, where the patch
@@ -8197,14 +8451,13 @@ namespace wfg::doc
                     would wait for an answer with nowhere to come from - which
                     is precisely the failure this check was written to move
                     from half past seven to the moment the file is read. */
-                const auto readback = mount[juce::Identifier ("readback")].toString();
-                const auto queryPort = static_cast<int> (mount[juce::Identifier ("queryPort")]);
-                const auto described = mount[juce::Identifier ("namespace")]
-                                         .toString().isNotEmpty();
-
+                /*  ONE FUNCTION, the door's too (`mountCanBeAsked`, 2026-12-24),
+                    and three ways to ask since §57: this line knew the first
+                    alone, and refused the file for a cue verified by a `get`
+                    device or a `notify` console that the engine asks. */
                 mountFacts.push_back ({ mount[juce::Identifier ("id")].toString().toStdString(),
                                         prefix,
-                                        described && readback == "oscquery" && queryPort > 0 });
+                                        mountCanBeAsked (mount) });
             }
         }
 
