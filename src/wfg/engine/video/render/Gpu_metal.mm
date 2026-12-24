@@ -74,6 +74,8 @@ namespace wfg::video::gpu::native
         }
     }
 
+    bool lost() noexcept { return false; }
+
     bool readBytes (sg_image image, int width, int height, sg_pixel_format format, std::vector<std::uint8_t>& bytes)
     {
         const auto info = sg_mtl_query_image_info (image);

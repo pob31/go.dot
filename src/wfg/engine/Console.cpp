@@ -6553,6 +6553,15 @@ namespace
                                          });
                                      });
 
+        /*  AND THE SYSTEM'S OWN WORD THAT ITS MIDI DEVICES CHANGED (audit
+            2026-12-24, A40; namespace draft §186, BWJ; PortBinder.h says why).
+            §64 left the devices unwatched - "JUCE's device-list callback could
+            do it unasked" - and an interface unplugged and plugged back with no
+            look in between stayed dead and shown as bound. The callback comes
+            on this thread, the message thread, where ports have always been
+            bound; made after the binder and gone before it. */
+        const auto midiDevicesWatch = juce::MidiDeviceListConnection::make ([&portBinder] { portBinder.devicesChanged(); });
+
         /*  AN AGENT ON THE SHOW (namespace draft §159, MCP.5): the MCP server on
             127.0.0.1, a client like any other - its commands go through the
             queue under the origin `mcp`, onto the agent's own history - reading
@@ -9990,6 +9999,14 @@ namespace
 
                                     for (auto& port : rebound)
                                     {
+                                        /*  AND A RATE CONTROL PUSHED ON A PORT
+                                            WHOSE INPUT HAS GONE IS LET GO OF
+                                            (audit 2026-12-24, A44; BWK): its
+                                            interface unplugged mid-push sends
+                                            no word that the stick came back. */
+                                        if (port.gone || ! port.inputOpen)
+                                            bindingBridge.inputClosed (port.id);
+
                                         if (port.gone)
                                             midiPorts.forget (port.id);
                                         else

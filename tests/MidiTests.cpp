@@ -1132,6 +1132,26 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
     CHECK (binder.takeDevices().has_value());
     CHECK_FALSE (binder.takeDevices().has_value());     // taken once
     CHECK (binder.take().empty());
+
+    /*  AND THE SYSTEM SAYING ITS DEVICES CHANGED (audit 2026-12-24, A40;
+        namespace draft §186, BWJ): a look only when the lists differ from the
+        last one's - here they do not, the rescan above having just read them -
+        so opening a port, which some systems announce as a change, cannot ask
+        for the next try of a port that will not open. */
+    binder.devicesChanged();
+    CHECK_FALSE (binder.takeDevices().has_value());
+    CHECK (binder.take().empty());
+
+    //  A binder nobody has looked through yet looks at the first word of a change.
+    midi::MidiInputs freshInputs;
+    midi::MidiSender freshOutputs;
+    PortBinder fresh { freshInputs, freshOutputs };
+    REQUIRE (fresh.bindAll ({ wish ("PORT0002", "", "no such desk, surely") }).size() == 1u);
+    fresh.devicesChanged();
+    CHECK (fresh.takeDevices().has_value());
+    CHECK (fresh.take().size() == 1u);
+    fresh.devicesChanged();
+    CHECK_FALSE (fresh.takeDevices().has_value());
 }
 
 TEST_CASE ("go.doh: a MIDI cue to a port that plays sound makes its scene heard; to any other port it does not")

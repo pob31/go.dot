@@ -1720,6 +1720,96 @@ TEST_CASE ("video host: a HAP movie read by a renderer with no window, its frame
     folder.deleteRecursively();
 }
 
+TEST_CASE ("video host: a movie slow to probe holds up no HAP movie that is playing (audit 2026-12-24, A29)")
+{
+    /*  One thread opened, probed and read every movie, so a probe that took
+        four seconds - a file on a share that had stopped answering - held the
+        frames of every movie playing for as long (namespace draft §186, BWN).
+        Here a HAP movie plays, a file that is not a movie is named beside it
+        with its probe made to take four seconds, and the HAP's playhead is
+        moved to a frame not yet read: it is shown inside a second. */
+    using namespace wfg::testing::hapmovie;
+
+    juce::TemporaryFile work;
+    const auto folder = work.getFile().getSiblingFile ("godot-video-slow-" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+    folder.createDirectory();
+
+    //  Twenty frames, a second each: ten red, ten blue - far more than is read ahead of a playhead.
+    std::vector<Bytes> frames;
+
+    for (int n = 0; n < 20; ++n)
+        frames.push_back (section (0xAB, solidDxt1 (16, 8, n < 10 ? 0xFF0000 : 0x0000FF)));
+
+    const auto movie = writeMovie (folder, "twenty.mov", hapMovie (16, 8, frames, 1));
+
+    const auto slow = folder.getChildFile ("slow.mp4");
+    REQUIRE (slow.replaceWithText ("not a movie; its probe is what takes the time"));
+
+    video::HostSpec spec;
+    spec.workFolder = folder.getFullPathName().toStdString();
+    spec.executable = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName().toStdString();
+    spec.leadingArgs = { "video-render" };
+    spec.headless = true;
+
+    doc::ShowDocument document;
+    REQUIRE (doc::Bundle::open (videoBundle(), document).ok);
+
+    TestClock clock;
+
+    //  The renderer takes the environment it is started with.
+    const auto setVariable = [] (const char* value)
+    {
+       #if defined (_WIN32)
+        _putenv_s ("WFG_VIDEO_TEST_SLOW_PROBE", value != nullptr ? value : "");     // empty takes it away
+       #else
+        if (value != nullptr)
+            setenv ("WFG_VIDEO_TEST_SLOW_PROBE", value, 1);
+        else
+            unsetenv ("WFG_VIDEO_TEST_SLOW_PROBE");
+       #endif
+    };
+
+    setVariable ("4000");
+
+    {
+        video::VideoHost host { spec };
+        host.configure (document);
+        REQUIRE (tickUntil (host, clock, [&host] { return host.readouts().renderer == "running"; }));
+
+        auto& r = *host.regionForTests();
+
+        video::LayerSpec layer;
+        layer.id = "RUN00001";
+        layer.canvas = "VD000011";
+        layer.order = 1;
+        layer.source = "movie";
+        layer.file = movie.getFullPathName().toStdString();
+
+        host.sink().show (layer);
+        host.sink().opacity ("RUN00001", { clock.now(), 1.0 });
+        host.sink().move ("RUN00001", video::Property::time, { clock.now(), 0.2 });
+
+        std::int64_t seen = -1;
+        REQUIRE (tickUntil (host, clock, [&] { return probeOf (r, 0, seen) == 0xFF0000u; }));
+
+        //  The slow one named to read ahead, and time for its probe to have begun.
+        host.sink().prepare ({ { slow.getFullPathName().toStdString(), true, 0.0, 1 } });
+        tickUntil (host, clock, [] { return false; }, 400);
+
+        //  The playhead to the sixteenth frame, which nothing has read.
+        host.sink().move ("RUN00001", video::Property::time, { clock.now(), 15.5 });
+        CHECK (tickUntil (host, clock, [&] { return probeOf (r, 0, seen) == 0x0000FFu; }, 1500));
+
+        //  And the probe was still under way when it was: the slow file is neither ready nor failed yet.
+        const auto readouts = host.readouts();
+        REQUIRE (readouts.held.size() == 1u);
+        CHECK (readouts.held[0].state == video::region::HeldState::reading);
+    }
+
+    setVariable (nullptr);
+    folder.deleteRecursively();
+}
+
 TEST_CASE ("video host: the monitor's pictures, drawn while a movie plays and its tile is asked for every pass, hold up nothing else the renderer does (§83)")
 {
     /*  The author, 2026-10-18: "When the video monitor is on, it steals the

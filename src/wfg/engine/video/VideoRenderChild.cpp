@@ -392,8 +392,23 @@ namespace wfg::video
         class MovieStore final : private juce::Thread
         {
         public:
-            MovieStore() : juce::Thread ("video movies")  { startThread(); }
-            ~MovieStore() override                         { stopThread (4000); }
+            MovieStore() : juce::Thread ("video movies")
+            {
+                startThread();
+                opener.startThread();
+                previewer.startThread();
+            }
+
+            ~MovieStore() override
+            {
+                //  All three asked first, so the waits run together; the members go after this.
+                signalThreadShouldExit();
+                opener.signalThreadShouldExit();
+                previewer.signalThreadShouldExit();
+                previewer.stopThread (4000);
+                opener.stopThread (4000);
+                stopThread (4000);
+            }
 
             /*  Each movie a layer plays now, and the frame its playhead is on.
                 Replaces the layers' list, asked every pass; what the engine
@@ -408,7 +423,7 @@ namespace wfg::video
                     letGoOfUnwanted();
                 }
 
-                notify();
+                wake();
             }
 
             /*  WHAT THE ENGINE NAMED TO READ AHEAD (namespace draft §48): each
@@ -434,7 +449,7 @@ namespace wfg::video
                     prepared = movies;
                 }
 
-                notify();
+                wake();
             }
 
             /*  HOW FAR ONE HAS GOT (§48, AAQ): ready once it is open with the
@@ -567,6 +582,15 @@ namespace wfg::video
                 here or cannot read it. */
             static bool openPreview (const std::string& path, Preview& preview, movie::Info& info)
             {
+                /*  FOR A TEST ALONE: a probe made to take this many milliseconds,
+                    which is how a file on a share that has stopped answering is
+                    stood in for (VideoHostTests, A29). Nought, and nothing read
+                    after the first time, anywhere else. */
+                static const auto stallMs = juce::SystemStats::getEnvironmentVariable ("WFG_VIDEO_TEST_SLOW_PROBE", {}).getIntValue();
+
+                if (stallMs > 0)
+                    std::this_thread::sleep_for (std::chrono::milliseconds (stallMs));
+
                 preview.tools = ffmpeg::find();
 
                 if (! preview.tools.found())
@@ -600,7 +624,7 @@ namespace wfg::video
 
             /*  THE PREVIEW'S FRAMES from the playhead's and three after, read
                 from the decoder; started again where the playhead jumped. */
-            bool feedPreview (const std::string& path, Preview& preview, int current, int count)
+            bool feedPreview (juce::Thread& self, const std::string& path, Preview& preview, int current, int count)
             {
                 const auto rateNow = preview.rate();
 
@@ -625,7 +649,7 @@ namespace wfg::video
                 const auto bytes = static_cast<std::size_t> (preview.width) * static_cast<std::size_t> (preview.height) * 4;
 
                 while (! preview.ended && preview.decoder != nullptr && preview.next <= current + 3
-                       && preview.next < count && ! threadShouldExit())
+                       && preview.next < count && ! self.threadShouldExit())
                 {
                     auto frame = std::make_shared<MovieFrame>();
                     frame->index = preview.next;
@@ -692,101 +716,215 @@ namespace wfg::video
                 bool there = false;
             };
 
-            void run() override
-            {
-                std::map<std::string, Opened> files;
-                std::map<std::string, Preview> previews;
-                std::set<std::string> awaitingPreview;      // not HAP, and no decoder for it yet
-                std::vector<std::uint8_t> bytes;
+            /*  THREE THREADS, EACH WITH ONE KIND OF WAIT (audit 2026-12-24, A29;
+                namespace draft §186, BWN). One thread opened every file, probed
+                every preview, read every preview's frames from its FFmpeg and
+                read every HAP frame, a path at a time: a file slow to open, or
+                a probe that took four seconds, held the frames of every movie
+                playing for as long - a HAP picture stood still 4.2 s. Now:
 
-                while (! threadShouldExit())
+                  - `serveOpens` opens the files and says what each is. Only a
+                    file not open yet waits for it, and that shows nothing
+                    either way.
+                  - `servePreviews` has everything that is not HAP: the probe,
+                    the decoder and its pipe - each a wait on another program.
+                  - `run`, this thread, reads the HAP frames of files already
+                    open, and waits on nothing but the disk they are on.
+
+                A file open goes from the first to the other two through
+                `openFiles`, under the lock. Each of the three trims what it holds
+                by the lists as it last read them, as the one thread did, and
+                knows a file opened again by its being another object. */
+            struct Worker final : juce::Thread
+            {
+                Worker (const juce::String& name, std::function<void (juce::Thread&)> bodyToRun)
+                    : juce::Thread (name), body (std::move (bodyToRun)) {}
+
+                ~Worker() override   { stopThread (4000); }
+                void run() override  { body (*this); }
+
+                std::function<void (juce::Thread&)> body;
+            };
+
+            void wake()
+            {
+                notify();
+                opener.notify();
+                previewer.notify();
+            }
+
+            /*  The two lists as one thread reads them for a pass. */
+            struct Lists
+            {
+                std::map<std::string, int> onLayers;
+                std::vector<Ahead> named;
+
+                const Ahead* aheadOf (const std::string& path) const
                 {
-                    std::map<std::string, int> onLayers;
-                    std::vector<Ahead> named;
+                    for (const auto& item : named)
+                        if (item.path == path)
+                            return &item;
+
+                    return nullptr;
+                }
+
+                bool wants (const std::string& path) const
+                {
+                    return onLayers.count (path) > 0 || aheadOf (path) != nullptr;
+                }
+
+                /*  THE LAYERS' FIRST, then the read-ahead's in the engine's
+                    order - the focused list's first. */
+                std::vector<std::string> paths() const
+                {
+                    std::vector<std::string> out;
+
+                    for (const auto& entry : onLayers)
+                        out.push_back (entry.first);
+
+                    for (const auto& item : named)
+                        if (onLayers.count (item.path) == 0 && std::find (out.begin(), out.end(), item.path) == out.end())
+                            out.push_back (item.path);
+
+                    return out;
+                }
+            };
+
+            Lists listsNow() const
+            {
+                const std::lock_guard<std::mutex> hold (lock);
+                return { wanted, prepared };
+            }
+
+            std::shared_ptr<Opened> openedNow (const std::string& path) const
+            {
+                const std::lock_guard<std::mutex> hold (lock);
+                const auto found = openFiles.find (path);
+                return found != openFiles.end() ? found->second : nullptr;
+            }
+
+            /*  THE OPENING THREAD: each file named and not yet open, opened,
+                and what it is - HAP, some other movie, not there - said once
+                under the lock. A file nobody names any more is let go of. */
+            void serveOpens (juce::Thread& self)
+            {
+                std::map<std::string, std::shared_ptr<Opened>> files;
+
+                while (! self.threadShouldExit())
+                {
+                    const auto lists = listsNow();
+
+                    for (auto at = files.begin(); at != files.end();)
+                        at = lists.wants (at->first) ? std::next (at) : files.erase (at);
 
                     {
                         const std::lock_guard<std::mutex> hold (lock);
-                        onLayers = wanted;
-                        named = prepared;
+
+                        for (auto at = openFiles.begin(); at != openFiles.end();)
+                            at = files.count (at->first) > 0 ? std::next (at) : openFiles.erase (at);
                     }
 
-                    const auto aheadOf = [&named] (const std::string& path) -> const Ahead*
-                    {
-                        for (const auto& item : named)
-                            if (item.path == path)
-                                return &item;
+                    auto worked = false;
 
-                        return nullptr;
-                    };
-
-                    const auto isWanted = [&] (const std::string& path)
+                    for (const auto& path : lists.paths())
                     {
-                        return onLayers.count (path) > 0 || aheadOf (path) != nullptr;
-                    };
+                        if (self.threadShouldExit())
+                            break;
+
+                        if (files.count (path) > 0)
+                            continue;
+
+                        auto made = std::make_shared<Opened>();
+                        made->file = std::make_unique<movie::MovieFile>();
+                        std::string why;
+                        made->hap = made->file->open (path, why) && made->file->info().isHap();
+                        made->there = made->hap || juce::File (juce::String::fromUTF8 (path.c_str())).existsAsFile();
+                        files[path] = made;
+
+                        {
+                            const std::lock_guard<std::mutex> hold (lock);
+                            openFiles[path] = std::move (made);
+                        }
+
+                        worked = true;
+                        wake();
+                    }
+
+                    if (! worked)
+                        self.wait (5);
+                }
+            }
+
+            /*  THE PREVIEWS' THREAD: every file open that is not HAP - one not
+                there says so, one that is gets a decoder and its frames. */
+            void servePreviews (juce::Thread& self)
+            {
+                std::map<std::string, std::shared_ptr<Opened>> files;
+                std::map<std::string, Preview> previews;
+                std::set<std::string> awaitingPreview;      // not HAP, and no decoder for it yet
+
+                while (! self.threadShouldExit())
+                {
+                    const auto lists = listsNow();
 
                     for (auto at = files.begin(); at != files.end();)
-                        at = isWanted (at->first) ? std::next (at) : files.erase (at);
+                        at = lists.wants (at->first) ? std::next (at) : files.erase (at);
 
                     for (auto at = previews.begin(); at != previews.end();)
-                        at = isWanted (at->first) ? std::next (at) : previews.erase (at);
+                        at = lists.wants (at->first) ? std::next (at) : previews.erase (at);
 
                     for (auto at = awaitingPreview.begin(); at != awaitingPreview.end();)
-                        at = isWanted (*at) ? std::next (at) : awaitingPreview.erase (at);
-
-                    /*  THE LAYERS' FIRST, then the read-ahead's in the engine's
-                        order - the focused list's first. */
-                    std::vector<std::string> paths;
-
-                    for (const auto& entry : onLayers)
-                        paths.push_back (entry.first);
-
-                    for (const auto& item : named)
-                        if (onLayers.count (item.path) == 0 && std::find (paths.begin(), paths.end(), item.path) == paths.end())
-                            paths.push_back (item.path);
+                        at = lists.wants (*at) ? std::next (at) : awaitingPreview.erase (at);
 
                     bool worked = false;
 
-                    for (const auto& path : paths)
+                    for (const auto& path : lists.paths())
                     {
-                        const auto layer = onLayers.find (path);
-                        const auto* ahead = aheadOf (path);
-                        auto& record = files[path];
-                        const auto opening = record.file == nullptr;
+                        if (self.threadShouldExit())
+                            break;
 
-                        if (opening)
+                        const auto layer = lists.onLayers.find (path);
+                        const auto* ahead = lists.aheadOf (path);
+                        const auto record = openedNow (path);
+
+                        //  Not open yet, or HAP and the reading thread's.
+                        if (record == nullptr || record->hap)
                         {
-                            record.file = std::make_unique<movie::MovieFile>();
-                            std::string why;
-                            record.hap = record.file->open (path, why) && record.file->info().isHap();
-                            record.there = record.hap || juce::File (juce::String::fromUTF8 (path.c_str())).existsAsFile();
-
-                            //  NOT HAP: a preview, where FFmpeg is here - opened below.
-                            if (! record.hap && record.there)
-                                awaitingPreview.insert (path);
+                            files.erase (path);
+                            previews.erase (path);
+                            awaitingPreview.erase (path);
+                            continue;
                         }
 
-                        auto& file = record.file;
+                        auto& mine = files[path];
+                        const auto opening = mine != record;
+                        mine = record;
+
+                        //  NOT HAP: a preview, where FFmpeg is here - opened below.
+                        if (opening)
+                        {
+                            previews.erase (path);
+
+                            if (record->there)
+                                awaitingPreview.insert (path);
+                            else
+                                awaitingPreview.erase (path);
+                        }
 
                         /*  WHAT IS HELD OF IT, made as the file is opened - AND
                             MADE AGAIN if it was let go of while the file stayed
-                            open (§91, AVJ): named by nobody in one pass and by a
-                            layer in the next, before this thread looked. Before
-                            this, such a file was open and never read again - the
-                            author's black movie after a stop. The picture store
-                            has always read a still again that way. */
+                            open (§91, AVJ), as the reading thread does for HAP. */
                         {
                             const std::lock_guard<std::mutex> hold (lock);
 
                             if (opening || held.count (path) == 0)
                             {
                                 auto& entry = held[path];
-                                entry.open = record.hap;
-                                entry.failed = ! record.there;
-                                entry.problem = record.there ? std::string {} : std::string ("not found");
+                                entry.open = false;
+                                entry.failed = ! record->there;
+                                entry.problem = record->there ? std::string {} : std::string ("not found");
 
-                                if (record.hap)
-                                    entry.info = file->info();
-                                else if (record.there && ! opening)
+                                if (record->there && ! opening)
                                 {
                                     //  A preview's record lost: its decoder is opened again below, and the record with it.
                                     previews.erase (path);
@@ -801,10 +939,10 @@ namespace wfg::video
                         if (awaitingPreview.count (path) > 0)
                         {
                             const auto aheadDecoders = std::count_if (previews.begin(), previews.end(),
-                                                                      [&onLayers] (const auto& entry)
-                                                                      { return onLayers.count (entry.first) == 0; });
+                                                                      [&lists] (const auto& entry)
+                                                                      { return lists.onLayers.count (entry.first) == 0; });
 
-                            if (layer == onLayers.end() && aheadDecoders >= previewsAhead)
+                            if (layer == lists.onLayers.end() && aheadDecoders >= previewsAhead)
                                 continue;
 
                             awaitingPreview.erase (path);
@@ -840,24 +978,83 @@ namespace wfg::video
                                 const std::lock_guard<std::mutex> hold (lock);
                                 const auto& info = held[path].info;
                                 count = static_cast<int> (info.frames.size());
-                                current = layer != onLayers.end() ? layer->second
+                                current = layer != lists.onLayers.end() ? layer->second
                                         : ahead != nullptr ? std::max (0, info.frameAt (ahead->seconds))
                                                            : 0;
                             }
 
-                            worked = feedPreview (path, preview->second, std::clamp (current, 0, std::max (0, count - 1)), count)
+                            worked = feedPreview (self, path, preview->second, std::clamp (current, 0, std::max (0, count - 1)), count)
                                   || worked;
                             continue;
                         }
+                    }
 
-                        if (! file->info().isHap() || file->info().frames.empty())
+                    if (! worked)
+                        self.wait (5);
+                }
+            }
+
+            /*  THE READING THREAD: the HAP frames of the files that are open. */
+            void run() override
+            {
+                std::map<std::string, std::shared_ptr<Opened>> files;
+                std::vector<std::uint8_t> bytes;
+
+                while (! threadShouldExit())
+                {
+                    const auto lists = listsNow();
+
+                    for (auto at = files.begin(); at != files.end();)
+                        at = lists.wants (at->first) ? std::next (at) : files.erase (at);
+
+                    bool worked = false;
+
+                    for (const auto& path : lists.paths())
+                    {
+                        const auto layer = lists.onLayers.find (path);
+                        const auto* ahead = lists.aheadOf (path);
+                        const auto record = openedNow (path);
+
+                        //  Not open yet, or not HAP and the previews' thread's.
+                        if (record == nullptr || ! record->hap)
+                        {
+                            files.erase (path);
+                            continue;
+                        }
+
+                        auto& mine = files[path];
+                        const auto opening = mine != record;
+                        mine = record;
+                        auto& file = *record->file;
+
+                        /*  WHAT IS HELD OF IT, made as the file is opened - AND
+                            MADE AGAIN if it was let go of while the file stayed
+                            open (§91, AVJ): named by nobody in one pass and by a
+                            layer in the next, before this thread looked. Before
+                            this, such a file was open and never read again - the
+                            author's black movie after a stop. The picture store
+                            has always read a still again that way. */
+                        {
+                            const std::lock_guard<std::mutex> hold (lock);
+
+                            if (opening || held.count (path) == 0)
+                            {
+                                auto& entry = held[path];
+                                entry.open = true;
+                                entry.failed = false;
+                                entry.problem.clear();
+                                entry.info = file.info();
+                            }
+                        }
+
+                        if (file.info().frames.empty())
                             continue;
 
                         /*  ITS HEADS: the frame a layer's playhead is on, and the
                             frame GO will start it at - each read with the three
                             after it, the way it goes, wrapping round the end as a
                             loop does. */
-                        const auto count = static_cast<int> (file->info().frames.size());
+                        const auto count = static_cast<int> (file.info().frames.size());
                         std::vector<Head> heads;
 
                         {
@@ -872,7 +1069,7 @@ namespace wfg::video
                                     seen and takes the read-ahead's way, rather than
                                     turning back for its first look from where the
                                     run before it stopped. */
-                                if (layer == onLayers.end())
+                                if (layer == lists.onLayers.end())
                                 {
                                     entry.lastFirst = -1;
                                 }
@@ -901,7 +1098,7 @@ namespace wfg::video
                         }
 
                         if (ahead != nullptr)
-                            heads.push_back ({ std::clamp (file->info().frameAt (ahead->seconds), 0, count - 1),
+                            heads.push_back ({ std::clamp (file.info().frameAt (ahead->seconds), 0, count - 1),
                                                ahead->direction < 0 ? -1 : 1 });
 
                         for (const auto& head : heads)
@@ -919,10 +1116,10 @@ namespace wfg::video
 
                                 auto frame = std::make_shared<MovieFrame>();
                                 frame->index = index;
-                                frame->width = file->info().width;
-                                frame->height = file->info().height;
+                                frame->width = file.info().width;
+                                frame->height = file.info().height;
 
-                                if (! file->readFrame (index, bytes)
+                                if (! file.readFrame (index, bytes)
                                       || ! hap::unpack (bytes.data(), bytes.size(), frame->texture, frame->blocks))
                                     frame->texture = hap::Texture::none;
 
@@ -960,6 +1157,11 @@ namespace wfg::video
             std::map<std::string, int> wanted;
             std::vector<Ahead> prepared;
             std::map<std::string, Held> held;
+            std::map<std::string, std::shared_ptr<Opened>> openFiles;  // under `lock`: the opening thread's word
+
+            //  Last, so they are made after what they read and gone before it.
+            Worker opener { "video movies opening", [this] (juce::Thread& self) { serveOpens (self); } };
+            Worker previewer { "video movie previews", [this] (juce::Thread& self) { servePreviews (self); } };
         };
 
         /*  THE CPU'S VIEW OF THE STORES (Compositor.h): a picture's size and
@@ -3382,6 +3584,25 @@ namespace wfg::video
                         surfaces[n]->present();
                         countFrame (specs[n], frames[n], began);
                         frames[n].shownAt = began;
+                    }
+
+                    /*  THE GRAPHICS DEVICE TAKEN AWAY (audit 2026-12-24, A30;
+                        namespace draft §186, BWL; Gpu.h's `lost`). Nothing
+                        drawn on it will ever be shown again and nothing made
+                        on it can be kept, so the process is left here, at the
+                        end of a frame, with why written where the engine reads
+                        it - and the engine starts a renderer on a new device,
+                        as it does after any other end it did not ask for.
+                        Left at once and not through the windows' teardown,
+                        which asks a dead device to let go of everything it
+                        made. */
+                    if (gpu::lost())
+                    {
+                        region::writeText (r.problem, std::string ("the graphics device was reset or removed; starting the renderer again"));
+                        r.failed.store (1, std::memory_order_release);
+                        std::fprintf (stderr, "wfg video-render: the graphics device was reset or removed; leaving\n");
+                        std::fflush (stderr);
+                        std::_Exit (4);
                     }
 
                     for (auto& [insertId, held] : inserting)

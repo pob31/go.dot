@@ -330,6 +330,82 @@ TEST_CASE ("follow: a relay reaches a main as peer:<origin>, and a machine that 
     CHECK (stream.relaysTaken() == 1);
 }
 
+TEST_CASE ("follow: a relay on a connection running later than the timeout is dropped and counted, and taken again once it is not")
+{
+    /*  Audit 2026-12-24, AG7 (namespace draft §186, BWO). A GO given on the
+        backup as the link dropped waited in its connection's queue and was
+        played by the main when the link came back, eight seconds on. The
+        backup's pings carry its own clock's time, ten a second down the same
+        connection; a relay behind a ping that arrived late is as late. */
+    pair::Stream stream { "S1" };
+    stream.setLeading (true);
+    std::vector<LogRecord> relayed;
+    stream.setRelayed ([&relayed] (const LogRecord& record) { relayed.push_back (record); });
+
+    const std::string origin = "ws:10.0.0.2:50001";
+    const auto relayBytes = pair::relayOf (Event { "window", "go", {} }, 7);
+    const auto relay = osc::decode (relayBytes.data(), relayBytes.size());
+    REQUIRE (relay.ok);
+
+    /*  The backup's clock reads 5 s where the main's reads t0 - two machines'
+        steady clocks have nothing to do with each other - and a trip takes 2 ms. */
+    const auto backupAt = [] (double seconds) { return static_cast<std::int64_t> ((5.0 + seconds) * 1.0e9); };
+    const auto ping = [&] (double sentSeconds, double arrivesSeconds)
+    {
+        stream.received (origin, osc::Packet::message (pair::wire::ping, { osc::Value::int64 (backupAt (sentSeconds)) }),
+                         t0 + std::chrono::microseconds (static_cast<std::int64_t> (arrivesSeconds * 1.0e6)));
+    };
+    const auto relayAt = [&] (double arrivesSeconds)
+    {
+        stream.received (origin, relay.packet, t0 + std::chrono::microseconds (static_cast<std::int64_t> (arrivesSeconds * 1.0e6)));
+    };
+
+    //  Before any ping there is nothing to judge by: taken, as it always was.
+    relayAt (0.0);
+    CHECK (relayed.size() == 1u);
+
+    //  A second of ordinary pings, and a relay among them.
+    for (int n = 0; n < 10; ++n)
+        ping (0.1 * n, 0.1 * n + 0.002);
+
+    relayAt (0.95);
+    CHECK (relayed.size() == 2u);
+    CHECK (stream.relaysLate() == 0);
+
+    /*  THE LINK DROPS at 1 s and comes back at 9 s: the pings of the first
+        half second of it, and the GO given at 1.45 s, arrive together then. */
+    for (int n = 10; n < 15; ++n)
+        ping (0.1 * n, 9.0);
+
+    const auto ignoredBefore = stream.ignored();
+    relayAt (9.0);
+    CHECK (relayed.size() == 2u);
+    CHECK (stream.relaysLate() == 1);
+    CHECK (stream.ignored() == ignoredBefore + 1);
+
+    //  Half a second late is inside the timeout of a second: a slow network is not a dropped one.
+    ping (9.0, 9.5);
+    relayAt (9.5);
+    CHECK (relayed.size() == 3u);
+
+    //  And once the pings arrive as they did, a GO is a GO again.
+    ping (9.6, 9.602);
+    relayAt (9.61);
+    CHECK (relayed.size() == 4u);
+    CHECK (stream.relaysLate() == 1);
+
+    //  A shorter timeout in force is the patience: 0.3 s refuses what a second let by.
+    stream.afterTick (1, 0.3);
+    ping (9.7, 10.2);
+    relayAt (10.2);
+    CHECK (relayed.size() == 4u);
+    CHECK (stream.relaysLate() == 2);
+
+    //  Another connection is judged by its own pings.
+    stream.received ("ws:10.0.0.3:50002", relay.packet, t0 + std::chrono::seconds (11));
+    CHECK (relayed.size() == 5u);
+}
+
 //==============================================================================
 TEST_CASE ("follow: every record of a main tick on one local tick, the main's gaps kept, a late one at once and counted")
 {

@@ -518,6 +518,20 @@ namespace wfg::pair
         /** Commands passed on by a backup and handed to `setRelayed`'s callback. Any thread. */
         std::int64_t relaysTaken() const noexcept { return relayCount.load (std::memory_order_relaxed); }
 
+        /*  AND THOSE REFUSED FOR ARRIVING LATE (audit 2026-12-24, AG7; namespace
+            draft §186, BWO). A GO given on the backup as the link dropped sat
+            in the connection's queue and was played by the main when the link
+            came back, eight seconds on - while the backup, by AGJ, had long
+            counted it lost. Nothing in a relay says when it was sent, and
+            nothing needs to: the backup pings down every path ten times a
+            second with its own clock's time, and a relay queued behind a late
+            ping is as late as the ping. So the main keeps, for each
+            connection, how much later than its best each ping arrives, and a
+            relay on a connection running later than the link's timeout is
+            dropped and counted - here and in `ignored`. The backup shows it
+            as unconfirmed, as it shows any relay never answered. Any thread. */
+        std::int64_t relaysLate() const noexcept { return lateRelayCount.load (std::memory_order_relaxed); }
+
         /*  THE ENGINE'S AFTER-RECORD HOOK (Engine::setAfterRecord): every record,
             as written. One that travels is given the next counter and its
             message is put in the ring - the one thing GO's path gains. A
@@ -682,6 +696,28 @@ namespace wfg::pair
         std::atomic<std::int64_t> passNow { 0 };
         std::atomic<std::int64_t> ignoredCount { 0 };
         std::atomic<std::int64_t> relayCount { 0 };
+
+        /*  HOW LATE EACH CONNECTION'S PINGS ARRIVE (AG7), the server's threads'
+            under a lock of their own. `floor` is the smallest gap seen between
+            a ping's arrival here and the time its sender stamped it with - the
+            two clocks' offset and the quickest trip - let rise by one part in
+            two thousand of the time gone by, which is more than two steady
+            clocks drift apart and far less than a queue holds a message back. */
+        struct Lateness
+        {
+            std::int64_t floor = 0;
+            std::int64_t late = 0;          ///< the latest ping's, nanoseconds past the floor
+            LinkClock::time_point at {};
+            bool any = false;
+        };
+
+        void notePing (const std::string& origin, std::int64_t sentNanos, LinkClock::time_point arrival);
+        bool runningLate (const std::string& origin);
+
+        std::mutex latenessLock;
+        std::map<std::string, Lateness> lateness;
+        std::atomic<std::int64_t> relayPatienceNanos { 1'000'000'000 };     // the link's timeout, from the last tick
+        std::atomic<std::int64_t> lateRelayCount { 0 };
     };
 
     //==========================================================================

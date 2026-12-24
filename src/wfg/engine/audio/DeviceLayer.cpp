@@ -183,6 +183,7 @@ namespace wfg::audio
                 counts - a block late is a click, and the gaps worth a note are
                 the ones an operator hears as silence. */
             lastCallbackAt.store (0, std::memory_order_relaxed);
+            recovery.rightSize();
             starts.fetch_add (1, std::memory_order_relaxed);
             const auto blockSeconds = device->getCurrentBufferSizeSamples()
                                     / std::max (1.0, device->getCurrentSampleRate());
@@ -323,10 +324,18 @@ namespace wfg::audio
                     drivers do, mid-stream. The graph is sized for one number
                     and rendering a different one would read past buffers that
                     were allocated for it, so this reports and stays silent
-                    rather than guessing. */
+                    rather than guessing.
+
+                    And a size that stays wrong for a tenth of a second is the
+                    interface's clock moved (audit 2026-12-24, A1; BWI): JACK
+                    made smaller under a running client goes on calling, so
+                    nothing else would ever say the show had stopped moving. */
                 mismatches.fetch_add (1, std::memory_order_relaxed);
+                recovery.otherSize (answering.enteredAt, oddSizePatience.load (std::memory_order_relaxed));
                 return;
             }
+
+            recovery.rightSize();
 
             /*  THE SHOW HELD (PRD §3.34): once the de-click has reached
                 nought, no block is run, captured or counted - the outputs stay
@@ -406,6 +415,10 @@ namespace wfg::audio
             may be before it is a gap, and what `takeCallbackTiming` takes
             back to nought - the gaps, the longest, the longest answer. */
         std::atomic<std::int64_t> lastCallbackAt { 0 }, gapThreshold { 0 };
+
+        /*  How long blocks of another size may go on before they are the
+            clock moved (A1): a tenth of a second, in the same ticks. */
+        std::atomic<std::int64_t> oddSizePatience { juce::Time::secondsToHighResolutionTicks (0.1) };
         std::atomic<std::int64_t> gaps { 0 }, gapLongest { 0 }, callbackLongest { 0 };
         std::atomic<std::int64_t> stops { 0 }, errors { 0 }, starts { 0 };
         spatcore::rt::AudioWorkgroupCoordinator* workgroups = nullptr;

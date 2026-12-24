@@ -171,6 +171,16 @@ namespace wfg::binding
         /*  Tick thread: a double Esc (ARB). See above. */
         void letGo();
 
+        /*  Tick thread: a declared port's MIDI input closed - its interface
+            unplugged, or the port no longer the show's (audit 2026-12-24, A44;
+            namespace draft §186, BWK). A rate control is held at its last push
+            for as long as nothing more is heard, which is right for a stick
+            held still and ran the value to the end of its range when the
+            silence was the controller gone. Every push that came in on that
+            port is let go of. An OSC sender gone quiet cannot be told from one
+            held still, and is not let go of here. */
+        void inputClosed (const std::string& portId);
+
         /*  WITHIN A STEP OF THE VALUE, on the control's travel: one step of a
             seven-bit controller. Where a pickup catches (AQZ), and how far the
             value may have moved before something else is taken to have moved

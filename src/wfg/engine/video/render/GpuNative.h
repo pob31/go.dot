@@ -36,6 +36,10 @@ namespace wfg::video::gpu::native
 
     void close();
 
+    /*  Whether the system took the device away (Gpu.h's `lost`): Direct3D
+        alone can say; the others answer no. */
+    bool lost() noexcept;
+
    #if defined(SOKOL_GLCORE)
     /*  THE ONE CONTEXT, for a window surface made on its display. */
     void* eglDisplay() noexcept;

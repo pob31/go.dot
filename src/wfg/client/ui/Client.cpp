@@ -1586,8 +1586,8 @@ namespace wfg::client
                 {
                     std::map<std::string, bool> there;
 
-                    for (const auto& show : shows)
-                        there[show] = juce::File (juce::String::fromUTF8 (show.c_str())).isDirectory();
+                    for (const auto& path : shows)
+                        there[path] = juce::File (juce::String::fromUTF8 (path.c_str())).isDirectory();
 
                     juce::MessageManager::callAsync ([this, safe, there]
                     {

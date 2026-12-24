@@ -624,6 +624,45 @@ namespace wfg::pair
         return heardAny && within (lastHeard, at, timeoutSeconds);
     }
 
+    void Stream::notePing (const std::string& origin, std::int64_t sentNanos, LinkClock::time_point arrival)
+    {
+        const auto gap = std::chrono::duration_cast<std::chrono::nanoseconds> (arrival.time_since_epoch()).count() - sentNanos;
+        const std::lock_guard<std::mutex> held { latenessLock };
+
+        /*  A connection is a new name each time it is made, so the ones gone
+            a minute are forgotten as another arrives: a link that redials for
+            a night leaves no more than a handful here. */
+        if (lateness.count (origin) == 0)
+            for (auto at = lateness.begin(); at != lateness.end();)
+                at = arrival - at->second.at > std::chrono::seconds (60) ? lateness.erase (at) : std::next (at);
+
+        auto& known = lateness[origin];
+
+        if (! known.any)
+        {
+            known.floor = gap;
+        }
+        else
+        {
+            const auto gone = std::chrono::duration_cast<std::chrono::nanoseconds> (arrival - known.at).count();
+            known.floor = std::min (gap, known.floor + std::max<std::int64_t> (0, gone) / 2000);
+        }
+
+        known.any = true;
+        known.late = gap - known.floor;
+        known.at = arrival;
+    }
+
+    bool Stream::runningLate (const std::string& origin)
+    {
+        const std::lock_guard<std::mutex> held { latenessLock };
+        const auto found = lateness.find (origin);
+
+        //  Never pinged: nothing to judge it by, and it is taken as it always was.
+        return found != lateness.end() && found->second.any
+            && found->second.late > relayPatienceNanos.load (std::memory_order_relaxed);
+    }
+
     const std::vector<std::uint8_t>* Stream::ringed (std::uint64_t counter) const
     {
         if (counter == 0 || counter < oldest || counter > last)
@@ -660,6 +699,8 @@ namespace wfg::pair
                                                           osc::Value::int64 (nanosOf (LinkClock::now())) }));
             }
 
+            notePing (origin, a[0].getInt64(), arrival);
+
             Arrival ping;
             ping.kind = Arrival::Kind::ping;
             ping.origin = origin;
@@ -688,6 +729,17 @@ namespace wfg::pair
             if (isLeading() && relayed && parsed.has_value() && parsed->kind == LogRecord::Kind::applied
                   && ! parsed->command.empty())
             {
+                /*  GIVEN TOO LONG AGO TO BE PLAYED NOW (audit 2026-12-24, AG7;
+                    PeerLink.h's `relaysLate`): its connection is delivering
+                    later than the link's timeout, so the backup has given this
+                    command up, or is about to. */
+                if (runningLate (origin))
+                {
+                    lateRelayCount.fetch_add (1, std::memory_order_relaxed);
+                    ignoredCount.fetch_add (1, std::memory_order_relaxed);
+                    return;
+                }
+
                 /*  ITS TICKET, beside the line as the record that answers it
                     will carry it back (RD.7, AGJ): the backup counts a relay
                     confirmed when that record reaches it. */
@@ -924,6 +976,9 @@ namespace wfg::pair
             take (arrival, timeoutSeconds);
 
         arrivals.clear();
+
+        //  How late a relay may run, for the server's thread (AG7): the timeout in force.
+        relayPatienceNanos.store (static_cast<std::int64_t> (std::max (0.0, timeoutSeconds) * 1.0e9), std::memory_order_relaxed);
 
         /*  A machine that no longer leads streams to nobody: its followers are
             forgotten, and if it leads again it takes them from their next hello
@@ -1511,6 +1566,17 @@ namespace wfg::pair
             dialled again: a main that is there answers in milliseconds. */
         constexpr auto openTimeout = std::chrono::seconds { 2 };
 
+        /*  AND ONE OPEN THAT HAS SAID NOTHING FOR THIS LONG is closed and
+            dialled again (audit 2026-12-24, AG7; namespace draft §186, BWO). A
+            main that is there answers every ping, ten a second, from its
+            server's thread - whatever its tick is doing - so two seconds of
+            nothing is a path that is dead while its socket has not noticed.
+            Left open, it held whatever was sent down it until the system gave
+            the connection up or the network came back, and delivered it then;
+            and a connection that has been backing off takes far longer to
+            notice the network is back than a new one takes to be made. */
+        constexpr auto silentTimeout = std::chrono::seconds { 2 };
+
         /*  How often the manager thread looks at its paths. A ping is due a
             tenth of a second apart; this is the slack on that, and on a redial. */
         constexpr auto tendEvery = std::chrono::milliseconds { 10 };
@@ -1847,6 +1913,19 @@ namespace wfg::pair
                 failed (path, now);
 
             return;
+        }
+
+        /*  OPEN AND SILENT (AG7, `silentTimeout`): counted from the last word
+            heard down it, or from its opening when it has heard none. */
+        {
+            const auto heardMs = path.heardAt.load();
+            const auto heard = heardMs != 0 ? LinkClock::time_point { std::chrono::milliseconds (heardMs) } : path.openedAt;
+
+            if (now - std::max (heard, path.openedAt) > silentTimeout)
+            {
+                failed (path, now);
+                return;
+            }
         }
 
         //  OPEN: the next redial after this one drops is the quickest again.

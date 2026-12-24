@@ -313,7 +313,31 @@ namespace wfg::midi
 
     void PortBinder::rescan()
     {
-        DeviceLists found { MidiInputs::availableDevices(), MidiSender::availableDevices(), pluggedSoundDevices() };
+        rescanWith ({ MidiInputs::availableDevices(), MidiSender::availableDevices(), pluggedSoundDevices() });
+    }
+
+    void PortBinder::devicesChanged()
+    {
+        const auto same = [] (const std::vector<Device>& a, const std::vector<Device>& b)
+        {
+            return std::equal (a.begin(), a.end(), b.begin(), b.end(), [] (const Device& one, const Device& other)
+            {
+                return one.name == other.name && one.identifier == other.identifier;
+            });
+        };
+
+        auto inputsNow = MidiInputs::availableDevices();
+        auto outputsNow = MidiSender::availableDevices();
+
+        if (lastLook.has_value() && same (lastLook->first, inputsNow) && same (lastLook->second, outputsNow))
+            return;
+
+        rescanWith ({ std::move (inputsNow), std::move (outputsNow), pluggedSoundDevices() });
+    }
+
+    void PortBinder::rescanWith (DeviceLists found)
+    {
+        lastLook = std::make_pair (found.inputs, found.outputs);
         std::vector<PortBound> results;
 
         const auto there = [] (const std::vector<Device>& devices, const std::string& name, const std::string& id)

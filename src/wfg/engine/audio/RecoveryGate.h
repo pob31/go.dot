@@ -28,6 +28,46 @@ namespace wfg::audio
         bool callback() noexcept
         { heartbeat.fetch_add (1); return (state.load() & mask) == flowing; }
         bool paused() const noexcept { return (state.load() & mask) != flowing; }
+
+        /*  A BLOCK OF ANOTHER SIZE, MID-STREAM (audit 2026-12-24, A1; namespace
+            draft §186, BWI). JACK changes its buffer under a client that is
+            running - `jack_bufsize` - and tells JUCE nothing a restart would:
+            the calls go on arriving, at the new size, for a graph built for the
+            old one. They were silenced and counted, and because they still
+            arrived nothing called it an outage: the clock stood, GO and both
+            stops with it, and the status read `running`.
+
+            So a size that STAYS wrong is the interface's clock moved, said the
+            way a restart on another block says it (`started (Verdict::moved)`),
+            and the recovery that follows a moved clock does the rest: asked
+            back once, then the show stopped and the engine brought up on the
+            block the interface now runs. `patience` keeps one odd block - a
+            driver's short one at an xrun - from being read as that.
+
+            The audio thread's, both of them: atomics only, and the gate is
+            closed by a compare so a stop that came meanwhile is not undone. */
+        void otherSize (std::int64_t now, std::int64_t patience) noexcept
+        {
+            const auto since = oddSince.load (std::memory_order_relaxed);
+
+            if (since == 0)
+            {
+                oddSince.store (now == 0 ? 1 : now, std::memory_order_relaxed);
+                return;
+            }
+
+            if (now - since < patience)
+                return;
+
+            auto expected = state.load();
+
+            if ((expected & mask) == flowing)
+                state.compare_exchange_strong (expected, ((((expected >> 3) + 1) << 3) | movedBit | invalid));
+
+            //  Said once: whatever flows next is counted from its own first odd block.
+            oddSince.store (0, std::memory_order_relaxed);
+        }
+        void rightSize() noexcept { oddSince.store (0, std::memory_order_relaxed); }
         bool resume (bool initialOpen = false) noexcept
         {
             auto expected = state.load();
@@ -74,6 +114,7 @@ namespace wfg::audio
         // Generation, verdict and gate state share one atomic: a stop/restart cannot be
         // overwritten by an approval for an earlier device callback generation.
         std::atomic<std::uint64_t> state { 0 }, heartbeat { 0 };
+        std::atomic<std::int64_t> oddSince { 0 };
         std::uint64_t seenHeartbeat = 0, seenGeneration = 0, firstHeartbeat = 0;
         double stableSince = 0, lastProgress = -1;
     };

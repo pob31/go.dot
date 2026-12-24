@@ -5005,6 +5005,60 @@ TEST_CASE ("audio recovery: the same interface on another clock is told apart, s
     CHECK (gate.observe (2400).retry);
 }
 
+TEST_CASE ("audio recovery: blocks of another size that go on are the clock moved, and one odd block is not")
+{
+    /*  Audit 2026-12-24, A1 (namespace draft §186, BWI). JACK made smaller
+        under a running client goes on calling, at the new size; the calls were
+        silenced and nothing said the show had stopped moving. Fewer frames,
+        which is the case that froze: the times here are the audio thread's
+        ticks, the `observe` ones the watchdog's milliseconds. */
+    audio::RecoveryGate gate;
+    gate.started (audio::Verdict::same);
+    REQUIRE (gate.resume (true));
+    gate.observe (0);
+
+    //  One odd block, then the right size again: nothing.
+    REQUIRE (gate.callback());
+    gate.otherSize (1000, 100);
+    REQUIRE (gate.callback());
+    gate.rightSize();
+    REQUIRE (gate.callback());
+    gate.otherSize (5000, 100);                      // counted from this one, not from the first
+    CHECK (gate.callback());
+    CHECK_FALSE (gate.paused());
+    gate.rightSize();
+
+    //  A size that stays wrong: still flowing inside the patience, moved past it.
+    gate.otherSize (6000, 100);
+    gate.otherSize (6050, 100);
+    CHECK_FALSE (gate.paused());
+    gate.otherSize (6100, 100);
+    CHECK (gate.paused());
+    CHECK_FALSE (gate.callback());                   // and the graph is not run on it
+
+    //  Said as a moved clock once steady, and never resumed onto.
+    gate.observe (100);
+
+    for (int i = 1; i <= 8; ++i)
+    {
+        CHECK_FALSE (gate.callback());
+        const auto result = gate.observe (100 + i * 40);
+        CHECK (result.moved == (i >= 7));
+        CHECK_FALSE (result.ready);
+        CHECK_FALSE (result.retry);
+    }
+
+    CHECK_FALSE (gate.resume());
+
+    //  A gate already closed is left as it was: a stop is not turned into a move.
+    gate.stopped();
+    gate.otherSize (9000, 100);
+    gate.otherSize (9500, 100);
+    gate.observe (1000);
+    CHECK_FALSE (gate.observe (1000).moved);
+    CHECK (gate.observe (1000).retry);
+}
+
 TEST_CASE ("audio recovery: paused media keeps its position and resumes its existing launch handle")
 {
     HostRig rig;

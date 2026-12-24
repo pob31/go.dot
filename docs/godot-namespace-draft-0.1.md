@@ -40535,3 +40535,95 @@ clients keep are one list ...` (tests/console/chords.test.mjs).
   into yet: each is a fault of the optimised build or a test that assumed the other, and the second of them is
   about what a release records. The step is said and not a gate meanwhile, since red it skipped the strict
   build. The real-time job's first honest run (A59) was green.
+
+## 186. The medium findings that were left (audit 2026-12-24)
+
+The author, 2026-12-24, with §185 pushed: *"Can you start on the remaining medium issues?"* Eight were left
+by §184.3: four for want of the equipment, two for want of a decision, two as larger than that round. Seven
+are mended here; **five of the seven are written from the code and have not been seen on the thing itself**,
+which 186.4 says one by one. A61 is still the author's to decide, and so is half of A44.
+
+### 186.1 Decisions
+
+All mine *(proposed)*; each is the author's to change.
+
+- **BWI** **Blocks of another size that go on for a tenth of a second are the interface's clock moved.** The
+  recovery PRD §6.2 already has for a moved clock does the rest: asked back once, then the show stopped the
+  Esc way and the engine brought up on the block the interface now runs. One odd block is not that.
+- **BWJ** **The system's word that its MIDI devices changed is a rescan nobody had to ask for.** §64 left the
+  devices unwatched ("JUCE's device-list callback could do it unasked"). The rule is still ALT's - a cable
+  that works is never closed - and the look is made only when the lists differ from the last look's.
+- **BWK** **A rate control pushed on a MIDI port whose input closes is let go of**, and not held over as a
+  double Esc holds it: the hand did nothing. An OSC sender gone quiet cannot be told from one held still, and
+  is not let go of; a silence timeout for it is a new row and a number, and the author's.
+- **BWL** **A renderer whose graphics device the system took away leaves at once**, with why written where
+  the engine reads it, and the engine starts another - as after any end it did not ask for. It does not go
+  through its windows' teardown, which asks a dead device to let go of everything made on it.
+- **BWM** **A capture card that went is let go of and opened again when it is back.** Two things say it went:
+  the machine no longer lists it, asked once a second, and it claims a signal while no new frame has come for
+  two seconds.
+- **BWN** **A movie's file is opened on one thread, everything that is not HAP is another's, and HAP frames
+  are read on a third**, so the frames of a movie that plays wait on nothing but the disk they are on.
+- **BWO** **A command a backup passed on is refused by the main when its connection is delivering later than
+  the link's timeout**, and a path open and silent for two seconds is closed and dialled again. Nothing the
+  two machines say to each other changes: the main reads the lateness off the pings it already gets, so a
+  main and a backup of different versions still pair.
+
+### 186.2 As built
+
+- **A1** - `audio::RecoveryGate::otherSize`, `rightSize`; `DeviceLayer.cpp`'s callback calls them where it
+  counted a mismatch and returned. The gate is closed by a compare, from flowing only, with the moved bit set:
+  `serviceRecovery` then sees what a restart on another block shows it.
+- **A40** - `midi::PortBinder::devicesChanged`, called from a `juce::MidiDeviceListConnection` made in
+  `runServe` on the message thread. `rescan` and it share `rescanWith`.
+- **A44** - `binding::BindingBridge::inputClosed (port)`; a push remembers the port it came in on, so a
+  binding that listens on any port is let go of by the right one. `Console.cpp` calls it for every port a
+  rebind or a rescan reports gone or with its input not open.
+- **A30** - `gpu::lost()` (`ID3D11Device::GetDeviceRemovedReason`; false on Metal and OpenGL), asked once a
+  frame after the presents in `RenderLoop::run`; `region.problem` and `failed` written, then `std::_Exit (4)`.
+  These two fields of the region were read by the host and written by nobody before.
+- **AG11** - `Receiver_device.cpp`, the receiving thread: `listed()` and the two-second rule. A card's output
+  already said "the card stopped answering" and was tried again; only its input was held for ever.
+- **A29** - `MovieStore` in `VideoRenderChild.cpp`: `serveOpens`, `servePreviews`, `run`; a file open is
+  handed from the first to the other two through `openFiles`, under the store's lock. The heads, the
+  read-ahead, §91's "made again if let go of" and the previews' decoders are word for word what the one
+  thread did. `WFG_VIDEO_TEST_SLOW_PROBE`, milliseconds, makes a probe slow for the test and is read nowhere
+  else.
+- **AG7** - `pair::Stream::notePing`, `runningLate`, `relaysLate`; `Dialler`'s `silentTimeout` in `tend`.
+  The floor a connection's pings are judged against is the smallest gap seen between a ping's arrival and its
+  sender's stamp, let rise by one part in two thousand of the time gone by - more than two steady clocks
+  drift apart. A relay refused is counted in `ignored` as well; the backup shows it as unconfirmed.
+
+Tests: `audio recovery: blocks of another size that go on ...` (AudioTests), `midi: a rescan tries ...`
+grown (MidiTests), `binding bridge: an encoder turns ...` grown (BindingTests), `video host: a movie slow to
+probe holds up no HAP movie that is playing` (VideoHostTests; seen failing on the one-thread store with the
+stall alone added), `follow: a relay on a connection running later than the timeout ...` (FollowTests).
+
+### 186.3 Not mended, and why
+
+- **A61** - releases published without waiting for CI. It is how the author has asked for them to be cut, CI's
+  timing reds being what they are, and the report's own first step is to take the timing drivers off the
+  gating path. His to decide.
+- **A44's other half** - a silence timeout for an OSC rate control: a new row and a number.
+
+### 186.4 Owed
+
+- **Not seen on the thing itself**, each written from the code:
+  - A1: JACK, `jack_bufsize` made smaller under a running show. No machine here has JACK. The gate's rule has
+    a test; that JUCE's JACK device then comes back at the new size was read in `juce_JackAudio.cpp`.
+  - A40, A44: an interface unplugged and plugged back. To try: a show with a port on the D700, unplug it -
+    the port's line should say its device is gone within a second - and plug it back: bound again, nothing
+    pressed. Windows' MIDI service is the unknown; if it does not say the list changed, nothing here fires.
+  - A30: `dxcap -forcetdr` from an administrator prompt with an output up: the outputs should go dark and
+    come back within a second or so, and the renderer's line say why in between.
+  - AG11: a Thunderbolt or USB capture box unplugged and plugged back. No test: the test card cannot be
+    taken away while it is open.
+  - AG7's silent path: two machines and a cable pulled. The refusal has a test; that a path closed and
+    dialled again comes back sooner than one left to the system is read, not measured.
+- A29 leaves a preview behind another preview's probe, as before: only HAP is the show's path.
+- The strict build on Linux was red on e1cb4035 for two shadowed names in §185's own files (`row` in
+  `ShowSettingsWindow.cpp`, `show` in `Client.cpp`), mended here. The macOS job ran on that commit, the first
+  since a runner was to be had, and was green: A15 has compiled.
+- The whole suite, Debug, this machine: 259 of 262. `blackbox.timegroup` in both locales, as on every loaded
+  run, and `blackbox.mcp.fr_FR` once - which then passed twenty-six times alone and four at a time. What it
+  said was written over by the rerun; not traced.

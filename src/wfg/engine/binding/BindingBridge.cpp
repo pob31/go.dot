@@ -56,6 +56,11 @@ namespace wfg::binding
             double high = 0.0;
             int steps = 0;
 
+            /*  The MIDI port its place came in on (A44): a binding may listen
+                on any, and a push is let go of when the port it came from
+                loses its input. */
+            std::string port;
+
             /*  A COMMAND BINDING'S BUTTON (§162): how many presses, and whether
                 it was down after the last thing heard - known only from a
                 control that says when it is let go. */
@@ -305,6 +310,7 @@ namespace wfg::binding
             Pickup pickup;
             double deflection = 0.0;        ///< rate: the push it is held at, minus one to one
             bool heldOver = false;          ///< rate: pushed through a double Esc, not yet back at rest
+            std::string pushedFrom;         ///< rate: the MIDI port the push came in on, empty for none
             std::optional<double> written;  ///< the value it last wrote
             bool live = false;
             std::string shape;
@@ -458,6 +464,7 @@ namespace wfg::binding
             if (heard != nullptr && heard->input.has_value())
             {
                 const auto push = deflectionOf (binding.scale, *heard->input);
+                state.pushedFrom = heard->port;
 
                 if (! state.heldOver)
                     state.deflection = push;
@@ -701,6 +708,7 @@ namespace wfg::binding
             else
             {
                 heard.take (midiFraction (binding->type, value));
+                heard.port = portId;
             }
         }
 
@@ -979,6 +987,26 @@ namespace wfg::binding
                 state.heldOver = true;
 
             state.deflection = 0.0;
+        }
+    }
+
+    void BindingBridge::inputClosed (const std::string& portId)
+    {
+        if (portId.empty())
+            return;
+
+        for (auto& entry : impl->held)
+        {
+            auto& state = entry.second;
+
+            if (state.pushedFrom != portId)
+                continue;
+
+            /*  Not held over, as a double Esc holds it: the hand did nothing,
+                the cable went, and whatever the control says first when it is
+                back is where it stands. */
+            state.deflection = 0.0;
+            state.pushedFrom.clear();
         }
     }
 

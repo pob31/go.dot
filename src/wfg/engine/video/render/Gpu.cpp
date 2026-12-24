@@ -130,6 +130,11 @@ namespace wfg::video::gpu
         return opened;
     }
 
+    bool lost() noexcept
+    {
+        return opened && native::lost();
+    }
+
     std::string describe()
     {
         return std::string (native::backendName()) + (adapterName.empty() ? std::string {} : " on " + adapterName);

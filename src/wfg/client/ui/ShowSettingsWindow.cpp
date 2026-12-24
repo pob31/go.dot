@@ -4001,18 +4001,18 @@ namespace wfg::client::ui
                                             the rows, and the address then typed in place
                                             went into another device. Gone meanwhile, there
                                             is no row and nothing is opened. */
-                                        auto row = static_cast<int> (rows.size());
+                                        auto rowNow = static_cast<int> (rows.size());
 
                                         for (std::size_t at = 0; at < rows.size(); ++at)
                                             if (rows[at].id == id)
-                                                row = static_cast<int> (at);
+                                                rowNow = static_cast<int> (at);
 
                                         if (chosen >= firstMqtt && send)
                                         {
                                             if (chosen == firstMqtt + 2)
                                             {
-                                                if (row < static_cast<int> (rows.size()))
-                                                    editAt (row, Cell::topics, width);
+                                                if (rowNow < static_cast<int> (rows.size()))
+                                                    editAt (rowNow, Cell::topics, width);
                                                 return;
                                             }
 
@@ -4020,8 +4020,8 @@ namespace wfg::client::ui
                                             for (const auto& device : rows)
                                                 if (device.id == id && (device.transport != "mqtt" || device.host.empty() != own))
                                                     send (gesture::setNodes (model::deviceOnMqtt (id, own)));
-                                            if (! own && row < static_cast<int> (rows.size()))
-                                                editAt (row, Cell::host, width);
+                                            if (! own && rowNow < static_cast<int> (rows.size()))
+                                                editAt (rowNow, Cell::host, width);
                                             return;
                                         }
 
@@ -4041,8 +4041,8 @@ namespace wfg::client::ui
                                                 if (device.id == id && device.transport != wanted)
                                                     send (gesture::setNodes (chosen == 1 ? model::deviceOnNetwork (id)
                                                                                          : model::deviceOnTcp (id)));
-                                            if (row < static_cast<int> (rows.size()))
-                                                editAt (row, Cell::host, width);
+                                            if (rowNow < static_cast<int> (rows.size()))
+                                                editAt (rowNow, Cell::host, width);
                                             return;
                                         }
                                         const auto at = static_cast<std::size_t> (chosen - 3);

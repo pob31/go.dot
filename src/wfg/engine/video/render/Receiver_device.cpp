@@ -42,6 +42,7 @@
 #include <wfg/engine/video/DeviceNames.h>
 #include <wfg/engine/video/VideoModes.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -142,6 +143,29 @@ namespace wfg::video::render
                 std::uint64_t serial = 0;
                 std::vector<std::uint8_t> yuv;
 
+                /*  A CARD THAT WENT IS LET GO AND OPENED AGAIN (audit 2026-12-24,
+                    AG11; namespace draft §186, BWM). A camera that stops says
+                    so and was let go; a card said nothing - a Thunderbolt or
+                    USB box unplugged sends no more frames and no word, so its
+                    input was held for ever on a device that had gone, a
+                    DeckLink's last picture standing as if live, and plugging
+                    it back brought nothing. Two things say it went: the
+                    machine no longer lists it, asked once a second, and it
+                    claims a signal while no new frame has come for two
+                    seconds - a card with a signal sends one every frame.
+                    Either way the input is closed, which is what lets the
+                    card be opened when it is there again. */
+                double lookAt = 0.0;
+                double lastFrameAt = 0.0;
+
+                const auto listed = [this]
+                {
+                    const auto found = card::system().find();
+
+                    return std::any_of (found.cards.begin(), found.cards.end(),
+                                        [this] (const card::Card& one) { return one.id == deviceId; });
+                };
+
                 while (! stopping.load())
                 {
                     if (cardInput == nullptr && cameraSource == nullptr)
@@ -167,6 +191,9 @@ namespace wfg::video::render
                             say (why.empty() ? std::string ("the device would not open") : why, {});
                             continue;
                         }
+
+                        lookAt = secondsNow() + 1.0;
+                        lastFrameAt = secondsNow();
                     }
 
                     if (cameraSource != nullptr)
@@ -211,9 +238,31 @@ namespace wfg::video::render
                             card::uyvyToBgra (yuv.data(), w, h, rowBytes, bgra.data(), h <= 576);
                             newest.keep (std::move (bgra), w, h);
                             arrived();
+                            lastFrameAt = secondsNow();
                         }
 
                         const auto signal = cardInput->signal();
+                        const auto now = secondsNow();
+                        auto went = signal && now - lastFrameAt > 2.0;
+
+                        if (! went && now >= lookAt)
+                        {
+                            lookAt = now + 1.0;
+                            went = ! listed();
+                        }
+
+                        if (went)
+                        {
+                            cardInput.reset();
+                            arriving.store (false);
+                            say ("the card stopped sending pictures; opening it again", {});
+                            retryAt = secondsNow() + 2.0;
+                            continue;
+                        }
+
+                        if (! signal)
+                            lastFrameAt = now;      // no signal is not a card gone: the two seconds count from its return
+
                         arriving.store (signal);
                         say (signal ? std::string() : (cardInput->problem().empty() ? std::string ("no signal") : cardInput->problem()),
                              signal ? cardInput->modeWord() : std::string());

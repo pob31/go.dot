@@ -240,6 +240,12 @@ namespace wfg::video::gpu::native
         }
     }
 
+    bool lost() noexcept
+    {
+        //  S_OK while the device stands; the reason it went (hung, reset, removed, driver error) once it has.
+        return device != nullptr && device->GetDeviceRemovedReason() != S_OK;
+    }
+
     bool readBytes (sg_image image, int width, int height, sg_pixel_format format, std::vector<std::uint8_t>& bytes)
     {
         auto* texture = static_cast<ID3D11Texture2D*> (const_cast<void*> (sg_d3d11_query_image_info (image).tex2d));

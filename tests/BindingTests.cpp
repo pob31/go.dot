@@ -579,6 +579,25 @@ TEST_CASE ("binding bridge: an encoder turns as the master dial does, a pedal mo
     rig.cc (8, 1);
     rig.step();
     CHECK (std::abs (rig.number (preWait) - 0.6) < 1.0e-9);
+
+    /*  THE PORT'S INPUT GONE WHILE IT IS PUSHED (audit 2026-12-24, A44;
+        namespace draft §186, BWK): a stick held still sends nothing, and so
+        does one whose interface was just unplugged - the value went on to the
+        end of its range. Another port's input going is not this one's. */
+    CHECK (rig.step().size() == 1u);
+    CHECK (std::abs (rig.number (postWait) - 5.0) < 1.0e-9);
+    rig.bridge.inputClosed ("PORT0002");
+    CHECK (rig.step().size() == 1u);
+    CHECK (std::abs (rig.number (postWait) - 6.0) < 1.0e-9);
+    rig.bridge.inputClosed ("PORT0001");
+    CHECK (rig.step().empty());
+    CHECK (rig.step().empty());
+    CHECK (std::abs (rig.number (postWait) - 6.0) < 1.0e-9);
+
+    //  Back, and pushed: it moves at once, with no coming back to rest first.
+    rig.cc (9, 127);
+    CHECK (rig.step().size() == 1u);
+    CHECK (std::abs (rig.number (postWait) - 7.0) < 1.0e-9);
 }
 
 TEST_CASE ("binding bridge: a binding of a cue is live while a run of that cue is going, and only then")

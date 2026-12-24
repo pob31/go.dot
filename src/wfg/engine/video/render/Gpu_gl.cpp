@@ -152,6 +152,8 @@ namespace wfg::video::gpu::native
         chosenConfig = nullptr;
     }
 
+    bool lost() noexcept { return false; }
+
     void* eglDisplay() noexcept  { return display; }
     void* eglContext() noexcept  { return context; }
     void* eglConfig() noexcept   { return chosenConfig; }

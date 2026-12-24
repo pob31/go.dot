@@ -66,6 +66,17 @@ namespace wfg::video::gpu
 
     bool isOpen() noexcept;
 
+    /*  THE DEVICE TAKEN AWAY BY THE SYSTEM (audit 2026-12-24, A30; namespace
+        draft §186, BWL): on Windows a driver that hung, was updated or was
+        reset leaves a Direct3D device every call to which fails from then on,
+        for good - `Present` said so and nobody read its answer, so the
+        projectors stayed dark with the renderer reading as running. Nothing
+        made on such a device can be used again; the renderer's caller leaves
+        the process, and the engine starts another on a new device. One cheap
+        question of the device, asked once a frame. False on the other
+        systems, which do not lose a device this way, and with none open. */
+    bool lost() noexcept;
+
     /** "Direct3D 11 on <adapter>", for the renderer's readout. */
     std::string describe();
 

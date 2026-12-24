@@ -124,6 +124,24 @@ namespace wfg::midi
             `takeDevices`. */
         void rescan();
 
+        /*  MESSAGE THREAD, WHEN THE SYSTEM SAYS ITS MIDI DEVICES CHANGED
+            (audit 2026-12-24, A40; namespace draft §186, BWJ). An interface
+            unplugged and plugged back between two looks was in the list at
+            both, so `portsToRetry` left its port alone - bound, by a handle to
+            a device that had gone: dead, and shown as bound, until somebody
+            rescanned while it was out and again once it was back. The system
+            tells JUCE when the list changes, and that is the look that was
+            missing: one as the device goes, which lets go of its port and says
+            so, and one as it returns, which opens it.
+
+            Only when the lists really differ from the last look's: opening a
+            port can itself be announced as a change on some systems, and a
+            port that would not open must not have that ask for the next try.
+            The rule is still `portsToRetry`'s - a cable that works is never
+            closed - so this is a rescan nobody had to ask for, and nothing
+            else. */
+        void devicesChanged();
+
         /** What one look found. */
         struct DeviceLists
         {
@@ -191,5 +209,9 @@ namespace wfg::midi
 
         //  The message thread's own: what came of each port, remembered for the next rescan.
         void remember (const std::vector<PortBound>& results);
+
+        //  And the lists the last look found, for `devicesChanged`; none before the first.
+        std::optional<std::pair<std::vector<Device>, std::vector<Device>>> lastLook;
+        void rescanWith (DeviceLists found);
     };
 }
