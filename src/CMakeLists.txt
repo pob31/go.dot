@@ -568,6 +568,8 @@ add_library(wfg_engine STATIC
     wfg/engine/oscquery/OscQueryServer.h
     wfg/engine/oscquery/RemoteCommands.cpp
     wfg/engine/oscquery/RemoteCommands.h
+    wfg/engine/oscquery/RequestGuard.cpp
+    wfg/engine/oscquery/RequestGuard.h
     wfg/engine/oscquery/Subscriptions.cpp
     wfg/engine/oscquery/Subscriptions.h
     wfg/engine/oscquery/TimbreRoute.cpp

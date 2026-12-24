@@ -50,6 +50,7 @@
 #include <wfg/engine/oscquery/EngineNamespace.h>
 #include <wfg/engine/oscquery/OscQueryServer.h>
 #include <wfg/engine/oscquery/RemoteCommands.h>
+#include <wfg/engine/oscquery/RequestGuard.h>
 #include <wfg/engine/oscquery/Subscriptions.h>
 #include <wfg/engine/oscquery/TimbreRoute.h>
 
@@ -1322,6 +1323,152 @@ TEST_CASE ("websocket: a frame claiming a length no frame may have is refused, a
     juce::StreamingSocket next;
     CHECK (upgraded (next));
     next.close();
+}
+
+TEST_CASE ("request guard: a Host that is this machine's is taken, and an Origin that is this port's own or none at all")
+{
+    /*  Audit 2026-12-24 (RequestGuard.h): what only a browser on somebody
+        else's page sends is refused, and every client that is not one is left
+        alone. */
+    using guard::handshakeTaken;
+    using guard::hostIsOurs;
+
+    const std::string none;
+    const auto host = [] (const char* said) { const std::string text (said); return hostIsOurs (&text, "POB12"); };
+
+    //  THE HOST: an address, localhost, a name with no dot, a private suffix, this computer's own name.
+    CHECK (hostIsOurs (nullptr, "POB12"));
+    CHECK (hostIsOurs (&none, "POB12"));
+    CHECK (host ("192.168.1.20:5010"));
+    CHECK (host ("127.0.0.1"));
+    CHECK (host ("[::1]:5010"));
+    CHECK (host ("[fe80::1c2:3ff:fe04:5]:5010"));
+    CHECK (host ("localhost:5010"));
+    CHECK (host ("showpc:5010"));
+    CHECK (host ("godot-pob12.local:5010"));
+    CHECK (host ("Regie.LAN"));
+    CHECK (host ("desk.home.arpa:5010"));
+    CHECK (host ("pob12.theatre.example.org:5010"));
+    CHECK (host ("POB12.theatre.example.org."));
+
+    //  A public name that is not ours, and what is no host at all.
+    CHECK_FALSE (host ("attacker.example:5010"));
+    CHECK_FALSE (host ("pob123.example.org"));
+    CHECK_FALSE (host ("local.example.org"));
+    CHECK_FALSE (host ("192.168.1.20.example.org"));
+    CHECK_FALSE (host ("a b"));
+    CHECK_FALSE (host ("[::1"));
+    CHECK_FALSE (host ("host:port"));
+
+    CHECK (guard::hostOf ("Desk.Local.:5010") == "desk.local");
+    CHECK (guard::hostOf ("[FE80::1]:80") == "fe80::1");
+    CHECK (guard::hostOf ("::1").empty());
+
+    //  THE ORIGIN: none, this port's own, or a page this computer serves to itself.
+    const auto taken = [] (const char* hostSaid, const char* originSaid)
+    {
+        const std::string hostText (hostSaid), originText (originSaid == nullptr ? "" : originSaid);
+        return handshakeTaken (&hostText, originSaid != nullptr ? &originText : nullptr, "POB12");
+    };
+
+    CHECK (taken ("192.168.1.20:5010", nullptr));
+    CHECK (taken ("192.168.1.20:5010", "http://192.168.1.20:5010"));
+    CHECK (taken ("godot-pob12.local:5010", "HTTP://Godot-POB12.local:5010"));
+    CHECK (taken ("192.168.1.20:5010", "http://localhost:5173"));
+    CHECK (taken ("127.0.0.1:5010", "http://[::1]:8080"));
+
+    CHECK_FALSE (taken ("192.168.1.20:5010", "http://attacker.example"));
+    CHECK_FALSE (taken ("192.168.1.20:5010", "https://attacker.example:5010"));
+    CHECK_FALSE (taken ("192.168.1.20:5010", "http://192.168.1.20:8080"));       // another server on this machine
+    CHECK_FALSE (taken ("192.168.1.20:5010", "http://192.168.1.21:5010"));
+    CHECK_FALSE (taken ("192.168.1.20:5010", "null"));
+    CHECK_FALSE (taken ("192.168.1.20:5010", "file://"));
+    CHECK_FALSE (taken ("192.168.1.20:5010", "http://192.168.1.20:5010/x"));
+    CHECK_FALSE (taken ("attacker.example:5010", "http://attacker.example:5010"));   // a public name pointed here
+    CHECK_FALSE (taken ("attacker.example:5010", nullptr));
+
+    const std::string origin = "http://192.168.1.20:5010";
+    CHECK_FALSE (handshakeTaken (nullptr, &origin, "POB12"));                     // a browser always names its host
+}
+
+TEST_CASE ("oscquery: a page from elsewhere opens no WebSocket and reads nothing, and a request cut short costs the server nothing")
+{
+    Rig rig;
+    REQUIRE (rig.started);
+
+    /*  What the server said first to one request, sent as it is and - `leave`
+        - hung up on once sent, which is how a client goes half way. */
+    const auto firstLineOf = [&rig] (const std::string& request, bool leave = false)
+    {
+        juce::StreamingSocket socket;
+        std::string reply;
+
+        if (! socket.connect ("127.0.0.1", rig.port(), 2000)
+              || socket.write (request.data(), static_cast<int> (request.size())) != static_cast<int> (request.size()))
+            return reply;
+
+        if (leave)
+        {
+            juce::Thread::sleep (300);
+            socket.close();
+            return reply;
+        }
+
+        waitUntil ([&socket, &reply]
+        {
+            char chunk[512];
+
+            if (socket.waitUntilReady (true, 10) == 1)
+            {
+                const auto got = socket.read (chunk, sizeof (chunk), false);
+
+                if (got <= 0)
+                    return true;
+
+                reply.append (chunk, static_cast<std::size_t> (got));
+            }
+
+            return reply.find ("\r\n") != std::string::npos;
+        });
+
+        socket.close();
+        return reply.substr (0, reply.find ("\r\n"));
+    };
+
+    const auto handshake = [&firstLineOf] (const std::string& host, const std::string& origin)
+    {
+        return firstLineOf ("GET / HTTP/1.1\r\n"
+                            "Host: " + host + "\r\n"
+                            + (origin.empty() ? std::string() : "Origin: " + origin + "\r\n")
+                            + "Upgrade: websocket\r\n"
+                              "Connection: Upgrade\r\n"
+                              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                              "Sec-WebSocket-Version: 13\r\n\r\n");
+    };
+
+    const auto here = "127.0.0.1:" + std::to_string (rig.port());
+
+    //  A18. No Origin, or this port's own: a connection. Another page's, or a public name pointed here: 403.
+    CHECK (handshake (here, {}).find (" 101 ") != std::string::npos);
+    CHECK (handshake (here, "http://" + here).find (" 101 ") != std::string::npos);
+    CHECK (handshake (here, "http://attacker.example").find (" 403 ") != std::string::npos);
+    CHECK (handshake ("attacker.example", "http://attacker.example").find (" 403 ") != std::string::npos);
+
+    //  And over HTTP a request to a name that is not this machine's reads nothing.
+    CHECK (firstLineOf ("GET /?HOST_INFO HTTP/1.1\r\nHost: attacker.example\r\nConnection: close\r\n\r\n").find (" 421 ")
+             != std::string::npos);
+    CHECK (firstLineOf ("GET /?HOST_INFO HTTP/1.1\r\nConnection: close\r\n\r\n").find (" 200 ") != std::string::npos);
+
+    /*  A17. A chunked body whose sender leaves after the chunk and before the
+        line that ends it: the read of that line fails, and juce_simpleweb
+        called a handler nobody had set - std::bad_function_call out of the io
+        service's run(), the server thread gone, the port still open and every
+        request after it left unanswered until Go.dot was started again. */
+    firstLineOf ("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello", true);
+    juce::Thread::sleep (300);
+
+    CHECK (get (rig.port(), "/?HOST_INFO").status == 200);
+    CHECK (handshake (here, {}).find (" 101 ") != std::string::npos);
 }
 
 TEST_CASE ("remotes: HELLO names a connection, FIND reaches only its remote, and a close forgets it")

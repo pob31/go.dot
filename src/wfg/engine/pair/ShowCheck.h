@@ -105,6 +105,16 @@ namespace wfg::pair
         /*  HOW LONG ONE PART OF A SHOW'S TEXT MAY BE, in bytes: whole lines,
             one longer going alone, as a position's parts are (RD.8). */
         inline constexpr std::size_t showTextPartBytes = 16 * 1024;
+
+        /*  THE MOST A SHOW ARRIVING MAY BE (audit 2026-12-24): its text in so
+            many parts, and its text and descriptions together in so many
+            bytes. The count of parts is the sender's word and room is made
+            for all of them before the first is read, so a count nobody
+            checked was a message of 48 bytes asking for 64 GB on the tick
+            thread. Far past any show: this many parts of the length above are
+            a gigabyte of text. One that says more is not taken. */
+        inline constexpr std::int32_t showTextPartsMost = 65536;
+        inline constexpr std::size_t showBytesMost = std::size_t (256) << 20;
     }
 
     //==========================================================================
@@ -268,6 +278,7 @@ namespace wfg::pair
         /*  The leader's units and media list as they last came, and what has
             been asked; for a test. */
         std::size_t unitsHeld() const noexcept { return theirUnits.size(); }
+        std::size_t partsAwaited() const noexcept { return parts.size(); }
         std::int64_t questionsAsked() const noexcept { return askedCount; }
 
     private:
@@ -309,6 +320,7 @@ namespace wfg::pair
         Package incoming;                                   // a text and descriptions arriving
         std::vector<std::string> parts;                     // its text, part by part
         std::vector<bool> partsGot;
+        std::size_t incomingBytes = 0;                      // what `parts` and its descriptions hold, against showBytesMost
         std::optional<Package> whole;
 
         std::string askedPrint, askedDigest;

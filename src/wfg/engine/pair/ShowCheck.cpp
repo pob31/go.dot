@@ -593,16 +593,34 @@ namespace wfg::pair
             return;
         }
 
+        /*  AN ANSWER IS TAKEN ONLY BY A MACHINE THAT ASKED (audit 2026-12-24).
+            These addresses are open to whoever reaches the port, as the rest
+            of the link is, and a machine that follows nobody - the main, or
+            one that is not paired - never asks: what it is sent under them is
+            dropped here, and holds no memory. One that did ask keeps what
+            comes within the two bounds of ShowCheck.h. */
+        const auto dropIncoming = [this]
+        {
+            incoming = {};
+            parts.clear();
+            partsGot.clear();
+            incomingBytes = 0;
+        };
+
         if (message.address == wire::showText)
         {
+            if (askedPrint.empty())
+                return;
+
             if (a.size() != 4 || ! a[0].isString() || ! a[1].isInt32() || ! a[2].isInt32() || ! a[3].isString()
-                  || a[2].getInt32() <= 0 || a[1].getInt32() < 0 || a[1].getInt32() >= a[2].getInt32())
+                  || a[2].getInt32() <= 0 || a[2].getInt32() > wire::showTextPartsMost
+                  || a[1].getInt32() < 0 || a[1].getInt32() >= a[2].getInt32())
                 return;
 
             //  A new text - another fingerprint, or the first part again - starts afresh.
             if (a[0].getString() != incoming.fingerprint || a[1].getInt32() == 0)
             {
-                incoming = {};
+                dropIncoming();
                 incoming.fingerprint = a[0].getString();
                 parts.assign (static_cast<std::size_t> (a[2].getInt32()), std::string());
                 partsGot.assign (parts.size(), false);
@@ -612,7 +630,17 @@ namespace wfg::pair
 
             if (at < parts.size())
             {
-                parts[at] = a[3].getString();
+                const auto& part = a[3].getString();
+                const auto withoutIt = incomingBytes - parts[at].size();
+
+                if (part.size() > wire::showBytesMost - withoutIt)
+                {
+                    dropIncoming();
+                    return;
+                }
+
+                incomingBytes = withoutIt + part.size();
+                parts[at] = part;
                 partsGot[at] = true;
             }
 
@@ -621,10 +649,20 @@ namespace wfg::pair
 
         if (message.address == wire::showFile)
         {
-            if (a.size() == 3 && a[0].isString() && a[1].isString() && a[2].isBlob()
+            if (! askedPrint.empty() && a.size() == 3 && a[0].isString() && a[1].isString() && a[2].isBlob()
                   && a[0].getString() == incoming.fingerprint)
             {
+                //  Sixty-four bytes for the entry itself, so a flood of empty ones is counted too.
                 const auto& bytes = a[2].getBlob().bytes;
+                const auto more = a[1].getString().size() + bytes.size() + 64;
+
+                if (more > wire::showBytesMost - incomingBytes)
+                {
+                    dropIncoming();
+                    return;
+                }
+
+                incomingBytes += more;
                 incoming.descriptions.push_back ({ a[1].getString(), std::string (bytes.begin(), bytes.end()) });
             }
 
@@ -633,6 +671,9 @@ namespace wfg::pair
 
         if (message.address == wire::showUnits)
         {
+            if (askedPrint.empty())
+                return;
+
             if (a.size() < 2 || ! a[0].isString() || ! a[1].isInt32() || a[1].getInt32() < 0
                   || a.size() != 2 + 5 * static_cast<std::size_t> (a[1].getInt32()))
                 return;
@@ -666,9 +707,7 @@ namespace wfg::pair
                            [] (const doc::Description& x, const doc::Description& y) { return x.name < y.name; });
 
                 whole = std::move (incoming);
-                incoming = {};
-                parts.clear();
-                partsGot.clear();
+                dropIncoming();
             }
 
             return;
@@ -676,6 +715,9 @@ namespace wfg::pair
 
         if (message.address == wire::showMedia)
         {
+            if (askedDigest.empty())
+                return;
+
             if (a.size() < 2 || ! a[0].isString() || ! a[1].isInt32() || a[1].getInt32() < 0
                   || a.size() != 2 + 6 * static_cast<std::size_t> (a[1].getInt32()))
                 return;
@@ -895,6 +937,7 @@ namespace wfg::pair
         incoming = {};
         parts.clear();
         partsGot.clear();
+        incomingBytes = 0;
         whole.reset();
         askedPrint.clear();
         askedDigest.clear();

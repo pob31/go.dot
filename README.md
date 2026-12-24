@@ -828,7 +828,7 @@ live in `packaging/`.
 |---|---|---|
 | JUCE | 9.0.4+26 (on `develop`; it reports itself 9.0.5), carrying four fixes from 9.0.5 (below) | `7ff644f65d7daa1428c34b9738ebb5c449dc9172` |
 | Tracktion Engine | develop (3.5.0), 2026-10-24 | `a5e44996f5f08dfa6af5f5d02d900fb3cfa37422` |
-| juce_simpleweb (the OSCQuery server's HTTP and WebSocket; the author's fork) | `pob31/juce_simpleweb` | `a793281b4efa10eed67f0da48b8dbfb9f1c33852` |
+| juce_simpleweb (the OSCQuery server's HTTP and WebSocket; the author's fork) | `pob31/juce_simpleweb` | `f13214a729b6b29b921667c2a83af20361042473` |
 | spatcore (the author's shared control-plane code; on the Mac its touch panel reader too; the dynamics module behind the keyed stage) | main, after PR #37 | `880af3d649cc8388ba318c00655b3d90e83e712c` |
 | hidapi (the SpaceMouse, the Stream Decks) | 0.15.0 | `d6b2a974608dec3b76fb1e36c189f22b9cf3650c` |
 | Mbed TLS (HTTPS to a radio-mic base station; Apache-2.0; its `framework` submodule is not fetched) | 3.6.7 LTS | `068ff080b369adfac81509f9b57b2afabaf82dc5` |

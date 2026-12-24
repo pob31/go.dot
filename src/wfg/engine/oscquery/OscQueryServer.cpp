@@ -17,6 +17,7 @@
 #include <wfg/engine/oscquery/OscQueryServer.h>
 
 #include <wfg/engine/monitor/TrafficTap.h>
+#include <wfg/engine/oscquery/RequestGuard.h>
 #include <wfg/engine/oscquery/Subscriptions.h>
 
 #include <wfg/engine/json/JsonValue.h>
@@ -274,7 +275,28 @@ namespace wfg::oscquery
             return under (bytes, size);
         }
 
-        Impl() { server.addWebSocketListener (this); }
+        /*  THIS COMPUTER'S NAME, read once: what a Host header may say besides
+            an address (RequestGuard.h). */
+        const std::string computerName = juce::SystemStats::getComputerName().toStdString();
+
+        static const std::string* headerOf (const SimpleWeb::CaseInsensitiveMultimap& header, const char* name)
+        {
+            const auto found = header.find (name);
+            return found != header.end() ? &found->second : nullptr;
+        }
+
+        Impl()
+        {
+            server.addWebSocketListener (this);
+
+            /*  A WEB PAGE FROM SOMEWHERE ELSE OPENS NO WEBSOCKET HERE (audit
+                2026-12-24; RequestGuard.h): refused at the handshake with a
+                403, before there is a connection to send a command down. */
+            server.acceptHandshake = [this] (const SimpleWeb::CaseInsensitiveMultimap& header)
+            {
+                return guard::handshakeTaken (headerOf (header, "Host"), headerOf (header, "Origin"), computerName);
+            };
+        }
 
         ~Impl() override
         {
@@ -289,6 +311,19 @@ namespace wfg::oscquery
         {
             if (target == nullptr)
                 return false;
+
+            /*  A REQUEST SENT TO A NAME THAT IS NOT THIS MACHINE'S is a page's,
+                by way of a public name pointed here (RequestGuard.h): it reads
+                nothing. 421, the status for a request that reached the wrong
+                server, and a sentence for the person whose own odd name for
+                this computer it turns out to be. */
+            if (! guard::hostIsOurs (headerOf (request->header, "Host"), computerName))
+            {
+                response->write (SimpleWeb::StatusCode::client_error_misdirection_required,
+                                 "Go.dot answers to its IP address, to localhost and to this computer's own name\n",
+                                 { { "Content-Type", textMime } });
+                return true;
+            }
 
             if (request->method != "GET")
             {

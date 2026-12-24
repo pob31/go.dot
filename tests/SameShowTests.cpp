@@ -770,6 +770,30 @@ TEST_CASE ("same show: a follower compares at the slot, asks the leader twice-di
     CHECK (follower.question (now).empty());           // asked once, not every tick
     CHECK (follower.package() == nullptr);
 
+    /*  A TEXT IS TAKEN IN AS MANY PARTS AS A SHOW HAS, AND NO MORE (audit
+        2026-12-24): room is made for every part the first one counts, so a
+        count past the bound is a message dropped - not room for it. And a
+        machine that asked nothing takes none of it, whatever the count. */
+    const auto textPart = [] (const std::string& print, std::int32_t at, std::int32_t of)
+    {
+        return osc::Packet::message (pair::wire::showText, { s (print), osc::Value::int32 (at), osc::Value::int32 (of), s ("x") });
+    };
+
+    follower.received ("127.0.0.1:5010", textPart ("one", 0, 3));
+    follower.drain();
+    CHECK (follower.partsAwaited() == 3u);
+    follower.received ("127.0.0.1:5010", textPart ("two", 0, pair::wire::showTextPartsMost + 1));
+    follower.drain();
+    CHECK (follower.partsAwaited() == 3u);
+    follower.received ("127.0.0.1:5010", textPart ("two", 0, pair::wire::showTextPartsMost));
+    follower.drain();
+    CHECK (follower.partsAwaited() == static_cast<std::size_t> (pair::wire::showTextPartsMost));
+
+    pair::ShowCheck stranger;
+    stranger.received ("ws:10.0.0.7:5002", textPart ("one", 0, 3));
+    stranger.drain();
+    CHECK (stranger.partsAwaited() == 0u);
+
     //  THE LEADER: the question waits for a show that is its own now, then is answered down its channel.
     const auto askPacket = osc::decode (ask.data(), ask.size());
     REQUIRE (askPacket.ok);
@@ -801,6 +825,14 @@ TEST_CASE ("same show: a follower compares at the slot, asks the leader twice-di
 
     follower.drain();
     follower.afterTick (108, offset, true, own, "the main", now);
+
+    //  The whole answer, to the machine that asked nothing: nothing held.
+    for (const auto& [channel, bytes] : sent)
+        stranger.received ("ws:10.0.0.7:5002", osc::decode (bytes.data(), bytes.size()).packet);
+
+    stranger.drain();
+    CHECK (stranger.unitsHeld() == 0u);
+    CHECK (stranger.partsAwaited() == 0u);
 
     //  SAID, in one sentence: the cue, and the sound.
     CHECK (follower.differs() == "the show differs: cue 4 Rain changed; 1 sound missing here: rain.wav");
