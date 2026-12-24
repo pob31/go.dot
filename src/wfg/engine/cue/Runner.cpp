@@ -8624,6 +8624,17 @@ namespace wfg::cue
         const auto ticks = ticksFor (seconds);
         auto first = true;
 
+        /*  HOW THE RUN STOOD BEFORE THIS FADE ASKED IT TO STOP, for Doh! (audit
+            2026-12-24, AG3; namespace draft §184): read here, before a job
+            below asks. */
+        const auto wasStopping = live->stopAsked;
+        const auto wasWaiting = live->state == runState::waiting;
+        const auto wasPostWait = live->state == runState::postWait;
+        const auto dueBefore = live->dueTick;
+        const auto levelBefore = live->ownLevel;
+        const auto targetParent = live->parent;
+        const std::string targetKind = live->kind;
+
         for (const auto& move : moves)
         {
             const auto key = "move:" + targetId + ":" + move.entry;
@@ -8691,6 +8702,18 @@ namespace wfg::cue
                         note.move = move.entry;
                         note.moveDomain = move.domain;
                     }
+
+                /*  AND THE STOP IT BROUGHT, noted as `beginFade` and
+                    `beginRateFade` note theirs (audit 2026-12-24, AG3). A fade
+                    with its level off that moves an EQ band or a send and
+                    stops when done came through here alone, and this was the
+                    one of the three that told Doh! nothing: the values went
+                    back and the sound still stopped. */
+                if (stopsHere)
+                    noteGoStop ({ targetId, selfRunId, targetKind, tick, tick + std::max (ticks, 1),
+                                  job.stopsAtTick, wasStopping, wasWaiting, dueBefore, levelBefore,
+                                  wasPostWait, ticks > 0 },
+                                targetParent);
             }
 
             running.push_back (job);
@@ -11649,7 +11672,7 @@ namespace wfg::cue
                 if (job.run != adoption.parentGroup || job.retired)
                     continue;
 
-                job.taken.erase (std::remove (job.taken.begin(), job.taken.end(), adoption.root), job.taken.end());
+                job.taken.remove (adoption.root);
 
                 if (const auto at = std::find (job.phaseRuns.begin(), job.phaseRuns.end(), adoption.root);
                     at != job.phaseRuns.end())
@@ -13451,8 +13474,7 @@ namespace wfg::cue
                             /*  A ROOT HANDED BACK IS NOT TAKEN EITHER (D2): the
                                 corrected GO's ask is taken again. */
                             if (unadoptRoots.count (rootId) > 0)
-                                job.taken.erase (std::remove (job.taken.begin(), job.taken.end(), rootId),
-                                                 job.taken.end());
+                                job.taken.remove (rootId);
                         }
                     }
 
@@ -14544,6 +14566,19 @@ namespace wfg::cue
 
         const auto sends = kind == "osc" || kind == "midi";
         const auto sound = kind == "media" || kind == "mic";
+
+        /*  A PICTURE THE GO STOPPED IS SAID, SINCE IT IS NOT PUT BACK (audit
+            2026-12-24, AG2; namespace draft §184). PRD §3.32 asks that a Doh!
+            bring back what its GO stopped, and that what it cannot bring back
+            be named. A picture was neither: it stayed down, and the report
+            was empty, so the operator looking at a dark screen was told the
+            Doh! had put everything back. Seating a picture again where it
+            would be is not built; this is the line that says so. */
+        if (kind == "video")
+        {
+            back.items.push_back (label + ": a picture the GO stopped - not put back");
+            return false;
+        }
 
         if (! sends && ! sound)
             return false;
@@ -23423,6 +23458,16 @@ namespace wfg::cue
 
                 if (job.movesRate)
                     note ("rate", shown->rate, job.rateTo);
+
+                /*  AND THE STOP IT BRINGS (AG2): noted as a sound's fade-and-
+                    stop is, so a Doh! after it has landed can say the picture
+                    was not put back. Before it lands there is nothing to say -
+                    the fade ends with its run and never stops anything. */
+                if (job.stopWhenDone)
+                    noteGoStop ({ live->id, runId, live->kind, tick, tick + std::max (job.ticks, 1), 0,
+                                  live->stopAsked, live->state == runState::waiting, live->dueTick, live->ownLevel,
+                                  live->state == runState::postWait, job.ticks > 0 },
+                                live->parent);
             }
 
         /*  A FADE TAKES OVER FROM THE FADES BEFORE IT, WHAT IT MOVES AND NO
@@ -28354,7 +28399,14 @@ namespace wfg::cue
         const auto plugins = pluginTable != nullptr ? pluginTable->revision() : 0;
         const auto layer = liveLayer != nullptr ? liveLayer->revision() : 0;
 
-        if (revision == fxRevision && plugins == fxPluginRevision && layer == fxLiveRevision
+        /*  OR A RUN WHOSE ARM HAS LANDED OVER WHAT IT WAS SENT (A60, Run.h):
+            sent once more whatever the revisions say. */
+        auto armOwes = false;
+
+        for (const auto& snapshot : runs.current())
+            armOwes = armOwes || (snapshot.fxOwed && snapshot.armConfirmed);
+
+        if (! armOwes && revision == fxRevision && plugins == fxPluginRevision && layer == fxLiveRevision
               && movedRevision == fxMovedRevision)
             return;
 
@@ -28378,6 +28430,32 @@ namespace wfg::cue
             auto wanted = fxOf (cue, &run->moved);
             const auto slots = std::min (wanted.size(), run->fx.size());
 
+            /*  OWED SINCE ITS ARM LANDED (A60): every insert's switch, shape
+                and values as the cue has them now, whether or not they differ
+                from what the Runner last sent - what it sent went to a voice
+                the arm then wrote over. */
+            const auto again = run->fxOwed && run->armConfirmed;
+
+            if (again)
+            {
+                run->fxOwed = false;
+
+                for (std::size_t k = 0; k < slots; ++k)
+                {
+                    const auto& next = wanted[k];
+
+                    //  A place with no insert has nothing to send; one whose insert changed is lent whole below.
+                    if (next.fxId.empty() || next.fxId != run->fx[k].fxId)
+                        continue;
+
+                    audio->setFxEnabled (run->track, next.slot, next.enabled);
+                    audio->setFxShape (run->track, next.slot, next.feed, next.back);
+
+                    for (const auto& [index, value] : next.values)
+                        audio->setFxParameter (run->track, next.slot, index, value);
+                }
+            }
+
             for (std::size_t k = 0; k < slots; ++k)
             {
                 const auto& next = wanted[k];
@@ -28385,6 +28463,10 @@ namespace wfg::cue
 
                 if (next.sameAs (last))
                     continue;
+
+                //  Sent to a voice still arming: owed again once it lands (A60).
+                if (! run->armConfirmed)
+                    run->fxOwed = true;
 
                 /*  THE INSERT ITSELF CAME OR WENT (namespace draft §133, stage
                     3): the voice has a copy only for an insert its cue has, so
@@ -28475,7 +28557,13 @@ namespace wfg::cue
         const auto revision = document.showRevision();
         const auto layer = liveLayer != nullptr ? liveLayer->revision() : 0;
 
-        if (revision == eqRevision && layer == eqLiveRevision && movedRevision == eqMovedRevision
+        //  Or a run whose arm has landed over what it was sent, as `applyFx` asks (A60).
+        auto armOwes = false;
+
+        for (const auto& snapshot : runs.current())
+            armOwes = armOwes || (snapshot.eqOwed && snapshot.armConfirmed);
+
+        if (! armOwes && revision == eqRevision && layer == eqLiveRevision && movedRevision == eqMovedRevision
               && paramLaneRevision == eqParamLaneRevision)
             return;
 
@@ -28496,38 +28584,55 @@ namespace wfg::cue
             if (! cue.isValid() || (! cue.hasType ("Media") && ! cue.hasType ("Mic")))
                 continue;
 
+            /*  OWED SINCE ITS ARM LANDED (A60, Run.h): all four once more,
+                whether or not they differ from what was last sent. And
+                whatever this pass sends to a run still arming is owed in its
+                turn. */
+            const auto again = run->eqOwed && run->armConfirmed;
+            auto sent = false;
+
+            if (again)
+                run->eqOwed = false;
+
             //  The lanes over a fade's values (153): where a curve is drawn it is the parameter.
             const auto moved = run->paramLaneValue.empty() ? run->moved : movedWithLanes (*run);
             const auto wanted = eqOf (cue, &moved);
 
-            if (! wanted.sameAs (run->eq))
+            if (again || ! wanted.sameAs (run->eq))
             {
                 run->eq = wanted;
                 audio->setEq (run->track, wanted);
+                sent = true;
             }
 
             /*  And its mixdown (namespace draft 156): a level of its grid
                 changed, a field's aim turned by hand - heard as it turns. */
-            if (const auto mixWanted = mixdownOf (cue); mixWanted != run->mixdown)
+            if (const auto mixWanted = mixdownOf (cue); again || mixWanted != run->mixdown)
             {
                 run->mixdown = mixWanted;
                 audio->setMixdown (run->track, mixWanted);
+                sent = true;
             }
 
             //  And its own dynamics and their key (namespace draft §141), the same way.
             const auto dynWanted = dynOf (cue, &moved);
 
-            if (! dynWanted.sameAs (run->dyn))
+            if (again || ! dynWanted.sameAs (run->dyn))
             {
                 run->dyn = dynWanted;
                 audio->setDyn (run->track, dynWanted);
+                sent = true;
             }
 
-            if (const auto keyWanted = dynKeyOf (cue); ! (keyWanted == run->dynKey))
+            if (const auto keyWanted = dynKeyOf (cue); again || ! (keyWanted == run->dynKey))
             {
                 run->dynKey = keyWanted;
                 audio->setDynKey (run->track, keyWanted);
+                sent = true;
             }
+
+            if (sent && ! run->armConfirmed)
+                run->eqOwed = true;
         }
     }
 
@@ -29786,6 +29891,21 @@ namespace wfg::cue
                                 return Outcome::rejected (reason::notInList);
 
                             const auto standby = list[juce::Identifier ("standby")].toString().toStdString();
+
+                            /*  A POINTER ON A CUE THAT IS NOT THERE IS SAID, NOT
+                                SWALLOWED (audit 2026-12-24, A11). An undo that
+                                unmade the standby's cue left the list naming
+                                it; this GO was then applied and fired nothing,
+                                every press. The document repairs the pointer
+                                now (`standbyRepairs`), and should another road
+                                ever leave one dangling the press is refused
+                                with a reason somebody can read. Nowhere at all
+                                - the empty standby, the list's end - is still
+                                a GO that does nothing and says so by firing
+                                nothing. */
+                            if (! standby.empty() && ! document.findById (standby).isValid())
+                                return Outcome::rejected (reason::unknownId);
+
                             const auto answer = goOn (context, list, standby, args);
 
                             if (! answer.refusal.empty())

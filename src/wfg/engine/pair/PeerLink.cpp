@@ -1536,6 +1536,13 @@ namespace wfg::pair
             std::atomic<bool> open { false };
             std::atomic<bool> ended { false };
 
+            /*  WHEN THIS PATH LAST HEARD THE OTHER MACHINE, on the link's
+                clock in milliseconds; nought until it has (audit 2026-12-24,
+                AG8; namespace draft §184). A path can be open and dead - a
+                cable out past a switch, a wireless bridge gone quiet - for as
+                long as nothing makes its socket notice. */
+            std::atomic<std::int64_t> heardAt { 0 };
+
             int failures = 0;
             LinkClock::time_point notBefore {};
             LinkClock::time_point openedAt {};
@@ -1747,16 +1754,30 @@ namespace wfg::pair
                 saw come back (RD.7, AGJ). A stream's frame goes down the path
                 its follower is at the end of, and an order down every one, in
                 the order they were queued. */
+            /*  AND OF THE OPEN ONES, THE ONE HEARD FROM LAST (AG8). It was the
+                first open in the order given, alive or not: with two paths
+                and the first one dead but not yet closed, the second kept the
+                link reading as up - its heartbeats arrive - while every
+                command given on the backup went down the first and nowhere,
+                with no alarm. The first in order still wins between two heard
+                from in the same millisecond, and where none has heard
+                anything yet. */
             if (! sending.empty())
             {
                 Path* first = nullptr;
+                std::int64_t heardLast = -1;
 
                 for (const auto& peer : now)
                     if (const auto found = paths.find (peer);
                         found != paths.end() && found->second != nullptr && found->second->open.load())
                     {
-                        first = found->second.get();
-                        break;
+                        const auto heard = found->second->heardAt.load();
+
+                        if (first == nullptr || heard > heardLast)
+                        {
+                            first = found->second.get();
+                            heardLast = heard;
+                        }
                     }
 
                 for (const auto& out : sending)
@@ -1898,6 +1919,9 @@ namespace wfg::pair
             if ((message->fin_rsv_opcode & 0x0f) != 2)
                 return;
 
+            self->heardAt.store (std::chrono::duration_cast<std::chrono::milliseconds> (
+                                     LinkClock::now().time_since_epoch()).count());
+
             const auto bytes = message->string();
             const auto decoded = osc::decode (bytes);
 
@@ -1925,6 +1949,7 @@ namespace wfg::pair
 
         path.open.store (false);
         path.ended.store (false);
+        path.heardAt.store (0);
         path.openedAt = now;
         path.pingedAt = now;
 

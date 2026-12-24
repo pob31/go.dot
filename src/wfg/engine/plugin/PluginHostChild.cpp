@@ -362,8 +362,35 @@ namespace wfg::plugin
                     return;
                 }
 
-                if (! napsBetweenRequests || now - lastAsked < lingerAfterRequest)
+                if (now - lastAsked < lingerAfterRequest)
                     return;
+
+                if (! napsBetweenRequests)
+                {
+                    /*  WHERE IT SPINS, ONE NAP EVERY FIFTY MILLISECONDS ON LINUX
+                        (audit 2026-12-24, AG10; namespace draft §184). At 32
+                        frames at 48 kHz, or 64 at 96, a nap is too large a
+                        share of a lane's allowance and the worker never
+                        sleeps. Where its real-time class came from RealtimeKit
+                        - a user in neither the audio nor the pipewire group -
+                        the kernel counts the time such a thread runs without
+                        once blocking, and at RealtimeKit's limit of 200 ms it
+                        is sent a signal and then killed: every plugin of the
+                        show gone, and nothing wrong with any of them. One
+                        tenth of a millisecond in every fifty is a block the
+                        counter starts again from, taken just after a
+                        callback's lanes, when the next is furthest away.
+                        Read in the code and not seen on a machine. */
+                   #if defined (__linux__)
+                    if (now - lastNap >= spinNapEvery)
+                    {
+                        lastNap = now;
+                        nap (napLength);
+                    }
+                   #endif
+
+                    return;
+                }
 
                 nap (napLength);
             }
@@ -372,6 +399,7 @@ namespace wfg::plugin
                 callback's lanes; and a nap. */
             static constexpr std::chrono::microseconds lingerAfterRequest { 200 };
             static constexpr std::chrono::microseconds napLength { 100 };
+            [[maybe_unused]] static constexpr std::chrono::milliseconds spinNapEvery { 50 };
 
             /** A nap no longer than a quarter of what a lane may wait, or none at all; never on Windows. */
             static bool napFits (const region::Header& header) noexcept
@@ -402,6 +430,7 @@ namespace wfg::plugin
             int queueSlots;     ///< how many slots each lane's queue has, nought for none (§149)
             const bool napsBetweenRequests = napFits (header);
             std::chrono::steady_clock::time_point lastAsked {};
+            [[maybe_unused]] std::chrono::steady_clock::time_point lastNap {};
 
            #if defined (_WIN32)
             FineWait fineWait;      ///< the worker thread's alone

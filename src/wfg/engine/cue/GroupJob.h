@@ -39,6 +39,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace wfg::cue
@@ -117,6 +119,61 @@ namespace wfg::cue
     }
 
     //==============================================================================
+    /*  THE RUNS A GROUP'S JOB HAS TAKEN, kept in the order they were taken
+        AND looked up by name (audit 2026-12-24, A4; namespace draft §184).
+
+        It was a list alone, and every tick asked of every run the group had
+        ever had whether it was in it - a search of the whole list each time.
+        A group left looping has had every member of every round: the work
+        grew as the square of its history, a preshow loop of a few songs never
+        noticing and an all-day installation or a fast loop of network cues
+        filling a tick at some 3500 members. The order is still kept, for the
+        line a backup is seated from (`pair::Position`, `jobtaken`); the names
+        beside it answer the question in one step. One object so that the two
+        cannot come apart: nothing outside it can change either. */
+    class TakenRuns
+    {
+    public:
+        void push_back (const std::string& runId)
+        {
+            if (names.insert (runId).second)
+                order.push_back (runId);
+        }
+
+        bool has (const std::string& runId) const
+        {
+            return names.find (runId) != names.end();
+        }
+
+        void remove (const std::string& runId)
+        {
+            if (names.erase (runId) > 0)
+                order.erase (std::remove (order.begin(), order.end(), runId), order.end());
+        }
+
+        //  As a list, in the order taken.
+        const std::vector<std::string>& list() const noexcept { return order; }
+        operator const std::vector<std::string>& () const noexcept { return order; }
+
+        bool operator== (const std::vector<std::string>& other) const { return order == other; }
+        bool operator== (const TakenRuns& other) const { return order == other.order; }
+
+        TakenRuns& operator= (std::vector<std::string> runIds)
+        {
+            order.clear();
+            names.clear();
+
+            for (auto& runId : runIds)
+                push_back (runId);
+
+            return *this;
+        }
+
+    private:
+        std::vector<std::string> order;
+        std::unordered_set<std::string> names;
+    };
+
     struct GroupJob
     {
         /** The group's own run. Its cue is the Group, its children are the
@@ -165,11 +222,11 @@ namespace wfg::cue
             phase was running the cue they belong to. `taken` is every one
             this job has ever taken; `phaseRuns` is the ones this phase has. */
         std::vector<std::string> phaseRuns;
-        std::vector<std::string> taken;
+        TakenRuns taken;
 
         bool hasTaken (const std::string& runId) const
         {
-            return std::find (taken.begin(), taken.end(), runId) != taken.end();
+            return taken.has (runId);
         }
 
         /*  The cues of the phase in progress, and how far along them it is.

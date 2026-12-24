@@ -39,6 +39,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -550,4 +551,68 @@ TEST_CASE ("M30: the EQ's block cost for thirty-two voices - every section in, f
     auto off = audio::EqSettings::flat();
     off.on = false;
     run (off, "switched off");
+}
+
+TEST_CASE ("cue eq: one infinite sample costs a block, and the next comes out clean")
+{
+    /*  A2 (audit 2026-12-24; namespace draft §184). The filter kept the
+        infinity in its state, and every block after it was not a number - a
+        hundred seconds of clean sound later, still. */
+    audio::CueEq eq;
+    eq.prepare (2, rate, block);
+    eq.set (withBand (1, audio::EqSettings::Shape::peak, 1000.0f, 6.0f, 1.0f));
+
+    std::mt19937 random { 11 };
+    std::uniform_real_distribution<float> noise { -0.5f, 0.5f };
+
+    Buffers buffers { 2, block };
+
+    const auto fill = [&]
+    {
+        for (auto& channel : buffers.data)
+            for (auto& sample : channel)
+                sample = noise (random);
+    };
+
+    const auto allFinite = [&]
+    {
+        for (const auto& channel : buffers.data)
+            for (const auto sample : channel)
+                if (! std::isfinite (sample))
+                    return false;
+
+        return true;
+    };
+
+    //  Settled on ordinary sound.
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        fill();
+        eq.process (buffers.out(), buffers.channels, block);
+        REQUIRE (allFinite());
+    }
+
+    //  One infinite sample on the left, and a not-a-number on the right for good measure.
+    fill();
+    buffers.data[0][block / 2] = std::numeric_limits<float>::infinity();
+    buffers.data[1][block / 3] = std::numeric_limits<float>::quiet_NaN();
+    eq.process (buffers.out(), buffers.channels, block);
+
+    //  What that block wrote is finite - silence where it was not - and the filter has forgotten.
+    CHECK (allFinite());
+
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        fill();
+        eq.process (buffers.out(), buffers.channels, block);
+        CHECK (allFinite());
+
+        auto heard = false;
+
+        for (const auto& channel : buffers.data)
+            for (const auto sample : channel)
+                heard = heard || std::abs (sample) > 1.0e-4f;
+
+        CHECK (heard);
+    }
 }

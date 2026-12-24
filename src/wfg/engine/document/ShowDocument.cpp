@@ -525,6 +525,107 @@ namespace wfg::doc
             return target.hasProperty (width) ? static_cast<int> (target[width]) : 1;
         }
 
+        /*  WHERE EACH LIST'S POINTER STANDS BEFORE A STEP IS TAKEN BACK OR PUT
+            BACK, AND WHERE IT GOES IF ITS CUE DOES NOT SURVIVE (audit
+            2026-12-24, A11; namespace draft §184). `remove` repairs the
+            standby in the command that deletes the cue. An undo that unmakes a
+            cue, and a redo that deletes one again, take the cue away by the
+            history's own hand, where nothing repaired anything: the list went
+            on naming a cue that was not there, and GO was accepted and fired
+            nothing, press after press, until somebody moved the pointer by
+            hand - the dead key `remove`'s own comment describes.
+
+            The standby is a state row and no step holds it, so it is looked at
+            from outside: the stops after the pointer and before it are noted
+            while the cue is still there to measure from, and afterwards the
+            first of them still standing is where it goes - after first, as a
+            delete sends it. A handful each way; past that it rests nowhere,
+            which is a legal standby and says so. */
+        struct StandbyWatch
+        {
+            std::string list;
+            std::string standby;
+            std::vector<std::string> fallbacks;
+        };
+
+        std::vector<StandbyWatch> watchStandbys (const juce::ValueTree& show)
+        {
+            std::vector<StandbyWatch> watched;
+            const auto lists = show.getChildWithName ("Lists");
+
+            for (const auto& list : lists)
+            {
+                const auto standby = list[standbyProperty].toString().toStdString();
+
+                if (standby.empty())
+                    continue;
+
+                StandbyWatch watch { list[idProperty].toString().toStdString(), standby, {} };
+
+                constexpr int reach = 16;
+                auto at = standby;
+
+                for (int step = 0; step < reach; ++step)
+                {
+                    const auto next = cue::nextStandby (list, at);
+
+                    if (next.empty() || next == at)
+                        break;
+
+                    watch.fallbacks.push_back (next);
+                    at = next;
+                }
+
+                at = standby;
+
+                for (int step = 0; step < reach; ++step)
+                {
+                    const auto previous = cue::previousStandby (list, at);
+
+                    if (previous.empty() || previous == at)
+                        break;
+
+                    watch.fallbacks.push_back (previous);
+                    at = previous;
+                }
+
+                watched.push_back (std::move (watch));
+            }
+
+            return watched;
+        }
+
+        /*  The lists whose pointer no longer stands on a place it may, each
+            with where it goes: (list, standby). */
+        std::vector<std::pair<std::string, std::string>> standbyRepairs (const juce::ValueTree& show,
+                                                                         const std::vector<StandbyWatch>& watched)
+        {
+            std::vector<std::pair<std::string, std::string>> repairs;
+            const auto lists = show.getChildWithName ("Lists");
+
+            for (const auto& watch : watched)
+            {
+                const auto list = lists.getChildWithProperty (idProperty, juce::String (watch.list));
+
+                if (! list.isValid() || list[standbyProperty].toString().toStdString() != watch.standby
+                      || isLegalStandbyFor (list, watch.standby))
+                    continue;
+
+                std::string goesTo;
+
+                for (const auto& candidate : watch.fallbacks)
+                    if (isLegalStandbyFor (list, candidate))
+                    {
+                        goesTo = candidate;
+                        break;
+                    }
+
+                repairs.emplace_back (watch.list, goesTo);
+            }
+
+            return repairs;
+        }
+
         /*  WHAT A REOPEN REFUSES ABOUT TWO OBJECTS AT ONCE, ASKED AT THE DOOR
             (audit 2026-12-24, A9; namespace draft §183). `validate()` refuses
             the FILE for an OSC trigger listening under /godot or under a
@@ -1455,6 +1556,8 @@ namespace wfg::doc
         if (const auto differs = whatDiffers (*found); ! differs.empty())
             return { false, reason::changedSince, differs, {} };
 
+        const auto standbys = watchStandbys (showNode);
+
         if (! found->history->undo())
             return { false, reason::nothingToUndo,
                      "agent step " + std::to_string (number) + " could not be taken back", {} };
@@ -1463,6 +1566,10 @@ namespace wfg::doc
 
         //  As `undo` does: a delete taken back gives its identifiers back to the show.
         rebuildRegistry();
+
+        //  And as `undo` does for a pointer left on a cue the step unmade (A11).
+        for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
+            setAttribute ("/godot/list/" + list + "/standby", goesTo);
 
         return { true, {}, {}, found->command };
     }
@@ -1952,12 +2059,17 @@ namespace wfg::doc
             BEFORE the one that was taken back - and what the record has to carry
             is the name of the one this command actually unmade. */
         const auto name = manager.getUndoDescription().toStdString();
+        const auto standbys = watchStandbys (showNode);
 
         if (! manager.undo())
             return std::nullopt;
 
         rebuildRegistry();
         forgetCoalescing();
+
+        //  A pointer whose cue the step unmade goes to the next that stands (A11).
+        for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
+            setAttribute ("/godot/list/" + list + "/standby", goesTo);
 
         return name;
     }
@@ -1971,6 +2083,7 @@ namespace wfg::doc
             return std::nullopt;
 
         const auto name = manager.getRedoDescription().toStdString();
+        const auto standbys = watchStandbys (showNode);
 
         if (! manager.redo())
             return std::nullopt;
@@ -1981,6 +2094,10 @@ namespace wfg::doc
             allowed to draw. */
         rebuildRegistry();
         forgetCoalescing();
+
+        //  And a delete done again takes its cue from under the pointer again (A11).
+        for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
+            setAttribute ("/godot/list/" + list + "/standby", goesTo);
 
         return name;
     }

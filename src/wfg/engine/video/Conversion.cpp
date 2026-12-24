@@ -356,9 +356,43 @@ namespace wfg::video
             if (! taker.start (take, errors.getFullPathName().toStdString(), true))
                 return fail ("FFmpeg would not start for the sound");
 
-            taker.readAll();
+            /*  ASKED FIVE TIMES A SECOND WHETHER TO GO ON, as the pictures' loop
+                above asks and as `ffmpeg::takeSound` asks (audit 2026-12-24,
+                A33; namespace draft §184). This step read FFmpeg's output to
+                its end and then waited ten minutes, with nothing looking at
+                `cancelled`: a conversion cancelled while its sound was being
+                taken ran on, said done, and the show was moved onto the
+                converted file; and quitting waited with it, for ever if
+                FFmpeg stalled. It writes nothing to read - its words go to the
+                errors file - so nothing is read. Ten minutes at most, as
+                before. */
+            auto exit = -1;
 
-            if (taker.wait (600000) != 0)
+            for (int waited = 0; waited < 3000 && exit == -1; ++waited)
+            {
+                if (cancelled != nullptr && cancelled->load())
+                {
+                    taker.kill();
+                    taker.wait (5000);
+                    soundPart.deleteFile();
+
+                    //  And the pictures made a moment ago are no conversion without it.
+                    if (pictures)
+                        part.deleteFile();
+
+                    return fail ("cancelled");
+                }
+
+                exit = taker.wait (200);
+            }
+
+            if (exit == -1)
+            {
+                taker.kill();
+                taker.wait (5000);
+            }
+
+            if (exit != 0)
             {
                 soundPart.deleteFile();
                 const auto said = lastLineOf (errors);

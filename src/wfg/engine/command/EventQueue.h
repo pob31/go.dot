@@ -38,8 +38,12 @@
     Bounded, all the same: a flood from a misbehaving client must not grow the
     queue without limit. Over the cap, the OLDEST pending events are dropped and
     counted, because in a control stream the newest values are the ones that
-    matter, and the drop is visible at /godot/engine/errorCount rather than
-    silent.
+    matter. A GO, a stop, a Doh! and what the engine tells itself are never the
+    ones dropped (EventQueue.cpp, `isKept`). What was dropped is said in the
+    session's log, a `dropped` record with the count on the tick the engine
+    next ran (Engine::processTick) - not at /godot/engine/errorCount, as this
+    read until 2026-12-24 and as nothing ever did: that row counts refused
+    records, and these never became one.
 */
 
 #include <wfg/engine/command/Event.h>

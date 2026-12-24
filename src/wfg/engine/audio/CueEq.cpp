@@ -246,6 +246,27 @@ namespace wfg::audio
                     data[n] = static_cast<float> (y);
                 }
 
+                /*  A FILTER THAT HAS HEARD INFINITY FORGETS IT (audit
+                    2026-12-24, A2; namespace draft §184). One infinite sample
+                    in - a plugin's, a broken file's - leaves this state
+                    infinite, the next block computes infinity minus infinity,
+                    and from then on every sample out is not a number: silence,
+                    on an aux until its EQ is toggled or a double Esc. The
+                    engine's own guard replaces what is not a number and lets
+                    infinity through. Asked once a block and a channel: the
+                    state is cleared, and what this block wrote that is not
+                    finite is silence, so the fault lasts a block and not the
+                    evening. No allocation, no lock. */
+                if (! std::isfinite (z1) || ! std::isfinite (z2))
+                {
+                    z1 = 0.0;
+                    z2 = 0.0;
+
+                    for (int n = 0; n < frames; ++n)
+                        if (! std::isfinite (data[n]))
+                            data[n] = 0.0f;
+                }
+
                 s.z1[index] = z1;
                 s.z2[index] = z2;
             }

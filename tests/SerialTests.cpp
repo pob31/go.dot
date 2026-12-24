@@ -711,3 +711,79 @@ TEST_CASE ("serial: a link cut by mqtt packets hands whole packets, counts its o
     CHECK (within (4s, [&] { return table.stateOf ("MQ000001").openings == 1u
                                       && table.stateOf ("MQ000001").state == "open"; }));
 }
+
+//==============================================================================
+TEST_CASE ("serial: an MQTT packet too large to keep is let go by whole, and the packet after it is heard")
+{
+    /*  AG12 (audit 2026-12-24; namespace draft §184). What had arrived of a
+        packet over 64 KB was thrown away and the rest of it, still arriving,
+        read as the start of a packet: the stream was out of step until the
+        broker gave the connection up, some thirty seconds each time. */
+    Bench bench;
+    auto broker = bench.plug ("127.0.0.1:1883");
+    SerialTable table (bench.opener());
+    auto link = port ("MQTT0001", "127.0.0.1:1883");
+    link.framing = "mqtt";
+    table.reconcile ({ link });
+    REQUIRE (within (2s, [&] { return table.stateOf ("MQTT0001").state == "open"; }));
+
+    //  A PUBLISH's fixed header: its type, then its length seven bits at a time, low first.
+    const auto publish = [] (std::size_t length, char fill)
+    {
+        std::string out (1, '\x30');
+        auto left = length;
+
+        do
+        {
+            auto digit = static_cast<unsigned char> (left % 128);
+            left /= 128;
+
+            if (left > 0)
+                digit = static_cast<unsigned char> (digit | 0x80);
+
+            out.push_back (static_cast<char> (digit));
+        }
+        while (left > 0);
+
+        out.append (length, fill);
+        return out;
+    };
+
+    const auto small = publish (12, 'a');
+    const auto large = publish (slip::largestFrame + 5000, 'x');
+    const auto after = publish (20, 'b');
+
+    std::vector<std::vector<std::uint8_t>> got;
+    const auto take = [&]
+    {
+        for (auto& [id, packets] : table.takePackets (64))
+            for (auto& packet : packets)
+                got.push_back (std::move (packet));
+    };
+
+    //  One it keeps, to see the link hears.
+    broker->say (small);
+    within (2s, [&] { take(); return ! got.empty(); });
+    REQUIRE (got.size() == 1u);
+    CHECK (got[0].size() == small.size());
+
+    //  The large one in three reads, cut inside its header's length and inside its body; then the one after.
+    got.clear();
+    broker->say (large.substr (0, 2));
+    broker->say (large.substr (2, 30000));
+    broker->say (large.substr (30002) + after.substr (0, 5));
+    broker->say (after.substr (5));
+
+    within (2s, [&] { take(); return ! got.empty(); });
+    REQUIRE (got.size() == 1u);
+    CHECK (got[0] == std::vector<std::uint8_t> (after.begin(), after.end()));
+    CHECK (table.stateOf ("MQTT0001").dropped == 1u);
+
+    //  And whole in one read, with the next behind it.
+    got.clear();
+    broker->say (large + small);
+    within (2s, [&] { take(); return ! got.empty(); });
+    REQUIRE (got.size() == 1u);
+    CHECK (got[0].size() == small.size());
+    CHECK (table.stateOf ("MQTT0001").dropped == 2u);
+}

@@ -243,7 +243,18 @@ namespace wfg::video
                 {
                     lastBeat = beat;
                     lastBeatAt = now;
-                    failures = 0;
+
+                    /*  FORGIVEN ONLY ONCE IT HAS STAYED UP (audit 2026-12-24,
+                        A34; namespace draft §184). The count was put back to
+                        nought at the first heartbeat, so a renderer that comes
+                        up, beats once and dies - a driver that fails on its
+                        first frame - was always at its first failure: started
+                        again every half second for ever, and the wait that
+                        grows to ten seconds never grew. Thirty seconds alive
+                        is a renderer that works. */
+                    if (now - launchedAt > settledAfter)
+                        failures = 0;
+
                     setStatus ("running", {});
                 }
                 else if (now - lastBeatAt > std::chrono::seconds (3))
@@ -509,6 +520,10 @@ namespace wfg::video
 
         std::unique_ptr<plugin::ChildLaunch> child;
         int failures = 0;
+
+        //  How long a renderer has to stay up before its failures are forgotten (A34).
+        static constexpr std::chrono::seconds settledAfter { 30 };
+
         std::chrono::steady_clock::time_point nextLaunch {};
         std::chrono::steady_clock::time_point launchedAt {};
         std::chrono::steady_clock::time_point lastBeatAt {};

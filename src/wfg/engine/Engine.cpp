@@ -17,6 +17,8 @@
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/command/Answer.h>
 
+#include <algorithm>
+
 namespace wfg
 {
     Engine::Engine()
@@ -252,6 +254,30 @@ namespace wfg
             //  And to whoever is waiting for it, last: it never waits back (§159, BOB).
             if (answer != nullptr)
                 answer->post (r);
+        }
+
+        /*  WHAT THE QUEUE LET GO OF SINCE THE LAST TICK, SAID (audit 2026-12-24,
+            A5). `droppedCount` had no caller: a flood cost events and the
+            session's log, which is what anybody reads afterwards, held no
+            word of it. One `dropped` record with how many, of the engine's
+            own origin - never replayed, as no dropped record is. */
+        if (const auto droppedNow = queue.droppedCount(); droppedNow != droppedSaid)
+        {
+            LogRecord r;
+            r.kind = LogRecord::Kind::dropped;
+            r.tick = tickIndex;
+            r.origin = origin::engine;
+            r.reason = "queue-full";
+            r.args.push_back (osc::Value::int32 (static_cast<std::int32_t> (std::min<std::uint64_t> (droppedNow - droppedSaid,
+                                                                                                    2147483647u))));
+            r.seq = seq.fetch_add (1, std::memory_order_relaxed);
+            droppedSaid = droppedNow;
+
+            ++result.dropped;
+            record (r);
+
+            if (afterRecord)
+                afterRecord (r, nullptr);
         }
 
         draining.clear();

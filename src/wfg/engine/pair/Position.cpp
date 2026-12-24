@@ -337,7 +337,7 @@ namespace wfg::pair
             };
 
             list ("jobruns", job.phaseRuns);
-            list ("jobtaken", job.taken);
+            list ("jobtaken", job.taken.list());
             list ("jobcues", job.phaseCues);
             list ("jobprepared", job.prepared);
 
@@ -686,9 +686,11 @@ namespace wfg::pair
                 if (job == nullptr || ! a.ok())
                     return bad();
 
-                (word == "jobruns" ? job->phaseRuns
-                   : word == "jobtaken" ? job->taken
-                   : word == "jobcues" ? job->phaseCues : job->prepared) = std::move (items);
+                if (word == "jobtaken")
+                    job->taken = std::move (items);
+                else
+                    (word == "jobruns" ? job->phaseRuns
+                       : word == "jobcues" ? job->phaseCues : job->prepared) = std::move (items);
             }
             else if (word == "crossed")
             {

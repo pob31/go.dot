@@ -305,6 +305,58 @@ TEST_CASE ("event queue: a flood drops the oldest and says so")
     CHECK (std::get<Event> (drained[3]).args[0].getInt32() == 5);
 }
 
+TEST_CASE ("event queue: a flood never pushes out a GO, a stop, a Doh! or what the engine told itself")
+{
+    /*  A5 (audit 2026-12-24; namespace draft §184). Dropping the oldest keeps
+        a GO pressed after the flood; one already waiting when the flood came
+        was the oldest entry, and was the first to go - with nothing said. */
+    EventQueue queue { 4 };
+
+    queue.submit (Event { "ws:10.0.0.7:5010", "go", {} });
+    queue.submit (Event { "ws:10.0.0.7:5010", "run.stopAll", {} });
+    queue.submit (Event { "engine", "run.ended", { osc::Value::string ("RUN00001") } });
+
+    for (int i = 0; i < 50; ++i)
+        queue.submit (Event { "udp:10.0.0.9:9000", "node.set", { osc::Value::int32 (i) } });
+
+    queue.submit (Event { "ws:10.0.0.7:5010", "go.doh", {} });
+    queue.submit (Event { "ws:10.0.0.7:5010", "run.killAll", {} });
+
+    std::vector<Entry> drained;
+    queue.drainInto (drained);
+
+    std::vector<std::string> commands;
+
+    for (const auto& entry : drained)
+        commands.push_back (std::get<Event> (entry).command);
+
+    const auto holds = [&commands] (const char* name)
+    {
+        return std::count (commands.begin(), commands.end(), std::string (name));
+    };
+
+    //  Every one of the five is there, in the order it came, and the flood paid for the room.
+    CHECK (holds ("go") == 1);
+    CHECK (holds ("run.stopAll") == 1);
+    CHECK (holds ("run.ended") == 1);
+    CHECK (holds ("go.doh") == 1);
+    CHECK (holds ("run.killAll") == 1);
+    REQUIRE (commands.size() >= 5u);
+    CHECK (commands[0] == "go");
+    CHECK (commands[1] == "run.stopAll");
+    CHECK (commands[2] == "run.ended");
+    CHECK (queue.droppedCount() >= 49u);
+
+    //  And a sender flooding GO itself does not grow the queue without end: twice the cap, then the front goes.
+    EventQueue flooded { 4 };
+
+    for (int i = 0; i < 100; ++i)
+        flooded.submit (Event { "udp:10.0.0.9:9000", "go", {} });
+
+    CHECK (flooded.size() <= 9u);
+    CHECK (flooded.droppedCount() >= 91u);
+}
+
 TEST_CASE ("event queue: many producers, one consumer, nothing lost")
 {
     /*  The real shape: the OSCQuery server threads, the UDP receiver and the

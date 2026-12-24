@@ -3,6 +3,9 @@
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/document/CanonicalXml.h>
+#include <wfg/engine/import/ImportCommon.h>
+
+#include <juce_core/juce_core.h>
 
 #include <cstdint>
 #include <string>
@@ -186,4 +189,60 @@ TEST_CASE ("import routing: missing bus and invalid channels leave the document 
     CHECK_FALSE (document.defaultMediaRoute ("B3N8R5TW", 0).ok);
     CHECK_FALSE (document.defaultMediaRoute ("B3N8R5TW", 513).ok);
     CHECK (doc::CanonicalXml::write (document) == before);
+}
+
+TEST_CASE ("import: two sounds whose names differ only in capitals are two files, and a file already in media/ is reused only for the same bytes")
+{
+    /*  A13 (audit 2026-12-24; namespace draft §184). `A/Kick.wav` and
+        `B/kick.wav` of one set were one file on Windows and macOS, and every
+        cue of the first played the second; and a file of the same name and
+        SIZE already in media/ was taken for a copy already made. */
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                        .getChildFile ("wfg-import-names-" + juce::Uuid().toString());
+    const auto media = root.getChildFile ("media");
+    REQUIRE (media.createDirectory().wasOk());
+
+    const auto write = [&root] (const char* path, const char* bytes)
+    {
+        const auto file = root.getChildFile (path);
+        REQUIRE (file.getParentDirectory().createDirectory().wasOk());
+        REQUIRE (file.replaceWithText (bytes));
+        return file;
+    };
+
+    const auto first = write ("A/Kick.wav", "the first kick");
+    const auto second = write ("B/kick.wav", "another kick, longer");
+
+    import::MediaBook book;
+    const auto one = import::placeFile (first, media, true, book, {});
+    const auto two = import::placeFile (second, media, true, book, {});
+
+    CHECK (one.name == "Kick.wav");
+    CHECK (two.name == "kick (2).wav");
+    CHECK_FALSE (one.copyFailed);
+    CHECK_FALSE (two.copyFailed);
+    CHECK (media.getChildFile ("Kick.wav").loadFileAsString() == "the first kick");
+    CHECK (media.getChildFile ("kick (2).wav").loadFileAsString() == "another kick, longer");
+
+    //  The same file asked for again is the one already placed.
+    CHECK (import::placeFile (first, media, true, book, {}).name == "Kick.wav");
+
+    /*  A FILE ALREADY THERE FROM ANOTHER DAY, the same name and the same
+        length and not the same sound: left as it is, and this one beside it. */
+    REQUIRE (media.getChildFile ("Snare.wav").replaceWithText ("snare ONE"));
+    const auto snare = write ("C/Snare.wav", "snare TWO");
+
+    import::MediaBook later;
+    const auto placed = import::placeFile (snare, media, true, later, {});
+    CHECK (placed.name == "Snare (2).wav");
+    CHECK (media.getChildFile ("Snare.wav").loadFileAsString() == "snare ONE");
+    CHECK (media.getChildFile ("Snare (2).wav").loadFileAsString() == "snare TWO");
+
+    //  And one that IS the same bytes is used where it lies, and not written again.
+    const auto same = write ("D/Snare.wav", "snare ONE");
+    import::MediaBook again;
+    CHECK (import::placeFile (same, media, true, again, {}).name == "Snare.wav");
+    CHECK_FALSE (media.getChildFile ("Snare (3).wav").exists());
+
+    root.deleteRecursively();
 }

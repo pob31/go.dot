@@ -4477,3 +4477,105 @@ TEST_CASE ("door: an output made wider or narrower keeps each route's rows, and 
     CHECK (document.setAttribute ("/godot/route/" + route.id + "/bus", triple.id).ok);
     CHECK (reopenSays (document) == "");
 }
+
+//==============================================================================
+TEST_CASE ("document: a standby whose cue an undo unmakes, or a redo deletes again, goes to the next that stands")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    /*  A11 (audit 2026-12-24; namespace draft §184). `remove` repairs the
+        pointer in the command that deletes its cue; the history taking a cue
+        away repaired nothing, the list went on naming it, and GO fired
+        nothing on every press. */
+    ShowDocument document;
+    std::int64_t tick = 0;
+
+    const auto step = [&document, &tick] (const char* name)
+    {
+        tick += 100;
+        document.beginTransaction (name, tick, "test", {});
+    };
+
+    step ("list.create");
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto standby = "/godot/list/" + list.id + "/standby";
+
+    step ("cue.create");
+    const auto first = document.createCue (list.id, 0, "memo", "House to half");
+    REQUIRE (first.ok);
+
+    step ("cue.create");
+    const auto second = document.createCue (list.id, 1, "memo", "Curtain");
+    REQUIRE (second.ok);
+
+    step ("cue.create");
+    const auto third = document.createCue (list.id, 2, "memo", "Storm");
+    REQUIRE (third.ok);
+
+    //  Parked on the cue just made, and its making taken back: the pointer goes back to the one before.
+    REQUIRE (document.setAttribute (standby, third.id).ok);
+    REQUIRE (document.undo (UndoDomain::document).has_value());
+    REQUIRE_FALSE (document.findById (third.id).isValid());
+    CHECK (document.getAttribute (standby) == std::optional<std::string> (second.id));
+
+    //  Put back, it is a cue again, and the pointer stays where it went.
+    REQUIRE (document.redo (UndoDomain::document).has_value());
+    REQUIRE (document.findById (third.id).isValid());
+    CHECK (document.getAttribute (standby) == std::optional<std::string> (second.id));
+
+    //  A delete repairs the pointer itself, to the cue after...
+    step ("object.delete");
+    REQUIRE (document.remove (second.id).ok);
+    CHECK (document.getAttribute (standby) == std::optional<std::string> (third.id));
+
+    //  ...and taken back and done again, with the pointer on it meanwhile, does so again.
+    REQUIRE (document.undo (UndoDomain::document).has_value());
+    REQUIRE (document.setAttribute (standby, second.id).ok);
+    REQUIRE (document.redo (UndoDomain::document).has_value());
+    REQUIRE_FALSE (document.findById (second.id).isValid());
+    CHECK (document.getAttribute (standby) == std::optional<std::string> (third.id));
+
+    //  A step that leaves the pointer's cue alone leaves the pointer alone.
+    REQUIRE (document.setAttribute (standby, first.id).ok);
+    REQUIRE (document.undo (UndoDomain::document).has_value());
+    CHECK (document.getAttribute (standby) == std::optional<std::string> (first.id));
+
+    //  And the only cue of a list unmade leaves it resting nowhere, which is a standby.
+    ShowDocument alone;
+    alone.beginTransaction ("list.create", 100, "test", {});
+    const auto solo = alone.createList ("Solo");
+    REQUIRE (solo.ok);
+    alone.beginTransaction ("cue.create", 200, "test", {});
+    const auto only = alone.createCue (solo.id, 0, "memo", "Only");
+    REQUIRE (only.ok);
+    REQUIRE (alone.setAttribute ("/godot/list/" + solo.id + "/standby", only.id).ok);
+    REQUIRE (alone.undo (UndoDomain::document).has_value());
+    CHECK (alone.getAttribute ("/godot/list/" + solo.id + "/standby") == std::optional<std::string> (""));
+}
+
+//==============================================================================
+TEST_CASE ("engine: what a full queue dropped is a record in the session's log, with how many")
+{
+    Engine engine;
+    engine.log().openInMemory ({});
+
+    for (std::size_t i = 0; i < EventQueue::defaultCapacity + 7; ++i)
+        engine.submit ("udp:10.0.0.9:9000", "noop", {});
+
+    const auto result = engine.processTick (0);
+    CHECK (result.dropped == 1);
+
+    const auto parsed = LogFile::parse (engine.log().contents());
+    REQUIRE_FALSE (parsed.records.empty());
+
+    const auto& last = parsed.records.back();
+    CHECK (last.kind == LogRecord::Kind::dropped);
+    CHECK (last.origin == "engine");
+    CHECK (last.reason == "queue-full");
+    REQUIRE (last.args.size() == 1u);
+    CHECK (last.args[0].getInt32() == 7);
+
+    //  Said once: a tick with nothing new dropped says nothing.
+    CHECK (engine.processTick (1).dropped == 0);
+}

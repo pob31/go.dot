@@ -1631,6 +1631,42 @@ TEST_CASE ("video: a fade keeps what a later one does not name, and ends when th
     CHECK_FALSE (rig.runs.find (picture)->isFinished());
 }
 
+TEST_CASE ("video: Doh! says a picture its GO stopped was not put back")
+{
+    /*  AG2 (audit 2026-12-24; namespace draft §184). The picture stayed down
+        and the report was empty: a Doh! that put nothing back read as one that
+        had put everything back. Seating the picture again is not built; the
+        report now says what it did not do, as PRD §3.32 asks. */
+    VideoRig rig;
+
+    //  After the wash in the list: the GO after the wash's stops it.
+    REQUIRE (rig.submitAndTick ("cue.create", { osc::Value::string ("VD000001"), osc::Value::int32 (1),
+                                                osc::Value::string ("transport"), osc::Value::string ("Out"),
+                                                osc::Value::string ("VD000060"),
+                                                osc::Value::string ("target"), osc::Value::string ("VD000002") }).applied >= 1);
+
+    REQUIRE (rig.submitAndTick ("list.focus", { osc::Value::string ("VD000001") }).applied >= 1);
+    rig.submitAndTick ("go");
+    rig.ticks (80);
+
+    const auto picture = rig.runOf ("VD000002")->id;
+    REQUIRE_FALSE (rig.runs.find (picture)->isFinished());
+
+    rig.submitAndTick ("go");
+
+    for (int n = 0; n < 100 && ! rig.runs.find (picture)->isFinished(); ++n)
+        rig.tickOnce();
+
+    REQUIRE (rig.runs.find (picture)->isFinished());
+
+    rig.submitAndTick ("go.doh");
+    rig.ticks (5);
+
+    const auto said = rig.runner.listState().dohReport().text;
+    INFO ("the Doh! said: " << said);
+    CHECK (said.find ("a picture the GO stopped - not put back") != std::string::npos);
+}
+
 TEST_CASE ("video: Doh! puts back what a GO's fade moved on a picture, and leaves what a hand moved since (namespace draft §94)")
 {
     VideoRig rig;

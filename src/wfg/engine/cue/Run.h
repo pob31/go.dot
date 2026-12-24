@@ -637,6 +637,21 @@ namespace wfg::cue
             next pass sends it whether or not it changed. */
         bool levelOwed = false;
 
+        /*  AND ITS EQ, DYNAMICS, MIXDOWN AND INSERTS (audit 2026-12-24, A60;
+            namespace draft §184), for the level's own reason. The arm carries
+            the cue as it stood when the arm was asked for, and the host puts
+            that on the voice when the arm is done. An edit made while it was
+            arming was sent to a voice not yet made up, and the arm's own
+            settings then landed over it: the cue's row showed the new value,
+            the Runner believed the voice had it, and the sound had the old for
+            the whole cue - one run in eighteen of the EQ's driver, and likely
+            the Windows `phase9a-fx` red. So what a pass sends to a run whose
+            arm has not landed is owed again, and sent once more, whole, on the
+            first pass after it lands. A cue nobody edits while it arms owes
+            nothing and is sent nothing. */
+        bool eqOwed = false;
+        bool fxOwed = false;
+
         /*  AND ITS SENDS' LANES (namespace draft §28): each a curve over the
             same file, by the bus its send feeds - the key a fade's moved
             send uses, so the two are found the same way (§26 PB). Read with

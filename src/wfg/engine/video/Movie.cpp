@@ -276,13 +276,41 @@ namespace wfg::video::movie
             //  WHERE: chunk by chunk, each run of chunks holding so many frames, laid end to end.
             frame = 0;
 
+            /*  THE RUN A CHUNK BELONGS TO IS CARRIED ALONG, NOT LOOKED FOR
+                AGAIN (audit 2026-12-24, A32; namespace draft §184). Every
+                chunk searched the whole table of runs: a movie written a
+                frame to a chunk has as many runs as chunks, and an hour at
+                sixty frames a second took twelve seconds to open - on the
+                thread that reads every movie playing. The runs are in the
+                order of their first chunks, as the format says they are, so
+                the one in force only ever moves forward. A table that is NOT
+                in order is read the old way, run by run, and answers as it
+                always did. */
+            auto runsInOrder = true;
+
+            for (std::uint32_t run = 1; run < chunkRuns && runsInOrder; ++run)
+                runsInOrder = be32 (runs + 12 * (run - 1)) <= be32 (runs + 12 * run);
+
+            std::uint32_t runAt = 0;
+            std::uint32_t perChunkCarried = 0;
+
             for (std::uint32_t chunk = 0; chunk < chunkCount && frame < sampleCount; ++chunk)
             {
                 std::uint32_t perChunk = 0;
 
-                for (std::uint32_t run = 0; run < chunkRuns; ++run)
-                    if (be32 (runs + 12 * run) <= chunk + 1)
-                        perChunk = be32 (runs + 12 * run + 4);
+                if (runsInOrder)
+                {
+                    while (runAt < chunkRuns && be32 (runs + 12 * runAt) <= chunk + 1)
+                        perChunkCarried = be32 (runs + 12 * runAt++ + 4);
+
+                    perChunk = perChunkCarried;
+                }
+                else
+                {
+                    for (std::uint32_t run = 0; run < chunkRuns; ++run)
+                        if (be32 (runs + 12 * run) <= chunk + 1)
+                            perChunk = be32 (runs + 12 * run + 4);
+                }
 
                 auto offset = co64 != nullptr ? be64 (chunks + 8 * chunk) : static_cast<std::uint64_t> (be32 (chunks + 4 * chunk));
 

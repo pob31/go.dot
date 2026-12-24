@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <memory>
 
@@ -260,6 +261,37 @@ namespace wfg::import
         return reader != nullptr ? static_cast<int> (reader->numChannels) : 0;
     }
 
+    namespace
+    {
+        //  Whether two files hold the same bytes: their sizes first, then read side by side until one differs.
+        bool sameBytes (const juce::File& one, const juce::File& other)
+        {
+            if (one.getSize() != other.getSize())
+                return false;
+
+            juce::FileInputStream a (one), b (other);
+
+            if (! a.openedOk() || ! b.openedOk())
+                return false;
+
+            juce::HeapBlock<char> left (1 << 16), right (1 << 16);
+
+            for (;;)
+            {
+                const auto got = a.read (left.getData(), 1 << 16);
+
+                if (got != b.read (right.getData(), 1 << 16))
+                    return false;
+
+                if (got <= 0)
+                    return true;
+
+                if (std::memcmp (left.getData(), right.getData(), static_cast<std::size_t> (got)) != 0)
+                    return false;
+            }
+        }
+    }
+
     PlacedFile placeFile (const juce::File& source, const juce::File& mediaFolder, bool copy, MediaBook& book,
                           const std::function<void (const std::string&)>& say)
     {
@@ -279,16 +311,51 @@ namespace wfg::import
             (audio/CompressedSound.h). One left where it is keeps its own. */
         const auto converting = copy && audio::isCompressedSound (source.getFileName().toStdString());
         const auto extension = converting ? std::string (".wav") : source.getFileExtension().toStdString();
-        auto name = source.getFileNameWithoutExtension().toStdString() + extension;
+        /*  TWO NAMES THAT DIFFER ONLY IN THEIR CAPITALS ARE ONE NAME on the
+            disks of Windows and macOS (audit 2026-12-24, A13; namespace draft
+            §184). `A/Kick.wav` and `B/kick.wav` of one Live set were taken for
+            two, written to one file, and every cue of the first played the
+            second. The names taken are kept folded, so the second becomes
+            "kick (2).wav" on every system - a show made on Linux then opens
+            the same on the others.
 
-        for (int again = 2; book.namesUsed.count (name) != 0; ++again)
-            name = source.getFileNameWithoutExtension().toStdString() + " (" + std::to_string (again) + ")"
-                     + extension;
+            AND A FILE OF THAT NAME ALREADY IN media/ is this one only if it
+            holds the same bytes. It was judged by its size alone: a different
+            sound of the same length was taken for a copy already made, and
+            the cue played whatever was there. One that differs is somebody
+            else's and is left alone; this one takes the next name. */
+        const auto folded = [] (const std::string& text)
+        {
+            return juce::String::fromUTF8 (text.c_str()).toLowerCase().toStdString();
+        };
 
-        book.namesUsed.insert (name);
+        const auto stem = source.getFileNameWithoutExtension().toStdString();
+        std::string name;
+        juce::File destination;
+        auto thereAlready = false;
+
+        for (int again = 1; again < 100000; ++again)
+        {
+            name = stem + (again == 1 ? std::string() : " (" + std::to_string (again) + ")") + extension;
+
+            if (book.namesUsed.count (folded (name)) != 0)
+                continue;
+
+            destination = mediaFolder.getChildFile (juce::String::fromUTF8 (name.c_str()));
+
+            if (copy && ! converting && destination.existsAsFile())
+            {
+                if (! sameBytes (destination, source))
+                    continue;
+
+                thereAlready = true;
+            }
+
+            break;
+        }
+
+        book.namesUsed.insert (folded (name));
         book.copied[key] = name;
-
-        const auto destination = mediaFolder.getChildFile (juce::String::fromUTF8 (name.c_str()));
 
         if (converting)
         {
@@ -301,7 +368,7 @@ namespace wfg::import
             placed.copyFailed = ! brought.ok;
             placed.copyWhy = brought.ok ? std::string() : brought.why;
         }
-        else if (copy && ! (destination.existsAsFile() && destination.getSize() == source.getSize()))
+        else if (copy && ! thereAlready)
         {
             if (say)
                 say ("copying " + name);

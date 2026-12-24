@@ -264,6 +264,7 @@ namespace wfg
         EventLog eventLog;
 
         std::vector<Entry> draining;          // reused; tick thread only
+        std::uint64_t droppedSaid = 0;        // what of `queue.droppedCount()` the log has been told (A5)
         BeforeApply beforeApply;
         AfterApply afterApply;
         AfterRecord afterRecord;

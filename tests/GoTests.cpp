@@ -14743,7 +14743,12 @@ TEST_CASE ("fx: an insert switched in before GO asks for the cue's state; one sw
 
     switchTo ("false");
     switchTo ("true");
-    CHECK (rig.audio.fxEnables.size() == 5u);
+
+    /*  Three before GO, two since - and one between: this rig lands the arm
+        only now, so the switches above went to a voice still arming, and what
+        is sent to one is sent again when its arm lands (audit 2026-12-24, A60).
+        Still never a state. */
+    CHECK (rig.audio.fxEnables.size() == 6u);
     CHECK (rig.audio.fxEnables.back().enabled);
     CHECK (rig.audio.fxStates.size() == 2u);
 }
@@ -21997,6 +22002,50 @@ TEST_CASE ("go.doh: a pre-GO fade-and-stop the GO took over is re-created and st
     CHECK (rig.tick - 1 == landsAt);
 }
 
+TEST_CASE ("go.doh: a fade that moves only an EQ band and stops when done has its stop called off too")
+{
+    /*  AG3 (audit 2026-12-24; namespace draft §184). A fade with its level off
+        moves its values through `beginMoveFades`, which noted the values for
+        Doh! and not the stop it brought: `beginFade` and `beginRateFade` both
+        call `noteGoStop`, and this third did not. So the band went back and
+        the sound still stopped. */
+    FadeRig rig;
+    rig.setCue (rig.fadeId, "levelOn", "false");
+    rig.setCue (rig.fadeId, "eq", "eqB2Gain:-12");
+    rig.setCue (rig.fadeId, "duration", "2");
+    rig.setCue (rig.fadeId, "stopWhenDone", "true");
+
+    const auto media = rig.startMedia();
+    REQUIRE_FALSE (rig.runs.find (media)->stopAsked);
+
+    parkFor (rig, rig.fadeId);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+
+    for (int n = 0; n < 25; ++n)
+        rig.tickOnce();
+
+    //  Half way down the fade: the sound has been asked to stop, by this GO.
+    REQUIRE (rig.runs.find (media)->stopAsked);
+    REQUIRE_FALSE (rig.runs.find (media)->isFinished());
+
+    REQUIRE (doh (rig).rejected == 0);
+
+    //  The stop is called off with the band: nothing is coming for the sound any more.
+    CHECK_FALSE (rig.runs.find (media)->stopAsked);
+    CHECK (rig.runs.find (media)->state == cue::runState::playing);
+
+    for (const auto& job : rig.runner.fades())
+        if (job.heldRun() == media)
+            CHECK_FALSE (job.stopWhenDone);
+
+    //  And well past where the fade would have landed, it still sounds.
+    for (int n = 0; n < 150; ++n)
+        rig.tickOnce();
+
+    CHECK_FALSE (rig.runs.find (media)->isFinished());
+    CHECK (rig.audio.stopped.empty());
+}
+
 TEST_CASE ("go.doh: a cue the GO stopped comes back where it would be now, fading in")
 {
     /*  The design's test 11. A bed the GO stopped dead, and Doh! a second and a
@@ -24494,4 +24543,61 @@ TEST_CASE ("pause: a Pause inside the mute an Esc left stays muted until the voi
 
     REQUIRE (seen.asked.size() == 3u);
     CHECK (seen.asked[2].first == ShowHold::Want::open);
+}
+
+//==============================================================================
+TEST_CASE ("media: an EQ edit made while a cue is still arming reaches its voice once the arm lands")
+{
+    /*  A60 (audit 2026-12-24; namespace draft §184). The arm carries the cue
+        as it stood when it was asked for, and the host puts that on the voice
+        when the arm is done. An edit made meanwhile was sent to a voice not
+        yet made up; the arm's own settings then landed over it, the Runner
+        believed the voice had the new value, and nothing sent it again. */
+    RoutedRig rig;
+
+    rig.setMedia (rig.mediaId, 2);
+    rig.aimAt (rig.mediaId, rig.main);
+
+    //  Fired, its arm asked for and not yet back.
+    rig.submitAndTick ("cue.fire", { osc::Value::string (rig.mediaId) });
+    REQUIRE_FALSE (rig.runs.all().empty());
+    const auto run = rig.runs.all().front().id;
+    REQUIRE_FALSE (rig.runs.find (run)->armConfirmed);
+
+    //  Edited meanwhile: sent at once, as ever, to whatever the voice is by now.
+    rig.submitAndTick ("node.set", { osc::Value::string ("/godot/cue/" + rig.mediaId + "/eqB2Gain"),
+                                     osc::Value::string ("6") });
+    rig.tickOnce();
+    const auto early = rig.audio.eqPushes;
+    CHECK (early <= 1);
+
+    //  The arm lands, carrying the cue as it was when asked: flat.
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+    rig.tickOnce();
+
+    const auto track = rig.runs.find (run)->track;
+    REQUIRE (track >= 0);
+    REQUIRE (rig.runs.find (run)->armConfirmed);
+    CHECK (rig.audio.lastArmEq.band[1].gain == doctest::Approx (0.0f));
+
+    //  And the edit follows the arm, once more, so the voice has what the cue says.
+    CHECK (rig.audio.eqPushes == early + 1);
+    CHECK (rig.audio.eqs[track].band[1].gain == doctest::Approx (6.0f));
+
+    for (int i = 0; i < 10; ++i)
+        rig.tickOnce();
+
+    CHECK (rig.audio.eqPushes == early + 1);
+
+    //  A cue armed with nothing edited meanwhile is sent nothing through the live door, as before.
+    RoutedRig quiet;
+    quiet.setMedia (quiet.mediaId, 2);
+    quiet.aimAt (quiet.mediaId, quiet.main);
+    quiet.play();
+
+    for (int i = 0; i < 5; ++i)
+        quiet.tickOnce();
+
+    CHECK (quiet.audio.eqPushes == 0);
 }

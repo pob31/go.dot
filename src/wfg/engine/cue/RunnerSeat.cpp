@@ -814,9 +814,22 @@ namespace wfg::cue
                     picture comes up, a horizon ahead as a sound's launch is;
                     curves on the tick clock, at the second the leader's are. */
                 if (their->kind == "video")
+                {
                     seekMovie (engine, tick, their->id,
                                their->position + secondsOf (since + std::max (0, latencyTicks())) * std::abs (their->rate),
                                true);
+
+                    /*  AND SAID, SINCE IT IS NOT CARRIED (audit 2026-12-24, AG4;
+                        namespace draft §184). A picture is put up here as its
+                        cue writes it. Where a fade has left it on the leader -
+                        a backdrop faded out, a title moved - is not in the
+                        position a backup is seated from, so the backup showed
+                        the backdrop at full and said nothing about it. Until
+                        the position carries a picture's values, the seat's
+                        summary says what it did not do; once, however many
+                        pictures. */
+                    note ("pictures are up as their cues write them: where a fade left one on the leader is not carried here");
+                }
                 else if (their->kind == "osc")
                     seekCurves (their->id, their->position + secondsOf (since), tick);
 

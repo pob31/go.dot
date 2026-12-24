@@ -96,6 +96,9 @@ namespace wfg::serial
         bool open = false;
         std::string partial;
 
+        //  How much of a packet too large to keep is still to arrive, and be let go by (AG12).
+        std::size_t skipping = 0;
+
         std::thread thread;
 
         void run()
@@ -121,6 +124,7 @@ namespace wfg::serial
                     {
                         const std::lock_guard<std::mutex> held (lock);
                         partial.clear();
+                        skipping = 0;
                         decoder = slip::Decoder {};
                         angles = AngleCutter {};
                         outgoing.clear();
@@ -235,17 +239,50 @@ namespace wfg::serial
             the next bytes read as a fresh start, as `length` does. */
         void heardByMqtt (const std::string& bytes)
         {
-            partial.append (bytes);
+            /*  THE REST OF A PACKET TOO LARGE TO KEEP IS PASSED OVER, NOT READ
+                (audit 2026-12-24, AG12; namespace draft §184). One over 64 KB
+                was dropped by throwing away what had arrived of it - and the
+                rest of it, still on its way, was then read as the start of a
+                packet. It is not one, so the stream was out of step with
+                itself until the broker gave the connection up, some thirty
+                seconds a time; and a RETAINED message that size did it at
+                every connection. Its header says exactly how long it is, so
+                exactly that much is let go by, wherever the reads cut it. */
+            if (skipping > 0)
+            {
+                const auto gone = std::min (skipping, bytes.size());
+                skipping -= gone;
+                partial.append (bytes, gone, std::string::npos);
+            }
+            else
+            {
+                partial.append (bytes);
+            }
 
             for (;;)
             {
                 std::string problem;
                 const auto whole = mqtt::frameLength (reinterpret_cast<const std::uint8_t*> (partial.data()),
                                                       partial.size(), problem);
-                if (! problem.empty() || whole > slip::largestFrame)
+                if (! problem.empty())
                 {
                     partial.clear();
                     ++state.dropped;
+                    return;
+                }
+
+                if (whole > slip::largestFrame)
+                {
+                    ++state.dropped;
+
+                    if (partial.size() >= whole)
+                    {
+                        partial.erase (0, whole);
+                        continue;
+                    }
+
+                    skipping = whole - partial.size();
+                    partial.clear();
                     return;
                 }
                 if (whole == 0 || partial.size() < whole)
