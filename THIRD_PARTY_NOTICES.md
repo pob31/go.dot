@@ -74,6 +74,12 @@ above plus both series:
   No string is no name. Reported as juce-framework/JUCE issue 1813; JUCE tests
   the string itself from develop commit `eb0faf5b` (2026-12-11), in no release
   yet. Goes when the pin moves to the first JUCE release that has it.
+- `0003-threadpool-never-kills-idle.patch` (2026-12-25): a thread pool that goes
+  gave each of its threads half a second to end and killed it then. On a loaded
+  Windows machine a thread can still be starting by that time, holding the lock
+  every thread start takes, and no thread of the process ever started again. One
+  that carries no job is now waited for (namespace draft §196). Goes when JUCE
+  no longer kills one.
 
 JUCE bundles further dependencies with their own licences; the two that reach
 every Go.dot binary through `juce_graphics` are listed separately below. See
@@ -366,7 +372,7 @@ to need no OpenSSL.
 ## spatcore
 
 - **Website**: https://github.com/pob31/spatcore
-- **Version**: commit `bf0368a5e6ba2ec7337e2e632869a2d74c1a5836` (main, after PR #40)
+- **Version**: commit `3aba869cd23f1e6c5e6c1a978623eec3311fa9e9` (main, after PR #42)
 - **Licence**: GPLv3
 - **Copyright**: Pierre-Olivier Boulant
 

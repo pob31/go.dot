@@ -29,14 +29,61 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <set>
+#include <utility>
 
 namespace wfg::tree
 {
+    std::string MountSender::capKeyOf (const Message& message)
+    {
+        return message.query ? "?" + message.address : message.address;
+    }
+
+    std::string MountSender::keyOf (const Message& message)
+    {
+        //  A line break is in no address, so the two halves cannot run together.
+        return message.line.empty() ? capKeyOf (message) : message.address + "\n" + message.line;
+    }
+
+    void MountSender::indexQueue()
+    {
+        queuedAt.clear();
+        newestAt.clear();
+
+        for (std::size_t index = 0; index < queued.size(); ++index)
+        {
+            queuedAt[keyOf (queued[index])] = index;
+            newestAt[capKeyOf (queued[index])] = index;
+        }
+    }
+
+    void MountSender::putLastOfItsAddress (std::size_t index)
+    {
+        const auto address = capKeyOf (queued[index]);
+
+        //  Alone, or last already: every address that is one value, every tick.
+        if (const auto newest = newestAt.find (address); newest == newestAt.end() || newest->second == index)
+            return;
+
+        /*  Each of the others moves up one of the places this address holds in
+            the queue, so no other address' order changes. */
+        for (auto next = index + 1; next < queued.size(); ++next)
+            if (capKeyOf (queued[next]) == address)
+            {
+                std::swap (queued[index], queued[next]);
+                index = next;
+            }
+
+        indexQueue();
+    }
+
     std::uint64_t MountSender::queue (const std::string& mountId, const Destination& destination,
                                       const std::string& address, const osc::Values& values,
-                                      const std::string& owner)
+                                      const std::string& owner, const std::string& line)
     {
         const auto ticket = nextTicket++;
+        Message fresh { ticket, mountId, destination, address, values, owner, false, line };
+        const auto key = keyOf (fresh);
 
         /*  LAST WRITE WINS, IN THE FIRST WRITE'S PLACE. Two things are being
             decided here and they pull in opposite directions, so both are
@@ -45,7 +92,7 @@ namespace wfg::tree
             ORDER is the oldest, because a cue that sets a mode and then a
             parameter of that mode has to arrive in that order, and re-queueing
             a re-written address at the back would silently reverse it. */
-        const auto existing = queuedAt.find (address);
+        const auto existing = queuedAt.find (key);
 
         if (existing != queuedAt.end())
         {
@@ -68,11 +115,13 @@ namespace wfg::tree
             if (! owner.empty())
                 ++tallies[owner].waiting;
 
+            putLastOfItsAddress (existing->second);
             return ticket;
         }
 
-        queuedAt[address] = queued.size();
-        queued.push_back (Message { ticket, mountId, destination, address, values, owner, false });
+        queuedAt[key] = queued.size();
+        newestAt[address] = queued.size();
+        queued.push_back (std::move (fresh));
 
         if (! owner.empty())
             ++tallies[owner].waiting;
@@ -98,7 +147,8 @@ namespace wfg::tree
         }
 
         queuedAt[key] = queued.size();
-        queued.push_back (Message { ticket, mountId, destination, address, {}, {}, true });
+        newestAt[key] = queued.size();
+        queued.push_back (Message { ticket, mountId, destination, address, {}, {}, true, {} });
         return ticket;
     }
 
@@ -163,11 +213,6 @@ namespace wfg::tree
             return limit <= 0 || given[message.mountId] < limit;
         };
 
-        const auto keyOf = [] (const Message& message)
-        {
-            return message.query ? "?" + message.address : message.address;
-        };
-
         /*  WHO IS BEHIND, counted again by this flush. */
         for (auto& entry : tallies)
             entry.second.behind = 0;
@@ -183,17 +228,20 @@ namespace wfg::tree
             sent once the rest have gone - their indexes in `queued`. */
         std::vector<std::pair<std::string, std::vector<std::size_t>>> bundled;
 
+        //  Capped addresses this flush's bundles already carry one message of.
+        std::set<std::string> cappedInBundle;
+
         for (std::size_t index = 0; index < queued.size(); ++index)
         {
             const auto& message = queued[index];
             const auto interval = intervalFor (message.destination.rateCap);
-            const auto key = keyOf (message);
+            const auto key = capKeyOf (message);
             const auto last = lastSentAt.find (key);
 
             /*  A MESSAGE THE RATE CAP HOLDS STAYS OUT OF THE BUNDLE, in its
                 place in the queue: it goes in a later flush's. */
-            if (interval > 1 && last != lastSentAt.end()
-                 && flushes - last->second < interval)
+            if (interval > 1 && ((last != lastSentAt.end() && flushes - last->second < interval)
+                                  || cappedInBundle.count (key) > 0))
             {
                 stays[index] = true;
                 continue;
@@ -213,6 +261,10 @@ namespace wfg::tree
                 }
 
                 device->second.push_back (index);
+
+                if (interval > 1)
+                    cappedInBundle.insert (key);
+
                 continue;
             }
 
@@ -247,7 +299,7 @@ namespace wfg::tree
             {
                 if (at < went.messages)
                 {
-                    lastSentAt[keyOf (queued[indexes[at]])] = flushes;
+                    lastSentAt[capKeyOf (queued[indexes[at]])] = flushes;
                 }
                 else
                 {
@@ -264,10 +316,7 @@ namespace wfg::tree
                 waiting.push_back (std::move (queued[index]));
 
         queued = std::move (waiting);
-        queuedAt.clear();
-
-        for (std::size_t index = 0; index < queued.size(); ++index)
-            queuedAt[keyOf (queued[index])] = index;
+        indexQueue();
 
         forgetOldAnswers();
     }
@@ -722,10 +771,7 @@ namespace wfg::tree
         }
 
         queued = std::move (kept);
-        queuedAt.clear();
-
-        for (std::size_t index = 0; index < queued.size(); ++index)
-            queuedAt[queued[index].query ? "?" + queued[index].address : queued[index].address] = index;
+        indexQueue();
 
         //  What is kept is judged again by the next flush (§88).
         for (auto& entry : tallies)

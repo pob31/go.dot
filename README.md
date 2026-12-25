@@ -831,7 +831,7 @@ live in `packaging/`.
 | JUCE | 9.0.4+26 (on `develop`; it reports itself 9.0.5), carrying four fixes from 9.0.5 (below) | `7ff644f65d7daa1428c34b9738ebb5c449dc9172` |
 | Tracktion Engine | develop (3.5.0), 2026-10-24 | `a5e44996f5f08dfa6af5f5d02d900fb3cfa37422` |
 | juce_simpleweb (the OSCQuery server's HTTP and WebSocket; the author's fork) | `pob31/juce_simpleweb` | `f13214a729b6b29b921667c2a83af20361042473` |
-| spatcore (the author's shared control-plane code; on the Mac its touch panel reader too; the dynamics module behind the keyed stage) | main, after PR #40 | `bf0368a5e6ba2ec7337e2e632869a2d74c1a5836` |
+| spatcore (the author's shared control-plane code; on the Mac its touch panel reader too; the dynamics module behind the keyed stage) | main, after PR #42 | `3aba869cd23f1e6c5e6c1a978623eec3311fa9e9` |
 | hidapi (the SpaceMouse, the Stream Decks) | 0.15.0 | `d6b2a974608dec3b76fb1e36c189f22b9cf3650c` |
 | Mbed TLS (HTTPS to a radio-mic base station; Apache-2.0; its `framework` submodule is not fetched) | 3.6.7 LTS | `068ff080b369adfac81509f9b57b2afabaf82dc5` |
 | sokol (the video renderer's graphics) | master, 2026-10-06 | `401f21f8b7039258c35fef75c11d9a8a0e616771` |
@@ -889,9 +889,10 @@ that README before editing one.
 
 **Go.dot's own changes to JUCE** are a second series, `patches/JUCE-local/`
 (namespace draft §125), applied by the same file after the fixes and kept apart
-from them because they go for a different reason: today two - letting a touch
-source exist on macOS, so a USB touch panel's fingers reach the window, and an
-aggregate audio device with no clock no longer crashing a scan. It works
+from them because they go for a different reason: today three - letting a touch
+source exist on macOS, so a USB touch panel's fingers reach the window, an
+aggregate audio device with no clock no longer crashing a scan, and a thread
+pool that waits for an idle thread rather than killing it. It works
 like the first - `python3 scripts/patches.py JUCE-local ...`, check (g), its own
 README - and no file is in two patches of either series.
 

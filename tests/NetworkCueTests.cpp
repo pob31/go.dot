@@ -3291,6 +3291,135 @@ TEST_CASE ("network cue: an opaque device is sent the list as spelled, nothing a
     }
 }
 
+namespace
+{
+    osc::Values bandOf (int input, int band, float gain)
+    {
+        return { osc::Value::int32 (input), osc::Value::int32 (band), osc::Value::float32 (gain) };
+    }
+
+    std::vector<osc::Values> argumentsHeard (Listener& listener)
+    {
+        std::vector<osc::Values> heard;
+
+        for (const auto& datagram : listener.all())
+            heard.push_back (decodedFrom (datagram).args);
+
+        return heard;
+    }
+}
+
+TEST_CASE ("network cue: two messages to one address both leave where the address is not one value (§195)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    NetworkRig rig;
+
+    SUBCASE ("an undescribed device: two bands of one input, in the cue's order")
+    {
+        REQUIRE (rig.mounts.declare (opaqueMount (rig.listener.port())).ok);
+
+        const auto cueId = rig.makeOsc ("/lx/eq", "i:3 i:1 f:6", "sent");
+        REQUIRE (rig.document.createMessage (cueId, "/lx/eq", "i:3 i:2 f:-6").ok);
+        rig.fire (cueId);
+
+        REQUIRE (rig.listener.waitFor (2));
+        CHECK (argumentsHeard (rig.listener) == std::vector<osc::Values> { bandOf (3, 1, 6.0f), bandOf (3, 2, -6.0f) });
+
+        rig.tickOnce();
+        CHECK (rig.runOf (cueId)->state == cue::runState::done);
+    }
+
+    SUBCASE ("an undescribed device: two cues on one tick")
+    {
+        REQUIRE (rig.mounts.declare (opaqueMount (rig.listener.port())).ok);
+
+        const auto first = rig.makeOsc ("/lx/eq", "i:3 i:1 f:6", "none");
+        const auto second = rig.makeOsc ("/lx/eq", "i:3 i:2 f:-6", "none");
+        rig.engine.submit ("test", "cue.fire", { osc::Value::string (first) });
+        rig.engine.submit ("test", "cue.fire", { osc::Value::string (second) });
+        rig.tickOnce();
+
+        REQUIRE (rig.listener.waitFor (2));
+        CHECK (argumentsHeard (rig.listener) == std::vector<osc::Values> { bandOf (3, 1, 6.0f), bandOf (3, 2, -6.0f) });
+    }
+
+    SUBCASE ("a described command: two lines typed at the desk")
+    {
+        auto mount = objectMount (rig.listener.port());
+        mount.prefix = "/ma";
+        REQUIRE (rig.mounts.load (mount, R"({ "FULL_PATH": "/ma", "CONTENTS": {
+            "cmd": { "FULL_PATH": "/ma/cmd", "TYPE": "s", "ACCESS": 2 } } })").ok);
+
+        const auto cueId = rig.makeOsc ("/ma/cmd", "s:\"Fixture 1 At 100\"", "none");
+        REQUIRE (rig.document.createMessage (cueId, "/ma/cmd", "s:\"Fixture 2 At 50\"").ok);
+        rig.fire (cueId);
+
+        REQUIRE (rig.listener.waitFor (2));
+        CHECK (argumentsHeard (rig.listener) == std::vector<osc::Values> { { osc::Value::string ("Fixture 1 At 100") },
+                                                                           { osc::Value::string ("Fixture 2 At 50") } });
+    }
+
+    SUBCASE ("a described setting is one value: the last leaves, alone")
+    {
+        REQUIRE (rig.mounts.load (objectMount (rig.listener.port()), objectJson).ok);
+
+        const auto cueId = rig.makeOsc ("/obj/xyz", "f:1 f:1 f:1", "none");
+        REQUIRE (rig.document.createMessage (cueId, "/obj/xyz", "f:2 f:2 f:2").ok);
+        rig.fire (cueId);
+
+        REQUIRE (rig.listener.waitFor (1));
+        CHECK_FALSE (rig.listener.waitFor (2, 150));
+        CHECK (argumentsHeard (rig.listener).front().front() == osc::Value::float32 (2.0f));
+    }
+}
+
+TEST_CASE ("mount sender: a named message replaces itself alone, and an address' newest is the last to leave (§195)")
+{
+    Listener listener;
+    tree::MountSender sender { listener.endpoint };
+    const tree::MountSender::Destination to { "127.0.0.1", listener.port() };
+
+    SUBCASE ("each named message sends once, with its newest value")
+    {
+        sender.queue ("D1", to, "/lx/eq", bandOf (3, 1, 1.0f), "RUN", "RUN#0");
+        sender.queue ("D1", to, "/lx/eq", bandOf (3, 2, 1.0f), "RUN", "RUN#1");
+        const auto old = sender.queue ("D1", to, "/lx/other", bandOf (1, 1, 0.0f), "RUN", "RUN#2");
+        sender.queue ("D1", to, "/lx/eq", bandOf (3, 1, 2.0f), "RUN", "RUN#0");
+        CHECK (sender.pending() == 3u);
+        sender.flush();
+
+        //  Band 1 was written last, so it leaves behind band 2 - in the places
+        //  their address held, the other address where it was.
+        REQUIRE (listener.waitFor (3));
+        CHECK (argumentsHeard (listener) == std::vector<osc::Values> { bandOf (3, 2, 1.0f), bandOf (3, 1, 2.0f), bandOf (1, 1, 0.0f) });
+        CHECK (sender.outcomeOf (old) == tree::MountSender::Outcome::sent);
+        CHECK (sender.tallyOf ("RUN").waiting == 0u);
+    }
+
+    for (const auto bundles : { false, true })
+    {
+        CAPTURE (bundles);
+
+        SUBCASE (bundles ? "the rate cap is the address': one now, the other on its turn (bundled)"
+                         : "the rate cap is the address': one now, the other on its turn")
+        {
+            const tree::MountSender::Destination slow { "127.0.0.1", listener.port(), 10.0, bundles };
+            const auto first = sender.queue ("D1", slow, "/lx/eq", bandOf (3, 1, 1.0f), "RUN", "RUN#0");
+            const auto second = sender.queue ("D1", slow, "/lx/eq", bandOf (3, 2, 1.0f), "RUN", "RUN#1");
+            sender.flush();
+            CHECK (sender.outcomeOf (first) == tree::MountSender::Outcome::sent);
+            CHECK (sender.stillQueued (second));
+
+            for (int n = 0; n < 5; ++n)
+                sender.flush();
+
+            CHECK (sender.outcomeOf (second) == tree::MountSender::Outcome::sent);
+            CHECK (sender.sentFor ("D1") == 2u);
+        }
+    }
+}
+
 TEST_CASE ("node.set: a device's node of several takes them all, and a row of the show takes one")
 {
     NetworkRig rig;

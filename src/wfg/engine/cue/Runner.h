@@ -3324,6 +3324,12 @@ namespace wfg::cue
         bool writeCurve (CurveJob& job, CurveTarget& target, const osc::Values& values,
                          std::int64_t tick, std::string& why);
 
+        /*  What names a cue's message to the sender (namespace draft §195):
+            nothing on a described setting, whose address is one value; the run
+            and the message's place in its cue on a command or on a device
+            nobody described, where one address may be told several things. */
+        std::string messageLineOf (const std::string& address, const std::string& runId, std::size_t place) const;
+
         void advanceSends (Engine& engine);
         void advanceWaits (Engine& engine, std::int64_t tick);
         void armStandby (Engine& engine);

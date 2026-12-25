@@ -24,6 +24,12 @@ same or Go.dot stops needing it.
   No string is no name. Reported as juce-framework/JUCE issue 1813; JUCE tests
   the string itself from develop commit `eb0faf5b` (2026-12-11), in no release
   yet. Goes when the pin moves to the first JUCE release that has it.
+- `0003-threadpool-never-kills-idle.patch` (2026-12-25): a thread pool that goes
+  gave each of its threads half a second to end and killed it then. On a loaded
+  Windows machine a thread can still be starting by that time, holding the lock
+  every thread start takes, and no thread of the process ever started again. One
+  that carries no job is now waited for (namespace draft §196). Goes when JUCE
+  no longer kills one.
 
 The rules are `patches/JUCE/`'s, and so is the machinery:
 

@@ -41244,3 +41244,102 @@ same reading.
 
 Nothing of the engine changes: five ticks is a number only these cases set, a show's own being fifty and a
 second.
+
+## 195. Two messages of one cue on one address both leave, and spatcore after its PRs #41 and #42
+
+The author, 2026-12-25, after 0.2.11: "Anything left to fix? Spatcore has been updated."
+
+### 195.1 spatcore
+
+The pin moves from bf0368a (PR #40) to cf02b3f, spatcore's main after PR #41: OSC taken in order of arrival,
+the shelf's slope limit, small device blocks, delay steps, a GPU reverb that stops replaced by its CPU version.
+Of the files it changes Go.dot compiles one, `dsp/OutputEQBiquadFilter.h`, through the keyed dynamics stage
+(§141), whose key filters are a low cut and a high cut and no shelf: what it gains there is that a filter whose
+state is no longer a number starts again from rest rather than staying dead. The rest is code Go.dot has its own
+of, so its own was read for the same faults:
+
+- **The shelves** of the cue EQ (`EqMath.h`) are by Q and take no square root of a number that can be negative.
+- **The SpaceMouse** (`SpaceMouse.cpp`) puts the puck back to nought as it closes, a read error included.
+- **Two values of one address** - spatcore's second EQ band replacing its first - Go.dot had: 195.2.
+
+The author, the same afternoon: "spatcore has been updated again. The PR is merged to main." The pin goes on to
+3aba869, main after PR #42: spatcore's audio workers start at normal priority where the system refuses realtime,
+instead of not starting. Go.dot compiles none of the files it changes, and its own clock already goes on where it
+is refused and says so (`realtimeBy`, This computer).
+
+### 195.2 What was lost
+
+An OSC cue takes several messages of several values (§45), and nothing says that two of them may not have one
+address. The sender's queue was keyed by the address alone, the last write of a tick winning. That is right for a
+described setting, whose address is one value. It is wrong where it is not one:
+
+- **a device nobody described**: `/eq 3 1 6.0` and `/eq 3 2 -6.0`, input 3's bands 1 and 2;
+- **a described command**: two lines to an MA desk's `/cmd`, two MSC Sets.
+
+Of two such messages in one cue, or in two cues fired on one tick, only the last left. The first was answered
+`sent`, so the run ended done with nothing said. Seen in a test before the mend.
+
+### 195.3 The mend
+
+- **BXJ** *(proposed)* On a described setting nothing changes: one address, one value, the newest wins in the
+  first one's place. On a described command, and on a device nobody described, a cue's message is named by its
+  run and its place in the cue (`Runner::messageLineOf`, `MountSender::queue`'s `line`) and only a newer value
+  **of that same message** replaces it. So a curve still sends its newest value once a tick, and two messages
+  both leave, in the cue's order.
+- **BXK** *(proposed)* Of several waiting on one address, the one written last is the last to leave: replaced, it
+  goes behind the others of its address, in the places that address holds in the queue. No other address moves.
+- **BXL** *(proposed)* The rate cap stays the address': of two messages to a capped address one leaves now and the
+  other on its turn, in a bundle as alone. A device whose cap is under fifty hertz therefore gets a cue's four
+  bands over four turns, where it got the last.
+
+Not changed: a write no cue made - `node.set` from a client, a surface, a script or a patch - has no cue to name
+it and is still newest-wins by address, on an undescribed device too. Told apart by their values alone, two bands
+and two positions of one fader look the same, and a drag under a cap would pile up. Describing the device, or
+sending from a cue, is the way round.
+
+Tests: `network cue: two messages to one address both leave ...` (NetworkCueTests: undescribed, two cues on one
+tick, a described command, a described setting unchanged), `mount sender: a named message replaces itself alone
+...` (the order, the cap, alone and bundled).
+
+### 195.4 `blackbox.timegroup` on a loaded machine, traced
+
+Red once more in the Mac's suite, in fr_FR: MTC's `code.heard` 13 records in a pass where the driver allowed 12.
+Kept logs of the Mac say 13 or 14 every time it was red there on this check. The same binary alone on the quiet
+Mac: 9, and 102 checks of 102. MTC is placed on the samples through the tick, so a tick held back by the tests
+beside it re-anchors more often; the driver knew that on CI and past the lateness the log notes, not below it. The
+check is there to see that the code is not written once a frame, which is 1825: MTC may now have 24, LTC, which is
+in the samples themselves, keeps 12.
+
+---
+
+## 196. A pool of threads that goes no longer kills one that is still starting
+
+Found 2026-12-25 as §195's suite ran on the PC: `unit.C.audio-1` stood for an hour and a half, using no processor.
+Until now a test standing like that was put down to the sound card's driver. This one was read before it was ended:
+
+- its main thread waited for twelve threads Tracktion had just made, and none of the twelve had started: each stood
+  in Windows' own start of a thread, before any code of ours;
+- that start takes a lock of the process, the loader lock. Its owner was thread 28608, which no longer existed.
+
+A thread was killed while it held the lock. JUCE's `ThreadPool` does that as it goes: `stopThreads` gives each
+thread half a second and then ends it by force. Tracktion's engine holds one, eight threads, made with every engine
+and gone with it. A large link was running beside the tests, and half a second was not enough for a thread to
+start. That it was the pool is by elimination - every other timed stop on that test's way
+allows two seconds or more - and the fault itself was then made on purpose: with a thread's start slowed to 700 ms,
+a pool of eight made and destroyed left a program in which a new thread never started, twice of twice; mended, the
+new thread ran, twice of twice.
+
+- **BXM** *(proposed)* A pool's thread that carries no job is waited for, however long: it ends by itself as soon as
+  it runs. One that carries a job keeps JUCE's half second. A change of Go.dot's own to JUCE,
+  `patches/JUCE-local/0003-threadpool-never-kills-idle.patch`.
+
+In Go.dot itself the engine goes at quit, and when the interface comes back at another rate and the engine is made
+again on it. By then its pool's threads have long started, and one killed while it waits holds no such lock. To meet
+this a show would have to lose its engine within moments of making it, on a very busy PC. It was not seen there; the
+tests make and destroy an engine in every case.
+
+Left as they are: the stops that allow two seconds or more and kill after it, JUCE's and Go.dot's own (the picture
+renderer's four seconds, a copy of sounds' ten).
+
+Test: `toolchain: a thread pool that goes while its threads are still starting leaves the process able to start
+another (§196)`, Windows only, a thread's start slowed as above.

@@ -31,8 +31,11 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <tracktion_engine/tracktion_engine.h>
 
+#include <atomic>
 #include <concepts>
+#include <memory>
 #include <string>
+#include <thread>
 
 //==============================================================================
 TEST_CASE ("toolchain: the linked JUCE is the pinned JUCE")
@@ -305,3 +308,52 @@ TEST_CASE ("toolchain: the WFG_RT_CHECKS switch is threaded through")
     MESSAGE ("WFG_RT_CHECKS is not defined - expected only in a build configured with -DWFG_RT_CHECKS=OFF");
    #endif
 }
+
+//==============================================================================
+#if JUCE_WINDOWS && JUCE_64BIT
+namespace
+{
+    /*  Milliseconds each new thread of this process is held as it starts, while
+        Windows holds the loader lock for it: a machine too busy to start a thread
+        quickly, made on purpose. Nought but for the case below. */
+    std::atomic<int> threadStartHeldMs { 0 };
+
+    void __stdcall holdThreadStart (void*, unsigned long reason, void*)
+    {
+        constexpr unsigned long threadAttach = 2;   // DLL_THREAD_ATTACH
+
+        if (const auto held = threadStartHeldMs.load(); reason == threadAttach && held > 0)
+            juce::Thread::sleep (held);
+    }
+}
+
+#pragma comment (linker, "/INCLUDE:_tls_used")
+#pragma comment (linker, "/INCLUDE:wfgHoldThreadStart")
+#pragma section (".CRT$XLW", long, read)
+extern "C" __declspec (allocate (".CRT$XLW")) void (__stdcall* const wfgHoldThreadStart) (void*, unsigned long, void*);
+extern "C" __declspec (allocate (".CRT$XLW")) void (__stdcall* const wfgHoldThreadStart) (void*, unsigned long, void*) = holdThreadStart;
+
+TEST_CASE ("toolchain: a thread pool that goes while its threads are still starting leaves the process able to start another (§196)")
+{
+    /*  patches/JUCE-local/0003 (namespace draft §196, BXM). JUCE gives a pool's
+        thread half a second to end, then kills it. A thread killed as it starts
+        holds the loader lock, and after that no thread of the process starts. */
+    threadStartHeldMs = 700;
+
+    {
+        juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
+    }
+
+    threadStartHeldMs = 0;
+
+    /*  Held by both, and the thread let go of: where the fault is back it never
+        starts, and joining it would stand here for ever. */
+    const auto ran = std::make_shared<std::atomic<bool>> (false);
+    std::thread ([ran] { ran->store (true); }).detach();
+
+    for (auto waited = 0; waited < 5000 && ! ran->load(); waited += 10)
+        juce::Thread::sleep (10);
+
+    REQUIRE_MESSAGE (ran->load(), "no thread starts any more: is patches/JUCE-local/0003 on?");
+}
+#endif

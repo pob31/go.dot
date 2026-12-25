@@ -43,6 +43,12 @@
     fifty a second and a client dragging a fader at four hundred both come out
     at the tick rate, and neither can flood a console.
 
+    UNLESS THE ADDRESS IS NOT ONE VALUE (namespace draft §195). On a device
+    nobody described, and on a described command, two messages of one address
+    may be two things: band 1 and band 2 of an input, two lines typed at a
+    lighting desk. A cue names each of its messages there (`line`), and only a
+    newer value of that same message replaces it; another one leaves too.
+
     AND A NODE IS NOT SENT FASTER THAN ITS MOUNT ALLOWS. `mount/@rateCap` is a
     per-node ceiling in hertz, and below fifty it means an address waits: the
     newest value for it stays queued, in its place in the order, until enough
@@ -257,10 +263,15 @@ namespace wfg::tree
 
             `owner` is the run that wrote it, empty for a write nobody's run
             made - a client's `node.set`, a restore. Only `dropQueued` reads it,
-            and a re-written address takes its newest writer's. */
+            and a re-written address takes its newest writer's.
+
+            `line` names the message where its address alone does not say what
+            it sets (namespace draft §195): it replaces the one waiting under
+            the same address and the same name, no other. Empty, the address is
+            the whole name. */
         std::uint64_t queue (const std::string& mountId, const Destination&,
                              const std::string& address, const osc::Values&,
-                             const std::string& owner = {});
+                             const std::string& owner = {}, const std::string& line = {});
 
         /*  Asks the device what a node holds (DP.10): a question in the queue
             under its own key, so a write of the same address this tick is
@@ -368,7 +379,22 @@ namespace wfg::tree
                 `get` line on the rcp wire - and kept apart from a write of the
                 same address in the queue, the cap and the count. */
             bool query = false;
+
+            /** What tells it from another of its address (namespace draft §195). */
+            std::string line;
         };
+
+        /*  What a newer message has to match to replace one waiting; and what
+            the rate cap counts, which is the address whatever the line. */
+        static std::string keyOf (const Message& message);
+        static std::string capKeyOf (const Message& message);
+
+        /*  `queuedAt` and `newestAt` made again from `queued`. */
+        void indexQueue();
+
+        /*  The message at `index`, just given a newer value, put behind every
+            other of its address: the newest of an address is the last to leave. */
+        void putLastOfItsAddress (std::size_t index);
 
         /*  One message as a datagram of its own, and one device's messages of
             a flush as bundles (namespace draft 45). Each answers its tickets.
@@ -406,7 +432,8 @@ namespace wfg::tree
         /*  Each run's count, by its owner; a message nobody's run wrote (an
             empty owner) is counted nowhere. */
         std::map<std::string, Tally> tallies;
-        std::map<std::string, std::size_t> queuedAt;   // address -> index in queued
+        std::map<std::string, std::size_t> queuedAt;   // keyOf -> index in queued
+        std::map<std::string, std::size_t> newestAt;   // capKeyOf -> index of the last queued
         std::map<std::string, std::size_t> sent;       // mount id -> count
 
         /*  One ticket's answer: what became of it, and whether a double Esc

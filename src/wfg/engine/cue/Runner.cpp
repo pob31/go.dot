@@ -16720,12 +16720,23 @@ namespace wfg::cue
         if (const auto* declaration = mounts->declarationOf (written.mountId);
             declaration != nullptr && declaration->tx && sender_ != nullptr)
         {
+            const auto place = static_cast<std::size_t> (&target - job.targets.data());
             target.ticket = sender_->queue (written.mountId, tree::MountSender::destinationFor (*declaration),
-                                            target.address, written.values, job.self);
+                                            target.address, written.values, job.self,
+                                            messageLineOf (target.address, job.self, place));
             target.ticketTick = tick;
         }
 
         return true;
+    }
+
+    std::string Runner::messageLineOf (const std::string& address, const std::string& runId, std::size_t place) const
+    {
+        if (const auto* node = mounts != nullptr ? mounts->nodeAt (address) : nullptr;
+            node != nullptr && node->kind == tree::Kind::state)
+            return {};
+
+        return runId + "#" + std::to_string (place);
     }
 
     bool Runner::isCurving (const std::string& runId) const
@@ -17074,13 +17085,15 @@ namespace wfg::cue
         if (sender_ != nullptr && declaration != nullptr)
         {
             const auto destination = tree::MountSender::destinationFor (*declaration);
-            job.ticket = sender_->queue (written.mountId, destination, job.address, written.values, job.self);
+            job.ticket = sender_->queue (written.mountId, destination, job.address, written.values, job.self,
+                                         messageLineOf (job.address, job.self, 0));
 
             /*  In their order after the first, the order the queue keeps -
                 one bundle where the device takes them (namespace draft 45). */
             for (std::size_t n = 0; n < furtherWritten.size(); ++n)
                 job.further[n].ticket = sender_->queue (written.mountId, destination,
-                                                        job.further[n].address, furtherWritten[n], job.self);
+                                                        job.further[n].address, furtherWritten[n], job.self,
+                                                        messageLineOf (job.further[n].address, job.self, n + 1));
         }
 
         if (job.wait == OscWait::verified)

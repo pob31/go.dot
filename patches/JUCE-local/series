@@ -1,2 +1,3 @@
 0001-macos-touch-sources.patch
 0002-coreaudio-aggregate-no-clock.patch
+0003-threadpool-never-kills-idle.patch

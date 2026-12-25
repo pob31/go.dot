@@ -1,0 +1,49 @@
+Go.dot patch 0003 for JUCE (Go.dot's own changes): a thread pool waits for an idle thread, it does not kill it.
+
+ThreadPool::stopThreads() gives each thread stopThread (500): one that has not
+ended within half a second is ended by TerminateThread. A thread just started
+runs every DLL's DllMain first, holding the process' loader lock. On a machine
+busy enough that this takes more than half a second, a pool made and soon
+destroyed killed a thread that held the lock; the lock then has an owner that is
+gone, and no thread of that process ever starts again.
+
+Found 2026-12-25 in Go.dot's own suite on Windows (namespace draft §196): the test
+program stood for an hour and a half with twelve new threads waiting in
+LdrInitializeThunk and a loader lock owned by a thread that no longer existed.
+Tracktion's BackgroundJobManager holds such a pool, eight threads for each Engine.
+
+A pool thread that carries no job ends by itself as soon as it runs, so it is
+waited for. One that carries a job keeps JUCE's half second. The hunk carries a
+notice that Go.dot modified the file (AGPL-3 and GPL-3, section 5(a)).
+
+Not JUCE's own fix, which is why it is not in patches/JUCE: not checked against
+JUCE's develop, and not reported there yet. Applied on every platform so every
+build tree has one state.
+
+LINE ENDINGS. JUCE stores this file with CRLF, so the hunk's lines end in CRLF and
+must stay so; .gitattributes keeps this file byte for byte (-text).
+
+Applied by Go.dot's build, cmake/WfgJucePatches.cmake, in the order
+patches/JUCE-local/series gives; refreshed from the working tree with
+scripts/patches.py JUCE-local refresh, which keeps this header. Against JUCE (Go.dot's own changes) 7ff644f65d7d.
+Drop it when JUCE no longer kills a pool's idle thread.
+
+diff --git a/modules/juce_core/threads/juce_ThreadPool.cpp b/modules/juce_core/threads/juce_ThreadPool.cpp
+index 6716795e4f..1ea84f13fd 100644
+--- a/modules/juce_core/threads/juce_ThreadPool.cpp
++++ b/modules/juce_core/threads/juce_ThreadPool.cpp
+@@ -92,8 +92,13 @@ void ThreadPool::stopThreads()
+     for (auto* t : threads)
+         t->signalThreadShouldExit();
+ 
++    // Modified by Go.dot, 2026-12-25 (patches/JUCE-local/0003-threadpool-never-kills-idle.patch):
++    // stopThread (500) kills a thread that has not ended within half a second. One that carries
++    // no job ends by itself as soon as it runs, so it is late only because the machine is; on
++    // Windows it may still be starting then, holding the loader lock, and killing it there means
++    // that no thread of the process ever starts again. It is waited for instead.
+     for (auto* t : threads)
+-        t->stopThread (500);
++        t->stopThread (t->currentJob.load() != nullptr ? 500 : -1);
+ }
+ 
+ void ThreadPool::addJob (ThreadPoolJob* job, bool deleteJobWhenFinished)
