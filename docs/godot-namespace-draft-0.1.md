@@ -40750,3 +40750,108 @@ with one digit changed was refused and nothing installed.
   later; A45, A19, A39, A46, A31, A78 left. `blackbox.mcp.fr_FR`'s one red is still not traced.
 - The copy of Pd on GitHub is one more thing to move when Pd's pin moves: a new release named for the new
   version, two addresses and two fingerprints in `PatchEditor.cpp`.
+
+## 188. A file is looked for off the tick thread (audit 2026-12-24, A7)
+
+The author, 2026-12-25, with §187 pushed: *"Yes, rebuild the try-out folder, then go on with A7"*. The
+report's line: *"Arming checks the file on disk on the tick thread. With 1 s per check, the tick stood 3 s."*
+§185.3 had left it as work that wants moving off the tick thread, a piece of its own.
+
+### 188.1 What was there
+
+Wider than the three places the report names. The one resolver (`audio::resolveMediaPath`, §14.5) asks the
+disk which `media/` a name is in - the show's own, then the one around it - and each caller that fails a cue
+whose file is not there asked once more. Every one of these was on the tick thread:
+
+- the arm of a sound: three questions, the report's three seconds - and a fourth and fifth as its arm was
+  handed to the audio side;
+- **the GO of a picture or a movie**: two, as its layer was made - on the GO path, PRD §4.1;
+- a picture that is up, each time its cue is edited: two;
+- each picture read ahead of the standby: three, and again once a second while one is missing;
+- a backup taking its seat: three for each sound running;
+- the video monitor's tile: two.
+
+On a disk that answers these are tens of microseconds each. On a share that has stopped answering, or a disk
+woken from sleep, each is a second or more, and GO and both stops stood behind them.
+
+### 188.2 Decision
+
+Mine *(proposed)*, the author's to change.
+
+- **BWW** **The disk is asked where a file is by a thread of its own, and the tick thread reads what it
+  found.**
+  - A name looked for within the last second is answered from what was found. One found there longer ago is
+    answered the same and looked for again behind the answer: whoever opens the file - the audio side, the
+    renderer - has the last word on whether it is there.
+  - A name never looked for, or one that was not there a second or more ago, is looked for at once and the
+    tick **waits for the answer, 40 ms at most** - two ticks - and not at all while the disk has already kept
+    that thread longer. A disk that answers gives every caller what it had before, in the same tick; one that
+    does not costs the tick 40 ms, once each time it stops answering.
+  - A name still not known is **gone on with at its place in the show's own `media/`**, which is where most
+    files are. A sound is armed there and the audio side says `media-missing` if it is not; a picture is
+    brought up there and the renderer says; a picture read ahead is neither sent nor said missing, and the
+    list is made again the tick the answer lands.
+  - A file known not to be there fails its run at the arm, in the tick, as it always did.
+  - A show's files are looked for as it opens and after each edit of the show, beside the analyser's queue,
+    so the first arm and the first GO find them known.
+  - With no locator - a replay, a unit rig, the command-line verbs - the disk is asked where it was.
+
+### 188.3 As built
+
+- `audio::MediaLocator` (`audio/MediaLocator.h`, `.cpp`): `setFolder`, `locate`, `warm`, `revision`; a map
+  under a lock that is never held across a question to the disk; `Settings` carries the patience, how old an
+  answer may be, and - for the tests - the look itself. `audio::ownMediaPath` (`MediaInfo`) is the resolver's
+  answer without the disk.
+- `Runner::setMediaLocator`; `mediaPathOf` reads the locator; `mediaFoundAt` is the path and whether the file
+  is there, `known` false when the disk has not answered. `armMedia`, `prepareStandbyVideo` (`aheadUnknown`,
+  made again when `revision` has moved or a second on) and `seat` judge by it.
+- `cue::pictureSpecOf` has a form that takes the locator; the Runner's two calls and the monitor's tile use
+  it.
+- `Console.cpp`, `runServe`: the locator is made before the Runner, given the show's `media/`, and warmed
+  where the analyser is queued - at the open and on a show edit.
+
+Tests: `media locator: a file is where the one resolver says ...`, `... a disk that does not answer costs
+the caller its patience once ...`, `... a file not there is looked for again ...` (MediaCueTests); `go: an
+arm does not wait on a disk that does not answer ...` (GoTests); `video read-ahead: a picture the disk has
+not answered for holds no tick ...` (VideoTests). The disk that does not answer is `tests/HeldDisk.h`, a look
+that comes back when it is let. The code before asked the disk itself and had nowhere to put one, so these
+were not seen failing on it; the report's own trial is what says it stood.
+
+### 188.4 Owed, and what is left of it
+
+- **Not seen on a disk that really stops answering**: none here does. To try: a show whose folder is on a
+  network share, a sound on standby, the cable pulled, and GO on a cue whose sound is on the local disk - it
+  should fire.
+- A file that is in the `media/` around a performance, on a disk that is not answering, and never looked for
+  before, is armed at the performance's own place and said missing; right again once the disk answers.
+- Quitting waits for a look the disk is still holding.
+- The audio side's arm still opens the file on the message thread, which a disk that does not answer holds:
+  the window, not the tick.
+- Of the low tier after this: A71 and A76 later; A45, A19, A39, A46, A31, A78 left.
+
+### 188.5 Run on
+
+- The whole suite, Debug, this PC: 264 of 264. The Mac mini, Debug, both locales, without the drivers that
+  open its sound card: 256 of 256.
+
+### 188.6 A red on Linux traced, not this section's (CI run 51688095026, on cc843560)
+
+The author, 2026-12-25: *"CI Linux tests failed"*. One case, `unit.fr_FR.editor-helper`: *"go.doh: a value
+the next scene pre-sent after the GO goes back to what it was before the GO"*, at the line that waits twenty
+seconds for the desk to hold the pre-sent value - the line it was red at on 2026-10-27, noted then as a slow
+runner. Nothing of §187 or §188 is on its path.
+
+- **What it was**: the case's own clock. A pre-send asks the desk what it holds and waits for the answer as
+  many ticks as its cue's `timeout` is seconds - five seconds, 250 ticks. The rig ticks every 2 ms while it
+  waits for the desk, so those five seconds were half a second of the machine's; one exchange with the test's
+  desk slower than that failed the pre-send `timeout`, and a pre-send that fails is left for entry and never
+  asked again. The twenty-second wait then had nothing to wait for.
+- **Seen**: with the test's desk made to hold each answer a second, the case was red in all three of its
+  subcases, at that line; with the mend and the same slow desk, green.
+- **Not what it was**: the order of the GO's write and the pre-send's, tried first - the pre-send's question
+  leaves on the third tick and its write cannot come before the GO's, at the rig's pace or at twenty times
+  slower.
+- **The mend** is the tests': a pre-send in `VerifiedCueTests.cpp` is given ten minutes of patience
+  (`patientTimeout`), a minute of the rig's ticks - `PreparedScene`, `sendOf` and the four made by hand. The
+  cases about a timeout set their own and are untouched. Its 66 cases, both locales: green. Nothing in the
+  engine changes: at a show's 20 ms a tick, five seconds are five seconds.

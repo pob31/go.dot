@@ -158,6 +158,12 @@ namespace wfg::audio
         logged and the file played are one file; nothing else spells it. */
     std::string resolveMediaPath (const std::string& mediaFolder, const std::string& named);
 
+    /*  WHERE `named` WOULD BE IN THE SHOW'S OWN `media/`, by the rules above and
+        without asking the disk: what `resolveMediaPath` answers for a file
+        that is there, and for one that is in neither folder. What is gone on
+        with while the disk has not answered (audio/MediaLocator.h). */
+    std::string ownMediaPath (const std::string& mediaFolder, const std::string& named);
+
     /*  Which `media/` folder `named` was found in - the show's own or the one
         around it - and the show's own when neither has it. The colours'
         cache (`.timbre`) goes beside the file it describes, so a sound the

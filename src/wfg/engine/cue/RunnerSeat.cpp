@@ -64,6 +64,7 @@
 #include <wfg/engine/cue/Runner.h>
 
 #include <wfg/engine/Engine.h>
+#include <wfg/engine/audio/MediaLocator.h>
 #include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/cue/DcaTable.h>
 #include <wfg/engine/cue/LaneTable.h>
@@ -1072,8 +1073,12 @@ namespace wfg::cue
         if (audio != nullptr)
             for (const auto& their : at.runs)
                 if (const auto* run = runs.find (their.id); run != nullptr && run->kind == "media" && ! their.isFinished())
-                    if (run->media.empty()
-                          || (! mediaFolder.empty() && ! juce::File (juce::String (mediaPathOf (run->media))).existsAsFile()))
+                {
+                    //  Read from the locator, not asked of the disk (audit 2026-12-24, A7): a seat is a tick.
+                    const auto found = mediaFoundAt (run->media);
+
+                    if (run->media.empty() || (! mediaFolder.empty() && found.known && ! found.there))
                         note ("cue " + their.cue + " has no sound to play here");
+                }
     }
 }

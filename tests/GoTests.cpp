@@ -30,6 +30,7 @@
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
 #include "TestSupport.h"
+#include "HeldDisk.h"
 
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/audio/DynSettings.h>
@@ -1125,6 +1126,67 @@ TEST_CASE ("go: a cue with no file fails the run and says which failure it was")
     /*  And no voice was held for it. A failed run must not keep a track out of
         circulation for the rest of the show. */
     CHECK (rig.runs.lowestFreeTrack (4) == 0);
+}
+
+TEST_CASE ("go: an arm does not wait on a disk that does not answer - the sound is armed where its file would be - and a file known not to be there still fails at the arm (audit 2026-12-24, A7)")
+{
+    /*  The audit: "Arming checks the file on disk on the tick thread. With 1 s
+        per check, the tick stood 3 s." Here the disk answers nothing until it
+        is let, and the ticks go by. */
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("wfg-arm-held-" + juce::Uuid().toDashedString());
+    REQUIRE (folder.createDirectory());
+    REQUIRE (folder.getChildFile ("thunder.wav").replaceWithText ("not really a sound"));
+    const auto own = folder.getFullPathName().toStdString();
+
+    Rig rig;
+    rig.runner.setMediaFolder (own);
+
+    wfgtest::HeldDisk disk;
+    audio::MediaLocator locator { disk.settings() };
+    const wfgtest::HeldDisk::Release release { disk };
+    locator.setFolder (own);
+    rig.runner.setMediaLocator (&locator);
+
+    const auto began = std::chrono::steady_clock::now();
+    rig.setStandby (rig.mediaId);
+    rig.tickOnce();
+    rig.tickOnce();
+    CHECK (std::chrono::steady_clock::now() - began < std::chrono::seconds (5));
+
+    //  Armed, not failed: handed to the audio side where it would be in the show's own media.
+    REQUIRE (rig.audio.arms.size() == 1u);
+    CHECK (rig.audio.arms.front().mediaFile == audio::ownMediaPath (own, "thunder.wav"));
+    REQUIRE (rig.runs.all().size() == 1u);
+    CHECK (rig.runs.all().front().state != cue::runState::failed);
+
+    /*  THE DISK ANSWERS. A file it says is not there fails its run at the arm,
+        in the tick, as it always did - looked for first, as a show's files are
+        when it opens. */
+    const auto silent = rig.document.createCue (rig.listId, 2, "media", "Nothing").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + silent + "/file", "gone.wav").ok);
+
+    auto before = locator.revision();
+    disk.letGo();
+    REQUIRE (wfgtest::movedPast (locator, before));
+    before = locator.revision();
+    locator.warm ({ "gone.wav" });
+    REQUIRE (wfgtest::movedPast (locator, before));
+
+    rig.setStandby (silent);
+    rig.tickOnce();
+    rig.tickOnce();
+
+    auto failed = false;
+
+    for (const auto& run : rig.runs.all())
+        if (run.cue == silent)
+            failed = run.state == cue::runState::failed && run.error == cue::runError::mediaMissing;
+
+    CHECK (failed);
+
+    rig.runner.setMediaLocator (nullptr);
+    folder.deleteRecursively();
 }
 
 TEST_CASE ("go: a second GO on a running cue is applied, and there is still one run")

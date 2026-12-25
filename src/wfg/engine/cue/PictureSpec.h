@@ -36,6 +36,8 @@
 
 #include <string>
 
+namespace wfg::audio { class MediaLocator; }
+
 namespace wfg::doc { class ShowDocument; }
 
 namespace wfg::video { class ShowFonts; }
@@ -72,6 +74,16 @@ namespace wfg::cue
     video::LayerSpec pictureSpecOf (const doc::ShowDocument& document, const std::string& cueId,
                                     const std::string& mediaFolder, const PlayedMedia* played,
                                     const TextFields* fields, const video::ShowFonts* fonts);
+
+    /*  AND ITS FILE FOUND WITHOUT THE DISK (audit 2026-12-24, A7; namespace
+        draft §188): where the forms above ask the disk which `media/` the file
+        is in - twice, at a GO - this asks `locator`, which looks off the
+        caller's thread (audio/MediaLocator.h). The tick thread's form. With
+        no locator it is the one above. */
+    video::LayerSpec pictureSpecOf (const doc::ShowDocument& document, const std::string& cueId,
+                                    const std::string& mediaFolder, const PlayedMedia* played,
+                                    const TextFields* fields, const video::ShowFonts* fonts,
+                                    audio::MediaLocator* locator);
 
     /*  WHETHER TWO SPECS LOOK THE SAME, in what a playing layer is told when its
         cue is edited (`Sink::restate`): the blend, the colour, the fit, the

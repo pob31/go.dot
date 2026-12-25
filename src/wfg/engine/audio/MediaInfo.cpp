@@ -132,6 +132,18 @@ namespace wfg::audio
                    .getFullPathName().toStdString();
     }
 
+    std::string ownMediaPath (const std::string& mediaFolder, const std::string& named)
+    {
+        if (mediaFolder.empty())
+            return named;
+
+        //  Names only: `juce::File` asks the disk nothing until it is asked about the file.
+        const juce::File own { juce::String (mediaFolder) };
+
+        return own.getChildFile (leavesMedia (named) ? juce::String ("not-a-file-in-this-show") : juce::String (named))
+                  .getFullPathName().toStdString();
+    }
+
     std::vector<MediaToCarry> mediaACopyWouldNotFind (const std::string& destination, const std::string& source,
                                                       const std::vector<std::string>& named)
     {

@@ -985,6 +985,24 @@ TEST_CASE ("verified: a cue nobody gave a timeout waits five seconds rather than
 namespace
 {
     /** A scene whose header holds one network cue on the desk. */
+    /*  A PRE-SEND'S PATIENCE, IN THIS RIG'S TIME (2026-12-25, CI run
+        51688095026). A pre-send asks the desk what it holds and waits for the
+        answer as many TICKS as its cue's `timeout` is seconds of a show - five
+        seconds, 250. A show's ticks are 20 ms apart; this rig's, while it
+        waits for the desk, are 2 ms apart, so the five seconds were half a
+        second of the machine's time, and one exchange with the desk slower
+        than that - a loaded runner; the rig's own note above counts waits of
+        twelve hundred ticks - failed the pre-send `timeout`. A pre-send that
+        fails is left for entry and not asked again, so a case waiting twenty
+        seconds for the desk to hold the pre-sent value waited them out:
+        "go.doh: a value the next scene pre-sent", red on Linux in fr_FR, and
+        on 2026-10-27 at the same line. Seen here with the desk made to hold
+        each answer a second: that case red in its three subcases, at that
+        line. Ten minutes of a show are a minute of this rig's ticks, longer
+        than any wait in this file. The cases about a timeout give their cue
+        its own (`makeVerified`). */
+    constexpr const char* patientTimeout = "600";
+
     struct PreparedScene
     {
         PreparedScene (VerifiedRig& rig, const char* atom, const char* wait)
@@ -1000,7 +1018,7 @@ namespace
             rig.document.setAttribute (base + "address", "/desk/fader");
             rig.document.setAttribute (base + "value", atom);
             rig.document.setAttribute (base + "wait", wait);
-            rig.document.setAttribute (base + "timeout", "5");
+            rig.document.setAttribute (base + "timeout", patientTimeout);
 
             /*  Somewhere for the pointer to go when it leaves the block. */
             after = rig.document.createCue (rig.listId, rig.index++, "memo", "After").id;
@@ -1192,7 +1210,7 @@ TEST_CASE ("prepare: Esc on a running act takes back the scene prepared inside i
         rig.document.setAttribute ("/godot/cue/" + presend + "/address", "/desk/fader");
         rig.document.setAttribute ("/godot/cue/" + presend + "/value", "f:0.8");
         rig.document.setAttribute ("/godot/cue/" + presend + "/wait", "none");
-        rig.document.setAttribute ("/godot/cue/" + presend + "/timeout", "5");
+        rig.document.setAttribute ("/godot/cue/" + presend + "/timeout", patientTimeout);
 
         const auto footer = rig.document.createRole (scene, "footer");
         REQUIRE (footer.ok);
@@ -1582,7 +1600,7 @@ TEST_CASE ("Esc and double Esc: a scene made ready under an act that has finishe
         rig.document.setAttribute ("/godot/cue/" + presend + "/address", "/desk/fader");
         rig.document.setAttribute ("/godot/cue/" + presend + "/value", "f:0.8");
         rig.document.setAttribute ("/godot/cue/" + presend + "/wait", "none");
-        rig.document.setAttribute ("/godot/cue/" + presend + "/timeout", "5");
+        rig.document.setAttribute ("/godot/cue/" + presend + "/timeout", patientTimeout);
 
         //  GO on the opening: the act runs, the pointer walks into the scene, and the horizon prepares it.
         rig.setStandby (opening);
@@ -2422,7 +2440,7 @@ namespace
             REQUIRE (rig.document.setAttribute (base + "address", "/desk/fader").ok);
             REQUIRE (rig.document.setAttribute (base + "value", "f:0.8").ok);
             REQUIRE (rig.document.setAttribute (base + "wait", "none").ok);
-            REQUIRE (rig.document.setAttribute (base + "timeout", "5").ok);
+            REQUIRE (rig.document.setAttribute (base + "timeout", patientTimeout).ok);
 
             const auto line = rig.document.createCue (scene, 0, "memo", "Line").id;
             REQUIRE (rig.document.setAttribute ("/godot/cue/" + line + "/preWait", "2").ok);
@@ -2685,7 +2703,7 @@ TEST_CASE ("prepare: a GO entering an act on its first scene's row plays the sce
     REQUIRE (rig.document.setAttribute (base + "address", "/desk/fader").ok);
     REQUIRE (rig.document.setAttribute (base + "value", "f:0.8").ok);
     REQUIRE (rig.document.setAttribute (base + "wait", "none").ok);
-    REQUIRE (rig.document.setAttribute (base + "timeout", "5").ok);
+    REQUIRE (rig.document.setAttribute (base + "timeout", patientTimeout).ok);
 
     const auto line = rig.document.createCue (scene, 0, "memo", "Line").id;
     REQUIRE (rig.document.setAttribute ("/godot/cue/" + line + "/preWait", "2").ok);
@@ -3658,6 +3676,9 @@ namespace
         const auto id = rig.document.createCue (parent, index, "osc", name).id;
         REQUIRE (rig.document.setAttribute ("/godot/cue/" + id + "/address", address).ok);
         REQUIRE (rig.document.setAttribute ("/godot/cue/" + id + "/value", atom).ok);
+
+        //  A header's send is a pre-send: patient in this rig's time (`patientTimeout`).
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + id + "/timeout", patientTimeout).ok);
         return id;
     }
 }

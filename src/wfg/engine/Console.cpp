@@ -142,6 +142,7 @@
 #include <wfg/engine/rt/RtCheck.h>
 #include <wfg/engine/audio/MediaAnalyser.h>
 #include <wfg/engine/audio/MediaInfo.h>
+#include <wfg/engine/audio/MediaLocator.h>
 #include <wfg/engine/audio/HostPlayer.h>
 #include <wfg/engine/audio/DeviceLayer.h>
 #include <wfg/engine/audio/SettingsPump.h>
@@ -4886,6 +4887,13 @@ namespace
         answers.setHold (&machineHold);
         wfg::cue::RunTable runs;
 
+        /*  WHO ASKS THE DISK WHERE A FILE IS (audit 2026-12-24, A7; namespace
+            draft §188, BWW): a thread of its own, so that the Runner - at an
+            arm, at the GO of a picture, reading ahead of the standby - reads an
+            answer and never waits on a share that has stopped giving one.
+            Before the Runner, which is handed it, and so let go of after it. */
+        wfg::audio::MediaLocator mediaLocator;
+
         /*  What each DCA is trimming by tonight (PRD §3.28): not the show's, so
             beside the run table rather than in the document, and nought again
             every time a show opens. */
@@ -5528,6 +5536,10 @@ namespace
                                    : std::string();
 
         wfg::audio::MediaInfo mediaInfo { document, mediaFolder };
+
+        //  The locator's folder, the one the Runner is given where there is an audio side (A7).
+        mediaLocator.setFolder (mediaFolder);
+        runner.setMediaLocator (&mediaLocator);
 
         /*  AND WHAT EACH OF THOSE FILES SOUNDS LIKE, worked out on a thread of
             its own (PR 5.7, namespace draft §14.12). Declared here, after the
@@ -6981,6 +6993,10 @@ namespace
         //  And every file a video cue names: a movie's length and size, a picture's size (§47, AAG).
         for (const auto& named : wfg::audio::pictureFilesNamedBy (document))
             analyser.queue (named);
+
+        //  AND WHERE EACH IS, looked for now so the first arm and the first GO find it known (A7).
+        mediaLocator.warm (wfg::audio::mediaFilesNamedBy (document));
+        mediaLocator.warm (wfg::audio::pictureFilesNamedBy (document));
 
         /*  AND THEN THE ANALYSIS OF FILES THAT ARE GONE TAKEN AWAY (namespace
             draft §52, the author's, 2026-10-10: "Autosweep at launch"), once
@@ -9044,7 +9060,8 @@ namespace
                                              const auto carried = fontShelf.current();
                                              auto spec = tileCue.empty() ? wfg::video::LayerSpec {}
                                                                          : wfg::cue::pictureSpecOf (document, tileCue, mediaFolder,
-                                                                                                    nullptr, &textFields, carried.get());
+                                                                                                    nullptr, &textFields, carried.get(),
+                                                                                                    &mediaLocator);
 
                                              if (spec.source.empty())
                                              {
@@ -9067,7 +9084,9 @@ namespace
                                                                                          renderer.snapshot().get());
 
                                                  if (spec.source == "movie" && ! frame.file.empty())
-                                                     spec.file = wfg::audio::resolveMediaPath (mediaFolder, frame.file);
+                                                     spec.file = mediaFolder.empty()
+                                                                   ? wfg::audio::resolveMediaPath (mediaFolder, frame.file)
+                                                                   : mediaLocator.locate (frame.file).path;
 
                                                  tileFileShown = spec.source == "movie" ? frame.file : std::string {};
                                                  videoHost.showTile (spec, frame.seconds, frame.shown ? opacity / 100.0 : 0.0);
@@ -10089,6 +10108,10 @@ namespace
 
                                     for (const auto& named : wfg::audio::pictureFilesNamedBy (document))
                                         analyser.queue (named);
+
+                                    //  And looked for, a name the show has just gained (A7); one known is left be.
+                                    mediaLocator.warm (wfg::audio::mediaFilesNamedBy (document));
+                                    mediaLocator.warm (wfg::audio::pictureFilesNamedBy (document));
 
                                     /*  AND THE OPEN EDITS to the renderer
                                         (namespace draft §55): a cut, a move,

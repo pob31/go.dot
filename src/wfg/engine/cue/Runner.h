@@ -107,6 +107,11 @@ namespace wfg
     class Engine;
 }
 
+namespace wfg::audio
+{
+    class MediaLocator;
+}
+
 namespace wfg::midi
 {
     struct MidiSink;
@@ -982,6 +987,13 @@ namespace wfg::cue
             the Player free of any idea what a bundle is - it is handed a path
             that exists, or the run fails before it gets there. */
         void setMediaFolder (std::string folder) { mediaFolder = std::move (folder); }
+
+        /*  WHO LOOKS FOR A FILE ON THE DISK (audit 2026-12-24, A7; namespace
+            draft §188, BWW): a locator, on a thread of its own, told the same
+            folder by whoever sets the one above. Without one - a replay, a
+            unit rig - the tick thread asks the disk itself, as it always did.
+            Not owned; outlives the Runner or is taken away first. */
+        void setMediaLocator (audio::MediaLocator* locatorToAsk) noexcept { mediaLocator = locatorToAsk; }
 
         /*  Where a cue's plugin states live: the bundle's `plugins/` folder,
             which a cue's `fx/stateFile` names a file under - as `media/` is to
@@ -2415,6 +2427,12 @@ namespace wfg::cue
         const audio::EditRenders* rendersPrepared = nullptr;
         bool aheadMissing = false;
 
+        /*  A FILE READ AHEAD THAT THE DISK HAS NOT ANSWERED FOR (A7): not sent,
+            not said missing, and the list made again when the locator has an
+            answer it did not have - or a second on, as for one missing. */
+        bool aheadUnknown = false;
+        std::uint64_t locatorPrepared = 0;
+
         /*  WHICH GROUPS ARE LIVE, as a number (namespace draft §49, ABF): an
             armed bank's pictures are read ahead, and the list is made again
             when a bank arms, closes or loses a strip - keyed on the banks and
@@ -2900,6 +2918,19 @@ namespace wfg::cue
 
         /** A bundle-relative file name as the path the audio side opens. */
         std::string mediaPathOf (const std::string& named) const;
+
+        /*  THE SAME, AND WHETHER THE FILE IS THERE (A7). `known` false is the
+            locator's "the disk has not answered": the caller goes on with the
+            path and leaves the verdict to whoever opens the file. Without a
+            locator the disk is asked here and the answer is always known. */
+        struct MediaFound
+        {
+            std::string path;
+            bool known = true;
+            bool there = false;
+        };
+
+        MediaFound mediaFoundAt (const std::string& named) const;
 
         /*  A state file's name resolved under the plugins folder - string
             work, no disk. One that would climb out of it resolves to a file
@@ -3666,6 +3697,7 @@ namespace wfg::cue
         LaunchPlacing placingNow;
         std::int64_t lateLaunchCount = 0;
         std::string mediaFolder;
+        audio::MediaLocator* mediaLocator = nullptr;
         std::string pluginsFolder;
 
         std::vector<FadeJob> running;

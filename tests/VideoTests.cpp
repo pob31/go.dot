@@ -30,6 +30,7 @@
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
 #include "TestSupport.h"
+#include "HeldDisk.h"
 #include "FakeVideoSink.h"
 #include "FontFixture.h"
 
@@ -1249,6 +1250,49 @@ TEST_CASE ("video read-ahead: a file the show does not have is not sent and is s
     CHECK (namesOf (rig.sink.preloads) == std::vector<std::string> { "there.png", "gone.png" });
     CHECK_FALSE (rig.runner.listState().ahead()[1].missing);
 
+    folder.deleteRecursively();
+}
+
+TEST_CASE ("video read-ahead: a picture the disk has not answered for holds no tick, is neither sent nor said missing, and is sent once the disk answers (audit 2026-12-24, A7)")
+{
+    /*  Reading ahead asked the disk three things for each picture, on the tick
+        thread. Here the disk answers nothing until it is let. */
+    VideoRig rig;
+
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("wfg-read-ahead-held-" + juce::Uuid().toDashedString());
+    REQUIRE (folder.createDirectory());
+    REQUIRE (folder.getChildFile ("there.png").replaceWithText ("not really a picture"));
+    const auto own = folder.getFullPathName().toStdString();
+    rig.runner.setMediaFolder (own);
+
+    wfgtest::HeldDisk disk;
+    audio::MediaLocator locator { disk.settings() };
+    const wfgtest::HeldDisk::Release release { disk };
+    locator.setFolder (own);
+    rig.runner.setMediaLocator (&locator);
+
+    const auto still = videoCueIn (rig, "VD000001", 0, "picture", "there.png");
+    const auto began = std::chrono::steady_clock::now();
+
+    standbyOn (rig, still);
+    rig.ticks (10);
+
+    //  Twelve ticks beside a disk that never answered: a patience, not a wait without end.
+    CHECK (std::chrono::steady_clock::now() - began < std::chrono::seconds (5));
+    CHECK (rig.sink.preloads.empty());
+    REQUIRE (rig.runner.listState().ahead().size() == 1);
+    CHECK_FALSE (rig.runner.listState().ahead()[0].missing);
+
+    //  It answers, and the list is made again on the tick after - no edit, and well inside the second.
+    const auto before = locator.revision();
+    disk.letGo();
+    REQUIRE (wfgtest::movedPast (locator, before));
+    rig.ticks (2);
+    CHECK (namesOf (rig.sink.preloads) == std::vector<std::string> { "there.png" });
+    CHECK_FALSE (rig.runner.listState().ahead()[0].missing);
+
+    rig.runner.setMediaLocator (nullptr);
     folder.deleteRecursively();
 }
 

@@ -19,6 +19,7 @@
 #include <wfg/engine/cue/TextFields.h>
 
 #include <wfg/engine/audio/MediaInfo.h>
+#include <wfg/engine/audio/MediaLocator.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/video/Blanks.h>
@@ -99,6 +100,21 @@ namespace wfg::cue
                                     const std::string& mediaFolder, const PlayedMedia* played,
                                     const TextFields* fields, const video::ShowFonts* fonts)
     {
+        return pictureSpecOf (document, cueId, mediaFolder, played, fields, fonts, nullptr);
+    }
+
+    video::LayerSpec pictureSpecOf (const doc::ShowDocument& document, const std::string& cueId,
+                                    const std::string& mediaFolder, const PlayedMedia* played,
+                                    const TextFields* fields, const video::ShowFonts* fonts,
+                                    audio::MediaLocator* locator)
+    {
+        //  THE FILE'S PATH: the locator's, where there is one and a folder to look in; else the disk's.
+        const auto pathOf = [&mediaFolder, locator] (const std::string& named)
+        {
+            return locator != nullptr && ! mediaFolder.empty() ? locator->locate (named).path
+                                                               : audio::resolveMediaPath (mediaFolder, named);
+        };
+
         video::LayerSpec spec;
 
         if (cueId.empty())
@@ -132,12 +148,12 @@ namespace wfg::cue
             /*  A MOVIE BEING EDITED plays its render (§55.5): nothing while
                 the render is not there, which the caller has refused already. */
             if (! played->name.empty())
-                spec.file = audio::resolveMediaPath (mediaFolder, played->name);
+                spec.file = pathOf (played->name);
         }
         else if (spec.source == "picture" || spec.source == "movie")
         {
             if (const auto named = textOf ("file"); ! named.empty())
-                spec.file = audio::resolveMediaPath (mediaFolder, named);
+                spec.file = pathOf (named);
         }
 
         if (spec.source == "capture")

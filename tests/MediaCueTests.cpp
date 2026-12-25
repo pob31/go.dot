@@ -43,9 +43,11 @@
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
 #include "TestSupport.h"
+#include "HeldDisk.h"
 
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/audio/MediaInfo.h>
+#include <wfg/engine/audio/MediaLocator.h>
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/Ids.h>
@@ -64,11 +66,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -797,6 +802,144 @@ TEST_CASE ("media info: a name that would leave media/ is nobody's file")
 
     //  Dots that are part of a name are a name.
     CHECK (audio::resolveMediaPath (own, "take..final.wav") == media.getChildFile ("take..final.wav").getFullPathName().toStdString());
+}
+
+//==============================================================================
+/*  WHERE A FILE IS, LOOKED FOR OFF THE TICK THREAD (audit 2026-12-24, A7;
+    namespace draft §188). The locator answers what the one resolver answers,
+    and a disk that does not answer costs its caller a wait it can count. */
+TEST_CASE ("media locator: a file is where the one resolver says, and known there or not - its own, the show's around it, neither")
+{
+    ScratchFolder scratch;
+    const auto showMedia = scratch.folder.getChildFile ("Hamlet").getChildFile ("media");
+    const auto ownMedia = scratch.folder.getChildFile ("Hamlet").getChildFile ("Paris").getChildFile ("media");
+    REQUIRE (writeSilence (showMedia.getChildFile ("storm.wav"), 8000, 800));
+    REQUIRE (writeSilence (ownMedia.getChildFile ("announce.wav"), 8000, 800));
+
+    const auto own = ownMedia.getFullPathName().toStdString();
+
+    //  A patient one: the disk here answers, and a loaded machine must not be read as one that does not.
+    audio::MediaLocator::Settings settings;
+    settings.patience = std::chrono::milliseconds (10000);
+    audio::MediaLocator locator { settings };
+
+    //  No folder: nothing is looked for, the name comes back, not known.
+    CHECK (locator.locate ("announce.wav").path == "announce.wav");
+    CHECK_FALSE (locator.locate ("announce.wav").known);
+
+    locator.setFolder (own);
+
+    for (const auto* named : { "announce.wav", "storm.wav", "gone.wav", "../../outside.wav" })
+    {
+        CAPTURE (named);
+        const auto found = locator.locate (named);
+        const auto path = audio::resolveMediaPath (own, named);
+
+        CHECK (found.known);
+        CHECK (found.path == path);
+        CHECK (found.there == juce::File (juce::String (path)).existsAsFile());
+    }
+
+    CHECK (locator.locate ("announce.wav").there);
+    CHECK (locator.locate ("storm.wav").there);
+    CHECK_FALSE (locator.locate ("gone.wav").there);
+
+    //  And the place gone on with while nothing is known is the resolver's for a file of the show's own.
+    CHECK (audio::ownMediaPath (own, "announce.wav") == audio::resolveMediaPath (own, "announce.wav"));
+    CHECK (audio::ownMediaPath (own, "gone.wav") == audio::resolveMediaPath (own, "gone.wav"));
+    CHECK (audio::ownMediaPath (own, "../../outside.wav") == audio::resolveMediaPath (own, "../../outside.wav"));
+    CHECK (audio::ownMediaPath ({}, "announce.wav") == "announce.wav");
+
+    //  Another folder: what was found for the one before is forgotten.
+    locator.setFolder (showMedia.getFullPathName().toStdString());
+    CHECK (locator.locate ("storm.wav").there);
+    CHECK_FALSE (locator.locate ("announce.wav").there);
+}
+
+TEST_CASE ("media locator: a disk that does not answer costs the caller its patience once, and is read when it does answer")
+{
+    /*  The audit, 2026-12-24 (A7): "With 1 s per check, the tick stood 3 s."
+        Here the disk does not answer at all until it is let. */
+    ScratchFolder scratch;
+    const auto media = scratch.folder.getChildFile ("Show").getChildFile ("media");
+    REQUIRE (writeSilence (media.getChildFile ("thunder.wav"), 8000, 800));
+    REQUIRE (writeSilence (media.getChildFile ("rain.wav"), 8000, 800));
+    const auto own = media.getFullPathName().toStdString();
+
+    wfgtest::HeldDisk disk;
+
+    {
+        audio::MediaLocator locator { disk.settings() };
+        const wfgtest::HeldDisk::Release release { disk };
+        locator.setFolder (own);
+
+        const auto before = locator.revision();
+        const auto began = std::chrono::steady_clock::now();
+
+        //  The first question waits its patience and comes back with where the file would be.
+        const auto first = locator.locate ("thunder.wav");
+        CHECK_FALSE (first.known);
+        CHECK (first.path == audio::ownMediaPath (own, "thunder.wav"));
+
+        //  Asked again, and for others, while the disk still holds the thread: no wait at all.
+        for (int n = 0; n < 50; ++n)
+        {
+            CHECK_FALSE (locator.locate ("thunder.wav").known);
+            CHECK_FALSE (locator.locate ("rain.wav").known);
+        }
+
+        const auto took = std::chrono::steady_clock::now() - began;
+
+        /*  A hundred and one questions of a disk that never answered: one
+            patience, give or take a loaded machine - asked of the disk
+            itself they would not have come back. */
+        CHECK (took < std::chrono::seconds (5));
+        CHECK (locator.revision() == before);
+
+        //  It answers: both are known, there, and the revision says something was learnt.
+        disk.letGo();
+        REQUIRE (wfgtest::movedPast (locator, before));
+
+        for (int n = 0; n < 2000 && ! (locator.locate ("thunder.wav").known && locator.locate ("rain.wav").known); ++n)
+            std::this_thread::sleep_for (std::chrono::milliseconds (5));
+
+        CHECK (locator.locate ("thunder.wav").there);
+        CHECK (locator.locate ("rain.wav").there);
+        CHECK (locator.locate ("thunder.wav").path == audio::resolveMediaPath (own, "thunder.wav"));
+    }
+}
+
+TEST_CASE ("media locator: a file not there is looked for again once that is a moment old, and one put back is found")
+{
+    ScratchFolder scratch;
+    const auto media = scratch.folder.getChildFile ("Show").getChildFile ("media");
+    REQUIRE (media.createDirectory());
+    const auto own = media.getFullPathName().toStdString();
+
+    audio::MediaLocator::Settings settings;
+    settings.patience = std::chrono::milliseconds (10000);
+    settings.staleAfter = std::chrono::milliseconds (50);
+    audio::MediaLocator locator { settings };
+    locator.setFolder (own);
+
+    CHECK (locator.locate ("late.wav").known);
+    CHECK_FALSE (locator.locate ("late.wav").there);
+
+    REQUIRE (writeSilence (media.getChildFile ("late.wav"), 8000, 800));
+    std::this_thread::sleep_for (std::chrono::milliseconds (80));
+
+    //  Not there a moment ago is not an answer to go on with: looked for now, and waited for.
+    CHECK (locator.locate ("late.wav").there);
+
+    /*  And one found there is gone on with, however old, and looked for behind
+        the answer - whoever opens it has the last word. Gone again, the next
+        question but one says so. */
+    REQUIRE (media.getChildFile ("late.wav").deleteFile());
+    std::this_thread::sleep_for (std::chrono::milliseconds (80));
+    const auto before = locator.revision();
+    CHECK (locator.locate ("late.wav").there);
+    REQUIRE (wfgtest::movedPast (locator, before));
+    CHECK_FALSE (locator.locate ("late.wav").there);
 }
 
 TEST_CASE ("media info: the lengths move only when one is learned, and a publish never writes to them")

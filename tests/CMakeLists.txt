@@ -62,6 +62,7 @@
 add_executable(wfg_tests
     TestMain.cpp
     TestSupport.h
+    HeldDisk.h
     OutputTestSignalTests.cpp
     ImportRoutingTests.cpp
     OutputLayoutTests.cpp

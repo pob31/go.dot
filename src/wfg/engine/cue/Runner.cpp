@@ -20,6 +20,7 @@
 #include <wfg/engine/cue/PlayedMedia.h>
 #include <wfg/engine/cue/RangeEnd.h>
 #include <wfg/engine/cue/PictureSpec.h>
+#include <wfg/engine/audio/MediaLocator.h>
 
 #include <wfg/engine/cue/LaneCommands.h>
 #include <wfg/engine/cue/ParamLanes.h>
@@ -6201,7 +6202,7 @@ namespace wfg::cue
                 return;
             }
 
-            job.spec = pictureSpecOf (document, job.cue, mediaFolder, &played, textFields, fonts.get());
+            job.spec = pictureSpecOf (document, job.cue, mediaFolder, &played, textFields, fonts.get(), mediaLocator);
             job.spec.id = runId;
             job.spec.order = ++videoOrder;
 
@@ -6550,10 +6551,18 @@ namespace wfg::cue
             show somebody has to run tonight - and finding out at the arm rather
             than at the launch means the failure is reported while the operator
             is still reading the next line. */
-        const auto file = mediaPathOf (named);
+        /*  NOT BY ASKING THE DISK FROM HERE (audit 2026-12-24, A7; namespace
+            draft §188, BWW): three questions - which `media/`, twice, and is it
+            there - on the tick thread, and a share that had stopped answering
+            held the tick a second for each. The locator's answer is read; a
+            file it knows is not there fails as it did, and one the disk has
+            not answered for is armed where it would be in the show's own
+            media, the audio side - which opens it on the message thread -
+            saying `media-missing` if it is not. */
+        const auto found = mediaFoundAt (named);
 
         if (run->take.empty()
-              && (named.empty() || (! mediaFolder.empty() && ! juce::File (juce::String (file)).existsAsFile())))
+              && (named.empty() || (! mediaFolder.empty() && found.known && ! found.there)))
         {
             engine.submit (origin::engine, "run.failed",
                            { osc::Value::string (runId),
@@ -6901,8 +6910,32 @@ namespace wfg::cue
         if (named.empty())
             return named;
 
-        //  The one resolver: own media/, then the show's around it (MediaInfo.h).
+        /*  The one resolver: own media/, then the show's around it
+            (MediaInfo.h) - through the locator where there is one, which asks
+            the disk on a thread of its own (audit 2026-12-24, A7). */
+        if (mediaLocator != nullptr && ! mediaFolder.empty())
+            return mediaLocator->locate (named).path;
+
         return audio::resolveMediaPath (mediaFolder, named);
+    }
+
+    Runner::MediaFound Runner::mediaFoundAt (const std::string& named) const
+    {
+        if (named.empty())
+            return { named, true, false };
+
+        if (mediaLocator != nullptr && ! mediaFolder.empty())
+        {
+            auto located = mediaLocator->locate (named);
+            return { std::move (located.path), located.known, located.there };
+        }
+
+        /*  NO LOCATOR: the disk, here, as it always was. With no media folder
+            nothing is looked for - the callers judge a file missing only for a
+            show that has one. */
+        auto path = audio::resolveMediaPath (mediaFolder, named);
+        const auto there = ! mediaFolder.empty() && juce::File (juce::String (path)).existsAsFile();
+        return { std::move (path), true, there };
     }
 
     //==============================================================================
@@ -22858,7 +22891,9 @@ namespace wfg::cue
             tick; finding the cues walks the show. A file missing is looked for
             again once a second, which is when the rest is made again too. */
         const auto* known = handlerDurations();
-        const auto lookAgain = aheadMissing && currentTick - aheadLookedTick >= TickClock::rateHz;
+        const auto located = mediaLocator != nullptr ? mediaLocator->revision() : 0;
+        const auto lookAgain = ((aheadMissing || aheadUnknown) && currentTick - aheadLookedTick >= TickClock::rateHz)
+                                 || (aheadUnknown && located != locatorPrepared);
         const auto banks = banksKey();
 
         if (revisionPrepared == document.revision() && durationsPrepared == known && banksPrepared == banks
@@ -22871,6 +22906,8 @@ namespace wfg::cue
         banksPrepared = banks;
         aheadLookedTick = currentTick;
         aheadMissing = false;
+        aheadUnknown = false;
+        locatorPrepared = located;
 
         std::vector<video::Preload> wanted;
         std::vector<ListState::Ahead> ahead;
@@ -22916,8 +22953,10 @@ namespace wfg::cue
                 playedName = played.name;
             }
 
+            const auto found = mediaFoundAt (playedName);
+
             video::Preload item;
-            item.path = mediaPathOf (playedName);
+            item.path = found.path;
             item.movie = source == "movie";
 
             if (item.movie)
@@ -22927,12 +22966,17 @@ namespace wfg::cue
                 item.direction = start.rate < 0.0 ? -1 : 1;
             }
 
-            const auto missing = ! mediaFolder.empty() && ! juce::File (juce::String (item.path)).existsAsFile();
+            /*  THE DISK NOT YET HEARD FROM (A7): neither missing nor sent - a
+                path that may be the wrong folder's is not read ahead - and
+                the list is made again when the locator knows. */
+            const auto missing = ! mediaFolder.empty() && found.known && ! found.there;
+            const auto unknown = ! mediaFolder.empty() && ! found.known;
             aheadMissing = aheadMissing || missing;
+            aheadUnknown = aheadUnknown || unknown;
 
             ahead.push_back ({ cueId, item.movie ? "movie" : "picture", item.path, missing });
 
-            if (! missing && wanted.size() < video::preloadsAtMost)
+            if (! missing && ! unknown && wanted.size() < video::preloadsAtMost)
                 wanted.push_back (std::move (item));
         };
 
@@ -23818,7 +23862,7 @@ namespace wfg::cue
         if (job.cue.empty() || ! document.findById (job.cue).isValid())
             return;
 
-        const auto now = pictureSpecOf (document, job.cue, mediaFolder, nullptr, textFields, fonts.get());
+        const auto now = pictureSpecOf (document, job.cue, mediaFolder, nullptr, textFields, fonts.get(), mediaLocator);
         const auto at = videoSampleAhead();
 
         /*  WHAT A FADE OR A RAMP IS MOVING NOW: a fade cue aimed at this run
