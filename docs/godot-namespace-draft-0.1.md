@@ -41085,3 +41085,98 @@ the machine's own devices are added, each skipped unless its variable is set, no
 Tests: `midi: an input says, once open, the identifier it was listed and opened by ...` (MidiTests), `stream
 deck: a deck and a SpaceMouse on this machine are found and opened at once, five times over ...`
 (StreamDeckTests); the editor helper's cases in C and fr_FR.
+
+## 192. On a Mac, Go.dot died in its last moment as it quit (found on the equipment, 2026-12-25)
+
+The author, 2026-12-25, after the two checks of §191.4 on the PC: "The D700 picks up fader movements", which
+is the try §191.3 owed for A39, done; "The Stream Deck+ is plugged in, you can rerun" - two decks and the
+SpaceMouse on the PC, three passes of five rounds, every deck opened and the puck found each time; and then
+"The USB devices are now connected to the Mac mini". On the Mac the five rounds passed as well, both decks
+and the puck each time - and the test program died as it stopped the two readers. That is not A43, which the
+lock of §187 answers and which the rounds did not show; it is older, and it is every quit.
+
+### 192.1 What it was
+
+hidapi keeps one device manager for the process on macOS, and ties it to the run loop of the thread that
+calls `hid_init`; `hid_exit` takes it off that run loop again. Go.dot holds the library from each reader's
+thread (§95): the first hold brings it up, the last let-go takes it down. It starts the SpaceMouse's reader
+and then the Stream Decks', and stops them in that order - so the manager was tied to the SpaceMouse's
+thread, that thread was gone first, and the Stream Decks' thread, letting go last, took the manager off a run
+loop that had gone with its thread. macOS stops the process there (`EXC_BREAKPOINT` in
+`CFRunLoopRemoveSource`, under `IOHIDManagerClose`, under `hid_exit`).
+
+- **Seen**, on the Mac mini, with the build of 54624e93: Go.dot's own start and stop of the two readers, with
+  nothing wanted of either, died three times of three; `wfg serve` on a fixture, asked to leave as the
+  drivers ask, ended on that signal three times of three, the crash report naming `hid_exit`.
+- **Since** the Stream Decks' reader came beside the SpaceMouse's (§95, 2026-10-19); with one reader the
+  thread that brought the library up was the one that took it down.
+- **What it cost.** The show had been closed and written by then (`finishSession` is before it). What did
+  not happen after it: the renderer, the analyser and the printer told to stop, the UDP socket closed, and
+  the log closed - so a session's last lines could be missing from its log on a Mac - and a crash report was
+  written at each quit. Whether the window said "quit unexpectedly" is the author's to say; nobody reported it.
+- **Why nobody saw it.** The drivers ask a serve to leave and never read how it left, on any system.
+
+### 192.2 Decisions
+
+- **BXF** **hidapi is brought up and taken down by a thread of its own** *(proposed; mine)*: one that does
+  those two things and nothing between, and lives from the first hold to the last let-go. The run loop the
+  manager is tied to is then there when the manager is taken off it, whichever reader stops first. The same
+  on Windows and Linux, where it changes nothing a reader can tell. Nothing runs that thread's run loop,
+  which is how it was whenever the SpaceMouse's thread had brought the library up and no curve wanted the
+  puck: each listing asks the system afresh.
+- **BXG** **A driver fails when the serve it asked to leave died on the way** *(proposed; mine)*: on macOS and
+  Linux, a serve ended by a signal that was not the harness's own two - the asking and the kill after ten
+  seconds - fails its driver, with the signal's number. On Windows the asking is the ending and the code
+  says nothing.
+
+### 192.3 As built
+
+- `surface::HidLibrary` (`HidLibrary.cpp`): a `Keeper`, never destroyed, with the count, the thread and the
+  two words it waits on; the constructor waits until the library is up.
+- `tests/blackbox/common.py`, `Server.stop`: reads the return code after its own `terminate`.
+- Tests: `hid library: the reader that first held it stops first, and the other lists and lets go after it`
+  (StreamDeckTests) - Go.dot's own order, nothing plugged in needed, and what died before; `stream deck: a
+  deck and a SpaceMouse on this machine ...` of §191.4, which is what found it.
+
+### 192.4 Seen, owed and left
+
+- With the mend, on the Mac mini: the order three times of three; `wfg serve` asked to leave, exit code 0
+  three times of three where it was the signal; the five rounds with two decks and the puck, C and fr_FR.
+- **Owed a try on a Mac**: a deck unplugged and plugged back while Go.dot runs is listed gone and then back.
+  Each listing asks the system afresh and nothing was changed there, but the manager's own run loop is now
+  never run, and this was not seen with a hand on the cable.
+- A43 itself: the five rounds on the Mac, each reader listing and opening beside the other, showed no
+  mixed-up list in some thirty-five rounds. That is what can be said of a fault that was read and never seen.
+
+### 192.5 What the suite then said on the Mac, with the decks on it
+
+The whole suite on the Mac mini with the mend and BXG, the author's two decks and the puck plugged into it
+and Elgato's app running there: 254 of 256, `blackbox.streamdeck` red in both locales, and no driver's serve
+dead as it quit. The red was the driver's, and it showed a second thing that was worse than a red.
+
+- **The shape.** The driver checks the keys of a surface with no deck found, an MK.2's fifteen, and said of a
+  machine with a deck plugged in that "the rest still hold". They hold for a fifteen-key deck. The surface
+  takes the deck plugged in, and a Stream Deck+ has eight keys laid out its own way: the checks failed one
+  way or another by how soon the deck was taken. With a deck plugged in the surface is now let take it, and
+  the checks of the keys' places are voided where it is of another shape.
+- **The driver closed Elgato's app** *(found, and done four times or five on the author's Mac before it was read)*:
+  to see that `streamdeck.closeApp` answers, it ran it. On a machine where Elgato's app runs, that is
+  somebody's program closed by a test, and it would have been on this PC whenever the suite ran with the app
+  open. The app
+  came back by itself each time. The driver now looks for the command among those the serve publishes and
+  never runs it; what the command does stays with the unit cases, on a deck that is not there. A guard on
+  what the engine says of the app was tried first and was not enough: the engine had not yet looked.
+- **BXI** **No test closes a program it did not start** *(proposed; mine)*: a driver may see that a command
+  that closes one is there, and no more. No other driver or case runs `streamdeck.closeApp` or
+  `spacemouse.closeDriver`.
+- **Run on.** The Mac mini, Debug, both locales: 254 of 256 as said, and the driver's two with it mended. This
+  PC, Debug: 262 of 264, the two being `unit.C.audio-3` and `unit.C.audio-4`, which stood for half an hour
+  with no processor time, each with JUCE's device windows up as far as DirectSound - at the sound card, at the
+  minutes the author was trying the D700 in the build of 54624e93 on the Digiface. Stopped, and run again alone
+  with no Go.dot running: both passed. Read as two programs at one ASIO driver, not as this change; not traced
+  further.
+- **The CI run on a893d944** (51756334453), which the author saw red: green on Linux, on macOS and in the fuzz
+  job, red on hosted Windows in `blackbox.pair-seat.C`, `blackbox.pair-sample.C` and `blackbox.pool.C`. That
+  push was tests and this draft. The runner was slow - the sample driver's own log has its tick thread 41 ms
+  late - and the three are of the family whose look is still owed (§189.4).
+

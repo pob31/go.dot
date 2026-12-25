@@ -25,7 +25,9 @@ strip refused on it.
 
 NO DECK IS NEEDED, and none is on a CI runner: the keys are laid out as an
 MK.2's while no deck is found. On a machine with one plugged in, the checks
-that say "no deck" are voided, and the rest still hold.
+that say "no deck" are voided; so are the checks of the keys' places where the
+deck plugged in is of another shape, a Stream Deck+'s eight. Elgato's app is
+never closed from here: `streamdeck.closeApp` is looked for, not run.
 
 Exit codes: 0 everything held, 1 something did not, 2 the harness could not run.
 """
@@ -96,18 +98,39 @@ def run(locale: "str | None") -> int:
                          "the surface is made a Stream Deck")
             report.equal(first_sound.value_of(server, BASE + "/strips"), 0, "with no strips")
 
-            #  Its keys: the cart's pads from the top left, fifteen keys while no deck is found.
-            keys = keys_until(server, lambda k: len(k) >= 3 and k[2][0] == f"cue {PADS[2][0]}")
-            report.equal(len(keys), 15, "its keys are published, as an MK.2's with no deck found")
-
-            if len(keys) >= 3:
-                for at, (cue, name) in enumerate(PADS):
-                    report.equal(keys[at][0], f"cue {cue}", f"key {at} presses {name}")
-                    report.equal(keys[at][2], name, f"key {at} says {name}")
-
-                report.equal(keys[3][0], "", "the key after the cart's last does nothing")
-
+            #  A DECK PLUGGED IN IS THE ONE THE SURFACE TAKES, and its keys are then that deck's:
+            #  a Stream Deck+ has eight, laid out its own way. What is checked below is the shape
+            #  with no deck found, an MK.2's fifteen, which a fifteen-key deck plugged in keeps; so
+            #  with one plugged in the surface is first let take it, and the checks of the shape
+            #  are voided where it is another (the Mac mini with the author's two decks on it,
+            #  2026-12-25, where they failed one way or another by how soon the deck was taken).
             plugged = first_sound.value_of(server, "/godot/engine/streamDecks")
+
+            if plugged:
+                settled = time.monotonic() + 5.0
+
+                while time.monotonic() < settled and not first_sound.value_of(server, BASE + "/model") \
+                        and not first_sound.value_of(server, BASE + "/problem"):
+                    time.sleep(0.05)
+
+                time.sleep(0.5)
+
+            other_shape = bool(plugged) and len(keys_of(server)) != 15
+
+            #  Its keys: the cart's pads from the top left, fifteen keys while no deck is found.
+            if other_shape:
+                report.void("its keys are published, as an MK.2's with no deck found",
+                            f"the deck plugged in here has {len(keys_of(server))} keys: {plugged!r}")
+            else:
+                keys = keys_until(server, lambda k: len(k) >= 3 and k[2][0] == f"cue {PADS[2][0]}")
+                report.equal(len(keys), 15, "its keys are published, as an MK.2's with no deck found")
+
+                if len(keys) >= 3:
+                    for at, (cue, name) in enumerate(PADS):
+                        report.equal(keys[at][0], f"cue {cue}", f"key {at} presses {name}")
+                        report.equal(keys[at][2], name, f"key {at} says {name}")
+
+                    report.equal(keys[3][0], "", "the key after the cart's last does nothing")
 
             if plugged:
                 report.void("its status says no deck is plugged in", f"this machine has one: {plugged!r}")
@@ -119,24 +142,31 @@ def run(locale: "str | None") -> int:
 
             #  The show's keys, switched on: GO at the bottom right, Esc beside it.
             send(server, "node.set", [BASE + "/showKeys", "true"])
-            keys = keys_until(server, lambda k: len(k) == 15 and k[14][0] == "go")
-            report.equal(keys[14][0] if len(keys) == 15 else None, "go", "GO is the last key once the show's keys are on")
-            report.equal(keys[13][0] if len(keys) == 15 else None, "esc", "Esc beside it")
-            report.equal(keys[11][0] if len(keys) == 15 else None, "pause", "Pause / Play before Doh! (PRD 3.34)")
-            report.equal(keys[9][0] if len(keys) == 15 else None, "standbyUp", "the standby's arrows first")
+
+            if other_shape:
+                report.void("GO is the last key once the show's keys are on, Esc beside it",
+                            "those are an MK.2's places, and the deck plugged in here is not one")
+            else:
+                keys = keys_until(server, lambda k: len(k) == 15 and k[14][0] == "go")
+                report.equal(keys[14][0] if len(keys) == 15 else None, "go", "GO is the last key once the show's keys are on")
+                report.equal(keys[13][0] if len(keys) == 15 else None, "esc", "Esc beside it")
+                report.equal(keys[11][0] if len(keys) == 15 else None, "pause", "Pause / Play before Doh! (PRD 3.34)")
+                report.equal(keys[9][0] if len(keys) == 15 else None, "standbyUp", "the standby's arrows first")
 
             #  A deck has no strips: a strip is refused on it.
             send(server, "strip.create", [DECK])
             time.sleep(0.5)
             report.equal(first_sound.value_of(server, BASE + "/strips"), 0, "a strip is refused on a deck")
 
-            #  Elgato's app, closed only when asked: the command is there and answers.
-            send(server, "streamdeck.closeApp")
-            time.sleep(0.3)
+            #  Elgato's app, closed only when asked: the command is there. NEVER RUN HERE: where
+            #  the app is running it is somebody's, and this driver, which ran it to see that it
+            #  answered, closed the author's on the Mac mini four times or five on 2026-12-25 before
+            #  anyone had read this line. What it does is the unit cases', on a deck that is not there (DeckBridgeTests).
+            status, _ = common.http_get(server.http_port, "/godot/cmd/streamdeck/closeApp")
+            report.equal(status, 200, "streamdeck.closeApp is a command the serve publishes")
 
         logged = log.read_text(encoding="utf-8")
-        report.check("surface.create" in logged and "streamdeck.closeApp" in logged,
-                     "the session's log carries the commands")
+        report.check("surface.create" in logged, "the session's log carries the commands")
 
     return report.finish()
 

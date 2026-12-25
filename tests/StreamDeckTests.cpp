@@ -588,3 +588,34 @@ TEST_CASE ("stream deck: a deck and a SpaceMouse on this machine are found and o
     puck.stop();
     decks.stop();
 }
+
+/*  THE LIBRARY OUTLIVES THE THREAD THAT FIRST HELD IT (namespace draft §192,
+    BXF). Go.dot starts the puck's reader and then the decks', and stops them
+    in that order, so the thread that first held hidapi is gone while the
+    other still lists the machine's USB devices and then lets go last. On
+    macOS hidapi ties its one device manager to the thread that brings it up;
+    with that thread gone the last let-go took the manager down through a
+    thread that no longer existed, and the process died as it quit. Nothing
+    is wanted here and nothing need be plugged in: it is Go.dot's own start
+    and stop, with one more look at the machine between the two stops. */
+TEST_CASE ("hid library: the reader that first held it stops first, and the other lists and lets go after it")
+{
+    using namespace std::chrono_literals;
+    surface::SpaceMouse puck;
+    surface::StreamDecks decks;
+
+    REQUIRE (puck.start());
+    std::this_thread::sleep_for (200ms);
+    REQUIRE (decks.start());
+    std::this_thread::sleep_for (300ms);
+
+    puck.stop();
+
+    //  The decks are looked for once a second, wanted or not: one look at least without the puck's thread.
+    std::this_thread::sleep_for (1500ms);
+    const auto plugged = decks.plugged();
+    MESSAGE (plugged.size() << " deck(s) plugged in");
+
+    decks.stop();
+    CHECK (true);
+}

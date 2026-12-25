@@ -24,7 +24,9 @@
     SpaceMouse's and the Stream Decks' - each starting and stopping on their
     own would pull the library out from under the other. So each holds it
     while its thread runs: the first hold initialises it, the last let-go
-    exits it.
+    exits it - both on a thread of the library's own, which is there from the
+    one to the other, because on macOS the two must be the same thread and
+    it must still exist (namespace draft §192, BXF; HidLibrary.cpp).
 
     Any thread; std only behind the header.
 */

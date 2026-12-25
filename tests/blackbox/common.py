@@ -43,6 +43,7 @@ import secrets
 import shutil
 import socket
 import struct
+import signal
 import subprocess
 import sys
 import tempfile
@@ -744,9 +745,12 @@ class Server:
         self.stop()
 
     def stop(self) -> None:
+        asked_to_leave = False
+
         if self.process.poll() is None:
             self._let_the_log_catch_up()
             self.process.terminate()
+            asked_to_leave = True
             try:
                 self.process.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -769,6 +773,22 @@ class Server:
         if report:
             print(report, flush=True)
             raise HarnessError("serve printed a real-time sanitizer report (above)")
+
+        # HOW IT LEFT, read for one thing only: a signal that was not ours.
+        # Asked to leave, the engine stops everything it started and returns;
+        # on macOS and Linux one that died on the way is a negative code, the
+        # signal's number. Nobody read it, and since the Stream Decks' reader
+        # came beside the SpaceMouse's a serve on the Mac mini died in its last
+        # moment, taking hidapi down, with every driver green (found
+        # 2026-12-25; namespace draft §192). Our own two signals
+        # are not a fault: the one that asks, where the engine was still too
+        # early to have a handler for it, and the kill after ten seconds. On
+        # Windows the asking is the ending, and the code says nothing.
+        code = self.process.returncode
+
+        if asked_to_leave and code is not None and code < 0 \
+                and code not in (-signal.SIGTERM, -getattr(signal, "SIGKILL", 9)):
+            raise HarnessError(f"serve died of signal {-code} as it quit")
 
 
     def wait_for_log(self, timeout: float = REPLY_TIMEOUT) -> bool:
