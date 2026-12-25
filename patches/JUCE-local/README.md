@@ -28,8 +28,8 @@ same or Go.dot stops needing it.
   gave each of its threads half a second to end and killed it then. On a loaded
   Windows machine a thread can still be starting by that time, holding the lock
   every thread start takes, and no thread of the process ever started again. One
-  that carries no job is now waited for (namespace draft §196). Goes when JUCE
-  no longer kills one.
+  that carries no job is now waited for (namespace draft §196). Reported as
+  juce-framework/JUCE issue 1857. Goes when JUCE no longer kills one.
 
 The rules are `patches/JUCE/`'s, and so is the machinery:
 

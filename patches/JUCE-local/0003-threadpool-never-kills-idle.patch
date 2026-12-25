@@ -16,9 +16,10 @@ A pool thread that carries no job ends by itself as soon as it runs, so it is
 waited for. One that carries a job keeps JUCE's half second. The hunk carries a
 notice that Go.dot modified the file (AGPL-3 and GPL-3, section 5(a)).
 
-Not JUCE's own fix, which is why it is not in patches/JUCE: not checked against
-JUCE's develop, and not reported there yet. Applied on every platform so every
-build tree has one state.
+Not JUCE's own fix, which is why it is not in patches/JUCE: JUCE's
+develop still kills it (cf000cf4ec, 2026-12-22). Reported 2026-12-25 as
+juce-framework/JUCE issue 1857. Applied on every platform so every build tree has
+one state.
 
 LINE ENDINGS. JUCE stores this file with CRLF, so the hunk's lines end in CRLF and
 must stay so; .gitattributes keeps this file byte for byte (-text).

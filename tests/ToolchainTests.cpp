@@ -340,8 +340,10 @@ TEST_CASE ("toolchain: a thread pool that goes while its threads are still start
         holds the loader lock, and after that no thread of the process starts. */
     threadStartHeldMs = 700;
 
+    /*  One thread, so that the one killed is the one holding the lock. Of two,
+        the first may only be waiting for it, and nothing would be seen. */
     {
-        juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
+        juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (1) };
     }
 
     threadStartHeldMs = 0;

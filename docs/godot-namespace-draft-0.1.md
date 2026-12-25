@@ -41342,4 +41342,10 @@ Left as they are: the stops that allow two seconds or more and kill after it, JU
 renderer's four seconds, a copy of sounds' ten).
 
 Test: `toolchain: a thread pool that goes while its threads are still starting leaves the process able to start
-another (§196)`, Windows only, a thread's start slowed as above.
+another (§196)`, Windows only, a thread's start slowed as above. It makes a pool of one
+thread: as first pushed it made two, and of two the one killed may only be waiting for the lock, which harms nothing -
+the same program was red once of three with two and ten of ten with one. Seen red with the mend taken off and green
+with it, C and fr_FR.
+
+Reported to JUCE the same day at the author's word, with a program that needs `juce_core` alone: issue 1857. JUCE's
+develop of 2026-12-22 still does it.
