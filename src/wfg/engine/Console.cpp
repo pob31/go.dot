@@ -8217,6 +8217,7 @@ namespace
                                      {
                                          wfg::cue::Runner::LaunchPlacing placing;
                                          placing.tickZero = ticks.sampleForTick (0) - sessionClock.sessionOffset();
+                                         placing.gridKnown = true;
 
                                          if (seated.seat == wfg::pair::Seat::following && follower.isFollowing()
                                                && follower.delayFixed())

@@ -936,6 +936,7 @@ namespace wfg::cue
         struct LaunchPlacing
         {
             std::int64_t tickZero = 0;          // where this machine's tick nought sits on the audio side's count
+            bool gridKnown = false;             // serve said it: a tick handled late can be told (§197, `samplesBehind`)
             int extraLeadTicks = 0;             // AFS: a leader's Δ, or what an unmapped follower's leader adds
             bool onTicks = false;               // a leader with a follower: launches on the tick grid
             bool mapped = false;                // a follower: launches on the leader's samples
@@ -956,6 +957,14 @@ namespace wfg::cue
             sounds are launched here (`seatAt`), and through `launchTarget`
             every launch a tick decides. */
         std::int64_t sampleOfTick (std::int64_t localTick) const noexcept;
+
+        /*  HOW FAR THE COUNT HAS GONE PAST TICK `tick` ON THIS MACHINE'S OWN
+            GRID (namespace draft §197, BXN): under a block where the tick thread
+            is on time, a second and more where the machine is behind and works
+            through its ticks. Nought where nobody said where the grid sits - no
+            player, a replay, most rigs. A sound's playhead is read off the
+            count, so a playhead said to be tick `tick`'s has this taken off. */
+        std::int64_t samplesBehind (std::int64_t tick) const noexcept;
 
         /*  THE SAMPLE A LAUNCH DECIDED ON `tick` STARTS ON, `ticksAhead` the
             launch latency and `now` the count as the tick found it - for a GO,
@@ -2265,10 +2274,12 @@ namespace wfg::cue
             in ticks: a fifth of a second for its cold arm to answer - a disk, a
             graph - so that it starts on the sample its offset was worked out
             for and not whenever it is ready (`Run::launchNotBefore`). One that
-            takes longer is moved into its file by its lateness, once
-            (`Run::seatSample`); a slice, or one played backwards, starts late,
-            and the summary says by how much. */
+            takes longer is moved into its file by its lateness
+            (`Run::seatSample`), up to `seatTriesMost` times, each leaving it as
+            long as its disk last took; a slice, or one played backwards,
+            starts late, and the summary says by how much. */
         static constexpr int seatLeadTicks = 10;
+        static constexpr int seatTriesMost = 4;
 
         /*  The ticks after a seat before the leader's summaries are compared:
             its sounds' launch, and a tick each side. */
@@ -3245,7 +3256,11 @@ namespace wfg::cue
             the leader's, a seat's lead on, as a seated sound is - so it plays
             where the leader's does. True when it was; false for a sound that
             cannot be moved (not a plain forward file), which is then launched
-            as soon as it can be. */
+            as soon as it can be.
+
+            THE LATER SAMPLE IS AHEAD OF THE COUNT, NOT ONLY OF THE TICK
+            (namespace draft §197, BXO): a machine behind in its ticks finds the
+            sample of a tick a seat's lead on gone already. */
         bool launchIntoFile (Engine& engine, std::int64_t tick, Run& run, std::int64_t wanted, int ticksAhead);
 
         /*  Why an LTC run cannot be drawn (AHR), or empty: the show's output
@@ -3702,6 +3717,10 @@ namespace wfg::cue
         //  RD.9's: where launches go, as serve last said, and those a follower placed late.
         LaunchPlacing placingNow;
         std::int64_t lateLaunchCount = 0;
+
+        /*  Seconds the count had gone past the tick `updatePositions` last ran on
+            (`samplesBehind`), which every playhead it wrote carries. */
+        double playheadsBehind = 0.0;
         std::string mediaFolder;
         audio::MediaLocator* mediaLocator = nullptr;
         std::string pluginsFolder;

@@ -490,6 +490,15 @@ namespace wfg::cue
         return placingNow.tickZero + localTick * static_cast<std::int64_t> (samplesPerTick);
     }
 
+    std::int64_t Runner::samplesBehind (std::int64_t tick) const noexcept
+    {
+        if (! placingNow.gridKnown || audio == nullptr || samplesPerTick <= 0)
+            return 0;
+
+        const auto due = placingNow.tickZero + tick * static_cast<std::int64_t> (samplesPerTick);
+        return std::max<std::int64_t> (0, audio->samplesElapsed() - due);
+    }
+
     std::int64_t Runner::launchTarget (std::int64_t tick, std::int64_t now, int ticksAhead) const noexcept
     {
         /*  ON THE LEADER'S SAMPLE: its tick of this record moment, its own
@@ -599,11 +608,28 @@ namespace wfg::cue
 
         /*  ON A LATER SAMPLE OF THE LEADER'S, a seat's lead on - the time a
             cold arm is given - and into the file by as much as that is after
-            the sample it wanted, at the speed it plays. */
-        const auto later = sampleOfTick (tick + placingNow.leaderLeadTicks + seatLeadTicks);
-        const auto now = audio->samplesElapsed();
+            the sample it wanted, at the speed it plays.
 
-        if (later - now < static_cast<std::int64_t> (ticksAhead) * samplesPerTick || later <= wanted)
+            AND NEVER ONE THE COUNT HAS PASSED (namespace draft §197, BXO). Until
+            2026-12-25 it was the tick's sample alone, and refused where that had
+            gone: on a machine working through late ticks it always had, so the
+            sound started from the offset of the sample it had missed and stayed
+            behind by all of its lateness - and Realign, seating it the same way,
+            left it as far out or further. So never nearer than the count allows,
+            and where the disk took longer than a seat's lead, as long as it took
+            and a quarter more, five seconds at most: a disk that took a second
+            takes about one again. */
+        const auto now = audio->samplesElapsed();
+        const auto soonest = now + static_cast<std::int64_t> (ticksAhead) * samplesPerTick;
+        const auto seatLead = static_cast<std::int64_t> (seatLeadTicks) * samplesPerTick;
+        const auto armTook = run.seatAskedSample > 0 ? now - run.seatAskedSample : std::int64_t { 0 };
+        auto later = sampleOfTick (tick + placingNow.leaderLeadTicks + seatLeadTicks);
+
+        if (later < soonest || armTook > seatLead)
+            later = std::max (later, soonest + std::clamp (armTook + armTook / 4, seatLead,
+                                                           std::max (seatLead, static_cast<std::int64_t> (audio->sampleRate()) * 5)));
+
+        if (later <= wanted)
             return false;
 
         const auto speed = std::abs (voiceRateOf (run, audio->stretchSpeedLimit()));
@@ -615,6 +641,8 @@ namespace wfg::cue
         run.launchNotBefore = later;
         run.recordLag = recordLagSeconds (tick);
         run.recordLagFixed = true;
+        run.seatSample = ++run.seatTries < seatTriesMost;
+        run.seatAskedSample = now;
         return true;
     }
 
@@ -18319,6 +18347,24 @@ namespace wfg::cue
             if (waits || target - now < 2 * blockSize)
                 continue;
 
+            /*  A SEATED CODE PAST ITS SAMPLE (namespace draft §197, BXO), its
+                machine behind or a sound of its group slow to arm: moved on by
+                the whole frames that have gone since, and started on the first
+                sample of the frame it is then at. */
+            if (run->seatSample)
+            {
+                run->seatSample = false;
+
+                if (const auto wanted = run->launchNotBefore; wanted > 0 && target > wanted)
+                {
+                    const auto gone = timecode::firstFrameAtOrAfter (target - wanted, audio->sampleRate(), job.rate);
+                    target = wanted + timecode::frameStartSample (gone, audio->sampleRate(), job.rate);
+
+                    if (! seekTimecode (job.self, secondsOfFrames (job.offsetFrames + gone, job.rate)) || job.jumpedPast)
+                        continue;
+                }
+            }
+
             /*  MTC ON THE MIDI SENDER'S LANE (TC.6), on the same target and
                 counted on the same samples: the lane is fed the audio's clock
                 every tick, so its code leaves when the sound of that sample is
@@ -24250,16 +24296,20 @@ namespace wfg::cue
                 behind the leader's by the disk's lateness until somebody pressed
                 Realign (blackbox.pair-seat on a loaded runner, 2026-10-15: five
                 ticks). Moved into its file by the lateness instead, as a mapped
-                follower's late GO is, and counted - once, so a disk slower than
-                the lead every time still starts it, late and said. A slice and a
+                follower's late GO is, and counted once however often it is moved -
+                `seatTriesMost` at most, so a disk slower than every lead still
+                starts it, late and said. A slice and a
                 sound played backwards are not moved (`launchIntoFile`). */
             if (run->seatSample && target > run->launchNotBefore)
             {
+                const auto firstTry = run->seatTries == 0;
                 run->seatSample = false;
 
                 if (launchIntoFile (engine, tick, *run, run->launchNotBefore, ticksAhead))
                 {
-                    ++lateLaunchCount;
+                    if (firstTry)
+                        ++lateLaunchCount;
+
                     continue;
                 }
             }
@@ -24324,6 +24374,8 @@ namespace wfg::cue
                 run->launchedAtSample = target;
                 run->launchNotBefore = 0;
                 run->seatSample = false;
+                run->seatTries = 0;
+                run->seatAskedSample = 0;
 
                 //  THE GRID'S ANCHOR, where its anchoring sound starts (§122, BEC).
                 if (run->anchorsGrid && grid.anchorRun == run->id && grid.anchorSample <= 0)
@@ -25031,6 +25083,7 @@ namespace wfg::cue
             return;
 
         const auto now = audio->samplesElapsed();
+        playheadsBehind = static_cast<double> (samplesBehind (tick)) / rate;
 
         for (const auto& snapshot : runs.current())
         {

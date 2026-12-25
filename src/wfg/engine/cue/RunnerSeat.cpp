@@ -189,15 +189,35 @@ namespace wfg::cue
         return out;
     }
 
+    namespace
+    {
+        /*  A PLAYHEAD READ OFF THE COUNT, PUT BACK TO ITS TICK (namespace draft
+            §197, BXN). A machine behind handles a tick after its moment, and a
+            sound, a movie or a code has gone on meanwhile; a position and a
+            summary say where it was AT the tick. So taken off: how far behind
+            the machine was, at the speed it plays. One playing backwards or
+            bouncing is left as it was read, as nothing here moves one. */
+        double atItsTick (const Run& run, double read, double behind) noexcept
+        {
+            const auto counted = run.kind == "media" || run.kind == "mic" || run.kind == "video" || run.kind == "timecode";
+
+            if (! counted || ! (behind > 0.0) || run.bent || run.isWaiting() || run.isFinished())
+                return read;
+
+            const auto speed = run.kind == "timecode" || run.kind == "mic" ? 1.0 : std::abs (run.rateNow);
+            return std::max (std::min (read, 0.0), read - behind * speed);
+        }
+    }
+
     double Runner::playheadOf (const Run& run, std::int64_t tick) const
     {
         if (run.isWaiting())
             return -secondsOf (std::max<std::int64_t> (0, run.dueTick - tick));
 
         if (run.kind == "media" && run.range >= 0)
-            return run.slicePlayed;
+            return atItsTick (run, run.slicePlayed, playheadsBehind);
 
-        return run.position;
+        return atItsTick (run, run.position, playheadsBehind);
     }
 
     //==========================================================================
@@ -236,8 +256,8 @@ namespace wfg::cue
             seated.endedTick = run->endedAtTick;
             seated.launchRequested = run->launchRequested;
             seated.launched = run->launchedAtSample > 0;
-            seated.position = run->position;
-            seated.slicePlayed = run->slicePlayed;
+            seated.position = atItsTick (*run, run->position, playheadsBehind);
+            seated.slicePlayed = atItsTick (*run, run->slicePlayed, playheadsBehind);
             seated.range = run->range;
             seated.pass = run->rangeIteration;
             seated.rate = run->rateNow;
@@ -763,7 +783,9 @@ namespace wfg::cue
                         sound->launchRequestedAtTick = tick + seatLeadTicks;
                         sound->recordLag = recordLagSeconds (tick);
                         sound->recordLagFixed = true;
-                        sound->seatSample = sound->kind == "media";
+                        sound->seatSample = sound->kind != "mic";
+                        sound->seatTries = 0;
+                        sound->seatAskedSample = audio != nullptr ? audio->samplesElapsed() : 0;
 
                         /*  A CODE (TC.7) on that same sample, and with the sounds
                             of its group seated beside it - waited for when one
@@ -813,11 +835,17 @@ namespace wfg::cue
 
                 /*  A movie at the second the leader's will be at when its
                     picture comes up, a horizon ahead as a sound's launch is;
-                    curves on the tick clock, at the second the leader's are. */
+                    curves on the tick clock, at the second the leader's are.
+                    A movie is placed ahead of the count, so on a machine behind
+                    in its ticks that is as much further on (§197, BXN). */
                 if (their->kind == "video")
                 {
+                    const auto behind = audio != nullptr && audio->sampleRate() > 0
+                                          ? static_cast<double> (samplesBehind (tick)) / static_cast<double> (audio->sampleRate())
+                                          : 0.0;
+
                     seekMovie (engine, tick, their->id,
-                               their->position + secondsOf (since + std::max (0, latencyTicks())) * std::abs (their->rate),
+                               their->position + (secondsOf (since + std::max (0, latencyTicks())) + behind) * std::abs (their->rate),
                                true);
 
                     /*  AND SAID, SINCE IT IS NOT CARRIED (audit 2026-12-24, AG4;
@@ -954,7 +982,7 @@ namespace wfg::cue
             {
                 const auto wantedAt = their.position + secondsOf (since) * std::abs (their.rate);
 
-                if (std::abs (run->position - wantedAt) > secondsOf (pair::playheadToleranceTicks)
+                if (std::abs (atItsTick (*run, run->position, playheadsBehind) - wantedAt) > secondsOf (pair::playheadToleranceTicks)
                       && seekMedia (engine, tick, run->id, their.position + secondsOf (lead) * std::abs (their.rate), true))
                 {
                     run->launchNotBefore = launchSample;
@@ -962,6 +990,8 @@ namespace wfg::cue
                     run->recordLag = recordLagSeconds (tick);
                     run->recordLagFixed = true;
                     run->seatSample = true;
+                    run->seatTries = 0;
+                    run->seatAskedSample = audio != nullptr ? audio->samplesElapsed() : 0;
                 }
             }
 
@@ -972,9 +1002,12 @@ namespace wfg::cue
             {
                 const auto wantedAt = their.position + secondsOf (since);
 
-                if (std::abs (run->position - wantedAt) > secondsOf (pair::playheadToleranceTicks)
+                if (std::abs (atItsTick (*run, run->position, playheadsBehind) - wantedAt) > secondsOf (pair::playheadToleranceTicks)
                       && seekTimecode (run->id, their.position + secondsOf (lead)))
+                {
                     run->launchNotBefore = launchSample;
+                    run->seatSample = true;
+                }
             }
         }
 

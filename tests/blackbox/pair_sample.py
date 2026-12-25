@@ -28,7 +28,7 @@ click written into two renders at the same moment.
     clocks near nought - both run on this machine's one clock - and how well
     the map is known; the main says the extra lead its launches take (AFS),
     each side the other's output latency (AGQ);
-  - a GO at the main: each render's click onset, read on that machine's sample
+  - a GO at the main, the click made ready on both: each render's click onset, read on that machine's sample
     count, put on the steady clock through its `engine/sampleZeroAt`, the
     two onsets within a millisecond of each other here - within a block on CI,
     where a Debug runner's ticks run late;
@@ -158,6 +158,12 @@ def runs_of(read, cue):
     return [run for run in read("/godot/run/order").split() if read(f"/godot/run/{run}/cue") == cue]
 
 
+def state_of(read, cue):
+    """The state of a cue's newest run, "" for none: `armed` once its file has been read and nobody has fired it."""
+    runs = runs_of(read, cue)
+    return read(f"/godot/run/{runs[-1]}/state") if runs else ""
+
+
 def as_float(value):
     try:
         return float(value)
@@ -262,10 +268,19 @@ def run() -> int:
             send_main("node.set", [f"/godot/list/{LIST}/standby", CLICK])
             report.check(wait_for(lambda: read_main(f"/godot/list/{LIST}/standby") == CLICK, 3.0),
                          "the standby on the click")
-            time.sleep(0.5)
+
+            # READ FROM THE DISK ON BOTH FIRST (namespace draft 197): a GO on a cue whose file is still
+            # being read starts, on each machine, when that machine's own disk answers - a tick apart on a
+            # hosted runner, a GO half a second after the standby finding the main still reading.
+            report.check(wait_for(lambda: state_of(read_main, CLICK) == "armed"
+                                          and state_of(read_backup, CLICK) == "armed", 20.0),
+                         "the click is made ready on both before the GO",
+                         f"main {state_of(read_main, CLICK)!r}, backup {state_of(read_backup, CLICK)!r}")
             send_main("go")
-            report.check(wait_for(lambda: len(runs_of(read_main, CLICK)) >= 1 and len(runs_of(read_backup, CLICK)) >= 1,
-                                  5.0), "the click runs on both")
+            fired = ("playing", "stopping", "done")
+            report.check(wait_for(lambda: state_of(read_main, CLICK) in fired and state_of(read_backup, CLICK) in fired,
+                                  5.0), "the click runs on both",
+                         f"main {state_of(read_main, CLICK)!r}, backup {state_of(read_backup, CLICK)!r}")
             time.sleep(1.0)
 
             # Where each engine's sample nought sits, read before it is stopped.

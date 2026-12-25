@@ -113,7 +113,7 @@ namespace
                 later one at once - as a file read once is in the cache. */
             const auto cold = std::any_of (slowFiles.begin(), slowFiles.end(), [&request] (const std::string& name)
                                            { return request.mediaFile.find (name) != std::string::npos; })
-                              && warmed.insert (request.mediaFile).second;
+                              && (warmed.insert (request.mediaFile).second || everyReadSlow);
 
             arms.push_back (request);
             waits.push_back (cold ? slowTicks : 0);
@@ -156,6 +156,7 @@ namespace
 
         std::set<std::string> slowFiles, warmed;
         int slowTicks = 0;
+        bool everyReadSlow = false;     // a disk that is slow, and not only cold
         std::vector<int> waits;
 
         /*  A LINE FOR LTC (namespace draft §59, TC.7): every code started on
@@ -208,10 +209,11 @@ namespace
         }
 
         /*  One tick, as serve runs one - without the Runner's hooks on the tick
-            a seat goes in, as serve leaves them out then. */
-        void tickOnce (std::int64_t tick, bool hooks = true)
+            a seat goes in, as serve leaves them out then. `behind` is how many
+            samples the count has gone past the tick's own when it is handled. */
+        void tickOnce (std::int64_t tick, bool hooks = true, std::int64_t behind = 0)
         {
-            audio.samples = tick * 960;
+            audio.samples = tick * 960 + behind;
 
             if (hooks)
                 runner.beforeTick (engine, tick);
@@ -1741,6 +1743,140 @@ TEST_CASE ("seat: a follower seated while the leader's timecode runs starts its 
     REQUIRE (run != nullptr);
     CHECK (run->state == cue::runState::playing);
     CHECK (run->timecode == leader.runs.find (runId)->timecode);
+}
+
+//==============================================================================
+TEST_CASE ("seat: a machine behind in its ticks, or whose disk is slow, is seated where the leader's sound and code are, and a realign leaves it there (namespace draft §197)")
+{
+    /*  THE COUNT AND THE TICK APART (blackbox.pair-seat on hosted Windows, red
+        for weeks): a machine that works through late ticks has its sound going
+        on meanwhile, so a sample worked out from the tick's number has gone by,
+        and a playhead read off the count is not the tick's. Two machines with
+        their grids laid on each other; what each plays at one moment is read
+        from where it launched and from what second of the file. */
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    std::int64_t leaderBehind = 0, followerBehind = 0;
+    auto slowDisk = 0;
+
+    SUBCASE ("both on time")                                       {}
+    SUBCASE ("the follower under a tick behind")                   { followerBehind = 700; }
+    SUBCASE ("the follower forty ticks behind")                    { followerBehind = 40 * 960 + 200; }
+    SUBCASE ("the leader forty ticks behind")                      { leaderBehind = 40 * 960 + 200; }
+    SUBCASE ("both behind, the follower the more")                 { leaderBehind = 9 * 960; followerBehind = 95 * 960; }
+    SUBCASE ("the follower's disk takes most of a second, always") { slowDisk = 45; }
+    SUBCASE ("the follower behind, and its disk slow")             { followerBehind = 40 * 960; slowDisk = 45; }
+
+    doc::ShowDocument made;
+    const auto list = made.createList ("Sound").id;
+    REQUIRE (made.createBus ("direct", 2).ok);
+    const auto line = made.createBus ("direct", 1);
+    REQUIRE (line.ok);
+    REQUIRE (made.setAttribute ("/godot/sync/ltcOut", line.id).ok);
+
+    const auto rain = made.createCue (list, 0, "media", "Rain").id;
+    REQUIRE (made.setAttribute ("/godot/cue/" + rain + "/file", "rain.wav").ok);
+    const auto code = made.createCue (list, 1, "timecode", {}, {},
+                                      doc::ShowDocument::Attributes { { "format", "ltc" }, { "from", "01:00:00:00" } });
+    REQUIRE (code.ok);
+    REQUIRE (! made.createCue (list, 2, "memo", "After").id.empty());
+    REQUIRE (made.setAttribute ("/godot/list/goDebounce", "0").ok);
+
+    const auto text = doc::CanonicalXml::write (made);
+    Machine leader { text }, follower { text };
+    follower.runIds.drawSeed();
+    follower.runner.runNames().setSalt (follower.runner.runNames().salt() ^ 0x5a5a5a5au);
+
+    //  AS SERVE SAYS IT: where each machine's grid sits is known.
+    cue::Runner::LaunchPlacing placing;
+    placing.gridKnown = true;
+    leader.runner.setLaunchPlacing (placing);
+    follower.runner.setLaunchPlacing (placing);
+
+    if (slowDisk > 0)
+    {
+        follower.audio.slowFiles = { "rain.wav" };
+        follower.audio.slowTicks = slowDisk;
+        follower.audio.everyReadSlow = true;
+    }
+
+    std::int64_t tick = 50;
+    leader.go (tick, list, rain);
+    tick += 2;
+    leader.go (tick, list, code.id);
+    tick += 2;
+
+    for (; tick < 300; ++tick)
+        leader.tickOnce (tick);
+
+    const auto rainRun = leader.runOf (rain);
+    const auto* theirs = leader.runs.find (rainRun);
+    REQUIRE (theirs != nullptr);
+    REQUIRE (theirs->launchedAtSample > 0);
+    REQUIRE (leader.audio.codes.size() == 1u);
+    const auto theirCode = leader.audio.codes.front();
+
+    const std::int64_t offset = 3000;
+
+    //  The leader's position at its tick, seated on the follower's same tick.
+    const auto seat = [&] (std::int64_t at)
+    {
+        leader.tickOnce (at, true, leaderBehind);
+        auto position = leader.runner.positionNow (at, 7);
+        position.rebase (offset);
+        REQUIRE (follower.engine.submit (std::string (origin::engine), "pair.seat", { s (pair::toText (position)) }));
+        follower.tickOnce (at + offset, false, followerBehind);
+    };
+
+    const auto run = [&] (std::int64_t from, std::int64_t to)
+    {
+        for (auto at = from; at < to; ++at)
+        {
+            leader.tickOnce (at, true, leaderBehind);
+            follower.tickOnce (at + offset, true, followerBehind);
+        }
+    };
+
+    //  HOW FAR THE FOLLOWER'S SOUND IS AHEAD OF THE LEADER'S, in samples of the file, at any one moment.
+    const auto soundApart = [&]
+    {
+        const auto* ours = follower.runs.find (rainRun);
+        REQUIRE (ours != nullptr);
+        REQUIRE (ours->launchedAtSample > 0);
+        return (ours->positionOrigin - theirs->positionOrigin) * 48000.0
+             - static_cast<double> (ours->launchedAtSample - offset * 960 - theirs->launchedAtSample);
+    };
+
+    const auto codeApart = [&]
+    {
+        REQUIRE (! follower.audio.codes.empty());
+        const auto ours = follower.audio.codes.back();
+        return (ours.frame - theirCode.frame) * 1920 - (ours.zero - offset * 960 - theirCode.zero);
+    };
+
+    seat (tick);
+    run (tick + 1, tick + 400);
+    tick += 400;
+
+    CHECK (follower.runOf (rain) == rainRun);
+    CHECK (std::abs (soundApart()) <= 128.0);
+
+    //  A code starts on a whole frame, so a seat is within one of the leader's - 25 a second here.
+    CHECK (std::abs (codeApart()) < 1920);
+
+    //  AND SAID SO: the two summaries of one tick agree, however late each was handled.
+    CHECK (differenceAt (leader, tick - 1, follower, tick - 1 + offset) == "");
+
+    //  A REALIGN: what is where it should be is kept, and nothing jumps.
+    const auto launchedAt = follower.runs.find (rainRun)->launchedAtSample;
+    const auto codesPlaced = follower.audio.codes.size();
+    seat (tick);
+    run (tick + 1, tick + 200);
+
+    CHECK (follower.runs.find (rainRun)->launchedAtSample == launchedAt);
+    CHECK (follower.audio.codes.size() == codesPlaced);
+    CHECK (std::abs (soundApart()) <= 128.0);
+    CHECK (follower.runner.lateLaunches() <= 1);
 }
 
 //==============================================================================

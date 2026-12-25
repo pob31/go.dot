@@ -41349,3 +41349,64 @@ with it, C and fr_FR.
 
 Reported to JUCE the same day at the author's word, with a program that needs `juce_core` alone: issue 1857. JUCE's
 develop of 2026-12-22 still does it.
+
+---
+
+## 197. A machine behind in its ticks is seated where the other one is
+
+`blackbox.pair-seat` had been red on hosted Windows for weeks: the backup's bed 0.7 to 0.8 s behind the main's, and
+still there after Realign. The author, 2026-12-25: "Yes, start on the main and backup problem".
+
+### 197.1 What was wrong
+
+A tick is handled when the machine gets to it. The sound does not wait: it goes on with the interface's sample
+count. On a machine that is on time the two agree to a block. On one working through late ticks they are apart by all
+of its lateness, and two places took the tick's number for the count.
+
+- **On the machine being seated.** A sound that comes ready after its sample is moved into its file by its lateness
+  and given a later sample. That sample was worked out from the tick, so on a machine 0.8 s behind it had gone as
+  well; the move was refused, and the sound started from the place in its file meant for the sample it had missed. It
+  stayed behind by the whole lateness. Realign seats the same way, so it left the gap or made it larger. It was
+  also tried once only: a disk slow twice had the same result with no tick late.
+- **On the machine it follows.** A playhead is read off the count and sent as the tick's. From a machine 0.8 s behind
+  it was 0.8 s too far on, and the backup was seated there. The same reading, on the backup, made Realign move a
+  sound that was where it should be.
+
+A movie and a timecode were placed by the same two readings.
+
+Reproduced here by stopping and resuming the backup's process many times a second. Before, the bed was 0.3 s and 0.5 s
+behind at the two slower settings, and 2.4 s and 9.5 s behind a few seconds after Realign.
+
+### 197.2 Decisions
+
+- **BXN** *(proposed)* A playhead that is sent, or laid against the other machine's, is put back to its tick: what the
+  count has gone past the tick is taken off, at the speed it plays. Sounds, mics, movies and timecode; not one playing
+  backwards or bouncing. What the window and OSCQuery show is as it was. A movie is seated that much further on.
+- **BXO** *(proposed)* A seated sound that misses its sample is moved to one the count has not reached, up to four
+  times. Where its disk took longer than a seat's fifth of a second, the next try leaves it as long as the disk took
+  and a quarter more, five seconds at most. A fourth miss starts it late, as a first one did. `pair/late` counts it
+  once. A seated timecode that misses its sample is moved on by whole frames.
+
+### 197.3 The other driver
+
+`blackbox.pair-sample` was one tick out on hosted Windows (-20.036 ms) for another reason. It pressed GO half a second
+after the standby, and the main was still reading the file. A GO on a cue whose file is still being read starts on
+each machine when that machine's own disk answers. The driver now waits until the click is made ready on both. It also
+checks that the click ran by its state: a run only made ready had satisfied it.
+
+### 197.4 Left
+
+- A GO on a cue not yet made ready is not on the same sample on the two machines, as above. The author's to decide
+  whether more is wanted.
+- A main behind in its ticks starts a GO as soon as it can, and its backup starts it on the sample it was due: the
+  backup is then ahead by the main's lateness. The comparison says so past two ticks, and Realign mends it.
+- A sound played backwards, or in slices, is not moved, as before: it starts late and is said to be out of step.
+
+### 197.5 Tests
+
+`seat: a machine behind in its ticks, or whose disk is slow, ...` (SeatTests): both on time, the follower under a tick
+and forty ticks behind, the leader forty behind, both behind, a disk that takes 0.9 s every time, and that with the
+follower behind. A sound within 128 samples of the leader's and a timecode within a frame, the summaries of one tick
+alike, and nothing moved by a realign. With the mend taken off, red in the five where the lateness is more than a tick
+or the disk slow. The process stopped and resumed as in 197.1, with the mend: in step at every setting once seated,
+and unmoved by Realign; the bed reads 0.01 to 0.1 s behind, which includes the reading's own delay on a stopped process.

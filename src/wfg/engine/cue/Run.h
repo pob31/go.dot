@@ -1478,10 +1478,21 @@ namespace wfg::cue
 
         /*  ITS `launchNotBefore` IS A SEAT'S, NOT YET MISSED (RD.8): a sound
             whose cold arm answers after that sample is moved into its file by
-            the lateness, once (`launchIfDue`), rather than started late from
-            the offset the sample was worked out for. Cleared by the move and
+            the lateness (`launchIfDue`), rather than started late from the
+            offset the sample was worked out for; a timecode is moved on by
+            whole frames. Set again by the move while tries are left, cleared
             by the launch. */
         bool seatSample = false;
+
+        /*  HOW MANY TIMES IT HAS BEEN MOVED for that (`launchIntoFile`;
+            namespace draft §197, BXO): each move arms it again, and the disk or
+            the machine that was late once may be again. Nought once launched. */
+        int seatTries = 0;
+
+        /*  THE COUNT WHEN ITS ARM WAS LAST ASKED FOR, by a seat or by that move:
+            how long the disk took is what the next move leaves it. Nought where
+            neither asked. */
+        std::int64_t seatAskedSample = 0;
 
         /*  WHERE A CODE PLACED THIS RUN'S START (namespace draft §60, TG.7):
             the Go.dot sample a time group's code says it begins on - a member's
