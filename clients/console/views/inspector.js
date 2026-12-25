@@ -447,6 +447,25 @@ export function wordFor(name, value) {
   return words && Object.prototype.hasOwnProperty.call(words, value) ? words[value] : String(value);
 }
 
+/*  THE SHOW'S AUXES, in the rack's order (namespace draft §93): its shared
+    channels, which a cue sends into as it sends into a mix. */
+export function auxIds() {
+  return tree.ids("/godot/slot/order").filter((id) =>
+    tree.slot(id, "kind", "") === "rackChannel" && tree.slot(id, "access", "") === "shared");
+}
+
+/*  WHAT A SEND GOES INTO, BY NAME: a mix by its bus's name, an aux by its
+    channel's and the word - the name alone would not say which it is, and a
+    mix and an aux may share one. */
+export function sendTargetName(id) {
+  const mix = tree.get("/godot/bus/" + id + "/name", "");
+  if (mix) return String(mix);
+
+  if (auxIds().includes(id)) return String(tree.slot(id, "name", "") || id) + " · aux";
+
+  return id;
+}
+
 /*  WHAT A SOUND TRIGGER MAY LISTEN TO (namespace draft 168, BRF), as the
     desktop's menu offers it: "nothing" first, then every named input, aux and
     output by name - an effect's key's sources (§141), without the cue itself,
@@ -1192,7 +1211,7 @@ function renderInspector() {
         reached.add(bus);
 
         out += '<div class="trigger-row" data-pick="' + esc(send) + '">' +
-               '<span class="kind">' + esc(String(tree.get("/godot/bus/" + bus + "/name", "") || bus)) + "</span>" +
+               '<span class="kind">' + esc(sendTargetName(bus)) + "</span>" +
                '<span class="what' + (off ? " off" : "") + '">' +
                esc((level <= -120 ? "-inf" : level.toFixed(1)) + " dB" + (off ? " · off" : "") +
                    (riding === true || riding === "true" ? " · live" : "")) + "</span></div>";
@@ -1200,10 +1219,14 @@ function renderInspector() {
 
       out += '<div class="actions">';
 
-      for (const bus of tree.ids("/godot/audio/mixes")) {
+      /*  THE MIXES, THEN THE AUXES (audit 2026-12-24, A76; namespace draft
+          §93): a send goes into a mix or into an aux - a shared channel of
+          the rack, an effect's return - and the page offered the mixes alone,
+          so a reverb's send could be made in the window and not here. The
+          same `send.create`, the aux's identifier where a mix's goes. */
+      for (const bus of [...tree.ids("/godot/audio/mixes"), ...auxIds()]) {
         if (!reached.has(bus)) {
-          out += '<button data-send="' + esc(bus) + '">+ ' +
-                 esc(String(tree.get("/godot/bus/" + bus + "/name", "") || bus)) + "</button>";
+          out += '<button data-send="' + esc(bus) + '">+ ' + esc(sendTargetName(bus)) + "</button>";
         }
       }
 

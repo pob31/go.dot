@@ -36,6 +36,14 @@
     header and written here - the disk again - then your folder is read again
     so the menu offers it. What a save said is in `status`.
 
+    AND IT PUTS A PRESET'S FILE INTO THE SHOW (audit 2026-12-24, A45; namespace
+    draft §190, BWZ): a device made from a preset, or moved to its newer
+    version, names `namespaces/<slug>-v<n>.json` in the bundle, and that file
+    was looked for and written by the command's handler - on the tick. The
+    handler has the preset's text in memory: it loads the device from that and
+    hands the file here (`keep`). What a keep that failed said is in `status`
+    as a save's is, and a keep asked for is written before the thread stops.
+
     IT NEVER TOUCHES THE TABLE. It holds a folder and hands over presets.
 */
 
@@ -77,6 +85,22 @@ namespace wfg::tree
         std::string date {};          ///< YYYY-MM-DD, for the SOURCES line
     };
 
+    /*  ONE PRESET'S FILE TO PUT INTO A SHOW (A45), as `mount.createFromPreset`
+        or `mount.refreshPreset` decided it on the tick: where, and what. */
+    struct PresetKeep
+    {
+        std::string target {};        ///< the file in the bundle, absolute
+        std::string file {};          ///< the same, as the show names it: `namespaces/<slug>-v<n>.json`
+        std::string text {};          ///< the preset's own text
+    };
+
+    /*  THE KEEP ITSELF, without the thread: written beside its place and moved
+        over it, so a reader never sees half a file; nothing written when the
+        file is there already - a second device from the same preset. Empty
+        when the file is there afterwards, else the sentence. Public for the
+        tests, and what a registry with no thread behind it calls. */
+    std::string keepPresetNow (const PresetKeep& keep);
+
     /*  THE SAVE ITSELF, without the thread: the file read, the header made and
         put in, the text checked as a preset and written to `folder/<slug>.json`.
         Empty when it worked, else the sentence. Public for the tests. */
@@ -108,6 +132,9 @@ namespace wfg::tree
         /** Any thread: saves a preset to your folder, then reads it again. */
         void save (PresetSave job);
 
+        /** Any thread: puts a preset's file into a show's bundle, if it is not there (A45). */
+        void keep (PresetKeep job);
+
         /*  Tick thread: the latest reading, once, or nothing when none has
             finished since the last take. One relaxed load when there is
             nothing, which is every tick but a handful. */
@@ -136,6 +163,7 @@ namespace wfg::tree
         std::condition_variable wake;
         bool rescanWanted = false;
         std::vector<PresetSave> saves;
+        std::vector<PresetKeep> keeps;
 
         std::optional<std::vector<Preset>> finished;
         std::atomic<bool> ready { false };

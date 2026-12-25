@@ -61,6 +61,15 @@ namespace wfg::tree
     {
         std::function<void()> rescan {};
         std::function<void (PresetSave)> save {};
+
+        /*  A PRESET'S FILE PUT INTO THE SHOW BY ANOTHER THREAD (audit
+            2026-12-24, A45; namespace draft §190, BWZ). With it, making a
+            device from an installed preset asks the disk nothing on the tick:
+            the device is loaded from the preset's text, which the table
+            holds, and the file is handed here. Without it - a replay, a unit
+            rig - the handler looks for the file and writes it itself, as it
+            always did. */
+        std::function<void (PresetKeep)> keep {};
     };
 
     //  `isPresetSlug` and `presetSlugFrom`, the rule for a preset's name, are PresetTable.h's.

@@ -524,12 +524,74 @@ namespace wfg::mqtt
 
     Broker::~Broker()
     {
+        //  The thread that carries wishes out first: a wish not yet begun is not begun.
+        {
+            const std::lock_guard<std::mutex> held (wishLock);
+            keeperLeaving = true;
+            wish.reset();
+        }
+
+        wishMade.notify_all();
+
+        if (keeper.joinable())
+            keeper.join();
+
         stop();
+    }
+
+    void Broker::want (bool on, int port, const std::string& login)
+    {
+        {
+            const std::lock_guard<std::mutex> held (wishLock);
+            wish = Wish { on, port, login };
+
+            if (! keeper.joinable())
+                keeper = std::thread ([this] { keep(); });
+        }
+
+        wishMade.notify_one();
+    }
+
+    void Broker::keep()
+    {
+        for (;;)
+        {
+            Wish next;
+
+            {
+                std::unique_lock<std::mutex> held (wishLock);
+                wishMade.wait (held, [this] { return keeperLeaving || wish.has_value(); });
+
+                if (keeperLeaving)
+                    return;
+
+                next = std::move (*wish);
+                wish.reset();
+            }
+
+            //  Here, and nowhere near the tick: the waits for the listener and its clients.
+            if (next.on)
+                start (next.port, next.login);
+            else
+                stop();
+        }
     }
 
     bool Broker::start (int port, const std::string& login)
     {
-        stop();
+        const std::lock_guard<std::mutex> one (control);
+        return startHeld (port, login);
+    }
+
+    void Broker::stop()
+    {
+        const std::lock_guard<std::mutex> one (control);
+        stopHeld();
+    }
+
+    bool Broker::startHeld (int port, const std::string& login)
+    {
+        stopHeld();
 
         {
             const std::lock_guard<std::mutex> held (hub->lock);
@@ -632,7 +694,7 @@ namespace wfg::mqtt
                 one.thread.join();
     }
 
-    void Broker::stop()
+    void Broker::stopHeld()
     {
         stopping = true;
 

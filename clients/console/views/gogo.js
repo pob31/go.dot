@@ -110,14 +110,16 @@ function sceneClock(id) {
 
 /*  WHETHER A RUN'S ROW OFFERS THE SEEK BOX: playing, and the engine says a
     seek would move it (`run/seekable`, K9, namespace draft §23.18) - a sound,
-    or a scene it can place a second in. */
+    a scene it can place a second in, or a timecode cue, whose code goes on
+    from the frame the second falls in (namespace draft §59, TC.7; audit
+    2026-12-24, A76: the engine said so and the page offered no box). */
 function offersSeek(id) {
   const engineSays = tree.run(id, "seekable", false);
   const kind = tree.run(id, "kind", "");
 
   return tree.run(id, "state", "armed") === "playing"
     && (engineSays === true || engineSays === "true")
-    && (kind === "media" || kind === "group");
+    && (kind === "media" || kind === "group" || kind === "timecode");
 }
 
 /*  THE RUNNING PANE, as a tree: a group's run holds its members' runs, which is
@@ -178,7 +180,13 @@ function runRow(id, depth, out) {
       track (`Runner::launchIfDue`). A group, memo, fade, stop or network run
       never has one, so its playhead would be a confident 0.0s for as long as it
       ran - a number that looks like a reading and is the absence of one. */
-  if (kind === "media" && launched(state) && Number.isFinite(position)) {
+  /*  AND A MOVIE, which has a file and a playhead as a sound has (audit
+      2026-12-24, A76; namespace draft §190): `run/position` is its playhead
+      and `video/duration` its file's length, and the row said neither. A fill,
+      a picture or a capture has no length, and says nothing, as before. */
+  const movie = kind === "video" && Number.isFinite(length) && length > 0;
+
+  if ((kind === "media" || movie) && launched(state) && Number.isFinite(position)) {
     const timed = Number.isFinite(length) && length > 0;
 
     bits.push("at " + clockOrSeconds(position)
@@ -193,8 +201,24 @@ function runRow(id, depth, out) {
         left never showed. The same test the Advance action below makes. */
     const ranged = Number(tree.run(id, "range", -1)) >= 0;
 
-    if (timed && !ranged && rate > 0 && position <= length)
+    /*  NOT FOR A MOVIE: whether it plays ranges is not something the tree
+        tells this page - `run/range` is a sound's - and a time left that a
+        loop makes wrong is worse than none. */
+    if (timed && !movie && !ranged && rate > 0 && position <= length)
       bits.push("−" + clockOrSeconds((length - position) / rate) + " left");
+  }
+
+  /*  AND A TIMECODE CUE, by the code's own label and never its seconds - what
+      the desk chasing it reads (namespace draft §59; A76) - and what is left
+      of its length, when it has one: nought runs until something stops it. */
+  if (kind === "timecode" && launched(state)) {
+    const code = String(tree.run(id, "timecode", "") || "");
+    if (code) bits.push("code " + code);
+
+    const runsFor = Number(tree.cue(cue, "length", 0));
+
+    if (Number.isFinite(runsFor) && runsFor > 0 && Number.isFinite(position) && position <= runsFor)
+      bits.push("−" + clockOrSeconds(runsFor - position) + " left");
   }
 
   const clock = sceneClock(id);
@@ -318,8 +342,9 @@ function runRow(id, depth, out) {
             in it read as a stray field. */
         (seekable
            ? '<label class="seek-wrap">seek <input type="number" class="seek" data-seek="' + id +
-             '" min="0" step="0.1" title="seek: type a second of this ' +
-             (kind === "group" ? "scene" : "file") + ' and press Enter"> s</label>'
+             '" min="0" step="0.1" title="seek: type a second ' +
+             (kind === "group" ? "of this scene" : kind === "timecode" ? "past this code's start" : "of this file") +
+             ' and press Enter"> s</label>'
            : "") +
       "</div>" +
       strip +
@@ -374,7 +399,11 @@ function spanOf(id) {
     return length > 0 && Number.isFinite(from) ? [from, from + length] : null;
   }
 
-  const length = Number(tree.cue(tree.run(id, "cue", ""), "duration", 0));
+  /*  A TIMECODE CUE HAS NO `duration` BUT A `length` (§59), counted from its
+      start as its `position` is: the strip is drawn against that, and a code
+      that runs until it is stopped has none. */
+  const length = Number(tree.cue(tree.run(id, "cue", ""),
+                                 tree.run(id, "kind", "") === "timecode" ? "length" : "duration", 0));
   return Number.isFinite(length) && length > 0 ? [0, length] : null;
 }
 

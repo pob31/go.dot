@@ -84,6 +84,19 @@ namespace wfg::mqtt
         bool start (int port, const std::string& login);
         void stop();
 
+        /*  THE SAME, ASKED FOR AND NOT WAITED FOR (audit 2026-12-24, A19;
+            namespace draft §190, BXA). `stop` waits for the thread that
+            listens, which looks up from its socket five times a second, and
+            for each client's thread; `start` stops first. Called on the tick
+            when the show's broker rows changed - the broker turned off, its
+            port or its login retyped - that held the tick a fifth of a second.
+            Here the wish is left for a thread of the broker's own, which
+            stops and starts it: on with this port and login, or off. A wish
+            made before the last one was carried out replaces it. What came of
+            it is on `stateNow`, as ever; a link asked of a broker not yet
+            listening is told it is off, and tries again as links do. */
+        void want (bool on, int port, const std::string& login);
+
         bool listening() const noexcept { return isListening.load (std::memory_order_acquire); }
         BrokerState stateNow() const;
 
@@ -105,6 +118,25 @@ namespace wfg::mqtt
 
         mutable std::mutex stateLock;
         BrokerState state;
+
+        //  One at a time stops or starts it: whoever calls, and the thread `want` leaves its wishes to.
+        std::mutex control;
+        bool startHeld (int port, const std::string& login);
+        void stopHeld();
+
+        struct Wish
+        {
+            bool on = false;
+            int port = 0;
+            std::string login;
+        };
+
+        std::mutex wishLock;
+        std::condition_variable wishMade;
+        std::optional<Wish> wish;
+        bool keeperLeaving = false;
+        std::thread keeper;
+        void keep();
 
         void acceptOn (std::unique_ptr<juce::StreamingSocket> listener);
     };

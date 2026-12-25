@@ -1612,3 +1612,102 @@ test("a pool's inspector hides what a pool never uses; every other group keeps i
   }
   assert.match(sequence, /<div class="field" data-applies="no"><label[^>]*>strip<\/label>/);
 });
+
+/*  WHAT THE PAGE DID NOT SAY OR OFFER (audit 2026-12-24, A76; namespace draft
+    §190): a movie's and a timecode cue's time, a timecode cue's seek, and a
+    send into an aux. */
+test("a movie's row says where its playhead is against its file; a picture, with no length, says nothing", () => {
+  serve([
+    leaf("/godot/run/order", "R1 R2"),
+    leaf("/godot/run/R1/cue", "V1"),
+    leaf("/godot/run/R1/state", "playing"),
+    leaf("/godot/run/R1/kind", "video"),
+    node("/godot/run/R1/position", 12.5, 1),
+    node("/godot/cue/V1/duration", 60, 1),
+    leaf("/godot/run/R2/cue", "V2"),
+    leaf("/godot/run/R2/state", "playing"),
+    leaf("/godot/run/R2/kind", "video"),
+    node("/godot/run/R2/position", 3, 1),
+    node("/godot/cue/V2/duration", 0, 1),
+  ]);
+
+  const [movie, picture] = runRows().map((row) => row.html);
+
+  assert.match(movie, /<span>at [^<]+ of [^<]+<\/span>/, "the playhead, against the file's length");
+  assert.doesNotMatch(movie, / left<\/span>/, "no time left: whether it plays ranges the tree does not say");
+  assert.doesNotMatch(picture, /<span>at /, "a picture has no second to be at");
+});
+
+test("a timecode cue's row says its code and what is left of its length, and offers the seek the engine honours", () => {
+  const code = (id, cue, length) => [
+    leaf("/godot/run/" + id + "/cue", cue),
+    leaf("/godot/run/" + id + "/state", "playing"),
+    leaf("/godot/run/" + id + "/kind", "timecode"),
+    leaf("/godot/run/" + id + "/timecode", "01:00:12:05"),
+    node("/godot/run/" + id + "/position", 12.2, 1),
+    { FULL_PATH: "/godot/run/" + id + "/seekable", TYPE: "T", ACCESS: 1, VALUE: [true] },
+    node("/godot/cue/" + cue + "/length", length, 3),
+  ];
+
+  serve([leaf("/godot/run/order", "R1 R2"), ...code("R1", "T1", 30), ...code("R2", "T2", 0)]);
+
+  const [timed, open] = runRows().map((row) => row.html);
+
+  //  The code's own label, in words; and the seconds left of a length that is one.
+  assert.match(timed, /<span>code 01:00:12:05<\/span>/);
+  assert.match(timed, /<span>−[^<]+ left<\/span>/);
+  assert.match(open, /<span>code 01:00:12:05<\/span>/);
+  assert.doesNotMatch(open, / left<\/span>/, "a code that runs until it is stopped has nothing left to count");
+
+  //  The seek box, which says what its second is; and a strip only against a length.
+  assert.equal(offersSeek("R1"), true);
+  assert.match(timed, /title="seek: type a second past this code's start and press Enter"/);
+  assert.deepEqual(spanOf("R1"), [0, 30]);
+  assert.equal(scrubbable("R1"), true);
+  assert.equal(offersSeek("R2"), true);
+  assert.equal(spanOf("R2"), null);
+  assert.equal(scrubbable("R2"), false);
+
+  //  Not one the engine says no to.
+  tree.at["/godot/run/R1/seekable"].VALUE = [false];
+  assert.equal(offersSeek("R1"), false);
+});
+
+test("a sound's panel offers a send into each aux as into each mix, and names an aux as one", async () => {
+  const { auxIds, sendTargetName } = await import("../../clients/console/views/inspector.js");
+
+  serve([
+    leaf("/godot/list/L/order", "M1"),
+    attr("M1", "kind", "media", "s", 1),
+    attr("M1", "name", "Voice"),
+    attr("M1", "sends", "S1", "s", 1),
+    leaf("/godot/audio/mixes", "B1 B2"),
+    leaf("/godot/bus/B1/name", "FOH"),
+    leaf("/godot/bus/B2/name", "Monitors"),
+    leaf("/godot/slot/order", "A1 R1 A2"),
+    leaf("/godot/slot/A1/kind", "rackChannel"),
+    leaf("/godot/slot/A1/access", "shared"),
+    leaf("/godot/slot/A1/name", "Verb"),
+    leaf("/godot/slot/R1/kind", "rackChannel"),
+    leaf("/godot/slot/R1/name", "Vocal"),
+    leaf("/godot/slot/A2/kind", "rackChannel"),
+    leaf("/godot/slot/A2/access", "shared"),
+    leaf("/godot/slot/A2/name", "Delay"),
+    leaf("/godot/send/S1/bus", "A1"),
+    node("/godot/send/S1/level", -6, 3),
+  ]);
+
+  //  The rack's shared channels and no other, in its order.
+  assert.deepEqual(auxIds(), ["A1", "A2"]);
+  assert.equal(sendTargetName("B1"), "FOH");
+  assert.equal(sendTargetName("A2"), "Delay · aux");
+
+  const html = drawPanel(["M1"]).innerHTML;
+
+  //  The send it has, into an aux, named as one.
+  assert.match(html, /<div class="trigger-row" data-pick="S1"><span class="kind">Verb · aux<\/span>/);
+
+  //  A + for each mix and each aux it does not reach yet: the mixes first, never the aux it sends into.
+  const offered = [...html.matchAll(/<button data-send="([^"]+)">\+ ([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(offered, [["B1", "FOH"], ["B2", "Monitors"], ["A2", "Delay · aux"]]);
+});

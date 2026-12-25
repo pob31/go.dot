@@ -40923,3 +40923,72 @@ of §188:
 - **Windows, `blackbox.pair-follow.C`**: *"the delay is between 1 and 4 ticks between two serves on one
   machine"*, read 7. Of the family that has been red on hosted Windows since the autumn; the look at it that
   is owed is still owed. Not traced here.
+
+## 190. A device from a preset and the broker's switch off the tick, and what the page did not say (audit 2026-12-24, A45, A19, A76)
+
+The author, 2026-12-25, asked what was left that needs no Linux machine, and then: *"Go on with A45 and A19,
+then A76"*. The first two are A7's kind of fault - the disk, and a wait, on the tick - and the third is the
+web page behind the window.
+
+### 190.1 Decisions
+
+Mine *(proposed)*, each the author's to change.
+
+- **BWZ** **A device made from an installed preset is loaded from the preset's text, and its file is put
+  into the show by the presets' thread** (A45). `mount.createFromPreset` and `mount.refreshPreset` looked for
+  `namespaces/<slug>-v<n>.json` in the bundle, wrote it when it was not there and read it back - three things
+  asked of the disk on the tick, for a text the preset table already holds.
+  - The text is held for the session against the file's name, and every load of a device that names the file
+    reads that before the disk: a port typed the tick after reloads the device, and must not find a file still
+    on its way.
+  - **A file that cannot be written no longer refuses the device.** It is made, it works until the show is
+    closed, and the failure is said where a preset's save says its own (`network/presetsProblem`). Before,
+    the device was refused `write-failed` and not made.
+  - A file already in the show is left as it is, as before. If it is not the installed preset's text - a
+    preset changed with its version left alone - the session runs on the installed one and the show opens
+    again on its own file.
+  - A file asked for is written before the thread stops, and what is asked for as it stops is written by
+    whoever stops it.
+  - A record's long form naming another file, a replay, and a registry with no thread behind it do what
+    they did.
+- **BXA** **The broker is stopped and started by a thread of its own when the show's rows change** (A19).
+  `Broker::stop` waits for the thread that listens, which looks up from its socket five times a second, and
+  for each client's; turning the broker off, or retyping its port or its login, did that on the tick.
+  `Broker::want` leaves the wish - on with this port and login, or off - and comes back; a wish made before
+  the last was carried out replaces it. As the show opens it is still waited for: nothing ticks yet, and the
+  devices on Go.dot's own broker want it listening when their links are first opened. On a tick, a link asked
+  of a broker not yet listening is told it is off and tries again half a second on, as links do.
+- **BXB** **The page says a movie's and a timecode cue's time, offers a timecode cue's seek and a send into an
+  aux** (A76).
+  - A movie's running row: `at` its playhead `of` its file's length, as a sound's. No time left - whether a
+    movie plays ranges is not something the tree tells the page (`run/range` is a sound's).
+  - A timecode cue's: `code` and the label its code reads, never its seconds, and the time left of its
+    `length` when it has one; its seek box, wherever the engine says a seek would move it (`run/seekable`,
+    §59, TC.7), and its strip against that length.
+  - A sound's panel: a `+` for each aux beside each mix, named `<name> · aux`, the same `send.create`.
+
+### 190.2 As built
+
+- **A45** - `tree::PresetKeep`, `keepPresetNow`, `PresetScanner::keep` (`PresetScanner.h`, `.cpp`);
+  `PresetHooks::keep`; `descriptionInHand` in `PresetCommands.cpp`; `MountTable::holdDescription`,
+  `heldDescription`; `loadMountFromBundle` reads the held text before the bundle. `preset.save` still asks
+  the disk whether the device's description is there, once: its refusal is the test's, and it is not the
+  finding's.
+- **A19** - `Broker::want`, `keep`, and `control`, the lock one stop or start holds; `Console.cpp`'s
+  `reconcileBroker (bool waitedFor)`.
+- **A76** - `clients/console/views/gogo.js` (`runRow`, `offersSeek`, `spanOf`) and `inspector.js` (`auxIds`,
+  `sendTargetName`, the sends of a sound).
+
+Tests: `preset command: with a thread to hand the file to ...` and `preset scanner: a preset's file for a
+show is written by the thread ...` (AuthoringTests); `mqtt broker: asked for and not waited for ...`
+(MqttTests); three cases at the end of `tests/console/views.test.mjs`. Asked of a running Go.dot: an aux is
+a `rackChannel` whose `access` is `shared`, `send.create` takes its identifier, and a timecode cue has a
+`length`.
+
+### 190.3 Owed, and left
+
+- Run on: the whole suite, Debug, this PC, 264 of 264; the Mac mini, Debug, both locales, without the drivers
+  that open its sound card, 256 of 256.
+- The page's three were not looked at in a browser: the cases read its markup.
+- A76's movie row has no time left; a movie's ranges published as a sound's would give it one.
+- Of the low tier after this: A39, A46, A31, the rest of A71, A78.

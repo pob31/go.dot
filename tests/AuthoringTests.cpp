@@ -1477,6 +1477,111 @@ TEST_CASE ("preset command: the MIDI presets - a dLive over a connection loads a
     folder.deleteRecursively();
 }
 
+TEST_CASE ("preset command: with a thread to hand the file to, a device from a preset asks the disk nothing on the tick - loaded from the preset's text, its file handed over, and loaded again before the file is there (audit 2026-12-24, A45)")
+{
+    /*  The audit: "Making or refreshing a device from a preset does file work
+        on the tick thread." The hook here takes the file and writes nothing,
+        which is a disk that has not been reached yet. */
+    AuthoringRig rig;
+    tree::MountTable mounts;
+    const auto folder = freshBundleFolder ("wfg-presets-kept");
+    std::vector<tree::PresetKeep> handed;
+
+    tree::PresetHooks hooks;
+    hooks.keep = [&handed] (tree::PresetKeep job) { handed.push_back (std::move (job)); };
+    tree::registerPresetCommands (rig.engine.commands(), rig.document, mounts, folder, &installedPresets(), hooks);
+
+    const auto* x32 = installedPresets().find ("behringer-x32-osc");
+    REQUIRE (x32 != nullptr);
+    const auto file = tree::presetFileFor ("behringer-x32-osc", x32->version);
+
+    REQUIRE (rig.apply ("window", "mount.createFromPreset", { text ("behringer-x32-osc") }).applied == 1u);
+    const auto deviceId = rig.lastRecord().args[1].getString();
+    CHECK (rig.lastRecord().args[3].getString() == file);
+
+    //  Made and loaded, with nothing in the bundle: the folder itself was never made.
+    CHECK (mounts.isLoaded (deviceId));
+    CHECK (mounts.nodeCount (deviceId) == static_cast<std::size_t> (x32->nodeCount));
+    CHECK_FALSE (folder.exists());
+
+    //  The file was handed over once: where it goes, what the show calls it, the preset's own text.
+    REQUIRE (handed.size() == 1u);
+    CHECK (juce::File (juce::String (handed[0].target)) == folder.getChildFile (juce::String (file)));
+    CHECK (handed[0].file == file);
+    CHECK (handed[0].text == x32->text);
+
+    /*  LOADED AGAIN BEFORE THE FILE IS THERE - a port typed the tick after
+        reloads the device, as serve's refresh does: from what the table
+        holds, not from a file still on its way. */
+    mounts.unload (deviceId);
+    REQUIRE (tree::loadMountFromBundle (rig.document, mounts, folder, deviceId).ok);
+    CHECK (mounts.nodeCount (deviceId) == static_cast<std::size_t> (x32->nodeCount));
+
+    //  A second device from the same preset hands the file over again; whoever writes it writes it once.
+    REQUIRE (rig.apply ("window", "mount.createFromPreset", { text ("behringer-x32-osc"), text ("X32B0002"),
+                                                              text ("/second"), text (file), osc::Value::int32 (x32->port),
+                                                              text (x32->transport), osc::Value::int32 (x32->version) }).applied == 1u);
+    CHECK (handed.size() == 2u);
+
+    /*  THE WRITE ITSELF, as the thread makes it: there afterwards, and left
+        alone when it is there already. */
+    REQUIRE (tree::keepPresetNow (handed[0]).empty());
+    const auto kept = folder.getChildFile (juce::String (file));
+    REQUIRE (kept.existsAsFile());
+    REQUIRE (kept.replaceWithText ("the show's own, left as it is"));
+    CHECK (tree::keepPresetNow (handed[1]).empty());
+    CHECK (kept.loadFileAsString() == "the show's own, left as it is");
+
+    //  A place it cannot be written to is said in a sentence, and is no exception.
+    tree::PresetKeep nowhere { folder.getChildFile (juce::String (file)).getChildFile ("under-a-file.json")
+                                   .getFullPathName().toStdString(),
+                               "namespaces/under-a-file.json", "{}" };
+    CHECK (tree::keepPresetNow (nowhere).find ("could not write namespaces/under-a-file.json") == 0);
+
+    folder.deleteRecursively();
+}
+
+TEST_CASE ("preset scanner: a preset's file for a show is written by the thread, at once where there is none, and before the thread leaves (A45)")
+{
+    const auto folder = freshBundleFolder ("wfg-presets-thread");
+    const auto job = [&folder] (const char* name)
+    {
+        return tree::PresetKeep { folder.getChildFile ("namespaces").getChildFile (name).getFullPathName().toStdString(),
+                                  std::string ("namespaces/") + name, "{\"FULL_PATH\":\"/\"}" };
+    };
+    const auto there = [&folder] (const char* name)
+    {
+        for (int waited = 0; waited < 2000; ++waited)
+        {
+            if (folder.getChildFile ("namespaces").getChildFile (name).existsAsFile())
+                return true;
+
+            std::this_thread::sleep_for (std::chrono::milliseconds (5));
+        }
+
+        return false;
+    };
+
+    tree::PresetScanner scanner;
+    scanner.setFolder (folder.getChildFile ("yours").getFullPathName().toStdString());
+
+    //  No thread yet: written where it is asked for.
+    scanner.keep (job ("before.json"));
+    CHECK (folder.getChildFile ("namespaces/before.json").existsAsFile());
+
+    REQUIRE (scanner.start());
+    scanner.keep (job ("running.json"));
+    CHECK (there ("running.json"));
+
+    //  Asked for and the thread told to leave in the same breath: written all the same.
+    scanner.keep (job ("leaving.json"));
+    scanner.stop();
+    CHECK (folder.getChildFile ("namespaces/leaving.json").existsAsFile());
+    CHECK (scanner.status().problem.empty());
+
+    folder.deleteRecursively();
+}
+
 TEST_CASE ("preset command: a preset that says how it is heard back gives the device its readback row, and the record keeps it")
 {
     //  DP.10: an X32 tells through /xremote; ADM-OSC says nothing and the row stays as it was.

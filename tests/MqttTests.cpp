@@ -974,6 +974,51 @@ TEST_CASE ("mqtt broker: a will when a client goes without saying, a silent clie
     CHECK (second.stateNow().problem.find ("cannot be bound") != std::string::npos);
 }
 
+TEST_CASE ("mqtt broker: asked for and not waited for, it is switched by a thread of its own, and the last wish is the one it ends at (audit 2026-12-24, A19)")
+{
+    /*  The audit: "Turning the MQTT broker off, or changing its port or login,
+        holds the tick for about 0.2 s." `stop` waits for the listener, which
+        looks up from its socket five times a second; `want` leaves the wish
+        and comes back. */
+    {
+        Broker broker;
+
+        broker.want (true, 0, {});
+        REQUIRE (within (std::chrono::seconds (10), [&] { return broker.listening(); }));
+        const auto port = broker.stateNow().port;
+        CHECK (port > 0);
+        CHECK (broker.stateNow().state == "listening");
+
+        //  A link in this process, as a device on Go.dot's broker has, once it listens.
+        std::string problem;
+        CHECK (broker.localLink (problem) != nullptr);
+
+        //  Off: not at once, but soon, and a link is then told so.
+        broker.want (false, 0, {});
+        REQUIRE (within (std::chrono::seconds (10), [&] { return ! broker.listening(); }));
+        CHECK (broker.localLink (problem) == nullptr);
+        CHECK (problem == "Go.dot's broker is off");
+
+        //  Three wishes in a breath: whatever was begun, it ends at the last.
+        broker.want (true, 0, {});
+        broker.want (false, 0, {});
+        broker.want (true, 0, "stage secret");
+        REQUIRE (within (std::chrono::seconds (10), [&] { return broker.listening(); }));
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        CHECK (broker.listening());
+
+        //  And what the wish did is still to be had the waited-for way.
+        broker.stop();
+        CHECK_FALSE (broker.listening());
+    }
+
+    //  Let go of with a wish only just made: it leaves, begun or not.
+    {
+        Broker broker;
+        broker.want (true, 0, {});
+    }
+}
+
 TEST_CASE ("mqtt broker: a link with no socket speaks to the broker in this process")
 {
     Broker broker;

@@ -425,17 +425,26 @@ namespace wfg::tree
             return refuse ("\"" + declaration->namespaceFile
                            + "\" points outside the bundle");
 
-        if (! file.existsAsFile())
-            return refuse ("no " + declaration->namespaceFile + " in this bundle");
-
+        /*  THE DESCRIPTION IN HAND (audit 2026-12-24, A45): the table holds
+            the text of a file a preset's command gave it
+            (`MountTable::holdDescription`), and the bundle is not read for
+            what is known - on the tick, and before the file is there. */
         juce::MemoryBlock bytes;
+        const auto* described = mounts.heldDescription (declaration->namespaceFile);
 
-        if (! file.loadFileAsData (bytes))
-            return refuse ("cannot read " + declaration->namespaceFile);
+        if (described == nullptr)
+        {
+            if (! file.existsAsFile())
+                return refuse ("no " + declaration->namespaceFile + " in this bundle");
+
+            if (! file.loadFileAsData (bytes))
+                return refuse ("cannot read " + declaration->namespaceFile);
+        }
 
         auto result = mounts.load (*declaration,
-                                   std::string_view (static_cast<const char*> (bytes.getData()),
-                                                     bytes.getSize()));
+                                   described != nullptr
+                                     ? std::string_view (*described)
+                                     : std::string_view (static_cast<const char*> (bytes.getData()), bytes.getSize()));
 
         /*  The problems a namespace has are already sentences naming this
             mount; the first is what a one-line readout shows. */

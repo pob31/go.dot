@@ -133,6 +133,25 @@ namespace wfg::tree
         return {};
     }
 
+    std::string keepPresetNow (const PresetKeep& keep)
+    {
+        const auto target = juce::File (juce::String::fromUTF8 (keep.target.c_str()));
+
+        if (target.existsAsFile())
+            return {};
+
+        juce::TemporaryFile temporary (target);
+
+        if (target.getParentDirectory().createDirectory()
+            && temporary.getFile().replaceWithText (juce::String::fromUTF8 (keep.text.data(),
+                                                                            static_cast<int> (keep.text.size())))
+            && temporary.overwriteTargetFileWithTemporary())
+            return {};
+
+        return "could not write " + keep.file + " into the show: the device made from it works until the show is"
+               " closed, and will not find its description when it is opened again";
+    }
+
     PresetScanner::~PresetScanner()
     {
         stop();
@@ -167,6 +186,17 @@ namespace wfg::tree
             thread.join();
 
         running.store (false, std::memory_order_relaxed);
+
+        //  A keep asked for as the thread left is written here: the show names its file (A45).
+        std::vector<PresetKeep> left;
+
+        {
+            const std::lock_guard<std::mutex> lock { guard };
+            left.swap (keeps);
+        }
+
+        for (const auto& job : left)
+            keepPresetNow (job);
     }
 
     void PresetScanner::rescan()
@@ -184,6 +214,29 @@ namespace wfg::tree
         {
             const std::lock_guard<std::mutex> lock { guard };
             saves.push_back (std::move (job));
+        }
+
+        wake.notify_one();
+    }
+
+    void PresetScanner::keep (PresetKeep job)
+    {
+        //  No thread to hand it to - before `start`, after `stop`: written here, as it always was.
+        if (! running.load (std::memory_order_relaxed))
+        {
+            if (auto problem = keepPresetNow (job); ! problem.empty())
+            {
+                auto now = status();
+                now.problem = std::move (problem);
+                setStatus (std::move (now));
+            }
+
+            return;
+        }
+
+        {
+            const std::lock_guard<std::mutex> lock { guard };
+            keeps.push_back (std::move (job));
         }
 
         wake.notify_one();
@@ -220,18 +273,47 @@ namespace wfg::tree
         for (;;)
         {
             std::vector<PresetSave> toSave;
+            std::vector<PresetKeep> toKeep;
+            auto leaving = false;
+            auto reading = false;
 
             {
                 std::unique_lock<std::mutex> lock { guard };
 
-                wake.wait (lock, [this] { return stopping.load (std::memory_order_relaxed) || rescanWanted || ! saves.empty(); });
+                wake.wait (lock, [this]
+                {
+                    return stopping.load (std::memory_order_relaxed) || rescanWanted || ! saves.empty() || ! keeps.empty();
+                });
 
-                if (stopping.load (std::memory_order_relaxed))
-                    return;
+                leaving = stopping.load (std::memory_order_relaxed);
+                toKeep.swap (keeps);
 
-                rescanWanted = false;
-                toSave.swap (saves);
+                if (! leaving)
+                {
+                    reading = rescanWanted || ! saves.empty();
+                    rescanWanted = false;
+                    toSave.swap (saves);
+                }
             }
+
+            /*  A SHOW'S FILE FIRST, AND EVEN ON THE WAY OUT (A45): the show
+                already names it, and a keep dropped at the quit would be a
+                device that opens with no description. A file of a few
+                kilobytes each. */
+            for (const auto& job : toKeep)
+                if (auto problem = keepPresetNow (job); ! problem.empty())
+                {
+                    auto now = status();
+                    now.problem = std::move (problem);
+                    setStatus (std::move (now));
+                }
+
+            if (leaving)
+                return;
+
+            //  Only a file for a show: your folder is as it was, and is not read again for it.
+            if (! reading)
+                continue;
 
             //  THE SAVES FIRST, then the reading that offers them.
             for (const auto& job : toSave)

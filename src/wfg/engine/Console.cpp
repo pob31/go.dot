@@ -5002,7 +5002,14 @@ namespace
         bool brokerOnNow = false;
         int brokerPortNow = 0;
         std::string brokerLoginNow;
+        /*  WAITED FOR AS THE SHOW OPENS, NEVER ON A TICK (audit 2026-12-24,
+            A19; namespace draft §190, BXA): stopping the broker waits for its
+            listener and its clients, a fifth of a second, and an edit of its
+            rows did that on the tick. At the open the links below want it
+            listening when they are first opened, and nothing ticks yet; from
+            then on the wish is left to the broker's own thread. */
         const auto reconcileBroker = [&broker, &document, &requestedMqtt, &brokerOnNow, &brokerPortNow, &brokerLoginNow]
+                                     (bool waitedFor)
         {
             const bool on = document.getAttribute ("/godot/network/broker").value_or (std::string ("false")) == "true";
             const auto rowPort = static_cast<int> (wfg::osc::parseDouble (document.getAttribute ("/godot/network/brokerPort")
@@ -5016,6 +5023,12 @@ namespace
             brokerOnNow = on;
             brokerPortNow = port;
             brokerLoginNow = login;
+
+            if (! waitedFor)
+            {
+                broker.want (on, port, login);
+                return;
+            }
 
             if (! on)
             {
@@ -5411,7 +5424,9 @@ namespace
         wfg::tree::registerPresetCommands (engine.commands(), document, mounts, target, &presets,
                                            { [&presetScanner] { presetScanner.rescan(); },
                                              [&presetScanner] (wfg::tree::PresetSave job)
-                                             { presetScanner.save (std::move (job)); } });
+                                             { presetScanner.save (std::move (job)); },
+                                             [&presetScanner] (wfg::tree::PresetKeep job)
+                                             { presetScanner.keep (std::move (job)); } });
         wfg::tree::registerDiscoveryCommands (engine.commands(), document, mounts, target,
                                               { [&discovery] { discovery.browse(); },
                                                 [&fetcher, &target] (const std::string& mountId, const std::string& host,
@@ -5507,7 +5522,7 @@ namespace
         //  The serial ports, opened as the show declares them (declared above).
         serialPorts.reconcile (serialWantedOf (document));
         reconcileLinks();
-        reconcileBroker();
+        reconcileBroker (true);
         reconcileMqtt();
         runner.setSerialPorts (&serialPorts);
         sender.setMounts (&mounts);
@@ -10172,7 +10187,7 @@ namespace
                                         never waits for one. */
                                     serialPorts.reconcile (serialWantedOf (document));
                                     reconcileLinks();
-                                    reconcileBroker();
+                                    reconcileBroker (false);
                                     reconcileMqtt();
 
                                     if (portBinder.want (portWishesOf (document)))

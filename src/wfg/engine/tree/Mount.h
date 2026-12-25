@@ -473,6 +473,27 @@ namespace wfg::tree
         void clear();
 
         //======================================================================
+        /*  A DESCRIPTION HELD FOR A FILE OF THE BUNDLE (audit 2026-12-24, A45;
+            namespace draft §190, BWZ): the text of `namespaces/<slug>-v<n>.json`
+            as the preset it came from has it, given by the command that made
+            a device from that preset while the file itself is written by
+            another thread. Whoever loads a device naming that file reads this
+            and not the disk - then, and for as long as the show is open: a
+            port typed a second later reloads the device, and must not find a
+            file still on its way. Kept across `clear`: it is about the bundle,
+            not about what is loaded. Tick thread. */
+        void holdDescription (const std::string& file, const std::string& text)
+        {
+            if (heldDescriptions.find (file) == heldDescriptions.end())
+                heldDescriptions.emplace (file, text);
+        }
+
+        const std::string* heldDescription (const std::string& file) const
+        {
+            const auto found = heldDescriptions.find (file);
+            return found == heldDescriptions.end() ? nullptr : &found->second;
+        }
+
         bool isLoaded (const std::string& mountId) const;
 
         /** How many nodes that mount contributed, or 0. */
@@ -813,5 +834,6 @@ namespace wfg::tree
             a device refused for having no port never became an entry, and the
             sentence saying so is the only thing anybody can act on. */
         std::map<std::string, std::string> problems;
+        std::map<std::string, std::string> heldDescriptions;
     };
 }

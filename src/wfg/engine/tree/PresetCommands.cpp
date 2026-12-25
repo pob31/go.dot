@@ -43,6 +43,35 @@ namespace wfg::tree
             return bundleFolder.getChildFile (juce::String (file)).isAChildOf (bundleFolder.getChildFile ("namespaces"));
         }
 
+        /*  THE DESCRIPTION IN HAND, AND ITS FILE LEFT TO ANOTHER THREAD (audit
+            2026-12-24, A45; namespace draft §190, BWZ). Making a device from a
+            preset looked for the preset's file in the bundle, wrote it when it
+            was not there and read it back - three things asked of the disk on
+            the tick, for a text the preset table already holds. Where the file
+            named is the installed preset's own and there is a thread to hand
+            it to, the text is what the device is loaded from and the file is
+            that thread's to write, if the show does not have it. False
+            everywhere else - a record's file that is not the installed
+            version's, a replay, a rig with no thread - and the caller does
+            what it did.
+
+            What changes with it: a file that cannot be written no longer
+            refuses the device; the device is made, and the failure is said
+            where a preset's save says its own (`network/presetsProblem`). */
+        bool descriptionInHand (MountTable& mounts, const juce::File& bundleFolder, const std::string& file,
+                                const std::string& slug, int version, const Preset* preset,
+                                const std::function<void (PresetKeep)>& keep)
+        {
+            if (! keep || preset == nullptr || ! preset->usable() || version != preset->version
+                  || file != presetFileFor (slug, version))
+                return false;
+
+            //  Held by the table, which every load of a device naming this file reads before the disk.
+            mounts.holdDescription (file, preset->text);
+            keep ({ bundleFolder.getChildFile (juce::String (file)).getFullPathName().toStdString(), file, preset->text });
+            return true;
+        }
+
         bool keepInBundle (const juce::File& bundleFolder, const std::string& file, const std::string& text)
         {
             if (! isInNamespaces (bundleFolder, file))
@@ -220,7 +249,8 @@ namespace wfg::tree
                           { "version", 'i', true }, { "framing", 's', true }, { "wire", 's', true },
                           { "readback", 's', true }, { "queryPort", 'i', true } },
                         true,
-                        [&document, &mounts, &bundleFolder, presets] (CommandContext&, const std::vector<osc::Value>& args)
+                        [&document, &mounts, &bundleFolder, presets, keep = hooks.keep]
+                        (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             const auto slug = args[0].getString();
                             const auto wantedId = args.size() > 1 ? args[1].getString() : std::string {};
@@ -309,7 +339,9 @@ namespace wfg::tree
                             if (! isInNamespaces (bundleFolder, file))
                                 return Outcome::rejected (reason::badNamespace);
 
-                            if (! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
+                            const auto inHand = descriptionInHand (mounts, bundleFolder, file, slug, version, preset, keep);
+
+                            if (! inHand && ! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
                             {
                                 if (preset == nullptr)
                                     return Outcome::rejected (reason::unknownPreset);
@@ -328,7 +360,9 @@ namespace wfg::tree
 
                             /*  LOADED ON THIS TICK, as a fetched description is
                                 (mount.described): what fails to load is on the
-                                device's problem cell, not a refusal of the make. */
+                                device's problem cell, not a refusal of the make.
+                                From the preset's text where the table holds it
+                                (A45), from the bundle's file otherwise. */
                             loadMountFromBundle (document, mounts, bundleFolder, made.id);
 
                             return Outcome::ok ({ osc::Value::string (slug), osc::Value::string (made.id),
@@ -346,7 +380,8 @@ namespace wfg::tree
                         { { "id", 's', false }, { "namespace", 's', true }, { "prefix", 's', true },
                           { "version", 'i', true } },
                         true,
-                        [&document, &mounts, &bundleFolder, presets] (CommandContext&, const std::vector<osc::Value>& args)
+                        [&document, &mounts, &bundleFolder, presets, keep = hooks.keep]
+                        (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             const auto mountId = args[0].getString();
 
@@ -390,7 +425,9 @@ namespace wfg::tree
                             if (! isInNamespaces (bundleFolder, file))
                                 return Outcome::rejected (reason::badNamespace);
 
-                            if (! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
+                            const auto inHand = descriptionInHand (mounts, bundleFolder, file, from.slug, version, preset, keep);
+
+                            if (! inHand && ! bundleFolder.getChildFile (juce::String (file)).existsAsFile())
                             {
                                 if (preset == nullptr)
                                     return Outcome::rejected (reason::unknownPreset);
