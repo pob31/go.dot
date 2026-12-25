@@ -40,6 +40,9 @@
     the right to (its own prompt) and looks for the devices again after.
 */
 
+#include <atomic>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -65,4 +68,50 @@ namespace wfg::midi
         message thread or the tick thread. False when it was not done -
         refused, failed, or not Windows. */
     bool restartMidiService();
+
+    /*  THE RESTART, ASKED FOR AND NEVER WAITED FOR - not by the message
+        thread, not by the tick, and NOT BY THE QUIT (audit 2026-12-24, A46;
+        namespace draft §191, BXD).
+
+        Windows' prompt waits for the person as long as they take, so the
+        restart has a thread of its own. That thread was a future its holder
+        waited on as it went: Go.dot quit with the prompt on the screen stood
+        there until somebody answered it, or a minute, with the service being
+        restarted. Here the thread is let go of. What it writes it holds as
+        well as this object does - the state, and whether this object is
+        still there - so a show that has closed is touched by nothing of it.
+        The prompt stays Windows': answered after the quit, the service is
+        restarted or is not, and nobody is left to look for the devices.
+
+        `work` is the restart itself, `restartMidiService` unless a test
+        gives another. */
+    class ServiceRestart
+    {
+    public:
+        using Work = std::function<bool()>;
+
+        explicit ServiceRestart (Work workToDo = {});
+        ~ServiceRestart();
+
+        ServiceRestart (const ServiceRestart&) = delete;
+        ServiceRestart& operator= (const ServiceRestart&) = delete;
+
+        /*  Starts one, unless one is running: a second press while Windows
+            asks is the same ask, and answers false. `then` is called on the
+            restart's own thread, once it has worked and while this object is
+            still there; what it does on another thread it guards with
+            `alive()`, read on that thread. */
+        bool ask (std::function<void()> then);
+
+        /** Empty until one is asked for, then restarting, done or refused. */
+        std::string word() const;
+
+        /** True until this object is gone: held by whoever must not outlive it unknowing. */
+        std::shared_ptr<std::atomic<bool>> alive() const noexcept { return here; }
+
+    private:
+        Work work;
+        std::shared_ptr<std::atomic<int>> state;      // 0 never asked, 1 restarting, 2 done, 3 refused
+        std::shared_ptr<std::atomic<bool>> here;
+    };
 }

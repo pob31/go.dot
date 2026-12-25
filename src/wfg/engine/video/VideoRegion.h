@@ -747,16 +747,28 @@ namespace wfg::video::region
 
     /*  A SEQUENCE LOCK'S TWO ENDS. The writer makes the count odd, writes,
         makes it even; a reader copies between two reads of an even, equal
-        count, or tries again. The writer never waits for a reader. */
+        count, or tries again. The writer never waits for a reader.
+
+        ODD, AND THEN THE NEXT EVEN - NOT "ONE MORE" TWICE (audit 2026-12-24,
+        A31; namespace draft §191, BXE). The region outlives a renderer: one
+        that is killed is started again on the same file. A renderer killed
+        between these two calls - about one crash in thirteen hundred, by the
+        time it spends there - left the count odd, and "one more" then made
+        every write of the next renderer begin on an even count and end on an
+        odd one: readable only while it was being written, which is to say
+        unreadable, for as long as the show stayed open. Made odd whatever it
+        was, and ended on the even after it, a count a dead writer left is put
+        right by the first write of the one that follows. Until that write a
+        reader is refused, as it should be: what is there was half written. */
     inline void beginWrite (std::atomic<std::uint32_t>& seq) noexcept
     {
-        seq.store (seq.load (std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        seq.store (seq.load (std::memory_order_relaxed) | 1u, std::memory_order_relaxed);
         std::atomic_thread_fence (std::memory_order_release);
     }
 
     inline void endWrite (std::atomic<std::uint32_t>& seq) noexcept
     {
-        seq.store (seq.load (std::memory_order_relaxed) + 1, std::memory_order_release);
+        seq.store ((seq.load (std::memory_order_relaxed) | 1u) + 1u, std::memory_order_release);
     }
 
     template <typename Copy>

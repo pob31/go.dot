@@ -138,6 +138,33 @@ TEST_CASE ("midi: an event nothing listens for has no type, and fires nothing")
     CHECK (panic.number == 123);
 }
 
+TEST_CASE ("midi: two interfaces of one name on two ports are stamped each with its own, and letting go of one leaves the other (audit 2026-12-24, A39)")
+{
+    /*  The audit: "Two MIDI inputs of the same name can be routed as one."
+        The table was kept by the device's name: the second X-Touch to open
+        took the first one's entry, and both were stamped with its port. */
+    midi::DevicePorts ports;
+    ports.claim ("usb-1-touch", "PT000001");
+    ports.claim ("usb-2-touch", "PT000002");
+
+    CHECK (ports.portOf ("usb-1-touch", "X-Touch") == "PT000001");
+    CHECK (ports.portOf ("usb-2-touch", "X-Touch") == "PT000002");
+
+    //  A device no port claimed is stamped with its own name, as a bare --midi-in is.
+    CHECK (ports.portOf ("usb-3-keys", "Keys") == "Keys");
+
+    //  One port let go of: its device only, the namesake still its own port's.
+    CHECK (ports.release ("PT000001") == std::vector<std::string> { "usb-1-touch" });
+    CHECK (ports.portOf ("usb-1-touch", "X-Touch") == "X-Touch");
+    CHECK (ports.portOf ("usb-2-touch", "X-Touch") == "PT000002");
+    CHECK (ports.release ("PT000001").empty());
+
+    //  A port moved onto another device holds that one from then on, and the first no longer.
+    ports.claim ("usb-1-touch", "PT000002");
+    CHECK (ports.portOf ("usb-1-touch", "X-Touch") == "PT000002");
+    CHECK (ports.release ("PT000002").size() == 2u);
+}
+
 TEST_CASE ("midi: this machine's ports are a list, and an empty one is an answer")
 {
     /*  A port list is a fact about the machine. An empty one is a fact too, and
@@ -4723,4 +4750,88 @@ TEST_CASE ("midi: Windows' MIDI service stuck is told from a cable pulled (2026-
     const auto said = midi::stuckSentence ("D 700");
     CHECK (said.find ("the D 700 is plugged in") != std::string::npos);
     CHECK (said.find ("Windows' MIDI service") != std::string::npos);
+}
+
+//==============================================================================
+/*  WINDOWS' MIDI SERVICE RESTARTED, AND THE QUIT (audit 2026-12-24, A46;
+    namespace draft §191). The restart waits for Windows' prompt, which waits
+    for a person; the holder of its thread waited for it as it went. */
+#include <condition_variable>
+
+TEST_CASE ("midi service: a restart still waiting for its answer does not hold its holder back, and touches nothing once the holder is gone (audit 2026-12-24, A46)")
+{
+    //  A restart that takes as long as it is held: Windows' prompt with nobody answering it.
+    struct Prompt
+    {
+        std::mutex lock;
+        std::condition_variable moved;
+        bool held = true;
+        std::atomic<bool> began { false };
+        std::atomic<bool> ended { false };
+    };
+
+    const auto prompt = std::make_shared<Prompt>();
+    const auto called = std::make_shared<std::atomic<int>> (0);
+
+    const auto within = [] (const std::function<bool()>& done)
+    {
+        for (int waited = 0; waited < 2000 && ! done(); ++waited)
+            std::this_thread::sleep_for (std::chrono::milliseconds (5));
+
+        return done();
+    };
+
+    const auto began = std::chrono::steady_clock::now();
+
+    {
+        midi::ServiceRestart restart ([prompt]
+        {
+            prompt->began = true;
+            std::unique_lock<std::mutex> l (prompt->lock);
+            prompt->moved.wait (l, [&prompt] { return ! prompt->held; });
+            prompt->ended = true;
+            return true;
+        });
+
+        CHECK (restart.word().empty());
+        REQUIRE (restart.ask ([called] { ++*called; }));
+        CHECK (restart.word() == "restarting");
+
+        //  A second press while Windows asks is the same ask.
+        CHECK_FALSE (restart.ask ([called] { ++*called; }));
+        REQUIRE (within ([&prompt] { return prompt->began.load(); }));
+    }
+
+    //  Gone, with the prompt still up: not waited for - it would not have come back.
+    CHECK (std::chrono::steady_clock::now() - began < std::chrono::seconds (10));
+    CHECK_FALSE (prompt->ended.load());
+
+    //  Answered after the quit: the restart ends, and nobody is told to look for the devices.
+    {
+        const std::lock_guard<std::mutex> l (prompt->lock);
+        prompt->held = false;
+    }
+
+    prompt->moved.notify_all();
+    REQUIRE (within ([&prompt] { return prompt->ended.load(); }));
+    std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    CHECK (*called == 0);
+
+    /*  AND THE ORDINARY WAY, its holder there throughout: done, and then told;
+        asked again once it is over; refused says so and tells nobody. */
+    {
+        midi::ServiceRestart restart ([] { return true; });
+        REQUIRE (restart.ask ([called] { ++*called; }));
+        REQUIRE (within ([&restart] { return restart.word() == "done"; }));
+        REQUIRE (within ([&called] { return *called == 1; }));
+
+        REQUIRE (restart.ask ([called] { ++*called; }));
+        REQUIRE (within ([&called] { return *called == 2; }));
+
+        midi::ServiceRestart refused ([] { return false; });
+        REQUIRE (refused.ask ([called] { ++*called; }));
+        REQUIRE (within ([&refused] { return refused.word() == "refused"; }));
+        std::this_thread::sleep_for (std::chrono::milliseconds (50));
+        CHECK (*called == 2);
+    }
 }

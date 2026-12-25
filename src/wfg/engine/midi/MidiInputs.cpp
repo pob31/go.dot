@@ -149,9 +149,10 @@ namespace wfg::midi
             return false;
         }
 
+        //  By its identifier: a second interface of the same name is another device (A39).
         {
             const std::lock_guard<std::mutex> lock { triggerMutex };
-            portOfDevice[found->name] = portId;
+            ports.claim (found->identifier, portId);
         }
 
         input->start();
@@ -176,12 +177,15 @@ namespace wfg::midi
                 return false;
             }
 
-            /*  REMEMBERED BY THE DEVICE'S OWN NAME, which is what the callback
-                below is handed and the only thing it can look this up by:
-                `juce::MidiInput::getName()` is the device, and the port is the
-                show's word for it. */
+            /*  REMEMBERED BY THE DEVICE'S OWN IDENTIFIER, which the callback
+                below reads off the device it is handed: the name is what a
+                person typed, and two interfaces may share it (A39). The port
+                is the show's word for the device. */
             if (! portId.empty())
-                portOfDevice[name] = portId;
+            {
+                const std::lock_guard<std::mutex> lock { triggerMutex };
+                ports.claim (device.identifier.toStdString(), portId);
+            }
 
             input->start();
             open_.push_back (std::move (input));
@@ -266,19 +270,7 @@ namespace wfg::midi
 
         {
             const std::lock_guard<std::mutex> lock { triggerMutex };
-
-            for (auto at = portOfDevice.begin(); at != portOfDevice.end();)
-            {
-                if (at->second == portId)
-                {
-                    devices.push_back (at->first);
-                    at = portOfDevice.erase (at);
-                }
-                else
-                {
-                    ++at;
-                }
-            }
+            devices = ports.release (portId);
         }
 
         /*  STOPPED BEFORE IT IS LET GO, as `closeAll` does: a message already
@@ -286,9 +278,10 @@ namespace wfg::midi
             device's own name now that the port has let go of it. */
         for (auto at = open_.begin(); at != open_.end();)
         {
-            const auto name = *at != nullptr ? (*at)->getName().toStdString() : std::string {};
+            //  The one this port held, by identifier: its namesake on another port stays open (A39).
+            const auto identifier = *at != nullptr ? (*at)->getIdentifier().toStdString() : std::string {};
 
-            if (std::find (devices.begin(), devices.end(), name) != devices.end())
+            if (std::find (devices.begin(), devices.end(), identifier) != devices.end())
             {
                 (*at)->stop();
                 at = open_.erase (at);
@@ -346,14 +339,12 @@ namespace wfg::midi
             claimed this device - a bare `--midi-in` - the device's own name is
             stamped, which is what a rig with one cable has always had. */
         const auto device = source != nullptr ? source->getName().toStdString() : std::string {};
-        auto port = device;
+        std::string port;
 
+        //  Found by the device's identifier, which two interfaces of one name do not share (A39).
         {
             const std::lock_guard<std::mutex> lock { triggerMutex };
-            const auto found = portOfDevice.find (device);
-
-            if (found != portOfDevice.end())
-                port = found->second;
+            port = ports.portOf (source != nullptr ? source->getIdentifier().toStdString() : std::string {}, device);
         }
 
         const auto* raw = message.getRawData();

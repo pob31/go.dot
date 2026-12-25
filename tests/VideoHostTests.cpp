@@ -218,6 +218,52 @@ TEST_CASE ("video region: a layer shown, pointed, removed and let go, as the ren
         }
 }
 
+TEST_CASE ("video region: a count a writer died holding is put right by the next writer's first write, and the readout reads again (audit 2026-12-24, A31)")
+{
+    /*  The audit: "A renderer killed in the middle of a write leaves that
+        readout unreadable." The region is one file for every renderer the
+        engine starts; the count the dead one left odd made the next one's
+        writes begin even and end odd, for good. */
+    std::atomic<std::uint32_t> seq { 0 };
+    int value = 0;
+    int read = -1;
+    const auto reads = [&] { return video::region::readConsistent (seq, [&] { read = value; }, 4); };
+
+    //  An ordinary write: odd while it is made, even after, and read.
+    video::region::beginWrite (seq);
+    CHECK ((seq.load() & 1u) == 1u);
+    CHECK_FALSE (reads());
+    value = 7;
+    video::region::endWrite (seq);
+    CHECK ((seq.load() & 1u) == 0u);
+    REQUIRE (reads());
+    CHECK (read == 7);
+
+    //  A WRITER KILLED BETWEEN THE TWO: the count stays odd, and a reader is refused what was half written.
+    video::region::beginWrite (seq);
+    value = 8;
+    const auto left = seq.load();
+    CHECK ((left & 1u) == 1u);
+    CHECK_FALSE (reads());
+
+    //  THE NEXT WRITER, on the same count: odd while it writes - not even - and even when it is done.
+    video::region::beginWrite (seq);
+    CHECK (seq.load() == left);
+    CHECK_FALSE (reads());
+    value = 9;
+    video::region::endWrite (seq);
+    CHECK (seq.load() == left + 1u);
+    REQUIRE (reads());
+    CHECK (read == 9);
+
+    //  And from then on as ever: a second write of that writer's is read too.
+    video::region::beginWrite (seq);
+    value = 10;
+    video::region::endWrite (seq);
+    REQUIRE (reads());
+    CHECK (read == 10);
+}
+
 TEST_CASE ("video region: the configuration written whole and read back, and text cut to its field")
 {
     Memory memory;

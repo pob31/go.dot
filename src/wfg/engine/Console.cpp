@@ -6532,32 +6532,9 @@ namespace
             Windows' prompt waits for the person as long as they take, which
             neither the message thread nor the tick may. The devices are looked
             for again after, on the message thread, as a rescan's are - unless
-            the show is closing, which `alive` says. */
-        struct MidiServiceRestart
-        {
-            std::atomic<int> state { 0 };     // 0 never asked, 1 restarting, 2 done, 3 refused
-            std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
-            std::future<void> running;
-
-            ~MidiServiceRestart()
-            {
-                alive->store (false);
-
-                if (running.valid())
-                    running.wait();
-            }
-
-            std::string word() const
-            {
-                switch (state.load (std::memory_order_relaxed))
-                {
-                    case 1:  return "restarting";
-                    case 2:  return "done";
-                    case 3:  return "refused";
-                    default: return {};
-                }
-            }
-        } midiServiceRestart;
+            the show is closing, which its `alive` says. And not waited for at
+            the quit (audit 2026-12-24, A46; `midi::ServiceRestart` says why). */
+        wfg::midi::ServiceRestart midiServiceRestart;
 
         wfg::registerRescanCommands (engine.commands(),
                                      [&portBinder]
@@ -6569,26 +6546,18 @@ namespace
                                      {
                                          juce::MessageManager::callAsync ([&midiServiceRestart, &portBinder]
                                          {
-                                             //  One at a time: a second press while Windows asks is the same ask.
-                                             if (midiServiceRestart.state.load() == 1)
-                                                 return;
-
-                                             midiServiceRestart.state.store (1);
-                                             const auto alive = midiServiceRestart.alive;
-
-                                             midiServiceRestart.running = std::async (std::launch::async,
-                                                 [&midiServiceRestart, &portBinder, alive]
+                                             /*  One at a time: a second press while Windows asks is
+                                                 the same ask. The binder is reached on the message
+                                                 thread only, and only while `alive` says the show is
+                                                 still open. */
+                                             midiServiceRestart.ask ([binder = &portBinder, alive = midiServiceRestart.alive()]
+                                             {
+                                                 juce::MessageManager::callAsync ([binder, alive]
                                                  {
-                                                     const auto done = wfg::midi::restartMidiService();
-                                                     midiServiceRestart.state.store (done ? 2 : 3);
-
-                                                     if (done && alive->load())
-                                                         juce::MessageManager::callAsync ([&portBinder, alive]
-                                                         {
-                                                             if (alive->load())
-                                                                 portBinder.rescan();
-                                                         });
+                                                     if (alive->load())
+                                                         binder->rescan();
                                                  });
+                                             });
                                          });
                                      });
 

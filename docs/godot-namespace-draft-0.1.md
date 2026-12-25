@@ -40992,3 +40992,59 @@ a `rackChannel` whose `access` is `shared`, `send.create` takes its identifier, 
 - The page's three were not looked at in a browser: the cases read its markup.
 - A76's movie row has no time left; a movie's ranges published as a sound's would give it one.
 - Of the low tier after this: A39, A46, A31, the rest of A71, A78.
+
+## 191. Two interfaces of one name, a quit behind Windows' prompt, and a readout a dead renderer left shut (audit 2026-12-24, A39, A46, A31)
+
+The author, 2026-12-25: *"Go on with A39, A46 and A31"*. Three of the low tier, each small and none like the
+others.
+
+### 191.1 Decisions
+
+Mine *(proposed)*, each the author's to change.
+
+- **BXC** **An arriving MIDI message is stamped with the port of the device it came from, found by the
+  device's identifier** (A39). The table that says which of the show's ports an opened device belongs to was
+  kept by the device's name, which two interfaces of one make share - two X-Touches, a surface and its
+  extension. The show can bind a port to each: `PortTable::match` tells them apart by identifier and Identify
+  numbers them (§143). But the second to open took the first one's entry, and from then on every message from
+  either was stamped with the second's port: one surface's faders moved the other's strips, and a trigger on
+  the first port never fired. Letting go of a port closed by name too, and so closed both. A device no port
+  claimed is stamped with its own name, as a bare `--midi-in` always was.
+- **BXD** **The restart of Windows' MIDI service is not waited for at the quit** (A46). It has a thread of its
+  own because Windows' prompt waits for a person; that thread was a future its holder waited on as it went, so
+  Go.dot quit with the prompt on the screen stood there until somebody answered it, or a minute, with the
+  service being restarted. The thread is let go of. What it writes it holds as well as its holder does, so a
+  show that has closed is touched by nothing of it. The prompt stays Windows': answered after the quit, the
+  service is restarted or is not, and nobody is left to look for the devices again.
+- **BXE** **A readout's count that a writer died holding is put right by the next writer's first write**
+  (A31). Engine and renderer share a file, and each readout in it is written between two steps of a count -
+  odd while it is written, even after - which a reader checks. The file outlives a renderer: one that is
+  killed is started again on the same one. A renderer killed between the two steps left the count odd, and
+  the next renderer's writes, each "one more" twice, then began on an even count and ended on an odd one:
+  the readout was readable only while it was being written, for as long as the show stayed open. The first
+  step now makes the count odd whatever it was, and the second ends on the even after it. Until the next
+  renderer writes that readout a reader is still refused, as it should be: what is there was half written.
+
+### 191.2 As built
+
+- **A39** - `midi::DevicePorts` (`MidiInputs.h`): `claim`, `release`, `portOf`; `MidiInputs::openAs`, `open`,
+  `close` and the callback use it. JUCE's `MidiInput::getIdentifier` is the identifier the device was opened
+  by (`juce_MidiDevices.cpp`, `openDevice`), read, not seen on two such devices.
+- **A46** - `midi::ServiceRestart` (`MidiService.h`, `.cpp`): `ask`, `word`, `alive`; the restart itself can be
+  given, for the tests. `Console.cpp` holds one where it held a struct of its own with a `std::future`.
+- **A31** - `video::region::beginWrite`, `endWrite` (`VideoRegion.h`), the only two places a count is stepped.
+
+Tests: `midi: two interfaces of one name on two ports ...` and `midi service: a restart still waiting for its
+answer does not hold its holder back ...` (MidiTests); `video region: a count a writer died holding is put
+right ...` (VideoHostTests), whose third block is what the steps before did not do.
+
+### 191.3 Owed, and left
+
+- Run on: the whole suite, Debug, this PC, 264 of 264; the Mac mini, Debug, both locales, without the drivers
+  that open its sound card, 256 of 256.
+- A39 not seen with two interfaces of one name plugged in, nor A46 with Windows' prompt up; A31's kill
+  between the two steps is one crash in some thirteen hundred and was not made to happen in a renderer.
+- **A surface plugged in and bound should be tried once**: its faders move its strips as before. The
+  identifier a device is opened by and the one it then says were read to be the same, not seen.
+- Of the low tier after this: the rest of A71 - a fuzz target each for MQTT and HTTP, the suite under ASan or
+  TSan - and A78, the length of `runServe`, which is a rewrite and not a mend.

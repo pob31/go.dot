@@ -91,6 +91,64 @@ namespace wfg::midi
     std::int64_t arrivalStamp (std::int64_t steadyNanos, double counterNowMs, double messageStampSeconds) noexcept;
 
     //==========================================================================
+    /*  WHICH DECLARED PORT EACH OPENED DEVICE BELONGS TO, BY THE DEVICE'S
+        IDENTIFIER (audit 2026-12-24, A39; namespace draft §191, BXC).
+
+        It was kept by the device's NAME, which two interfaces of one make
+        share: two X-Touches, a D700 and its extension. The show can bind a
+        port to each - `PortTable::match` tells them apart by identifier, and
+        Identify numbers them - but the second to open took the first one's
+        entry, and from then on every message from either was stamped with
+        the second's port: one surface's faders moved the other's strips, and
+        a trigger listening on the first port never fired. The identifier is
+        the one thing that tells two such devices apart, and the callback is
+        handed the device, which knows its own.
+
+        A device no port claimed - a bare `--midi-in` - is stamped with its
+        own name, as a rig with one cable has always been. No lock of its
+        own: `MidiInputs` reads and writes it under `triggerMutex`. Public so
+        it can be tested with no port. */
+    class DevicePorts
+    {
+    public:
+        void claim (const std::string& identifier, const std::string& portId)
+        {
+            byIdentifier[identifier] = portId;
+        }
+
+        /** Lets go of every device `portId` held, and says which they were. */
+        std::vector<std::string> release (const std::string& portId)
+        {
+            std::vector<std::string> identifiers;
+
+            for (auto at = byIdentifier.begin(); at != byIdentifier.end();)
+            {
+                if (at->second == portId)
+                {
+                    identifiers.push_back (at->first);
+                    at = byIdentifier.erase (at);
+                }
+                else
+                {
+                    ++at;
+                }
+            }
+
+            return identifiers;
+        }
+
+        /** The port that claimed the device, or the device's own name when none did. */
+        std::string portOf (const std::string& identifier, const std::string& deviceName) const
+        {
+            const auto found = byIdentifier.find (identifier);
+            return found != byIdentifier.end() ? found->second : deviceName;
+        }
+
+    private:
+        std::map<std::string, std::string> byIdentifier;
+    };
+
+    //==========================================================================
     /*  Opens the named inputs and turns matching events into `trigger.fire`.
 
         A DEVICE THAT IS NOT THERE IS A SENTENCE AT STARTUP, never a silence:
@@ -215,11 +273,10 @@ namespace wfg::midi
         //  `sync/mtcIn`'s port, under `triggerMutex`: compared on the input thread, never copied there.
         std::string mtcPort;
 
-        /*  Which declared port each opened device belongs to, by the device's
-            own name - the only thing the callback is handed. Written while
-            opening, read on the input thread, under the mutex beside it rather
-            than one of its own: both are read on the same line of the same
-            callback and a second lock would buy nothing. */
-        std::map<std::string, std::string> portOfDevice;
+        /*  Which declared port each opened device belongs to (`DevicePorts`,
+            above). Written while opening, read on the input thread, under the
+            mutex beside it rather than one of its own: both are read on the
+            same line of the same callback and a second lock would buy nothing. */
+        DevicePorts ports;
     };
 }

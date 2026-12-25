@@ -33,9 +33,55 @@
 #endif
 
 #include <algorithm>
+#include <thread>
+#include <utility>
 
 namespace wfg::midi
 {
+    ServiceRestart::ServiceRestart (Work workToDo)
+        : work (workToDo ? std::move (workToDo) : Work ([] { return restartMidiService(); })),
+          state (std::make_shared<std::atomic<int>> (0)),
+          here (std::make_shared<std::atomic<bool>> (true))
+    {
+    }
+
+    ServiceRestart::~ServiceRestart()
+    {
+        //  Said, and not waited for: the thread, if there is one, finds this false and touches nothing.
+        here->store (false);
+    }
+
+    bool ServiceRestart::ask (std::function<void()> then)
+    {
+        //  One at a time, and a finished one may be asked again.
+        auto was = state->load();
+
+        if (was == 1 || ! state->compare_exchange_strong (was, 1))
+            return false;
+
+        std::thread ([doIt = work, said = state, alive = here, after = std::move (then)]
+                     {
+                         const auto done = doIt();
+                         said->store (done ? 2 : 3);
+
+                         if (done && alive->load() && after)
+                             after();
+                     }).detach();
+
+        return true;
+    }
+
+    std::string ServiceRestart::word() const
+    {
+        switch (state->load (std::memory_order_relaxed))
+        {
+            case 1:  return "restarting";
+            case 2:  return "done";
+            case 3:  return "refused";
+            default: return {};
+        }
+    }
+
    #if defined (_WIN32)
     namespace
     {
