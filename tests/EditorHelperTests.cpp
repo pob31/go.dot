@@ -219,10 +219,27 @@ TEST_CASE ("editor helper: the test gain comes up with no window, takes a subjec
             helper collects the turn, never before the poke, and lasts 300 ms
             (ownValueMs). A busy runner can spend all of it between the poke
             and the look (macOS CI, 2026-10-15), so the look is judged only
-            when it was certainly made inside the moment. */
+            when it was certainly made inside the moment.
+
+            THAT THE HAND WAS HEARD IS READ FROM WHAT IT SENT, NOT FROM THE
+            VALUE: the value reads 0.6 only for the moment, after which the
+            cue's own 0.25 is put back over it, so a runner that kept this
+            thread half a second never saw it and waited ten for nothing
+            (macOS CI, 2026-12-25, run 51713582845). The event stays. */
         const auto poked = std::chrono::steady_clock::now();
+        const auto momentOver = poked + std::chrono::milliseconds (600);
+        bool heard = false;
         host.poke (0, 0.6f);
-        REQUIRE (waitFor (host, [&] { return near (host.currentValue (0), 0.6f); }));
+
+        waitFor (host, [&]
+        {
+            for (const auto& event : host.drain())
+                heard = heard || (event.kind == Kind::value && event.index == 0 && near (event.value, 0.6f));
+
+            return near (host.currentValue (0), 0.6f) || (heard && std::chrono::steady_clock::now() > momentOver);
+        });
+
+        REQUIRE ((heard || near (host.currentValue (0), 0.6f)));
         host.drain();
 
         //  The tree's older copy, arriving while the hand's value is fresh: not taken...

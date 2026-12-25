@@ -165,6 +165,45 @@ TEST_CASE ("midi: two interfaces of one name on two ports are stamped each with 
     CHECK (ports.release ("PT000002").size() == 2u);
 }
 
+/*  WHAT THAT TABLE STANDS ON, ASKED OF THE MACHINE'S OWN INTERFACES: a device
+    is claimed by the identifier it is listed and opened by, and found again by
+    the identifier it says once open. Were the two not the same text, no bound
+    port would be stamped and no surface would move a strip. Skipped unless
+    WFG_MIDI_HARDWARE is set: it opens every MIDI input the machine has, which
+    a Go.dot running beside it may be holding, and no CI runner has one. */
+TEST_CASE ("midi: an input says, once open, the identifier it was listed and opened by (audit 2026-12-24, A39)")
+{
+    if (juce::SystemStats::getEnvironmentVariable ("WFG_MIDI_HARDWARE", {}).isEmpty())
+        return;
+
+    struct Deaf : juce::MidiInputCallback
+    {
+        void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override {}
+    };
+
+    Deaf deaf;
+    int opened = 0;
+
+    for (const auto& listed : juce::MidiInput::getAvailableDevices())
+    {
+        auto input = juce::MidiInput::openDevice (listed.identifier, &deaf);
+
+        if (input == nullptr)
+        {
+            MESSAGE ("  not opened (held elsewhere?): " << listed.name.toStdString());
+            continue;
+        }
+
+        ++opened;
+        MESSAGE ("  " << listed.name.toStdString() << ": listed as " << listed.identifier.toStdString()
+                 << ", says " << input->getIdentifier().toStdString());
+        CHECK (input->getIdentifier() == listed.identifier);
+        CHECK (input->getName() == listed.name);
+    }
+
+    MESSAGE ("opened " << opened << " MIDI input(s)");
+}
+
 TEST_CASE ("midi: this machine's ports are a list, and an empty one is an answer")
 {
     /*  A port list is a fact about the machine. An empty one is a fact too, and

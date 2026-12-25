@@ -22,6 +22,7 @@
 
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
+#include <wfg/engine/surface/SpaceMouse.h>
 #include <wfg/engine/surface/StreamDeck.h>
 #include <wfg/engine/surface/StreamDeckReport.h>
 
@@ -490,5 +491,100 @@ TEST_CASE ("stream deck: a deck on this machine, found, opened, drawn, its hands
     }
 
     CHECK (closed);
+    decks.stop();
+}
+
+/*  A PUCK AND A DECK ON THIS MACHINE, LOOKED FOR AND OPENED AT ONCE (audit
+    2026-12-24, A43; namespace draft §187, BWT), on the bench only: it runs when
+    WFG_HID_BOTH is set, which says a SpaceMouse and a Stream Deck are both
+    plugged in. Each has a thread of its own that asks the system for its USB
+    devices and opens one, and since §187 only one of the two asks at a time.
+    Both are wanted, let go of and wanted again five times over, so the two
+    threads meet at the system as often as they can be made to; each time the
+    puck must be found and every deck opened. A puck 3Dconnexion's driver
+    holds, or a deck Elgato's app holds, is said and not judged: that is the
+    machine's, and neither program is closed here. Nothing is drawn. */
+TEST_CASE ("stream deck: a deck and a SpaceMouse on this machine are found and opened at once, five times over (audit 2026-12-24, A43)")
+{
+    if (juce::SystemStats::getEnvironmentVariable ("WFG_HID_BOTH", {}).isEmpty())
+        return;
+
+    using namespace std::chrono_literals;
+    surface::SpaceMouse puck;
+    surface::StreamDecks decks;
+    REQUIRE (puck.start());
+    REQUIRE (decks.start());
+
+    std::vector<surface::DeckHost::Plugged> plugged;
+
+    for (int wait = 0; wait < 100 && plugged.empty(); ++wait)
+    {
+        std::this_thread::sleep_for (50ms);
+        plugged = decks.plugged();
+    }
+
+    REQUIRE_FALSE (plugged.empty());
+    std::vector<std::string> serials;
+
+    for (const auto& deck : plugged)
+    {
+        MESSAGE ("plugged in: " << deck.spec.name << "  " << deck.serial);
+        serials.push_back (deck.serial);
+    }
+
+    for (int round = 0; round < 5; ++round)
+    {
+        puck.want (true);
+        decks.want (serials);
+
+        std::set<std::string> opened;
+        const auto deadline = std::chrono::steady_clock::now() + 8s;
+
+        while (std::chrono::steady_clock::now() < deadline
+                 && (opened.size() < serials.size() || puck.status() == surface::spaceMouseStatus::searching
+                       || puck.status() == surface::spaceMouseStatus::off))
+        {
+            std::this_thread::sleep_for (20ms);
+
+            for (const auto& event : decks.drain())
+                if (event.kind == surface::DeckEvent::Kind::opened)
+                    opened.insert (event.serial);
+        }
+
+        const auto status = puck.status();
+        MESSAGE ("round " << round + 1 << ": the puck is " << status << " (" << puck.name() << "), "
+                 << opened.size() << " of " << serials.size() << " deck(s) open");
+
+        if (status == surface::spaceMouseStatus::driver)
+            MESSAGE ("3Dconnexion's driver holds the puck; not judged");
+        else
+            CHECK (status == surface::spaceMouseStatus::connected);
+
+        if (opened.size() < serials.size() && decks.appRunning())
+            MESSAGE ("Elgato's app holds a deck; not judged");
+        else
+            CHECK (opened.size() == serials.size());
+
+        puck.want (false);
+        decks.want ({});
+
+        std::set<std::string> closed;
+        const auto let = std::chrono::steady_clock::now() + 5s;
+
+        while (std::chrono::steady_clock::now() < let
+                 && (closed.size() < opened.size() || puck.status() != surface::spaceMouseStatus::off))
+        {
+            std::this_thread::sleep_for (20ms);
+
+            for (const auto& event : decks.drain())
+                if (event.kind == surface::DeckEvent::Kind::closed)
+                    closed.insert (event.serial);
+        }
+
+        CHECK (closed.size() == opened.size());
+        CHECK (puck.status() == surface::spaceMouseStatus::off);
+    }
+
+    puck.stop();
     decks.stop();
 }

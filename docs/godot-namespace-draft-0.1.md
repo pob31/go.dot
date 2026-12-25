@@ -41048,3 +41048,40 @@ right ...` (VideoHostTests), whose third block is what the steps before did not 
   identifier a device is opened by and the one it then says were read to be the same, not seen.
 - Of the low tier after this: the rest of A71 - a fuzz target each for MQTT and HTTP, the suite under ASan or
   TSan - and A78, the length of `runServe`, which is a rewrite and not a mend.
+
+### 191.4 The run on 54624e93 (CI run 51713582845), read, and three things seen on the equipment
+
+That run was green on Linux, on Windows and in the fuzz job, and red once on hosted macOS: `unit.C.editor-helper`,
+`EditorHelperTests.cpp:225`, "a value moved elsewhere is brought in, but never over the hand's own". None of
+§191's - the plugin window's helper has a shared file of its own, not the renderer's.
+
+- **What it was.** The case moves the test plugin's knob to 0.6 as a hand would and then waited, ten seconds,
+  to read 0.6 back. The helper keeps a hand's value for 300 ms (`ownValueMs`) and then puts the cue's own
+  0.25 back over it, nobody having written 0.6 into the show - so 0.6 can be read for a third of a second and
+  never again. The runner was slow that night (the `unit.C.video-host` shard 96 s, `unit.C.audio-3` 137 s);
+  a test thread kept from the processor for that third of a second waited the other ten for nothing. The
+  comment above the line already said this of the look after it (2026-10-15) and left the wait itself.
+- **Seen.** With the test made to sleep 700 ms after the knob is moved, on the Mac mini: red at that line, the
+  same words.
+- **The mend is the test's.** That the hand was heard is read from the value event the helper sends, which
+  stays, or from the value if the look was in time; the look inside the hand's moment is still judged only
+  when it was made inside it, as before.
+
+The author, 2026-12-25, with the try-out folder rebuilt at 54624e93: "I switched on the D700, you should be
+able to find it now", and "The Streamdeck and SpaceMouse are also connected through USB". Two checks that open
+the machine's own devices are added, each skipped unless its variable is set, no CI runner having either:
+
+- **A39, what §191.3 owed.** `WFG_MIDI_HARDWARE`: every MIDI input the machine has is opened and asked its
+  identifier. On this PC the D700's two inputs and the Digiface's one each said the identifier they were
+  listed and opened by, to the letter. What is still a person's to do is move a fader with a show bound to
+  it; the table that is read with that identifier has its own case.
+- **A43.** `WFG_HID_BOTH`: a SpaceMouse and every Stream Deck plugged in are wanted, let go of and wanted
+  again five times over, so that the two threads ask the system for its USB devices as close together as
+  they can be made to. On this PC, a SpaceMouse Wireless and a Stream Deck (Original): the puck found and
+  the deck opened in each of the five, both let go of each time, nothing held. **The report was of macOS**,
+  where the two lists could be mixed up, and this was Windows: it says the lock of §187 costs neither device
+  anything, not that the mix-up is gone on a Mac, which wants the two plugged into one.
+
+Tests: `midi: an input says, once open, the identifier it was listed and opened by ...` (MidiTests), `stream
+deck: a deck and a SpaceMouse on this machine are found and opened at once, five times over ...`
+(StreamDeckTests); the editor helper's cases in C and fr_FR.
