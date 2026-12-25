@@ -34,6 +34,11 @@ namespace wfg::import::qlab
 {
     namespace
     {
+        /*  THE LARGEST NUMBER A CUE OUTPUT IS TAKEN TO HAVE: far past any
+            workspace's, and small enough that "the output after it" and "the
+            interface's channel of the same number" are ordinary sums. */
+        constexpr int outputsAtMost = 1024;
+
         constexpr double silence = -120.0;
         constexpr double tiny = 0.0005;
         constexpr double pi = 3.14159265358979323846;
@@ -1774,10 +1779,26 @@ namespace wfg::import::qlab
                 else
                 {
                     std::set<int> outputs;
+                    auto beyond = false;
 
+                    /*  AN OUTPUT NUMBERED PAST ANYTHING QLAB HAS IS NOT ONE (found
+                        by tests/fuzz on a seed CI had never run, 2026-12-25;
+                        audit 2026-12-24, A71): a crosspoint at column
+                        2147483647 made a bus on that channel, and pairing it
+                        with "the one after" was an overflow. Left out, and
+                        said. */
                     for (const auto& level : cue.levels)
                         if (level.row >= 1 && level.row <= channels->second && level.column >= 1)
-                            outputs.insert (level.column);
+                        {
+                            if (level.column <= outputsAtMost)
+                                outputs.insert (level.column);
+                            else
+                                beyond = true;
+                        }
+
+                    if (beyond)
+                        note (Note::Kind::dropped, cue, "it has levels for an output numbered past "
+                              + std::to_string (outputsAtMost) + ", which no QLab has: they are left out");
 
                     //  A file wider than two: a mixdown, the matrix, or as before (namespace draft 156).
                     if (channels->second > 2 && wide (cue, item, channels->second, outputs, gainAt))

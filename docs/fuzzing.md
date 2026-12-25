@@ -48,6 +48,21 @@ build/fuzz/fuzz_osc --write-seeds corpus     # the driver build writes the valid
 build/fuzz-lf/fuzz_osc corpus -max_total_time=600
 ```
 
+## Which seeds CI runs
+
+Two passes for each target. The first is `ctest`'s, 20000 mutations on seed 1: the same
+every run, so what was found stays found. The second is 100000 mutations on **the run's
+own id** as the seed - a number no run has had, and the same one when that run is run
+again, so a red there is not a flake. Its log prints the line that repeats it:
+
+```
+build/fuzz/fuzz_qlab --mutate 100000 51688095026
+```
+
+Until 2026-12-25 CI ran seed 1 alone, and so the same 20000 mutations each time (audit
+2026-12-24, A71). A red on the run's own seed is a fault in a reader as it stands, and
+seldom the pushed commit's.
+
 ## When one fails
 
 The failing input is left as `crash-input` in the working directory. Reproduce it,
@@ -93,3 +108,9 @@ Each is pinned by a case in the module's own tests.
   aimed at itself**, or a fade and a stop aimed at each other, took its name from its
   target's for ever - a stack overflow. A target's name is followed four deep, then
   its type is said. `QlabWalkTests.cpp`.
+- The QLab walk again, on seeds CI had never run (2026-12-25, seeds 906 to 965 on the
+  Mac mini; thirty-eight of the sixty, and not seed 1): **a level for cue output 2147483647**.
+  Pairing an output with "the one after it" - the pairing of namespace draft §113, newer
+  than the long runs of October - was a signed overflow, and its bus was put on that
+  channel of the interface. An output numbered past 1024 is not one: its levels are left
+  out, and the import says so. `QlabWalkTests.cpp`.

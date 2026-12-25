@@ -525,6 +525,39 @@ TEST_CASE ("qlab walk: an unnamed fade aimed at itself, or two at each other, is
     }
 }
 
+TEST_CASE ("qlab walk: a level for an output numbered past any QLab's is left out and said, the rest of the cue routed (found by tests/fuzz)")
+{
+    /*  Seed 907 of `fuzz_qlab`, 2026-12-25, and thirty-seven more of the
+        first sixty seeds tried that were not CI's one (audit 2026-12-24,
+        A71). A crosspoint at column 2147483647: pairing it with "the output
+        after it" was a signed overflow, and its bus sat on that channel of
+        the interface. */
+    auto sound = cue ("Audio");
+    sound.file.relativePath = "audio/storm.wav";
+    sound.audioPatch = "A";
+    sound.fileDuration = 10.0;
+    sound.levels = { { 0, 0, 1.0 }, { 1, 0, 1.0 }, { 2, 0, 1.0 },
+                     { 1, 1, 1.0 }, { 2, 2, 1.0 },
+                     { 1, 2147483647, 1.0 }, { 2, 2147483646, 1.0 } };
+
+    WalkOptions options;
+    options.channels[sound.id] = 2;
+    const auto plan = walk (workspaceOf ({ sound }), options);
+
+    CHECK (said (plan, "numbered past"));
+    REQUIRE (top (plan).size() == 1);
+    CHECK (top (plan)[0].kind == "media");
+
+    //  What is left is the pair 1-2, as without them.
+    CHECK (top (plan)[0].routes.size() + top (plan)[0].sends.size() >= 1u);
+    REQUIRE_FALSE (plan.buses.empty());
+
+    //  No bus anywhere near that channel: only what the real outputs made.
+    for (const auto& bus : plan.buses)
+        for (const auto output : bus.outputs)
+            CHECK (output <= 4);
+}
+
 TEST_CASE ("qlab walk: fades - absolute, relative on a group as its trim, relative on a cue a memo (ZV)")
 {
     auto sound = cue ("Audio", "Ambience");

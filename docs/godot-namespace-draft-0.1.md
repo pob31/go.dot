@@ -40855,3 +40855,52 @@ runner. Nothing of §187 or §188 is on its path.
   (`patientTimeout`), a minute of the rig's ticks - `PreparedScene`, `sendOf` and the four made by hand. The
   cases about a timeout set their own and are untouched. Its 66 cases, both locales: green. Nothing in the
   engine changes: at a show's 20 ms a tick, five seconds are five seconds.
+
+## 189. The fuzz targets on a seed of the run's own (audit 2026-12-24, A71)
+
+The author, 2026-12-25, as §188 was pushed: *"And while we're at it, should we tackle the fuzzing seed
+too?"* The report's line: *"CI fuzzing repeats one seed, has no MQTT or HTTP target, and the suite never runs
+under ASan or TSan."* The seed is mended here; the other two are left, §189.3.
+
+### 189.1 What it was, and what other seeds found
+
+`ctest` gives each target `--mutate 20000 1`, and the driver's mutations are a pure function of the seed
+(docs/fuzzing.md): every CI run since 2026-10-19 made the same 20000 mutations of each reader, which had
+passed on the first day. Before the seed was changed in CI the targets were run on the Mac mini on seeds it
+had never had - 906 to 965, twenty thousand mutations each, and two passes of four hundred thousand:
+
+- `fuzz_bplist`, `fuzz_osc`, `fuzz_als`: nothing.
+- `fuzz_qlab`: **red on thirty-eight of the sixty seeds and on both long passes, all at one place** - a
+  level for cue output 2147483647. `QlabWalk`'s `spanOf` pairs an odd output with the one after it (§113,
+  BCF; §157), and `first + 1` was a signed overflow; had it not trapped, the output's bus was made on that
+  channel of the interface. Seed 1 does not reach it. The pairing is newer than the long runs of October.
+
+### 189.2 Decisions and as built
+
+Mine *(proposed)*, the author's to change.
+
+- **BWX** **CI runs each target twice: seed 1 as before, then 100000 mutations on the run's own id.** The
+  first keeps what was found, found. The second is a number no run has had and the same one when the run is
+  run again, so a red there repeats and is no flake; the log prints the line that repeats it on any machine.
+  It gates the job: such a red is a fault in a reader as it stands - seldom the pushed commit's - and one
+  that does not gate is one nobody reads.
+- **BWY** **A QLab cue output numbered past 1024 is not an output**: its levels are left out and the import
+  says so in its notes. No workspace has one; the bound is what makes "the output after it" and "the
+  interface's channel of the same number" ordinary sums.
+
+As built: `.github/workflows/ci.yml`, the `fuzz` job's step "Run, on a seed no run has had"
+(`github.run_id`); `QlabWalk.cpp`, `outputsAtMost` where a cue's crosspoints become its outputs;
+docs/fuzzing.md says which seeds CI runs and lists the finding. Test: `qlab walk: a level for an output
+numbered past any QLab's is left out and said ...` (QlabWalkTests).
+
+With the walker mended, on the Mac mini: `fuzz_qlab` on seeds 906 to 1105 and four passes of four hundred
+thousand; `fuzz_bplist`, `fuzz_osc` and `fuzz_als` on 906 to 1105, and `fuzz_als` on two long passes - none
+red. A seed the size of a run's id (51688095026) is taken as any other.
+
+### 189.3 Left
+
+- **No MQTT and no HTTP target.** Go.dot's own MQTT reader (§67) and what it reads of an HTTP request are
+  foreign bytes with no target of their own. A piece each: a target, its seeds, its contracts.
+- **The suite never runs under ASan or TSan.** A CI job of its own, and by A66's and A59's first runs, a
+  list of what it finds before it can gate.
+- The fuzz job is Linux's; the targets also build on the Mac farm, by hand.

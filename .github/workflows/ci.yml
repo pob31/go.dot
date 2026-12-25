@@ -580,7 +580,9 @@ jobs:
   # ---------------------------------------------------------------------------
   # The fuzz targets (tests/fuzz, docs/fuzzing.md): the byte-reading modules
   # (Bplist, OscCodec, and the QLab and Ableton readers and walkers) under
-  # ASan + UBSan, fed valid seeds and 20000 deterministic mutations each.
+  # ASan + UBSan, fed valid seeds and 20000 deterministic mutations each on
+  # seed 1 - the same every run, what was found stays found - and then 100000
+  # each on a seed of the run's own.
   # The targets compile their own sources, not the product: the only submodule
   # is JUCE, shallow, for the one juce_core translation unit the readers need
   # (the QLab and ALS targets are skipped without it). No `pins` gate. A red run left `crash-input` in the build tree; reproduce
@@ -603,6 +605,25 @@ jobs:
 
       - name: Run
         run: ctest --test-dir build/fuzz --output-on-failure
+
+      # A SEED OF THIS RUN'S OWN (audit 2026-12-24, A71; namespace draft 189).
+      # The step above gives every target seed 1, so until 2026-12-25 every
+      # run since October made the same 20000 mutations, and what they could
+      # find they had found the first day. Sixty other seeds on the Mac farm
+      # trapped the QLab walker on thirty-eight of them. The run's id is the seed
+      # here: a number no run has had, and the same one when the run is run
+      # again, so a red is not a flake - it prints the line that repeats it
+      # anywhere. A red here is a fault in a reader as it stands, and seldom
+      # the pushed commit's: fix the reader, pin the case in its own tests.
+      - name: Run, on a seed no run has had
+        run: |
+          seed=${{ github.run_id }}
+          cd build/fuzz
+          for t in fuzz_bplist fuzz_osc fuzz_qlab fuzz_als; do
+            [ -x "./$t" ] || continue
+            echo "== $t - to repeat: build/fuzz/$t --mutate 100000 $seed"
+            "./$t" --mutate 100000 "$seed"
+          done
 
       - name: Keep the input that broke it
         if: failure()
