@@ -40904,3 +40904,22 @@ red. A seed the size of a run's id (51688095026) is taken as any other.
 - **The suite never runs under ASan or TSan.** A CI job of its own, and by A66's and A59's first runs, a
   list of what it finds before it can gate.
 - The fuzz job is Linux's; the targets also build on the Mac farm, by hand.
+
+### 189.4 The run on 71f72dc9 (CI run 51695137365), read
+
+Linux green on every job - §188.6's case among them - and the fuzz job green. Three reds, none on the path
+of §188:
+
+- **macOS, `blackbox.later.C`**: *"once it began it is heard whole, but for a buffer each time it was moved
+  again"* - 1670 samples quiet where the five moves allowed 1280. The session's own log: the plugin's process
+  kept from its processor, twenty-seven buffers answered late in 3.3 s after it was found out. The engine
+  plays a late buffer as silence and says so; the driver counted the moves and not the late buffers. It counts
+  both now, the late ones read from the log's `plugin.late` records - nought on a machine that keeps up,
+  where the bound is what it was. The driver's, as A62 was.
+- **macOS, `unit.C.rest`**: `SimpleWebToolchainTests.cpp:296`, a WebSocket client on the loopback that did
+  not open in ten seconds. This file has been red on hosted macOS before, at other lines. Run on the Mac
+  mini, the file's cases 150 times alone and 150 times in each of four lanes at once: not red once in 750.
+  Not traced further; a runner's loopback, as far as this shows.
+- **Windows, `blackbox.pair-follow.C`**: *"the delay is between 1 and 4 ticks between two serves on one
+  machine"*, read 7. Of the family that has been red on hosted Windows since the autumn; the look at it that
+  is owed is still owed. Not traced here.

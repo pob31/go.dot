@@ -37,6 +37,7 @@ begins is one sample that can be counted.
 """
 
 import os
+import re
 import sys
 import tempfile
 import time
@@ -171,6 +172,18 @@ def session(report: Report, room: Path, locale: "str | None", name: str, taught:
     return said
 
 
+def late_after_it_was_found(said: "dict[str, object]") -> int:
+    """HOW MANY BUFFERS THE PLUGIN ANSWERED LATE AFTER IT WAS FIRST FOUND LATE, by the session's own log: each
+    `plugin.late` record carries the count so far, the first when it is found out and moved later, the rest as
+    a spell of lateness ends. On a machine that keeps up there is no spell after the first, and this is nought.
+    On a runner that keeps the child from its processor there are - twenty-seven of them in 3.3 s on hosted
+    macOS, 2026-12-25 - and each is a buffer of silence, as the engine says: "a buffer it answers late is silent"."""
+    log = said.get("log")
+    text = log.read_text(encoding="utf-8", errors="replace") if isinstance(log, Path) and log.exists() else ""
+    counts = [int(found.group(1)) for found in re.finditer(r" plugin\.late s:\"[^\"]*\" i:(\d+)", text)]
+    return max(counts) - counts[0] if counts else 0
+
+
 def told(said: "dict[str, object]", name: str) -> None:
     """WHAT THE SESSION SAID OF ITS PLUGIN, printed when a check on what was heard fails: a runner that kept the
     child from its processor and a lane that lost its place read the same in two frame numbers, and not in these."""
@@ -211,12 +224,18 @@ def heard_checks(report: Report, said: "dict[str, object]", name: str) -> None:
                  f"left from frame {left}, right from frame {right}: {behind} samples; the entry says {latency}")
 
     # Moved again after it began - a machine that kept the child from its processor - is a buffer of silence a time,
-    # a little more with the fades either side of it; not moved, nothing.
+    # a little more with the fades either side of it; not moved, nothing. AND A BUFFER FOR EACH ONE ANSWERED LATE
+    # since it was found out (CI run 51695137365, hosted macOS, 2026-12-25: moved five times, twenty-seven late,
+    # 1670 samples quiet against the 1280 the moves alone allowed): the engine plays a late buffer as silence and
+    # says so, and until now only the moves were counted. Nought on a machine that keeps up, where the bound is
+    # what it was.
     moved_after = int(latency - behind) // BLOCK
+    late_after = late_after_it_was_found(said)
     quiet = said.get("quiet", -1)
-    report.check(0 <= quiet <= moved_after * 2 * BLOCK,
-                 f"{name}: once it began it is heard whole, but for a buffer each time it was moved again",
-                 f"{quiet} samples short of the step in three seconds, moved {moved_after} time(s) after it began")
+    report.check(0 <= quiet <= (moved_after + late_after) * 2 * BLOCK,
+                 f"{name}: once it began it is heard whole, but for a buffer each time it was moved again or late",
+                 f"{quiet} samples short of the step in three seconds, moved {moved_after} time(s) after it began,"
+                 f" {late_after} buffer(s) late after it was found out")
 
 
 def run(locale: "str | None") -> int:
