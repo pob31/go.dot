@@ -463,4 +463,16 @@ namespace wfg::client::model
         eq, dyn, send, fx or loop; empty for a panel no page turns - a
         waveform, a fade, a timeline - and for none. */
     std::string pageForFoot (const Subject&);
+
+    /*  WHAT THE SURFACES ARE ASKED AS THE WINDOW'S FOOT GOES FROM ONE PANEL
+        TO ANOTHER (namespace draft 193, BXH; the author, 2026-12-25, a D700
+        on the desk: "on exit or if going to the waveform without automation
+        engaged it doesn't switch back to the sampler+dca+binding mode", and
+        "It takes pressing the star (special) button to revert"). Given the
+        page word of the panel left and of the panel come to, each as
+        `pageForFoot` says it: the new panel's page when it has one; `show`,
+        the surface's own page, when it has none and the one left had - the
+        panel shut, a waveform, a fade; nothing between two panels no page
+        turns, which never moved a surface and still do not. */
+    std::string pageAskForFoot (const std::string& leftWord, const std::string& nowWord);
 }

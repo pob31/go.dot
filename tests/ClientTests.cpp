@@ -11268,6 +11268,22 @@ TEST_CASE ("client: a panel the window opens asks the surfaces for its page, and
     for (const auto kind : { Kind::eq, Kind::dyn, Kind::sends, Kind::fx, Kind::take })
         CHECK (model::footForSurface (true, model::pageForFoot ({ kind, cue }), cue) == model::Subject { kind, cue });
 
+    /*  FROM ONE PANEL TO ANOTHER (namespace draft 193, BXH; the author,
+        2026-12-25: "on exit or if going to the waveform without automation
+        engaged it doesn't switch back to the sampler+dca+binding mode"): the
+        new panel's page; the surface's own when the new one has none and
+        the one left had; nothing between two panels no page turns. */
+    const auto wordOf = [&cue] (Kind kind) { return model::pageForFoot ({ kind, kind == Kind::none ? std::string {} : cue }); };
+
+    CHECK (model::pageAskForFoot (wordOf (Kind::waveform), wordOf (Kind::eq)) == "eq");
+    CHECK (model::pageAskForFoot (wordOf (Kind::eq), wordOf (Kind::dyn)) == "dyn");
+    CHECK (model::pageAskForFoot (wordOf (Kind::eq), wordOf (Kind::none)) == "show");
+    CHECK (model::pageAskForFoot (wordOf (Kind::sends), wordOf (Kind::waveform)) == "show");
+    CHECK (model::pageAskForFoot (wordOf (Kind::fx), wordOf (Kind::fade)) == "show");
+    CHECK (model::pageAskForFoot (wordOf (Kind::waveform), wordOf (Kind::fade)).empty());
+    CHECK (model::pageAskForFoot (wordOf (Kind::waveform), wordOf (Kind::none)).empty());
+    CHECK (model::pageAskForFoot (wordOf (Kind::none), wordOf (Kind::waveform)).empty());
+
     //  THE COMMAND: a page by its word, kept as an ask; pan and width, and words that are no page, refused.
     Rig rig ("first-sound");
     surface::SurfaceTable surfaces;

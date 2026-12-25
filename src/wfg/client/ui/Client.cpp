@@ -4417,11 +4417,18 @@ namespace wfg::client
                     hold below does is noted at its end. Opened on a panel a
                     page turns, the surfaces are asked for that page, on the
                     cue the pick has aimed them at. Not at the first refresh
-                    (a window opening moves no surface), not while the faders
-                    are flipped (the knobs are the automation's), and a panel
-                    shut or another kind puts nothing down: `*` does (AYR). By
+                    (a window opening moves no surface), and not while the
+                    faders are flipped (the knobs are the automation's). By
                     kind: the same panel following the pick to another cue
-                    asks nothing, the aim already following the pick. */
+                    asks nothing, the aim already following the pick.
+
+                    AND A PANEL LEFT PUTS ITS PAGE DOWN (namespace draft 193,
+                    BXH; the author, 2026-12-25: "on exit or if going to the
+                    waveform without automation engaged it doesn't switch
+                    back to the sampler+dca+binding mode"): shut, or left for
+                    a panel no page turns, the surfaces are asked for their
+                    own page, as `*` would give it. It was left to `*` (AYR),
+                    which is one more thing to press on another device. */
                 if (! footSeenSet)
                 {
                     footSeenSet = true;
@@ -4431,9 +4438,14 @@ namespace wfg::client
                     /*  Not for a pad's Take panel (namespace draft 181): the
                         Loop page rides a mic cue's take, and on a pad would
                         say "no take" on every surface. */
-                    const auto padPanel = now.kind == model::Subject::Kind::take
-                                            && model::text (*snapshot, "/godot/cue/" + now.objectId + "/kind") != "mic";
-                    const auto word = padPanel ? std::string {} : model::pageForFoot (now);
+                    const auto pageOf = [&] (const model::Subject& panel)
+                    {
+                        const auto padPanel = panel.kind == model::Subject::Kind::take
+                                                && model::text (*snapshot, "/godot/cue/" + panel.objectId + "/kind") != "mic";
+                        return padPanel ? std::string {} : model::pageForFoot (panel);
+                    };
+
+                    const auto word = model::pageAskForFoot (pageOf (footSeen), pageOf (now));
 
                     if (! word.empty() && model::text (*snapshot, "/godot/surface/lane").empty()
                           && ! model::text (*snapshot, "/godot/surface/order").empty())

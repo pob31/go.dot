@@ -4659,6 +4659,32 @@ TEST_CASE ("surface bridge: a page the window asks for is put up on every surfac
             desk.settle (2);
         }
 
+        /*  THE PANEL SHUT, OR LEFT FOR ONE NO PAGE TURNS (namespace draft 193,
+            BXH; the author, 2026-12-25: "on exit or if going to the waveform
+            without automation engaged it doesn't switch back to the
+            sampler+dca+binding mode"): the window asks for `show`, and the
+            page comes down as `*` would bring it, its key dark - but not as
+            a hand, whichever put the page up. */
+        desk.table.askPage ("send");
+        desk.settle (2);
+        REQUIRE (desk.page().word == "send");
+        REQUIRE (lit (0x29));
+        const auto movesBefore = desk.page().moves;
+        desk.table.askPage ("show");
+        desk.settle (2);
+        CHECK (desk.page().word == "show");
+        CHECK (desk.page().moves == movesBefore);
+        CHECK_FALSE (lit (0x29));
+
+        desk.press ("PORTBNK1", 0x2c);
+        desk.settle (2);
+        REQUIRE (desk.page().word == "eq");
+        const auto movesByHand = desk.page().moves;
+        desk.table.askPage ("show");
+        desk.settle (2);
+        CHECK (desk.page().word == "show");
+        CHECK (desk.page().moves == movesByHand);
+
         //  WHILE THE FADERS ARE FLIPPED the knobs are the automation's: an ask is let go.
         desk.fake.text ("/godot/surface/lane", "CUE00001");
         desk.settle (2);

@@ -3361,9 +3361,11 @@ starts a clip.
 window puts its page on the surfaces**, its key lit: the EQ panel the EQ page,
 the dynamics the Dyn page, the send mixer the Send page, the chain the FX page.
 Until then it went one way, the surface's page opening the panel. `*` puts it
-down. A panel shut puts nothing down, and nothing is asked while the faders are
-flipped for automation *(those two the implementer's, proposed)* (namespace
-draft §170).
+down, **and so does the panel shut or left for one no page turns** - a
+waveform, a fade: the surface goes back to its own page, the sampler, the DCAs
+or the bindings *(the author's, 2026-12-25, a D700 on the desk; until then it
+was left to `*`)*. Nothing is asked while the faders are flipped for automation
+*(the implementer's, proposed)* (namespace draft §170, §193).
 
 **Under the show lock, EQ and sends ride live and unsaved** (the author's
 decision, against a recommendation to close the pages under the lock): a turn

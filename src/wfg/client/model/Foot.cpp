@@ -984,4 +984,12 @@ namespace wfg::client::model
 
         return {};
     }
+
+    std::string pageAskForFoot (const std::string& leftWord, const std::string& nowWord)
+    {
+        if (! nowWord.empty())
+            return nowWord;
+
+        return leftWord.empty() ? std::string {} : std::string { "show" };
+    }
 }

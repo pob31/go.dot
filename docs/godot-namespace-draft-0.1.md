@@ -41180,3 +41180,35 @@ dead as it quit. The red was the driver's, and it showed a second thing that was
   push was tests and this draft. The runner was slow - the sample driver's own log has its tick thread 41 ms
   late - and the three are of the family whose look is still owed (§189.4).
 
+## 193. A panel left puts its page down on the surfaces
+
+The author, 2026-12-25, trying the D700 on the build of 54624e93: *"A small issue I saw in the D700 behaviour:
+switching the foot panel shows the relevant rotary modes, but on exit or if going to the waveform without
+automation engaged it doesn't switch back to the sampler+dca+binding mode"*, and *"It takes pressing the star
+(special) button to revert."*
+
+That was §170's, and mine: a panel shut, or turned to a kind no page turns, put nothing down (AYR kept), `*`
+being the way back. It read well and was one more thing to press, on another device, to undo what a click in
+the window had done.
+
+- **BXH** (the author's) **A panel left puts its page down**: when the window's foot goes from a panel a page
+  turns - the EQ, the dynamics, the sends, the chain, a mic cue's take - to none, or to one no page turns -
+  a waveform, a fade, a timeline - every surface with rotaries is asked for its own page, as `*` would give
+  it: the sampler, the DCAs or the bindings. `surface.page show`, which the command has taken since §170.
+  This reverses AYR's "letting go of the foot does not put down its rotaries" for the window's own hand.
+  Mine, around it:
+  - **Whichever hand put the page up**: one a key on the surface put up and so held the foot comes down too
+    when the window's hand takes the foot elsewhere - the last hand wins, as §101 has it for the foot.
+  - **Not a hand on the surface**, as the page put up was not: it counts no move.
+  - **Nothing between two panels no page turns** - a waveform to a fade - which never moved a surface.
+  - **Nothing while the faders are flipped** (169), as before: the knobs are the automation's, which is the
+    author's "without automation engaged".
+  - A pad's Take panel still asks for nothing coming to it (181) and counts as no page when left.
+
+As built: `model::pageAskForFoot` (`Foot.h`), given the page word of the panel left and of the one come to;
+`Client.cpp` sends what it says where it sent the new panel's word. The engine is as it was.
+
+Tests: `client: a panel the window opens asks the surfaces for its page ...` (ClientTests), the eight ways from
+one panel to another; `surface bridge: a page the window asks for is put up ...` (SurfaceBridgeTests), `show`
+asked over a page the window put up and over one a key put up, the key dark and no move counted. The window's
+own detection still has no case of its own: owed to the author's hands, on the D700.
