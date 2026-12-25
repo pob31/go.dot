@@ -997,7 +997,6 @@ TEST_CASE ("process cue: a stuck patch fails its run and holds Pd, and the show 
     using clock = std::chrono::steady_clock;
     {
         ProcessRig rig ("pc2-stuck");
-        rig.document.setAttribute ("/godot/list/processStuckAfter", "5");
 
         const auto steady = rig.makeProcess (doubling());
         rig.fire (steady);
@@ -1013,6 +1012,13 @@ TEST_CASE ("process cue: a stuck patch fails its run and holds Pd, and the show 
                                            "#X connect 1 0 2 0;\n");
         rig.fire (loop);
         REQUIRE (rig.running (loop));
+
+        /*  STUCK AFTER FIVE TICKS ONLY ONCE BOTH PATCHES ARE OPEN. A patch late
+            as it opens is stuck too, by the same count, and with five set
+            before the first was fired a runner that took a tenth of a second
+            to open it had it stuck: `running (steady)` false after its ten
+            seconds (macOS CI, 4e626076; seen here with the open slowed). */
+        rig.document.setAttribute ("/godot/list/processStuckAfter", "5");
         rig.document.setAttribute ("/godot/list/processBudget", "2");
 
         rig.hear ("/dev/in", 1.0f);
@@ -1391,7 +1397,6 @@ TEST_CASE ("script cue: a stuck script fails its run and is freed; patches open 
 {
     using clock = std::chrono::steady_clock;
     ProcessRig rig ("sc4-stuck");
-    rig.document.setAttribute ("/godot/list/processStuckAfter", "5");
 
     const auto steady = rig.makeProcess (doubling());
     rig.fire (steady);
@@ -1400,6 +1405,8 @@ TEST_CASE ("script cue: a stuck script fails its run and is freed; patches open 
     const auto loop = rig.makeScript ("godot.hear('/dev/in', () => { for (;;) {} });\n");
     rig.fire (loop);
     REQUIRE (rig.running (loop));
+    //  Five ticks only once both are open, as in the stuck patch's case above.
+    rig.document.setAttribute ("/godot/list/processStuckAfter", "5");
     rig.document.setAttribute ("/godot/list/processBudget", "2");
 
     rig.hear ("/dev/in", 1.0f);
@@ -1425,6 +1432,9 @@ TEST_CASE ("script cue: a stuck script fails its run and is freed; patches open 
     rig.hear ("/dev/in", 0.25f);
     REQUIRE (rig.answers ("/dev/out"));
 
+    //  The count back to a show's own first: this patch has to open, however
+    //  long a runner takes over it.
+    rig.document.setAttribute ("/godot/list/processStuckAfter", "50");
     const auto later = rig.makeProcess (doubling ("3"));
     rig.fire (later);
     REQUIRE (rig.running (later));
@@ -1434,7 +1444,6 @@ TEST_CASE ("script cue: a stuck script fails its run and is freed; patches open 
 TEST_CASE ("script cue: a Lua script doubles what a device reports, and a stuck one is interrupted and freed")
 {
     ProcessRig rig ("sc9-lua");
-    rig.document.setAttribute ("/godot/list/processStuckAfter", "5");
     const auto cue = rig.makeScript ("godot.hear('/dev/in', function (x)\n"
                                      "    if x > 0.9 then while true do end end\n"
                                      "    godot.send('/dev/out', x * 2)\n"
@@ -1450,6 +1459,8 @@ TEST_CASE ("script cue: a Lua script doubles what a device reports, and a stuck 
     REQUIRE (sent.has_value());
     CHECK (sameNumber (*sent, 0.5));
 
+    //  Five ticks only once it is open, as in the stuck patch's case above.
+    rig.document.setAttribute ("/godot/list/processStuckAfter", "5");
     rig.document.setAttribute ("/godot/list/processBudget", "2");
     rig.hear ("/dev/in", 1.0f);
     for (int n = 0; n < 500 && ! rig.runOf (cue)->isFinished(); ++n)

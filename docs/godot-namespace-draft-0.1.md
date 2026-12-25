@@ -41212,3 +41212,35 @@ Tests: `client: a panel the window opens asks the surfaces for its page ...` (Cl
 one panel to another; `surface bridge: a page the window asks for is put up ...` (SurfaceBridgeTests), `show`
 asked over a page the window put up and over one a key put up, the key dark and no move counted. The window's
 own detection still has no case of its own: owed to the author's hands, on the D700.
+
+**Seen by the author, 2026-12-25**, on the D700 with the try-out folder at 4e626076: "The D700 goes back to
+its own page now. Perfect!" What this section owed is done.
+
+## 194. Three stuck-patch cases set their five ticks once the patches are open (CI run 51765145694, read)
+
+The CI run on 4e626076 was green on Linux, on Windows, in the fuzz job and under RTSan, and red once on
+hosted macOS, in `unit.C.rest`: `ProcessTests.cpp:1004`, `REQUIRE( rig.running (steady) )` false after ten
+seconds, in `process cue: a stuck patch fails its run and holds Pd, and the show never waits on it`. None of
+§192's or §193's.
+
+A patch late as it opens is stuck by the same count as one late in a tick - `ProcessHost::tick`, "a patch
+whose [loadbang] never ends holds Pd's shared lock as it opens, and is stuck too" - late `processStuckAfter`
+ticks in a row and as long in time, twenty milliseconds a tick. The case set that count to five before it
+fired the patch that is to carry on beside the stuck one, so a runner that took a tenth of a second to open
+that first patch had it stuck: its run failed, Pd was held, and `running` waited its ten seconds for nothing.
+The shard beside it took 207 s that run, twice its usual.
+
+**Seen here** with the Pd worker made to sleep 300 ms before it opens a patch: red at that line with the same
+words, and `script cue: a stuck script fails its run and is freed; patches open and run beside it` red at its
+own first `running` for the same reason. The sleep was for the try and is not in the tree.
+
+**The mend is the tests'.** The three cases that set five ticks - the stuck patch, the stuck script, the Lua
+script - set it once what they open is open, beside the budget they already set there; and the stuck script's
+case puts the count back to a show's fifty before it opens its last patch, which has to open however long a
+runner takes over it - found by the same sleep, the first mend having left that one red. With the sleep in, the
+three pass in C and fr_FR; without it, `process cue*` and `script cue*`, 33 cases, pass in both. The Lua case
+was not seen red: a script is not opened by the Pd worker and the sleep did not reach it; it is moved for the
+same reading.
+
+Nothing of the engine changes: five ticks is a number only these cases set, a show's own being fifty and a
+second.
