@@ -1,3 +1,5 @@
 0001-macos-touch-sources.patch
 0002-coreaudio-aggregate-no-clock.patch
 0003-threadpool-never-kills-idle.patch
+0004-javascript-runs-promises.patch
+0005-javascript-regexp-interrupted.patch

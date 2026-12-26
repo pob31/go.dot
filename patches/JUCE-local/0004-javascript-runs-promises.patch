@@ -1,0 +1,67 @@
+Go.dot patch 0004 for JUCE (Go.dot's own changes): JavascriptEngine runs what a promise leaves.
+
+A promise puts what follows it - the rest of an async function after its first
+`await`, a `.then` - on a queue for the host to run, and JUCE's JavascriptEngine
+never runs that queue. A script cue's async handler stopped at its first await
+without a word, and the queue grew (audit 2026-12-26, B141; namespace draft §198).
+
+The queue is now run at the end of every evaluate, execute and callFunction,
+within the engine's own time limit and `stop()`. The hunk carries a notice that
+Go.dot modified the file (AGPL-3 and GPL-3, section 5(a)).
+
+Not JUCE's own fix, which is why it is not in patches/JUCE. Not reported to JUCE
+yet. Applied on every platform so every build tree has one state.
+
+LINE ENDINGS. JUCE stores this file with CRLF, so the hunk's lines end in CRLF and
+must stay so; .gitattributes keeps this file byte for byte (-text).
+
+Applied by Go.dot's build, cmake/WfgJucePatches.cmake, in the order
+patches/JUCE-local/series gives; refreshed from the working tree with
+scripts/patches.py JUCE-local refresh, which keeps this header. Against JUCE (Go.dot's own changes) 7ff644f65d7d.
+Drop it when JUCE runs the queue itself.
+
+diff --git a/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp b/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp
+index b64fb5f2ae..27ba542200 100644
+--- a/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp
++++ b/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp
+@@ -113,9 +113,32 @@ public:
+         wrapper.release();
+     }
+ 
++    /*  Go.dot modified this file 2026-12-26 (patches/JUCE-local/0004): the jobs
++        a promise leaves - what follows an `await`, a `.then` - run once the
++        call that left them is over, as a browser runs them. Nothing ran them,
++        so they waited for ever. The engine's time limit and `stop()` reach
++        them; a job that throws has nobody to tell. */
++    void runPendingJobs()
++    {
++        auto* runtime = detail::qjs::JS_GetRuntime (engine->getQuickJSContext());
++
++        for (auto left = 100000; --left >= 0;)
++        {
++            detail::qjs::JSContext* context = nullptr;
++            const auto ran = detail::qjs::JS_ExecutePendingJob (runtime, &context);
++
++            if (ran == 0)
++                return;
++
++            if (ran < 0 && context != nullptr)
++                detail::qjs::JS_FreeValue (context, detail::qjs::JS_GetException (context));
++        }
++    }
++
+     var evaluate (const String& code, Result* errorMessage)
+     {
+         engine->resetTimeout();
++        const ScopeGuard pending { [this] { runPendingJobs(); } };
+ 
+         if (errorMessage != nullptr)
+             *errorMessage = Result::ok();
+@@ -149,6 +172,7 @@ public:
+                       Result* errorMessage)
+     {
+         engine->resetTimeout();
++        const ScopeGuard pending { [this] { runPendingJobs(); } };
+ 
+         auto* ctx = engine->getQuickJSContext();
+         const auto functionStr = function.toString();

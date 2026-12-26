@@ -1,0 +1,63 @@
+Go.dot patch 0005 for JUCE (Go.dot's own changes): a regular expression can be interrupted.
+
+QuickJS asks whether a script has been interrupted between its own instructions,
+and a regular expression is one: a pattern that backtracks badly on a long line
+ran for hours after `JavascriptEngine::stop()`, a processor core busy until the
+program quit (audit 2026-12-26, B89; namespace draft §198). The matcher now asks
+the runtime's interrupt handler every 65,536 steps, and the match fails when it
+says so. The hunks carry a notice that Go.dot modified the file (AGPL-3 and
+GPL-3, section 5(a)); QuickJS itself is MIT, wrapped by choc (ISC).
+
+Not JUCE's own fix, which is why it is not in patches/JUCE. Not reported to JUCE
+yet. Applied on every platform so every build tree has one state.
+
+LINE ENDINGS. JUCE stores this file with CRLF, so the hunk's lines end in CRLF and
+must stay so; .gitattributes keeps this file byte for byte (-text).
+
+Applied by Go.dot's build, cmake/WfgJucePatches.cmake, in the order
+patches/JUCE-local/series gives; refreshed from the working tree with
+scripts/patches.py JUCE-local refresh, which keeps this header. Against JUCE (Go.dot's own changes) 7ff644f65d7d.
+Drop it when QuickJS in JUCE polls for an interrupt inside a match.
+
+diff --git a/modules/juce_javascript/choc/javascript/choc_javascript_QuickJS.h b/modules/juce_javascript/choc/javascript/choc_javascript_QuickJS.h
+index 0617307303..0fa44fd01e 100644
+--- a/modules/juce_javascript/choc/javascript/choc_javascript_QuickJS.h
++++ b/modules/juce_javascript/choc/javascript/choc_javascript_QuickJS.h
+@@ -989,6 +989,11 @@ LRE_BOOL lre_is_space(int c);
+ 
+ /* must be provided by the user */
+ LRE_BOOL lre_check_stack_overflow(void *opaque, size_t alloca_size);
++/* Go.dot modified this file 2026-12-26 (patches/JUCE-local/0005): one regular
++   expression ran as one instruction, never asking whether it had been
++   interrupted, so one that backtracks badly ran for hours. Asked every so many
++   steps now, and the match fails when it has been. */
++LRE_BOOL lre_interrupted(void *opaque);
+ void *lre_realloc(void *opaque, void *ptr, size_t size);
+ 
+ /* JS identifier test */
+@@ -6335,8 +6340,12 @@ static intptr_t lre_exec_backtrack(REExecContext *s, uint8_t **capture,
+ 
+     cbuf_type = s->cbuf_type;
+     cbuf_end = s->cbuf_end;
++    unsigned int go_dot_steps = 0;
+ 
+     for(;;) {
++        if (((++go_dot_steps) & 0xffffu) == 0 && lre_interrupted(s->opaque))
++            return -1;
++
+         //        printf("top=%p: pc=%d\n", th_list.top, (int)(pc - (bc_buf + RE_HEADER_LEN)));
+         opcode = *pc++;
+         switch(opcode) {
+@@ -52492,6 +52501,12 @@ inline BOOL lre_check_stack_overflow(void *opaque, size_t alloca_size)
+     return js_check_stack_overflow(ctx->rt, alloca_size);
+ }
+ 
++inline BOOL lre_interrupted(void *opaque)
++{
++    auto rt = ((JSContext*) opaque)->rt;
++    return rt->interrupt_handler != nullptr && rt->interrupt_handler(rt, rt->interrupt_opaque) != 0;
++}
++
+ inline void *lre_realloc(void *opaque, void *ptr, size_t size)
+ {
+     auto ctx = (JSContext*) opaque;

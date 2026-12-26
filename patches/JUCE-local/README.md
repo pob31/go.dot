@@ -30,6 +30,16 @@ same or Go.dot stops needing it.
   every thread start takes, and no thread of the process ever started again. One
   that carries no job is now waited for (namespace draft §196). Reported as
   juce-framework/JUCE issue 1857. Goes when JUCE no longer kills one.
+- `0004-javascript-runs-promises.patch` (2026-12-26): JUCE's `JavascriptEngine` never
+  ran the queue a promise leaves its continuation on, so nothing after an `await`
+  or in a `.then` ran in a script cue. Run at the end of every call into the
+  engine now (namespace draft §198, audit B141). Not reported to JUCE yet. Goes
+  when JUCE runs it.
+- `0005-javascript-regexp-interrupted.patch` (2026-12-26): QuickJS ran one regular
+  expression as one instruction, so one that backtracks badly outlived
+  `JavascriptEngine::stop()` for hours. It asks whether it has been interrupted
+  every 65,536 steps now (namespace draft §198, audit B89). Not reported to JUCE
+  yet. Goes when QuickJS in JUCE does the same.
 
 The rules are `patches/JUCE/`'s, and so is the machinery:
 

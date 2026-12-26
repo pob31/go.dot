@@ -7,8 +7,13 @@ This file records notice obligations, per dependency. Go.dot's own licence, and
 how it relates to its dependencies', is discussed once in
 [`README.md`](README.md#a-note-on-juce) and nowhere else in this tree.
 
-Nine submodules supply everything below, plus one nested inside another
-(`asio`, under `juce_simpleweb`). Nothing else is vendored by Go.dot itself, and
+**In a download**, the paths below that begin with `ThirdParty/` are the source
+tree's; the texts themselves are in the `licences` folder beside this file, one a
+library.
+
+Twelve submodules supply nearly everything below, plus one nested inside another
+(`asio`, under `juce_simpleweb`). Three folders hold headers or sources vendored by
+Go.dot itself - `ThirdParty/spout`, `ThirdParty/ndi` and `ThirdParty/decklink` - and
 no dependency here is fetched at configure time — the pins are in `.gitmodules`
 and enforced by `scripts/check-pins.py`.
 
@@ -80,10 +85,32 @@ above plus both series:
   every thread start takes, and no thread of the process ever started again. One
   that carries no job is now waited for (namespace draft §196). Reported as
   juce-framework/JUCE issue 1857. Goes when JUCE no longer kills one.
+- `0004-javascript-runs-promises.patch` (2026-12-26): JUCE's `JavascriptEngine`
+  never ran what a promise leaves to be run, so nothing after an `await` ran in a
+  script cue. Run at the end of every call into the engine now (namespace draft
+  §198). Goes when JUCE runs it.
+- `0005-javascript-regexp-interrupted.patch` (2026-12-26): a regular expression in
+  QuickJS asks, every 65,536 steps, whether its script has been stopped. Goes when
+  QuickJS in JUCE does.
 
-JUCE bundles further dependencies with their own licences; the two that reach
-every Go.dot binary through `juce_graphics` are listed separately below. See
-`ThirdParty/JUCE/LICENSE.md` for the complete list.
+JUCE bundles further dependencies with their own licences. HarfBuzz, SheenBidi,
+QuickJS and the LV2 SDK have entries of their own below; these are compiled in too,
+from JUCE's own modules and unmodified:
+
+| Library | What of Go.dot uses it | Licence |
+|---|---|---|
+| **FLAC** (Josh Coalson, Xiph.Org Foundation) | reading a FLAC sound | BSD 3-Clause |
+| **Ogg** and **Vorbis** (Xiph.Org Foundation) | reading an Ogg sound | BSD 3-Clause |
+| **zlib** (Jean-loup Gailly, Mark Adler) | archives, PNG, an Ableton set | zlib |
+| **libpng** (the PNG Reference Library Authors) | a PNG picture | PNG Reference Library Licence 2.0 |
+| **The Independent JPEG Group's library** (Thomas G. Lane and others) | a JPEG picture | the IJG licence: *this software is based in part on the work of the Independent JPEG Group* |
+| **libwebp** (Google) | compiled with the picture readers | BSD 3-Clause |
+| **LunaSVG** and **PlutoVG** (Samuel Ugochukwu) | drawings in the window | MIT |
+| **The VST3 SDK** (Steinberg Media Technologies) | hosting VST3 plugins | MIT |
+| **The ASIO SDK** (Steinberg Media Technologies), Windows only | an ASIO interface | GPL-3.0 path of Steinberg's dual licence |
+
+VST and ASIO are trademarks of Steinberg Media Technologies GmbH. See
+`ThirdParty/JUCE/LICENSE.md` for the complete list of what JUCE carries.
 
 ---
 
@@ -121,6 +148,9 @@ section 5(a):
   is first read, so a stretched clip no longer opens on a latency of silence;
   and a launched clip's loop moved below its resampler and its stretcher, so a
   stretched loop no longer starts its stretcher again at every pass.
+- `0003-clang-libstdcxx15-playhead.patch` (2026-11-19): a clip playhead's state
+  given its first value where it is declared, which Clang needs with GCC 15's C++
+  library.
 
 Tracktion Engine vendors several libraries of its own inside
 `modules/3rd_party/` and `modules/tracktion_engine/3rd_party/`. The ones that
@@ -383,11 +413,12 @@ WFS-DIY, XOA and Tight-WFS. Consumed at **source level** — there is no
 
 What is compiled here: `io/DeviceHost.h`, `io/TestSignalGenerator.h`,
 `rt/RtThreadPriority.h`, `ui/patch/PatchMatrixComponent.{h,cpp}` with
-`PatchMatrixConfig.h`, and `ui/TypedValue.h` (how a typed value is read, in the
-foot's number boxes). spatcore itself builds against JUCE 9.0.2 and Go.dot
-against JUCE 8.0.13, so a header is compiled here before anything depends on
-it. Go.dot's OSC codec is its own because spatcore's drops bundle time tags and
-cannot write `T`/`F` — not because of the JUCE version. Full text:
+`PatchMatrixConfig.h`, `ui/TypedValue.h` (how a typed value is read, in the
+foot's number boxes), `rt/AudioWorkgroupCoordinator.h`, the dynamics of
+`effects/modules/DynamicsModule.h` with the filters and followers it includes,
+the MCP server under `control/mcp/`, the touch panels under `controllers/touch/`
+and, on Linux, its GNOME Shell extension. Go.dot's OSC codec is its own because
+spatcore's drops bundle time tags and cannot write `T`/`F`. Full text:
 `ThirdParty/spatcore/LICENSE`.
 
 ---
@@ -619,9 +650,11 @@ All five are under the ISC licence:
   on a clean clone. Of the four `TRACKTION_ENABLE_TIMESTRETCH_*` flags only
   Signalsmith's is set (above); Elastique, RubberBand and SoundTouch's stay at 0,
   and Tracktion Engine degrades cleanly with them off.
-- **libcurl**, **WebKitGTK**, **JACK** and the **LADSPA SDK** are kept out of the
-  build by `JUCE_USE_CURL=0`, `JUCE_WEB_BROWSER=0`, `JUCE_JACK=0` and
-  `JUCE_PLUGINHOST_LADSPA=0`. Each is a package the Linux dependency list does
+- **libcurl**, **WebKitGTK** and the **LADSPA SDK** are kept out of the
+  build by `JUCE_USE_CURL=0`, `JUCE_WEB_BROWSER=0` and `JUCE_PLUGINHOST_LADSPA=0`.
+  **JACK** is offered on Linux since 2026-09-30 and is not in the download: JUCE
+  looks for the machine's own `libjack` as it starts, and does without where there
+  is none. Each is a package the Linux dependency list does
   not have to carry; `scripts/install-linux-deps.sh` records the pairing.
 - **OpenSSL** is *not* a dependency, and keeping it that way took deliberate
   work. `juce_simpleweb` declares `libssl` and `libcrypto` as link libraries on
