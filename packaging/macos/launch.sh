@@ -26,11 +26,15 @@ set -eu
 
 resources="$(cd "$(dirname "$0")" && pwd)"
 contents="$(dirname "$resources")"
-logs="$HOME/Library/Logs/Go.dot"
-
-mkdir -p "$logs"
-
+logs="${HOME:-/tmp}/Library/Logs/Go.dot"
 log="$logs/go.dot-$(date +%Y%m%d-%H%M%S).log"
+
+# NO LOG IS NO REASON NOT TO START (audit 2026-12-26, B173): a folder that
+# cannot be made, or one left by a run with sudo, stopped the app here and
+# nothing said so.
+if ! { mkdir -p "$logs" 2>/dev/null && : >>"$log" 2>/dev/null; }; then
+    log=/dev/null
+fi
 
 # NO SHOW NAMED (--start, namespace draft §167). Finder does not hand a
 # double-clicked show over on the command line: it starts the app and then

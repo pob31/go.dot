@@ -88,7 +88,12 @@ WizardStyle=modern
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The shows that come with Go.dot apart (audit 2026-12-26, B172): somebody may have
+; opened one there and saved work in it, so a new version writes over none of them
+; and the uninstaller leaves them.
+Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "\Examples,\Untitled"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Stage}\Examples\*"; DestDir: "{app}\Examples"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+Source: "{#Stage}\Untitled\*"; DestDir: "{app}\Untitled"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Go.dot"; Filename: "{app}\Go.dot.exe"

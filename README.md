@@ -326,7 +326,7 @@ the code.
 - **The modules that read bytes Go.dot did not write are fuzzed** (the OSC decoder, the
   binary property list, the QLab and Ableton readers and walkers) under ASan and
   UBSan, built without the product: [`docs/fuzzing.md`](docs/fuzzing.md).
-- **CI** builds and tests on Linux, macOS and Windows under both locales, with a
+- **CI** builds and tests on Linux under both locales, and on macOS and Windows under C, with a
   strict `-Werror` build, the spikes, a pin gate, a fuzz job, and a job running Clang's
   real-time sanitizer, the second net under PRD §4.2's rule that the audio
   thread never allocates, locks or calls the system.
@@ -889,10 +889,11 @@ that README before editing one.
 
 **Go.dot's own changes to JUCE** are a second series, `patches/JUCE-local/`
 (namespace draft §125), applied by the same file after the fixes and kept apart
-from them because they go for a different reason: today three - letting a touch
+from them because they go for a different reason: today five - letting a touch
 source exist on macOS, so a USB touch panel's fingers reach the window, an
-aggregate audio device with no clock no longer crashing a scan, and a thread
-pool that waits for an idle thread rather than killing it. It works
+aggregate audio device with no clock no longer crashing a scan, a thread
+pool that waits for an idle thread rather than killing it, a script engine
+that runs what a promise leaves, and one whose regular expressions can be stopped. It works
 like the first - `python3 scripts/patches.py JUCE-local ...`, check (g), its own
 README - and no file is in two patches of either series.
 

@@ -37,6 +37,9 @@ here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 # Go.dot's own folder, in the user's data (XDG), as the Mac's Application
 # Support and Windows' %APPDATA% are.
+# With no HOME - a service, a broken session - the program still starts (audit
+# 2026-12-26, B173).
+HOME="${HOME:-/tmp}"
 data="${XDG_DATA_HOME:-$HOME/.local/share}/Go.dot"
 
 # A SHOW OF YOUR OWN opens as it was saved. WITH NONE NAMED (--start,
@@ -64,8 +67,14 @@ fi
 # terminal it stays on the terminal, as it always has.
 if [ ! -t 2 ]; then
     logs="${XDG_STATE_HOME:-$HOME/.local/state}/Go.dot/logs"
-    mkdir -p "$logs"
-    exec >>"$logs/go.dot-$(date +%Y%m%d-%H%M%S).log" 2>&1
+    log="$logs/go.dot-$(date +%Y%m%d-%H%M%S).log"
+
+    # NO LOG IS NO REASON NOT TO START (audit 2026-12-26, B173): a home that
+    # cannot be written to, or a folder left by a run with sudo, stopped the
+    # script here and nothing said so.
+    if mkdir -p "$logs" 2>/dev/null && : >>"$log" 2>/dev/null; then
+        exec >>"$log" 2>&1
+    fi
 fi
 
 # GNOME'S TOUCHSCREEN GESTURES HELD WHILE GO.DOT IS OPEN. GNOME Shell takes a

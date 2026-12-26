@@ -76,14 +76,42 @@ endif()
 # We probe for the two files we actually add_subdirectory(), not for the
 # directories: `git clone` without submodules leaves the mount points present
 # but EMPTY, so `if(EXISTS <dir>)` is true and proves nothing.
-if(NOT EXISTS "${CMAKE_SOURCE_DIR}/ThirdParty/JUCE/CMakeLists.txt"
-   OR NOT EXISTS "${CMAKE_SOURCE_DIR}/ThirdParty/tracktion_engine/modules/CMakeLists.txt")
+#
+# ONE FILE OF EVERY SUBMODULE (audit 2026-12-26, B181): the guard named two of
+# them, and somebody who fetched those was stopped by Pure Data next, with a
+# message about reworking the build for a new version of it, and by Lua after.
+set(_wfg_missing "")
+
+foreach(_wfg_probe IN ITEMS
+        JUCE/CMakeLists.txt
+        Syphon/License.txt
+        hidapi/hidapi/hidapi.h
+        juce_simpleweb/juce_simpleweb.h
+        juce_simpleweb/asio/asio
+        libajantv2/CMakeLists.txt
+        libpd/libpd_wrapper/z_libpd.c
+        lua/lapi.c
+        mbedtls/CMakeLists.txt
+        pure-data/src/s_loader.c
+        sokol/sokol_gfx.h
+        spatcore/CMakeLists.txt
+        tracktion_engine/modules/CMakeLists.txt)
+    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/ThirdParty/${_wfg_probe}")
+        string(REGEX REPLACE "/.*" "" _wfg_probe "${_wfg_probe}")
+        list(APPEND _wfg_missing "ThirdParty/${_wfg_probe}")
+    endif()
+endforeach()
+
+if(_wfg_missing)
+    list(REMOVE_DUPLICATES _wfg_missing)
+    string(REPLACE ";" ", " _wfg_missing "${_wfg_missing}")
     message(FATAL_ERROR
-"Go.dot: the ThirdParty submodules are not checked out.
+"Go.dot: these ThirdParty submodules are not checked out: ${_wfg_missing}.
 
 Run, from the repo root:
 
-    git submodule update --init ThirdParty/JUCE ThirdParty/tracktion_engine
+    git submodule update --init
+    git submodule update --init --recursive ThirdParty/juce_simpleweb
 
 or just:  ./scripts/bootstrap.sh   (bootstrap.ps1 on Windows)
 

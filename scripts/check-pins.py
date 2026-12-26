@@ -85,6 +85,9 @@ MBEDTLS = "ThirdParty/mbedtls"
 LIBPD = "ThirdParty/libpd"
 PUREDATA = "ThirdParty/pure-data"
 LIBAJANTV2 = "ThirdParty/libajantv2"
+SOKOL = "ThirdParty/sokol"
+SYPHON = "ThirdParty/Syphon"
+LUA = "ThirdParty/lua"
 TE_VENDORED_JUCE = "ThirdParty/tracktion_engine/modules/juce"
 SIMPLEWEB_ASIO = "ThirdParty/juce_simpleweb/asio"
 # The series Go.dot patches each submodule with - the tree, the folder under
@@ -106,6 +109,9 @@ FIX_HINT = {
     LIBPD: "git submodule update --init " + LIBPD,
     PUREDATA: "git submodule update --init " + PUREDATA,
     LIBAJANTV2: "git submodule update --init " + LIBAJANTV2,
+    SOKOL: "git submodule update --init " + SOKOL,
+    SYPHON: "git submodule update --init " + SYPHON,
+    LUA: "git submodule update --init " + LUA,
     SIMPLEWEB: "git submodule update --init --recursive " + SIMPLEWEB
                + "   (the --recursive is SCOPED to this path, and required: asio)",
 }
@@ -149,6 +155,11 @@ def recorded_gitlink(path: str):
 
 def checked_out_head(path: str):
     """The SHA the submodule working tree is actually sitting on, or None."""
+    # AN EMPTY FOLDER IS NOT A CHECKOUT (audit 2026-12-26, B181): asked there, git
+    # answers for Go.dot's own tree, which read as the wrong commit.
+    if not (REPO_ROOT / path / ".git").exists():
+        return None
+
     r = git("rev-parse", "HEAD", cwd=REPO_ROOT / path)
     if r.returncode != 0:
         return None
@@ -157,7 +168,8 @@ def checked_out_head(path: str):
 
 def check_a(failures):
     """Every submodule is checked out at the SHA its gitlink names."""
-    for path in (JUCE, TE, SIMPLEWEB, SPATCORE, HIDAPI, MBEDTLS, LIBPD, PUREDATA, LIBAJANTV2):
+    for path in (JUCE, TE, SIMPLEWEB, SPATCORE, HIDAPI, MBEDTLS, LIBPD, PUREDATA, LIBAJANTV2,
+                 SOKOL, SYPHON, LUA):
         recorded, err = recorded_gitlink(path)
         if err:
             failures.append(err)
@@ -404,6 +416,13 @@ def check_g(failures):
         if not patches:
             print(f"  ok  (g) no {name} patches in the series")
             continue
+
+        #  AND EACH NAMED IN THE NOTICES that go with a download (audit
+        #  2026-12-26, B174): one of Tracktion's never was.
+        notices = (REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for patch in patches:
+            if patch.name not in notices:
+                failures.append(f"THIRD_PARTY_NOTICES.md does not name {patch_dir}/{patch.name}")
 
         #  ONE FILE, ONE PATCH, across every series on a tree: refresh splits the
         #  tree's diff back by file, and two series on one file could not be told apart.

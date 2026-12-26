@@ -348,6 +348,49 @@ jobs:
         run: ccache --show-stats || true
 
   # ---------------------------------------------------------------------------
+  # Job 2b — the compiler and the system the Linux DOWNLOAD is built with
+  # (audit 2026-12-26, B180): ubuntu-24.04 and its GCC, as release.yml has them,
+  # where `linux` above runs on ubuntu-latest, two releases on. The Release
+  # build and its unit shards, C locale: what people are given had been run by
+  # nobody but its own self-test. REPORTED, AND NOT YET A GATE, until its first
+  # runs have been read - as the optimised shards above were.
+  # ---------------------------------------------------------------------------
+  linux-release-image:
+    name: optimised unit tests (Ubuntu 24.04, as released)
+    needs: pins
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true          # NON-recursive — see the job `pins` comment
+
+      - name: Populate juce_simpleweb's nested asio
+        run: git submodule update --init --recursive ThirdParty/juce_simpleweb
+
+      - name: Install build deps
+        run: bash scripts/install-linux-deps.sh
+
+      - name: Cache ccache
+        uses: actions/cache@v5
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-linux-2404-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-2404-
+
+      - name: Build (Release)
+        run: |
+          cmake --preset ci-linux
+          cmake --build --preset ci-linux-release
+
+      - name: Unit tests
+        run: ctest --test-dir build/ci-linux -C Release -R "^unit\.C\." --output-on-failure --parallel 4 --no-tests=error
+
+  # ---------------------------------------------------------------------------
   # Job 3 — macOS.
   # ---------------------------------------------------------------------------
   macos:

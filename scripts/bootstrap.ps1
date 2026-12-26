@@ -53,7 +53,8 @@ Push-Location $Root
 try {
     Write-Host "==> Initialising submodules (first run pulls ~1 GB; be patient)"
     Write-Host "    NOT --recursive, NOT --depth 1 - see the header of this script."
-    git submodule update --init ThirdParty/JUCE ThirdParty/tracktion_engine ThirdParty/spatcore
+    # Every one of them (audit 2026-12-26, B181): it fetched four of the twelve.
+    git submodule update --init
     if ($LASTEXITCODE -ne 0) { throw "git submodule update failed with exit code $LASTEXITCODE" }
 
     # juce_simpleweb, WITH a scoped --recursive, because it has a nested asio it

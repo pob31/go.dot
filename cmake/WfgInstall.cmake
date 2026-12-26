@@ -118,6 +118,52 @@ install(FILES
     "${PROJECT_SOURCE_DIR}/docs/Go.dot_TryItOut_Français.md"
     DESTINATION . COMPONENT wfg)
 
+# EACH LIBRARY'S OWN LICENCE TEXT (audit 2026-12-26, B174), which several ask to go
+# with the program: THIRD_PARTY_NOTICES.md named paths of the source tree, and
+# those folders are in no download. A name, and the file it is copied from.
+set(_wfg_juce "ThirdParty/JUCE/modules")
+set(_wfg_lv2 "${_wfg_juce}/juce_audio_processors_headless/format_types/LV2_SDK")
+foreach(_wfg_licence IN ITEMS
+        "JUCE=ThirdParty/JUCE/LICENSE.md"
+        "FLAC=${_wfg_juce}/juce_audio_formats/codecs/flac/Flac Licence.txt"
+        "Ogg=${_wfg_juce}/juce_audio_formats/codecs/ogg/COPYING"
+        "Vorbis=${_wfg_juce}/juce_audio_formats/codecs/vorbis/COPYING"
+        "zlib=${_wfg_juce}/juce_core/zip/zlib/LICENSE"
+        "libpng=${_wfg_juce}/juce_graphics/image_formats/pnglib/LICENSE"
+        "libjpeg=${_wfg_juce}/juce_graphics/image_formats/jpglib/README"
+        "libwebp=${_wfg_juce}/juce_graphics/image_formats/libwebp/COPYING"
+        "LunaSVG=${_wfg_juce}/juce_graphics/drawables/lunasvg/LICENSE"
+        "HarfBuzz=${_wfg_juce}/juce_graphics/fonts/harfbuzz/COPYING"
+        "SheenBidi=${_wfg_juce}/juce_graphics/unicode/sheenbidi/LICENSE"
+        "VST3 SDK=${_wfg_juce}/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt"
+        "ASIO SDK=${_wfg_juce}/juce_audio_devices/native/asio/LICENSE.txt"
+        "choc=${_wfg_juce}/juce_javascript/choc/LICENSE.md"
+        "lilv=${_wfg_lv2}/lilv/COPYING"
+        "serd=${_wfg_lv2}/serd/COPYING"
+        "sord=${_wfg_lv2}/sord/COPYING"
+        "sratom=${_wfg_lv2}/sratom/COPYING"
+        "LV2=${_wfg_lv2}/lv2/COPYING"
+        "Tracktion Engine=ThirdParty/tracktion_engine/LICENSE.md"
+        "crill=ThirdParty/tracktion_engine/modules/3rd_party/crill/LICENSE.txt"
+        "farbot=ThirdParty/tracktion_engine/modules/tracktion_graph/3rd_party/farbot/LICENSE"
+        "Signalsmith Stretch=ThirdParty/tracktion_engine/modules/tracktion_engine/3rd_party/signalsmith-stretch/LICENSE.txt"
+        "libsamplerate=packaging/licences/libsamplerate.txt"
+        "juce_simpleweb=ThirdParty/juce_simpleweb/LICENSE"
+        "spatcore=ThirdParty/spatcore/LICENSE"
+        "sokol=ThirdParty/sokol/LICENSE"
+        "Spout=ThirdParty/spout/LICENSE"
+        "Syphon=ThirdParty/Syphon/License.txt"
+        "hidapi=ThirdParty/hidapi/LICENSE-bsd.txt"
+        "Mbed TLS=ThirdParty/mbedtls/LICENSE"
+        "Pure Data=ThirdParty/pure-data/LICENSE.txt"
+        "libpd=ThirdParty/libpd/LICENSE.txt"
+        "Lua=ThirdParty/lua/lua.h"
+        "libajantv2=ThirdParty/libajantv2/LICENSE")
+    string(REGEX MATCH "^([^=]+)=(.*)$" _wfg_matched "${_wfg_licence}")
+    install(FILES "${PROJECT_SOURCE_DIR}/${CMAKE_MATCH_2}"
+            DESTINATION licences RENAME "${CMAKE_MATCH_1}.txt" COMPONENT wfg)
+endforeach()
+
 # One launcher per platform, and only that platform's. macOS's launcher is the
 # app itself, above.
 #
