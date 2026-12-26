@@ -1365,6 +1365,8 @@ details.derived[open] > summary::before { content: "\25BE"; }
 .back { font-size: var(--t-11); color: var(--waiting); cursor: pointer; }
 @media (hover: hover) { .back:hover { text-decoration: underline; } }
 
+/*  The part of the inspector under the fields, redrawn on its own; no box of its own. */
+#inspect .rest { display: contents; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .actions .danger { border-color: #5a2b28; color: #e0918b; }
 @media (hover: hover) { .actions .danger:hover { border-color: var(--failed); } }
@@ -1390,6 +1392,9 @@ details.derived[open] > summary::before { content: "\25BE"; }
     every row. A long press does not open the system's callout or select the
     text under it: the page has a long press of its own. */
 .scroll { touch-action: pan-y pinch-zoom; }
+/*  A press on the transport is a press, whatever else touches the glass: the
+    browser is not to make a scroll or a zoom of it (audit 2026-12-26, B79). */
+#transport button { touch-action: none; }
 button, .row, .run, .gutter, .list-tab, .band, input, select, a { touch-action: manipulation; }
 
 @media (pointer: coarse) {
@@ -1452,7 +1457,9 @@ button, .row, .run, .gutter, .list-tab, .band, input, select, a { touch-action: 
 .sheet-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 50;
               display: flex; align-items: center; justify-content: center; padding: 16px; }
 .sheet { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px;
-         width: min(560px, 100%); padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+         width: min(560px, 100%); padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 10px;
+         max-height: 100%; overflow: auto; }
+.sheet input { font: inherit; font-size: var(--t-14); min-height: 44px; padding: 6px 10px; }
 .sheet .head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
 .sheet .head .title { font-size: var(--t-14, 1.2em); font-weight: 600; color: var(--ink); }
 .sheet .head .sub { color: var(--ink-faint); }

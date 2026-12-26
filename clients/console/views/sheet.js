@@ -23,7 +23,7 @@
     NOT ESC'S. Esc is PANIC's first level everywhere on this page (§4.4), so a
     sheet is closed by a tap and never by the key that stops the show. */
 
-import { esc } from "./common.js";
+import { el, esc } from "./common.js";
 
 let shown = null;
 
@@ -75,6 +75,46 @@ function openSheet({ title, sub = "", actions = [] }) {
 
   document.body.appendChild(back);
   shown = back;
+  belowTheTransport();
+}
+
+/*  THE TRANSPORT IS NEVER UNDER A SHEET (audit 2026-12-26, B81): a tap on PANIC
+    with a sheet open closed the sheet and stopped nothing. The sheet's ground
+    begins where the transport ends, so its buttons are pressed as ever. */
+function belowTheTransport() {
+  const transport = shown && el("transport");
+  if (transport) shown.style.top = Math.max(0, transport.getBoundingClientRect().bottom) + "px";
+}
+
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", belowTheTransport);
+
+/*  A QUESTION IN THE PAGE'S OWN SHEET, and not the browser's box, which stops
+    the page - GO and PANIC with it - until it is answered. With `value`, a box
+    to type in, whose text `run` is given; Enter answers it. Closing the sheet
+    is the no. */
+function askSheet({ title, sub = "", value, words, tone = "", run }) {
+  openSheet({ title, sub, actions: [{ words, tone, run: () => run(box ? box.value.trim() : "") }] });
+
+  let box = null;
+  if (value === undefined) return;
+
+  box = document.createElement("input");
+  box.type = "text";
+  box.value = value;
+  box.setAttribute("aria-label", title);
+  box.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+
+    event.preventDefault();
+    const text = box.value.trim();
+    closeSheet();
+    run(text);
+  });
+
+  const head = shown.querySelector(".head");
+  head.after(box);
+  box.focus();
+  box.select();
 }
 
 function closeSheet() {
@@ -88,4 +128,4 @@ function sheetOpen() {
   return shown !== null;
 }
 
-export { openSheet, closeSheet, sheetOpen, sheetHtml };
+export { openSheet, askSheet, closeSheet, sheetOpen, sheetHtml };

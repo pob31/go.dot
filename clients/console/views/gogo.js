@@ -56,6 +56,17 @@ const runsHold = { active: false };
     honest member of the four: a network or fade run can fail after it has
     begun - a target that never answered, or answered with something else -
     but neither has a playhead, so neither ever reaches this question. */
+/*  A RUN'S WARNING IN WORDS (audit 2026-12-26, B170): a message that never left,
+    a sound playing without its plugins, looked as one that had worked. */
+export function warningWords(warning) {
+  return ({
+    "not-sent": "not sent: sending is off",
+    "no-channel": "without its rack channel",
+    "left-to-operator": "not sent: left to its operator after Doh!",
+    "sought": "moved to where the code is",
+  })[warning] || "";
+}
+
 function launched(state) {
   return state !== "preparing" && state !== "waiting" && state !== "armed"
       && state !== "failed";
@@ -296,6 +307,10 @@ function runRow(id, depth, out) {
 
   const error = tree.run(id, "error", "");
   if (error) bits.push(error);
+
+  //  And what it did without, in words (audit 2026-12-26, B170), as the desktop's pane says it.
+  const without = error ? "" : warningWords(tree.run(id, "warning", ""));
+  if (without) bits.push(without);
 
   /*  AND WHO STARTED IT. A run the persistent section put back is not one the
       operator pressed, and an operator looking at a pane full of sound needs to

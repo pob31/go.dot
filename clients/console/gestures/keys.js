@@ -147,9 +147,20 @@ function releaseHeld(code) {
   for (const trigger of keysHeld.get(code) || []) gesture("release-trigger", [str(trigger)]);
 
   keysHeld.delete(code);
+  heldWithMeta.delete(code);
 }
 
+/*  A CHORD'S KEYS GO UP WITH ITS COMMAND KEY (audit 2026-12-26, B166): a browser
+    on macOS does not say that a letter came up while Cmd was down, and the
+    chord was then held for ever - its next presses did nothing, and a clip that
+    plays while its key is down was never let go. */
+const heldWithMeta = new Set();
+
 document.addEventListener("keyup", (event) => {
+  if (event.key === "Meta") {
+    for (const code of [...heldWithMeta]) releaseHeld(code);
+  }
+
   if (keysHeld.has(event.code)) releaseHeld(event.code);
 });
 
@@ -279,7 +290,11 @@ document.addEventListener("keydown", (event) => {
       refused at the door, so no bound key is ever one answered below. */
   if (keysHeld.has(event.code)) {
     event.preventDefault();
-    return;
+
+    //  A fresh press of a key held says its let-go was never heard (B166).
+    if (event.repeat || !heldWithMeta.has(event.code)) return;
+
+    releaseHeld(event.code);
   }
 
   const bound = event.repeat ? undefined : tree.keyTriggers().get(chordOf(event));
@@ -290,6 +305,7 @@ document.addEventListener("keydown", (event) => {
     for (const trigger of bound) gesture("fire-trigger", [str(trigger)]);
 
     keysHeld.set(event.code, bound.slice());
+    if (event.metaKey) heldWithMeta.add(event.code);
     return;
   }
 
@@ -369,7 +385,8 @@ document.addEventListener("keydown", (event) => {
 
     if (event.shiftKey) { press("Shift+F"); return; }
 
-    const picked = selection.chosen.slice();
+    //  Those still in the show (audit 2026-12-26, B168): one deleted elsewhere had the engine refuse them all.
+    const picked = selection.chosen.filter((id) => tree.node("/godot/cue/" + id + "/kind"));
 
     if (!picked.length) return;
 

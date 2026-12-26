@@ -1711,3 +1711,30 @@ test("a sound's panel offers a send into each aux as into each mix, and names an
   const offered = [...html.matchAll(/<button data-send="([^"]+)">\+ ([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(offered, [["B1", "FOH"], ["B2", "Monitors"], ["A2", "Delay · aux"]]);
 });
+
+test("a row with a digit in its name is a row, and an insert's parameters are not (audit 2026-12-26, B85)", () => {
+  serve([attr("M1", "kind", "midi"), attr("M1", "type", "noteOn"), attr("M1", "data1", 60, "i"),
+         attr("M1", "data2", 100, "i"), attr("M1", "eqB1Gain", 0, "d"), attr("M1", "p12", 0.5, "d")]);
+
+  const html = drawPanel(["M1"]).innerHTML;
+
+  for (const name of ["data1", "data2", "eqB1Gain"]) assert.ok(offers(html, name), name);
+  assert.ok(!offers(html, "p12"));
+});
+
+test("what is under the fields follows the show without the panel being rebuilt (audit 2026-12-26, B84)", () => {
+  serveList();
+  tree.at["/godot/cue/G1/parent"] = leaf("/godot/cue/G1/parent", "L");
+  const pane = drawPanel(["G1"]);
+  const asked = [];
+
+  pane.querySelector = (selector) => { asked.push(selector); return null; };
+  renderInspector();
+  assert.deepEqual(asked, [], "nothing changed, nothing is looked for");
+
+  tree.at["/godot/list/L/order"].VALUE = ["M9 G1"];
+  tree.at["/godot/cue/G1/name"].VALUE = ["Act two"];
+  renderInspector();
+  assert.deepEqual(asked, [".who", ".rest"]);
+  assert.equal(pane.builds, 1);
+});

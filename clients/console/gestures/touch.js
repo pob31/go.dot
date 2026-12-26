@@ -51,10 +51,34 @@ function interactive(target) {
   return !!(target.closest && target.closest("button, input, label, select, textarea, a, [data-scrub]"));
 }
 
+/*  ONE HAND'S GESTURE AT A TIME (audit 2026-12-26, B83). A second finger on a
+    cue or a run took the place of the one swiping, whose lift was then nobody's:
+    the pane stayed held under a link that said `live`. A swipe, a playhead or a
+    number in hand keeps its place until its own finger lifts; a press that has
+    not become one yet gives way. The same pointer pressing again means its lift
+    was never heard, and what it held is let go first. */
+function handBusy(event) {
+  if (scrubbing) {
+    if (scrubbing.pointer !== event.pointerId) return true;
+    endScrub();
+  }
+
+  if (press) {
+    if (press.swiping && press.pointer !== event.pointerId) return true;
+    clearTimeout(press.timer);
+    if (press.swiping) slideBack(press.row);
+    press = null;
+  }
+
+  return false;
+}
+
 document.addEventListener("pointerdown", (event) => {
   if (event.button > 0 || !event.target.closest) return;
 
   const strip = event.target.closest("[data-scrub]");
+
+  if ((strip || event.target.closest(".run[data-run], .row[data-pick], [data-pill]")) && handBusy(event)) return;
 
   if (strip) {
     beginScrub(event, strip);
@@ -73,7 +97,7 @@ document.addEventListener("pointerdown", (event) => {
     press.timer = setTimeout(() => {
       if (press && press.cue === cue && !press.moved) {
         press.held = true;
-        swallowNextClick();
+        swallowNextClick(cue);
         openSheet(cueSheet(cue.dataset.pick, send));
       }
     }, LONG_PRESS_MS);
@@ -308,15 +332,23 @@ function endScrub() {
 /*  THE CLICK A LONG PRESS LEAVES BEHIND is not a pick: the row's click would
     pick the cue the sheet is already about. Swallowed before any other
     handler sees it, once, and only for a moment. And a long press is not the
-    browser's menu, where a finger works the page. */
-let swallowUntil = 0;
+    browser's menu, where a finger works the page.
 
-function swallowNextClick() {
+    ONLY WHERE THE PRESS WAS (audit 2026-12-26, B80): on what was held or
+    dragged, or on what holds it, which is where a browser sends the click of a
+    press that wandered. A finger that has moved leaves no click at all, and the
+    next tap - PANIC, GO - was thrown away for it. */
+let swallowUntil = 0;
+let swallowAt = null;
+
+function swallowNextClick(at) {
   swallowUntil = performance.now() + 700;
+  swallowAt = at;
 }
 
 document.addEventListener("click", (event) => {
-  if (performance.now() < swallowUntil) {
+  if (performance.now() < swallowUntil && swallowAt
+        && (swallowAt.contains(event.target) || event.target.contains(swallowAt))) {
     swallowUntil = 0;
     event.stopPropagation();
     event.preventDefault();
@@ -353,6 +385,17 @@ document.addEventListener("pointerdown", (event) => {
   if (event.button > 0 || !event.target.closest) return;
 
   const box = event.target.closest('input[type="number"][data-set]');
+
+  /*  A NUMBER IN HAND STAYS IN IT (B83): another box touched meanwhile is not
+      dragged, or the first would never be let go. */
+  if (box && numberPress && numberPress.dragging) {
+    if (numberPress.pointer !== event.pointerId) {
+      event.preventDefault();
+      return;
+    }
+
+    letGoOfNumber(event, false);
+  }
 
   if (!box || box.disabled || box.readOnly || box.dataset.all || box === document.activeElement) return;
 
@@ -432,7 +475,7 @@ function letGoOfNumber(event, typed) {
   delete held.box.dataset.dragging;
   held.box.dataset.sent = text;
   held.box.dataset.sentAt = String(Date.now());
-  swallowNextClick();
+  swallowNextClick(held.box);
 }
 
 document.addEventListener("pointerup", (event) => letGoOfNumber(event, true), true);

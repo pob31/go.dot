@@ -18,6 +18,10 @@
     command sent down it as binary OSC (§4.11). */
 
 import { oscEncode, str } from "./osc.js";
+import { Silence } from "../model/silence.js";
+
+//  What the poll has heard, asked before anything is sent (model/silence.js).
+const silence = new Silence();
 
 let socket = null;
 let socketUp = false;
@@ -66,8 +70,9 @@ function openSocket() {
   socket.onerror = () => { try { socket.close(); } catch (problem) { socketUp = false; } };
 }
 
-function send(address, args) {
+function send(address, args, name = address) {
   if (!socket || !socketUp) return false;
+  if (!silence.takes(name, performance.now())) return false;
 
   try { socket.send(oscEncode(address, args)); return true; }
   catch (problem) { return false; }
@@ -75,7 +80,7 @@ function send(address, args) {
 
 /** A named command (§4.11): `standby.set` is published at /godot/cmd/standby/set. */
 function command(name, args) {
-  return send("/godot/cmd/" + name.replace(/\./g, "/"), args || []);
+  return send("/godot/cmd/" + name.replace(/\./g, "/"), args || [], name);
 }
 
 /*  ONE VALUE, AS TEXT. `node.set` declares its value argument as '*' - whatever
@@ -94,4 +99,4 @@ function socketIsUp() {
   return socketUp;
 }
 
-export { servedByEngine, openSocket, send, command, setNode, socketIsUp };
+export { servedByEngine, openSocket, send, command, setNode, socketIsUp, silence };

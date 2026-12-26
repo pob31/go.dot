@@ -19,7 +19,7 @@
     the one door every render goes through (views/view.js). */
 
 import { flatten, tree } from "./tree.js";
-import { socketIsUp } from "./link.js";
+import { socketIsUp, silence } from "./link.js";
 import { el } from "../views/common.js";
 import { view } from "../views/view.js";
 import { table } from "../gestures/table.js";
@@ -31,7 +31,7 @@ let heard = performance.now();     // when the engine last answered, or the page
 
 function link(state, text) {
   el("link").className = state;
-  el("link-text").textContent = text;
+  el("link-text").textContent = text + silence.words(performance.now());
 }
 
 /*  LIVE, OR READING ONLY, and why. The page writes by two things together: a
@@ -92,6 +92,7 @@ function liveWords() {
     transfer stalled halfway shows as a count that keeps climbing. */
 async function poll() {
   const began = performance.now();
+  silence.asked(began);
   let spoke = null;                // when this poll's headers came: the engine had answered
 
   const waiting = setInterval(() => {
@@ -116,6 +117,7 @@ async function poll() {
     const reply = await fetch("/godot", { cache: "no-store" });
 
     spoke = heard = performance.now();
+    silence.answered();
 
     if (!reply.ok) throw new Error("the engine answered " + reply.status);
 

@@ -20,6 +20,7 @@
     mixed-value semantics §3.5 asks for. */
 
 import { tree } from "../plumbing/tree.js";
+import { morph, rowElement } from "./reconcile.js";
 import { clockShown, clockTime } from "../model/time.js";
 import { str } from "../plumbing/osc.js";
 import { panel } from "../model/remember.js";
@@ -40,7 +41,7 @@ import { isList, shownValue, refreshFields } from "./values.js";
     address a five-hundred-cue show publishes, ten times a second. */
 function fieldsForAll(ids) {
   const found = new Map();
-  const pattern = /^\/godot\/([a-z]+)\/([^/]+)\/([A-Za-z]+)$/;
+  const pattern = /^\/godot\/([a-z]+)\/([^/]+)\/([A-Za-z][A-Za-z0-9]*)$/;
 
   for (const id of ids) found.set(id, []);
 
@@ -50,6 +51,12 @@ function fieldsForAll(ids) {
 
     const mine = found.get(match[2]);
     if (!mine) continue;
+
+    /*  AN INSERT'S PARAMETERS ARE NOT ITS ROWS: p0, p1 ... are the door a rotary
+        takes, hundreds on some plugins, and `values` says them in one. Every
+        other name with a digit in it is a row (audit 2026-12-26, B85): a MIDI
+        cue's data1 and data2 and the four EQ bands were passed over in silence. */
+    if (/^p[0-9]+$/.test(match[3])) continue;
 
     const node = tree.at[address];
     if (!node || (typeof node.TYPE !== "string" && !isList(node))) continue;   // a container
@@ -335,7 +342,7 @@ export function groupRowHidden(cueId, name) {
     them hides would write a pool a row its panel never shows. */
 function shown(field) {
   return !(field.all || [field.address]).some((address) => {
-    const match = /^\/godot\/cue\/([^/]+)\/([A-Za-z]+)$/.exec(address);
+    const match = /^\/godot\/cue\/([^/]+)\/([A-Za-z][A-Za-z0-9]*)$/.exec(address);
     return match && groupRowHidden(match[1], match[2]);
   });
 }
@@ -345,7 +352,7 @@ function shown(field) {
     fourth's. A row that is not a cue's is always asked. */
 function applies(field) {
   return (field.all || [field.address]).some((address) => {
-    const match = /^\/godot\/cue\/([^/]+)\/([A-Za-z]+)$/.exec(address);
+    const match = /^\/godot\/cue\/([^/]+)\/([A-Za-z][A-Za-z0-9]*)$/.exec(address);
     return !match || groupRowApplies(match[1], match[2]);
   });
 }
@@ -668,7 +675,7 @@ function controlFor(field) {
 /*  Every word `cue.create` takes. `midi` was missing until the desktop's
     new-cue row was built from the same list (2026-09-18) and the two clients
     were held to one answer: the engine has made MIDI cues since Phase 4. */
-const KINDS = ["memo", "media", "mic", "video", "fade", "transport", "osc", "midi", "process", "script", "timecode", "group", "start"];
+const KINDS = ["memo", "media", "mic", "video", "fade", "transport", "osc", "midi", "process", "script", "radio", "timecode", "group", "start"];
 
 /*  ─────────────────────────────────────────────── several cues at once ──
 
@@ -1144,6 +1151,8 @@ function renderInspector() {
                       + (kind === "group" ? tree.cue(selection.picked, "mode", "sequence") + "|" : "")
                       + fields.map((f) => f.address).join(",");
 
+  const parts = { head: headMarkup(kind), rest: restMarkup(kind) };
+
   /*  REBUILT ONLY WHEN THE SHAPE CHANGES, and that is not an optimisation. The
       poll arrives up to ten times a second, and rebuilding the panel on each one
       would take the cursor out of the box somebody is typing in - which is the
@@ -1153,142 +1162,166 @@ function renderInspector() {
       been committed. */
   if (pane.dataset.showing !== signature) {
     pane.dataset.showing = signature;
+    drawnParts = parts;
 
-    const parent = tree.cue(selection.picked, "parent", "");
-    const isGroup = kind === "group";
-    const hasHeader = tree.ids("/godot/cue/" + selection.picked + "/headerOrder").length > 0;
-    const hasFooter = tree.ids("/godot/cue/" + selection.picked + "/footerOrder").length > 0;
+    pane.innerHTML = parts.head
+                       + fieldsMarkup(fields.filter(decided), kind, true)
+                       + detailsMarkup([selection.picked], fields.filter((f) => !decided(f)), kind)
+                       + parts.rest;
+    return;
+  }
 
-    let out =
-      '<div class="who"><span class="text">' + esc(shownName(selection.picked) || "—") +
-      '</span><span class="kind">' + esc(kind) + "</span></div>";
+  /*  WHAT IS NOT A FIELD FOLLOWS THE SHOW (audit 2026-12-26, B84): the name at
+      the top, the triggers and the sends, the arrows and what may be added.
+      Drawn once with the panel they went stale - the arrows moved a cue once
+      and then aimed at where it had been. Brought into line in place, so a
+      press that straddles a poll keeps its button and no box loses its cursor. */
+  for (const [part, selector] of [["head", ".who"], ["rest", ".rest"]]) {
+    if (parts[part] === drawnParts[part]) continue;
 
-    out += fieldsMarkup(fields.filter(decided), kind, true);
-    out += detailsMarkup([selection.picked], fields.filter((f) => !decided(f)), kind);
+    const live = pane.querySelector(selector);
+    if (live) morph(live, rowElement(parts[part]));
+  }
 
-    /*  THE CUE'S TRIGGERS, listed rather than folded into the fields above:
-        they are objects with identifiers of their own, a cue may have several,
-        and each is edited on its own page. §3.7 gives the list to any cue. */
-    out += '<div class="group-head">triggers</div>';
+  drawnParts = parts;
+  refreshFields(pane);
+}
 
-    for (const trigger of tree.triggersOf(selection.picked)) {
-      const off = tree.trigger(trigger, "enabled", true) === false;
+let drawnParts = { head: "", rest: "" };
 
-      out += '<div class="trigger-row" data-pick="' + trigger + '">' +
-             '<span class="kind">' + esc(tree.trigger(trigger, "kind", "osc")) + "</span>" +
+function headMarkup(kind) {
+  return '<div class="who"><span class="text">' + esc(shownName(selection.picked) || "—") +
+         '</span><span class="kind">' + esc(kind) + "</span></div>";
+}
+
+//  Under the fields: the cue's triggers, its sends, and what may be done to it.
+function restMarkup(kind) {
+  const parent = tree.cue(selection.picked, "parent", "");
+  const isGroup = kind === "group";
+  const hasHeader = tree.ids("/godot/cue/" + selection.picked + "/headerOrder").length > 0;
+  const hasFooter = tree.ids("/godot/cue/" + selection.picked + "/footerOrder").length > 0;
+
+  let out = '<div class="rest">';
+
+  /*  THE CUE'S TRIGGERS, listed rather than folded into the fields above:
+      they are objects with identifiers of their own, a cue may have several,
+      and each is edited on its own page. §3.7 gives the list to any cue. */
+  out += '<div class="group-head">triggers</div>';
+
+  for (const trigger of tree.triggersOf(selection.picked)) {
+    const off = tree.trigger(trigger, "enabled", true) === false;
+
+    out += '<div class="trigger-row" data-pick="' + trigger + '">' +
+           '<span class="kind">' + esc(tree.trigger(trigger, "kind", "osc")) + "</span>" +
+           '<span class="what' + (off ? " off" : "") + '">' +
+           esc(triggerSummary(trigger)) + "</span></div>";
+  }
+
+  out += '<div class="actions">';
+
+  //  A key too (namespace draft §74): its key is typed on its own page, spelled as F6 or Mod+K.
+  //  And a sound on a bank's member or pool (namespace draft 168, BRG), where one can press:
+  //  it is made listening to nothing, and its source is chosen on its own page.
+  for (const k of onABank(selection.picked) ? ["osc", "midi", "clock", "key", "sound"]
+                                            : ["osc", "midi", "clock", "key"]) {
+    out += '<button data-trigger="' + k + '">+ ' + k + "</button>";
+  }
+
+  out += "</div>";
+
+  /*  A MEDIA CUE'S SENDS (2026-09-25), listed as its triggers are: each an
+      object of its own, picked to be edited, and a `+` for every mix
+      channel the cue does not reach yet. What rides live under the lock
+      says so. */
+  if (kind === "media") {
+    out += '<div class="group-head">sends</div>';
+
+    const reached = new Set();
+
+    for (const send of tree.ids("/godot/cue/" + selection.picked + "/sends")) {
+      const bus = String(tree.get("/godot/send/" + send + "/bus", ""));
+      const on = tree.get("/godot/send/" + send + "/on", true);
+      const off = on === false || on === "false";
+      const riding = tree.get("/godot/send/" + send + "/live", false);
+      const level = Number(tree.get("/godot/send/" + send + "/level", 0));
+
+      reached.add(bus);
+
+      out += '<div class="trigger-row" data-pick="' + esc(send) + '">' +
+             '<span class="kind">' + esc(sendTargetName(bus)) + "</span>" +
              '<span class="what' + (off ? " off" : "") + '">' +
-             esc(triggerSummary(trigger)) + "</span></div>";
+             esc((level <= -120 ? "-inf" : level.toFixed(1)) + " dB" + (off ? " · off" : "") +
+                 (riding === true || riding === "true" ? " · live" : "")) + "</span></div>";
     }
 
     out += '<div class="actions">';
 
-    //  A key too (namespace draft §74): its key is typed on its own page, spelled as F6 or Mod+K.
-    //  And a sound on a bank's member or pool (namespace draft 168, BRG), where one can press:
-    //  it is made listening to nothing, and its source is chosen on its own page.
-    for (const k of onABank(selection.picked) ? ["osc", "midi", "clock", "key", "sound"]
-                                              : ["osc", "midi", "clock", "key"]) {
-      out += '<button data-trigger="' + k + '">+ ' + k + "</button>";
+    /*  THE MIXES, THEN THE AUXES (audit 2026-12-24, A76; namespace draft
+        §93): a send goes into a mix or into an aux - a shared channel of
+        the rack, an effect's return - and the page offered the mixes alone,
+        so a reverb's send could be made in the window and not here. The
+        same `send.create`, the aux's identifier where a mix's goes. */
+    for (const bus of [...tree.ids("/godot/audio/mixes"), ...auxIds()]) {
+      if (!reached.has(bus)) {
+        out += '<button data-send="' + esc(bus) + '">+ ' + esc(sendTargetName(bus)) + "</button>";
+      }
     }
 
     out += "</div>";
-
-    /*  A MEDIA CUE'S SENDS (2026-09-25), listed as its triggers are: each an
-        object of its own, picked to be edited, and a `+` for every mix
-        channel the cue does not reach yet. What rides live under the lock
-        says so. */
-    if (kind === "media") {
-      out += '<div class="group-head">sends</div>';
-
-      const reached = new Set();
-
-      for (const send of tree.ids("/godot/cue/" + selection.picked + "/sends")) {
-        const bus = String(tree.get("/godot/send/" + send + "/bus", ""));
-        const on = tree.get("/godot/send/" + send + "/on", true);
-        const off = on === false || on === "false";
-        const riding = tree.get("/godot/send/" + send + "/live", false);
-        const level = Number(tree.get("/godot/send/" + send + "/level", 0));
-
-        reached.add(bus);
-
-        out += '<div class="trigger-row" data-pick="' + esc(send) + '">' +
-               '<span class="kind">' + esc(sendTargetName(bus)) + "</span>" +
-               '<span class="what' + (off ? " off" : "") + '">' +
-               esc((level <= -120 ? "-inf" : level.toFixed(1)) + " dB" + (off ? " · off" : "") +
-                   (riding === true || riding === "true" ? " · live" : "")) + "</span></div>";
-      }
-
-      out += '<div class="actions">';
-
-      /*  THE MIXES, THEN THE AUXES (audit 2026-12-24, A76; namespace draft
-          §93): a send goes into a mix or into an aux - a shared channel of
-          the rack, an effect's return - and the page offered the mixes alone,
-          so a reverb's send could be made in the window and not here. The
-          same `send.create`, the aux's identifier where a mix's goes. */
-      for (const bus of [...tree.ids("/godot/audio/mixes"), ...auxIds()]) {
-        if (!reached.has(bus)) {
-          out += '<button data-send="' + esc(bus) + '">+ ' + esc(sendTargetName(bus)) + "</button>";
-        }
-      }
-
-      out += "</div>";
-    }
-
-    /*  UP AND DOWN, which is `object.move` at one index either way. Dragging
-        is what a desktop UI will do and is not what a first pass should try
-        over a poll: a row that moves under the pointer while the tree is being
-        re-fetched is a fight nobody wins. Two buttons say the same thing and
-        cannot half-happen.
-
-        The parent goes with the index because `object.move` takes both, and
-        passing the one it already has is what makes this a REORDER rather than
-        a reparent - the same command, aimed at the place it is. */
-    const siblings = tree.ids((tree.node("/godot/list/" + parent + "/order")
-                                 ? "/godot/list/" : "/godot/cue/") + parent + "/order");
-    const at = siblings.indexOf(selection.picked);
-
-    out += '<div class="group-head">structure</div><div class="actions">';
-
-    /*  PARK, FIRST AND BY ITSELF. The gutter does this too and is quicker once
-        somebody knows it is there; this is where they find out. A cue the
-        pointer may not stand on - inside an automatic group, in a header - is
-        refused by the engine and the refusal says which, which is a better
-        answer than a button that is not offered. */
-    out += '<button data-park="' + esc(selection.picked) + '" title="GO will act on this cue">' +
-           "\u25B8 standby here</button>";
-
-    out += '<button data-move="' + (at - 1) + '" data-parent="' + esc(parent) + '"' +
-           (at > 0 ? "" : " disabled") + ' title="one earlier">▲</button>';
-    out += '<button data-move="' + (at + 1) + '" data-parent="' + esc(parent) + '"' +
-           (at >= 0 && at < siblings.length - 1 ? "" : " disabled") +
-           ' title="one later">▼</button>';
-
-    /*  A NEW CUE GOES AFTER THIS ONE, in this one's parent, which is where a
-        designer writing a list wants it and is the only guess that needs no
-        second click. A group is offered the other reading as well: inside. */
-    for (const k of KINDS) {
-      out += '<button data-add="' + k + '" data-into="' + esc(parent) + '"' +
-             ' title="after this cue">+ ' + k + "</button>";
-    }
-
-    if (isGroup) {
-      out += '</div><div class="actions">';
-
-      for (const k of KINDS) {
-        out += '<button data-add="' + k + '" data-into="' + esc(selection.picked) + '"' +
-               ' title="inside this group">+ ' + k + " inside</button>";
-      }
-
-      out += '</div><div class="actions">';
-      if (!hasHeader) out += '<button data-role="header">+ header</button>';
-      if (!hasFooter) out += '<button data-role="footer">+ footer</button>';
-    }
-
-    out += '<button class="danger" data-delete="' + esc(selection.picked) + '">delete</button></div>';
-    pane.innerHTML = out;
-    return;
   }
 
-  refreshFields(pane);
+  /*  UP AND DOWN, which is `object.move` at one index either way. Dragging
+      is what a desktop UI will do and is not what a first pass should try
+      over a poll: a row that moves under the pointer while the tree is being
+      re-fetched is a fight nobody wins. Two buttons say the same thing and
+      cannot half-happen.
+
+      The parent goes with the index because `object.move` takes both, and
+      passing the one it already has is what makes this a REORDER rather than
+      a reparent - the same command, aimed at the place it is. */
+  const siblings = tree.ids((tree.node("/godot/list/" + parent + "/order")
+                               ? "/godot/list/" : "/godot/cue/") + parent + "/order");
+  const at = siblings.indexOf(selection.picked);
+
+  out += '<div class="group-head">structure</div><div class="actions">';
+
+  /*  PARK, FIRST AND BY ITSELF. The gutter does this too and is quicker once
+      somebody knows it is there; this is where they find out. A cue the
+      pointer may not stand on - inside an automatic group, in a header - is
+      refused by the engine and the refusal says which, which is a better
+      answer than a button that is not offered. */
+  out += '<button data-park="' + esc(selection.picked) + '" title="GO will act on this cue">' +
+         "\u25B8 standby here</button>";
+
+  out += '<button data-move="' + (at - 1) + '" data-parent="' + esc(parent) + '"' +
+         (at > 0 ? "" : " disabled") + ' title="one earlier">▲</button>';
+  out += '<button data-move="' + (at + 1) + '" data-parent="' + esc(parent) + '"' +
+         (at >= 0 && at < siblings.length - 1 ? "" : " disabled") +
+         ' title="one later">▼</button>';
+
+  /*  A NEW CUE GOES AFTER THIS ONE, in this one's parent, which is where a
+      designer writing a list wants it and is the only guess that needs no
+      second click. A group is offered the other reading as well: inside. */
+  for (const k of KINDS) {
+    out += '<button data-add="' + k + '" data-into="' + esc(parent) + '"' +
+           ' title="after this cue">+ ' + k + "</button>";
+  }
+
+  if (isGroup) {
+    out += '</div><div class="actions">';
+
+    for (const k of KINDS) {
+      out += '<button data-add="' + k + '" data-into="' + esc(selection.picked) + '"' +
+             ' title="inside this group">+ ' + k + " inside</button>";
+    }
+
+    out += '</div><div class="actions">';
+    if (!hasHeader) out += '<button data-role="header">+ header</button>';
+    if (!hasFooter) out += '<button data-role="footer">+ footer</button>';
+  }
+
+  out += '<button class="danger" data-delete="' + esc(selection.picked) + '">delete</button></div></div>';
+  return out;
 }
 
 export { renderInspector, decided, blockOf, headingOf, inWorkingOrder, intersect, agree };

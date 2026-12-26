@@ -22,9 +22,10 @@ import { tree } from "../plumbing/tree.js";
 import { dbl, int, str } from "../plumbing/osc.js";
 import { openForKey, panel, save, toggle } from "../model/remember.js";
 import { pickAlso, pickNothing, pickOne, pickThrough, pickSeveral, selection } from "../model/selection.js";
-import { membersOf, showList } from "../model/lists.js";
+import { membersOf, showList, shownList } from "../model/lists.js";
 import { view } from "../views/view.js";
 import { el } from "../views/common.js";
+import { askSheet } from "../views/sheet.js";
 import { aimedList } from "../views/aim.js";
 import { gesture } from "./table.js";
 
@@ -257,15 +258,15 @@ document.addEventListener("click", (event) => {
   }
 
   if (data && data.newlist) {
-    const name = window.prompt("Name for the new list?", "");
-    if (name) gesture("new-list", [str(name)]);
+    askSheet({ title: "Name for the new list?", value: "", words: "Make the list",
+               run: (name) => { if (name) gesture("new-list", [str(name)]); } });
     return;
   }
 
   /*  A CART (namespace draft §74): a list born a cart in one step. */
   if (data && data.newcart) {
-    const name = window.prompt("Name for the new cart?", "Cart");
-    if (name) gesture("new-cart", [str(name), str(""), str("kind"), str("cart")]);
+    askSheet({ title: "Name for the new cart?", value: "Cart", words: "Make the cart",
+               run: (name) => { if (name) gesture("new-cart", [str(name), str(""), str("kind"), str("cart")]); } });
     return;
   }
 
@@ -408,7 +409,11 @@ document.addEventListener("click", (event) => {
   if (row && row.dataset && row.dataset.pick && !adding && !ranging) {
     const list = aimedList();
 
-    if (list)
+    /*  A CUE OF THE LIST GO ACTS ON, and nothing else that can be picked (audit
+        2026-12-26, B167): a trigger's row, a send's, a cart's cue each took the
+        aim with an identifier that list cannot load. */
+    if (list && list === shownList() && row.classList.contains("row")
+        && tree.node("/godot/cue/" + row.dataset.pick + "/kind"))
       gesture("aim", [str(list), str(row.dataset.pick),
                            dbl(Number(el("aim-offset").value))]);
   }

@@ -21,12 +21,14 @@
 import { tree } from "../plumbing/tree.js";
 import { command, send } from "../plumbing/link.js";
 import { gesture } from "../gestures/table.js";
+import { onPress } from "../gestures/press.js";
 import { wantsTheKeys } from "../gestures/keys.js";
 import { readPair, paired, seatWords, seatSentence, buttonWords, offer, banner, peerLines } from "../model/pair.js";
 import { Panic, DOUBLE_PRESS_MS } from "../model/touch.js";
 import { el } from "./common.js";
+import { askSheet } from "./sheet.js";
 
-el("go").addEventListener("click", () => gesture("go", []));
+onPress(el("go"), () => gesture("go", []));
 
 /*  DOH! AND PANIC (namespace draft §75, ARI; the app's ANW). Doh! is `go.doh`;
     a refusal - too late, nothing to take back - comes back as every refusal
@@ -44,7 +46,8 @@ function sayPanicNext() {
   el("panic-next").textContent = second ? "KILL ALL" : "stop all";
 }
 
-el("panic").addEventListener("click", () => {
+//  As the finger comes down: a stop does not wait for the finger to leave.
+onPress(el("panic"), () => {
   const which = panic.press(performance.now());
 
   gesture(which === "run.killAll" ? "panic-kill" : "panic-stop", []);
@@ -52,9 +55,9 @@ el("panic").addEventListener("click", () => {
 
   clearTimeout(panicBack);
   panicBack = setTimeout(sayPanicNext, DOUBLE_PRESS_MS + 10);
-});
+}, { asItComesDown: true });
 
-el("doh").addEventListener("click", () => gesture("doh", []));
+onPress(el("doh"), () => gesture("doh", []));
 
 /*  PAUSE / PLAY (PRD §3.34): two commands, not a toggle - the button sends
     what its word says, which is the engine's state as this page last read it,
@@ -63,7 +66,7 @@ function showPaused() {
   return String(tree.get("/godot/engine/paused", false)) === "true";
 }
 
-el("pause").addEventListener("click", () => gesture(showPaused() ? "play" : "pause", []));
+onPress(el("pause"), () => gesture(showPaused() ? "play" : "pause", []));
 
 function renderPause() {
   const held = showPaused();
@@ -165,15 +168,21 @@ el("lock").addEventListener("click", () => {
 el("revert").addEventListener("click", () => {
   const show = tree.get("/godot/document/name", "") || "the show";
 
-  if (window.confirm("Revert " + show + " to what was last saved?\n\n" +
-                     "Everything changed since then is thrown away, and undo cannot " +
-                     "bring it back: reverting clears the undo history as well.")) {
-    gesture("revert", []);
-  }
+  /*  IN THE PAGE'S OWN SHEET (audit 2026-12-26): the browser's box stops the
+      page, GO and PANIC with it, and kept a GO tapped meanwhile to fire it
+      once the question was answered. */
+  askSheet({
+    title: "Revert " + show + " to what was last saved?",
+    sub: "Everything changed since then is thrown away, and undo cannot "
+       + "bring it back: reverting clears the undo history as well.",
+    words: "Revert",
+    tone: "kill",
+    run: () => gesture("revert", []),
+  });
 });
 
 for (const button of document.querySelectorAll("#transport [data-cmd], #pair [data-cmd], #recovery [data-cmd]")) {
-  button.addEventListener("click", () => command(button.dataset.cmd));
+  onPress(button, () => command(button.dataset.cmd));
 }
 
 /*  WHAT IS BEHIND ⋯ (namespace draft §144, BIV): opened by its button, shut by

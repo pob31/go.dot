@@ -235,8 +235,21 @@ test("Ctrl+C copies what is picked, and Ctrl+V pastes it after the anchor, typed
   ]);
 });
 
+test("F leaves out a picked cue that has gone, and flags the others (audit 2026-12-26, B168)", () => {
+  tree.at = { "/godot/cue/A/kind": node("memo"), "/godot/cue/C/kind": node("memo") };
+  selection.picked = "A";
+  selection.chosen = ["A", "GONE", "C"];
+
+  key({ key: "f", code: "KeyF" });
+
+  assert.deepEqual(packets, [{
+    address: "/godot/cmd/node/setMany",
+    args: [["s", "/godot/cue/A/flagged"], ["s", "true"], ["s", "/godot/cue/C/flagged"], ["s", "true"]],
+  }]);
+});
+
 test("F flags every picked cue in one node.setMany, its addresses and words as text", () => {
-  tree.at = { "/godot/cue/B/flagged": node(true) };
+  tree.at = { "/godot/cue/A/kind": node("memo"), "/godot/cue/B/kind": node("memo"), "/godot/cue/B/flagged": node(true) };
   selection.picked = "A";
   selection.chosen = ["A", "B"];
 
