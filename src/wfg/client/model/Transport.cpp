@@ -245,8 +245,7 @@ namespace wfg::client::model
             return "Not added: a cue takes eight plugins at most";
 
         /*  A PATCH OR A SCRIPT THAT COULD NOT BE OPENED (audit 2026-12-26, B87),
-            said a moment after the press by the thread that tried. Words
-            mine, owed the author's. */
+            said a moment after the press by the thread that tried. */
         if (fields[4] == "editor.notOpened")
         {
             if (fields[3] == "pd-missing")

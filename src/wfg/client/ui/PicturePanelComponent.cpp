@@ -1395,8 +1395,7 @@ namespace wfg::client::ui
         }
 
         /*  ANOTHER FILE OF A FONT THE SHOW CARRIES (§62; audit 2026-12-26, B127):
-            asked, and put in its place only on a yes. Words mine, owed the
-            author's. */
+            asked, and put in its place only on a yes. */
         else if (job.result == "already-carried")
         {
             const auto verb = job.verb;

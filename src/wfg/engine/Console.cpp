@@ -6537,8 +6537,8 @@ namespace
         /*  BOTH ON A THREAD OF THEIR OWN (audit 2026-12-26, B87): files, other
             programs and their windows are no business of the tick thread's. */
         wfg::process::EditorDesk editorDesk (patchEditing, scriptEditing,
-                                             [&engine] (std::string origin, std::string command, std::vector<wfg::osc::Value> args)
-                                             { engine.submit (std::move (origin), std::move (command), std::move (args)); });
+                                             [&engine] (std::string origin, std::string command, std::vector<wfg::osc::Value> submitArgs)
+                                             { engine.submit (std::move (origin), std::move (command), std::move (submitArgs)); });
         wfg::process::editor::registerCommands (engine.commands(), document, &editorDesk, &pdInstaller);
         wfg::process::scriptedit::registerCommands (engine.commands(), document, &editorDesk);
         wfg::process::registerEditorDesk (engine.commands());

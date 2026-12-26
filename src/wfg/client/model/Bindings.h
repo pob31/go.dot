@@ -147,7 +147,7 @@ namespace wfg::client::model
         got, a plugin that is not there - the engine finds no number to read a
         range from and writes nothing. Nothing said of one switched off, one
         with no target yet, or a plugin still loading. A button's GO from a cue
-        that has gone is said too. Words mine, owed the author's. */
+        that has gone is said too. */
     std::string bindingProblem (const BindingRow& row, const tree::TreeSnapshot& snapshot);
 
     /** The bindings that write this address. */

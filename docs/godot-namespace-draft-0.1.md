@@ -41608,22 +41608,21 @@ Held back from the public report until mended. Both need the AI Agent turned on.
 ### 198.14 What was missed or half done, finished
 
 *The author, 2026-12-26, asked which findings were still open: "Send the faded picture's values to the backup. You can
-proceed with the B87, B37, B116, B127 and then B120".*
+proceed with the B87, B37, B116, B127 and then B120"; and of the new words on the screen, "The wording is fine".*
 
 - **The editors have a thread of their own** (B87, missed before). `process.edit`, `process.help` and `script.edit` hand
   over what is to be opened and are done. Finding the program, writing the file, starting it, reaching a Pure Data that
   is still starting, looking for its window and reading what was saved were on the tick thread, up to a quarter of a
   second at a time, and a GO waited. What could not be opened is said by `editor.notOpened`, in words on the desktop. The
-  look for an editor every five seconds goes with it. The words are the implementer's, owed the author's.
+  look for an editor every five seconds goes with it.
 - **A sound taken out of a movie or a compressed file is as long as its source says** (B37): two seconds or two
   hundredths short is let pass. A compressed sound that came out shorter is not brought in, as one JUCE reads already was
   not; a converted movie stands, and says how much of its sound there is beside "converted".
 - **A binding that moves nothing says so** (B116), on its row in *Show settings > Bindings* and by the warning that opens
   that page: its target gone, a device that has no such address, a plugin that is not loaded, a GO from a cue no longer in
-  the show. Nothing of one switched off, one with no target yet, or a plugin still loading. The words are the
-  implementer's, owed the author's.
+  the show. Nothing of one switched off, one with no target yet, or a plugin still loading.
 - **Another file of a font the show carries is asked about** (B127) before it takes the first one's place: the same family
-  and style under the same name. The words are the implementer's, owed the author's.
+  and style under the same name.
 - **BYB** **The backup's pictures are where the main's are** (B120, and AG4 of 2026-12-24; the author's). The position says
   where each value a fade has moved is, for every picture up, with a ramp under way and Esc's own fade-out; and each fade
   of a picture, by its first tick, so it goes on on the backup where it is on the main and ends with it, stop and all. A
