@@ -41629,3 +41629,23 @@ proceed with the B87, B37, B116, B127 and then B120"; and of the new words on th
   picture already where the main's is, within a hundredth of its opacity or a tenth in a value's own unit, is left up by
   Realign; one that is not comes up again there. The sentence that said pictures were up as their cues write them is gone
   with its reason.
+
+## 199. spatcore after its PR #43
+
+The pin moves from 3aba869 to b5172c6, spatcore's main after PR #43, the shared half of WFS-DIY's own audit of
+2026-12-26. The author, the same day, held the release for it: "spatcore is about to get a new PR from the work on
+WFS-DIY. Hold off before cutting the tag"; then "The spatcore PR is merged, move the pin".
+
+What reaches Go.dot of the 21 files it changes:
+
+- **The patch matrix under a finger** (*Show settings*, the input and output patches). Two fingers scroll it, and the
+  first of them no longer patches where it landed. A finger on a patch that is there takes it away as it lifts, not as
+  it lands, so a second finger can still make it a scroll.
+- The two rules added for a host whose channels come and go under the matrix, headphones' pair and project load, are for
+  hosts that leave the rows to it. Go.dot manages its own (`hostManagesRows`).
+- **The agent's change records** gain calls Go.dot does not make; the ones it relies on answer as they did.
+- `DeviceHost` opens a device that has outputs only. Go.dot asks each device itself whether it has inputs
+  (`DeviceLayer`) and opens by none of the calls that changed.
+
+The reverb, the sends' glide, the OSC ingest queue, the EQ display and spatcore's Stream Deck are not compiled into
+Go.dot.
