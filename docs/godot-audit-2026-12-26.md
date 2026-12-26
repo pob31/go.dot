@@ -2431,14 +2431,41 @@ Run `wfg video-probe --report=/nonexistent/dir/r.txt` (WFG_CARD_FAKE=1 and WFG_C
 
 ## The suite under sanitizers, for the first time
 
-*Not finished when this version was written: the ThreadSanitizer run and the black-box drivers under
-AddressSanitizer were still going. What is below is what had come back.*
+The unit suite and the drivers that start the real `wfg serve` were built with Clang 18 on Linux, Debug at `-O1`, C locale only,
+and run once under AddressSanitizer with UBSan, and the unit suite again under ThreadSanitizer. A race planted on
+purpose was caught first, so silence means something.
 
-- **AddressSanitizer and UBSan, unit suite, C locale, Debug, Linux**: 7 of 10 shards passed on a machine busy with other
-  work. `audio-1` and `audio-3` ran out of time and `video-host` failed one timing check; `audio-1` has since passed.
-- **No memory error in Go.dot's own code from the unit suite.** One in a test: `tests/TrafficTapTests.cpp:173` keeps a view of a temporary
-  that has gone, and reads it on the next two lines.
-- **ThreadSanitizer** has so far shown the race of B2, seen here a second way.
+**No memory error was found in Go.dot's own code.** What was found:
+
+- **One race in the product**, that of B2: the show's clock walks the list of clients while the server's thread changes it.
+  B111 is another, found by reading; no test in the suite reaches it.
+- **One fault in a test**: `tests/TrafficTapTests.cpp:173` keeps a view of a temporary that has gone, and the next two lines
+  read it. Keep the text itself in a variable.
+- **Harmless as used, worth tidying** if the sanitizers are ever to run in CI:
+  - `isConnected`, `isConnecting` and `port` in juce_simpleweb's server are plain variables shared by two threads
+    (`engine/oscquery/OscQueryServer.cpp:881`, `:910`);
+  - `engine/video/VideoRegion.h:732` calls `memcpy` with a null pointer and a length of nought.
+- **Not Go.dot's**: Tracktion's file cache fills in a file's details while another thread reads its sample rate, and
+  Pure Data shares a few globals between patches (`canvas_dspstate`, `sched_counter`). JUCE's JSON reader, JPEG
+  writer and JavaScript engine each have an overflow or a shift UBSan objects to.
+- **The tests' own helpers** race in the mDNS, WebSocket client, pair link and serial cases.
+
+| | Passed | Not passed |
+|---|---|---|
+| Unit shards, AddressSanitizer | 8 of 10 | `audio-3`, `video-host` |
+| Unit shards, ThreadSanitizer | 9 of 10 | `audio-3` |
+| Drivers, AddressSanitizer | 67 of 71 | `big-cue`, `mqtt`, `pool`, `timegroup` |
+
+None of these points at the product:
+
+- `audio-3`: two controls of the allocation counter count nothing (`tests/AudioTests.cpp:1909`, `:1945`), because the sanitizers
+  put their own allocator in its place. The real-time check of law 2 is therefore not made in these builds.
+- `video-host`: one movie seen late at `tests/VideoHostTests.cpp:4238`. It passed three times of three alone.
+- `mqtt` and `pool` passed when run again alone.
+- `timegroup` judges timing and is kept off the gate in CI for that reason. It was not run again.
+- `big-cue` failed twice: the clock fell 6.2 s behind on a cue of 7500 messages, where the driver allows one. That limit
+  is a release build's and this build is several times slower, so it says nothing either way. It is worth
+  one run on an optimised build.
 
 ## What was not covered
 
