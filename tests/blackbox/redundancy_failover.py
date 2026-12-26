@@ -107,6 +107,17 @@ class Mock:
         return sum(1 for message in messages if message and message[0] == address)
 
 
+def said_lately(log: Path, lines: int = 40) -> str:
+    """The end of a serve's log, for a check that failed: what it was given
+    and what it answered, which its rows no longer say."""
+    time.sleep(1.0)                     # the writer's own thread catches up
+    try:
+        kept = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+    except OSError as error:
+        return f"\n         (its log would not open: {error})"
+    return "\n         its log ends:" + "".join("\n         | " + line[:220] for line in kept)
+
+
 class Relay:
     """A TCP relay between a backup's dialler and its main: what one side
     writes the other reads, until it is PAUSED - nothing passes either way,
@@ -235,8 +246,8 @@ def start_main(bundle, engine_folder, port=0, attempts_for=0.0, peer=None):
             time.sleep(0.25)
 
 
-def start_backup(bundle, engine_folder, peer_port):
-    return Server(bundle, locale=locale, engine_folder=engine_folder, role="backup",
+def start_backup(bundle, engine_folder, peer_port, log=None):
+    return Server(bundle, locale=locale, engine_folder=engine_folder, role="backup", log=log,
                   extra_args=[f"--peer=127.0.0.1:{peer_port}", f"--link-timeout={TIMEOUT:g}"])
 
 
@@ -378,7 +389,8 @@ def run() -> int:
             main = start_main(second_bundle, second_engine)
             servers.append(main)
             relay = Relay(main.http_port)
-            backup = start_backup(spare_bundle, spare_engine, relay.port)
+            backup_log = Path(spare_engine).parent / "backup.wfglog"
+            backup = start_backup(spare_bundle, spare_engine, relay.port, log=backup_log)
             servers.append(backup)
             read_main, read_backup = reader(main), reader(backup)
             send_main, send_backup = sender(main), sender(backup)
@@ -419,7 +431,8 @@ def run() -> int:
             send_main("go")
             send_backup("go")
             report.check(wait_for(lambda: heard_since(base) == (1, 1), 3.0),
-                         "one GO at each, two different cues: each heard once", f"heard {heard_since(base)}")
+                         "one GO at each, two different cues: each heard once", f"heard {heard_since(base)}"
+                         + ("" if heard_since(base) == (1, 1) else said_lately(backup_log)))
 
             relay.resume()
             report.check(wait_for(lambda: read_main("/godot/pair/state") == "bothSending"

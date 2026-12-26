@@ -37,7 +37,10 @@
       * an address with a slash too many, never: the document reads through it,
         and these rules read the text;
       * `/godot/document/locked`, never (BOC): the lock is the operator's, and
-        a show locked against edits must stay locked against an agent.
+        a show locked against edits must stay locked against an agent;
+      * with the show locked, any change at all (BXZ) - what a hand may ride
+        under the lock, an agent may not. Running the show is the switch's
+        still.
 
     The refusal says why in a sentence a person can read when an agent repeats
     it, and carries a short code a program can match.
@@ -53,12 +56,12 @@ namespace wfg
 {
     struct AgentRefusal
     {
-        std::string code;       // not-for-agents, run-shut, outside-show, bad-address, lock
+        std::string code;       // not-for-agents, run-shut, outside-show, bad-address, lock, locked
         std::string sentence;
     };
 
-    /** Nothing when an agent may give `command` with `args` now. */
+    /** Nothing when an agent may give `command` with `args` now, the show locked or not. */
     std::optional<AgentRefusal> agentRefusal (const Command& command,
                                               const std::vector<osc::Value>& args,
-                                              bool runSwitchOpen);
+                                              bool runSwitchOpen, bool showLocked);
 }

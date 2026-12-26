@@ -6704,6 +6704,15 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="holdLast">
+          <a:documentation>Whether an NDI input that is lost keeps its last picture (namespace draft 198, BYA; the author, 2026-12-26: a held picture draws less attention than a black one). On, the captures of it hold the last picture that arrived until others do; off, they go black once nothing has arrived for two seconds - a dropped frame is held either way. Read by nothing on another kind: Spout, Syphon and a device go black as they are lost.</a:documentation>
+          <choice>
+            <value>true</value>
+            <value>false</value>
+          </choice>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="kind">
           <a:documentation>How the picture arrives: ndi over the network, spout from another program on this Windows machine, syphon from one on this Mac, device from a device on this machine - a video card&apos;s input or a camera (namespace draft 71 APM, 72 APR) - its sender the device&apos;s identifier.</a:documentation>
           <choice>

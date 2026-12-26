@@ -154,8 +154,9 @@ namespace wfg::mcp
                 "- The show holds what someone decided, never what the machine happened to be doing.\n"
                 "- Every action is a named command; `godot_commands` lists them.\n"
                 "- Colour never carries meaning alone; a name or a word always does.\n"
-                "- When the show is locked (`/godot/document/locked`), edits are refused. The lock is the"
-                " operator's; never ask to lift it, tell them.\n"
+                "- When the show is locked (`/godot/document/locked`), you may change nothing: not what is"
+                " saved, nor a level, an EQ, a send or a plugin's value for tonight. The lock is the"
+                " operator's; never ask to lift it, tell them what you would change.\n"
             },
         };
 

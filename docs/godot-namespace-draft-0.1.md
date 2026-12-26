@@ -38266,7 +38266,7 @@ Mine, proposed:
   made), or refused with its reason code (`Command.h`). The caller waits on the answer; the engine never waits
   on the caller (PRD §4.1).
 - **BOC** The lock holds against the agent: a write to `/godot/document/locked` from origin `mcp` is refused, as
-  is any write outside `/godot` (BNV).
+  is any write outside `/godot` (BNV). *And since 2026-12-26 every change while the show is locked (§198.1, BXZ).*
 - **BOD** Protocol revisions: what spatcore answers today (2025-06-18, 2025-03-26, 2024-11-05) at first, then
   2025-11-25 and the stateless 2026-07-28 (final since that date), added in spatcore for both applications.
 
@@ -41418,7 +41418,7 @@ and unmoved by Realign; the bed reads 0.01 to 0.1 s behind, which includes the r
 *Decided 2026-12-26. The author, on the audit's report (`docs/godot-audit-2026-12-26.md`, findings B1 to B182): "You can
 get to work on the fixes in the order you suggested. Keep going until you either need me or there's nothing left on the
 list. The Linux specific items that need the NUC for testing can be put aside". The mends and the decisions BXP to BXY
-are the implementer's, each the author's to change.*
+are the implementer's, each the author's to change; BXZ and BYA are the author's.*
 
 ### 198.1 An agent, two ways round its rules
 
@@ -41434,8 +41434,12 @@ Held back from the public report until mended. Both need the AI Agent turned on.
   over an empty part, and named nothing to the rules, which read the text. The agent's is refused, `bad-address`. The
   pair's own question - is this row this machine's - reads through it: such a write went on to the other machine.
 
-Under the lock an agent may still ride a cue's EQ, sends and plugin values, which are heard and not saved (AJ-AP). BOC
-says the lock holds against it. Not changed; the author's to decide.
+- **BXZ** **In a locked show an agent changes nothing** (the author, 2026-12-26, asked whether it might still ride a
+  cue's EQ, sends and plugin values, heard and not saved: "I[n] a locked show I would prevent changes from AI for now.
+  The main issue I see is the latency in the response"). Every edit and every value written is refused, `locked`,
+  before it is sent: what a hand may ride under the lock, a DCA's or a run's trim, a title's field and the recording of
+  a lane or a curve among them. Running the show - GO, the stops, the standby, by command or by value - stays behind the
+  run switch, locked or not. `godot_commands` says which it is (`showLocked`).
 
 ### 198.2 What ends Go.dot (B2, B56, B69)
 
@@ -41515,8 +41519,8 @@ says the lock holds against it. Not changed; the author's to decide.
 
 ### 198.8 Pictures and sounds (B35 to B42, B112 to B117, B123 to B129)
 
-- A frame late rather than black at a jump back. An insert whose return goes is black, as the PRD says; **whether a lost
-  NDI capture should be too, or keep its last picture, is the author's (B41)**.
+- A frame late rather than black at a jump back. An insert whose return goes is black, as the PRD says; a lost NDI
+  capture keeps its last picture or goes black as its input says (BYA, below).
 - A WAV past four gigabytes is written as RF64. A disk that fills in the last second of a conversion, a take or a
   capture is said. The renderer's heart beats only while the thread that draws turns.
 - An insert that comes back plays nothing of what the last process was sent. An RMS detector hears at most a thousand
@@ -41526,6 +41530,12 @@ says the lock holds against it. Not changed; the author's to decide.
 - A conversion can be cancelled while its source does not answer. A cue moved to before the part kept stays on the
   original, said. A still past the card's limit is scaled down. A font file of another family's name goes in beside it.
 - Plain Hap has no transparency, whatever its DXT1 codes say.
+- **BYA** **An NDI input says what a lost picture becomes** (B41; the author, 2026-12-26: "I would put a toggle for the
+  NDI, maintaining the picture a little longer might not draw attention on a dropped frame as much as a black frame").
+  `videoInput/holdLast`, on as before: the captures of it hold the last picture that arrived. Off, they go black once
+  nothing has arrived for two seconds, so a dropped frame is held either way. In *Show settings > Video* it is the
+  input's *If lost*: KEEP or BLACK. Spout, Syphon and a device go black as they are lost, and have no choice. An
+  insert's return over NDI has the same two seconds, then black.
 - **BXY** *(proposed)* **Two displays that call themselves the same are told apart** (B36): the first keeps the name, the
   next is *<name> #2*, in the order of what this machine calls them. An output stays on the display it was last on when a
   second of the model is plugged in.
@@ -41535,13 +41545,15 @@ says the lock holds against it. Not changed; the author's to decide.
 - A dial keeps its place across the declaration its own edit makes. A held pad is let go of when a note is taken under
   it. A unit that introduces itself unasked has just started and is painted whole. An Esc button whose cable goes is let
   go. A whole number is ridden by its fractions.
-- A connection with four thousand frames unwritten is sent nothing more but the close (B136). juce_simpleweb keeps the
-  socket itself open until the client goes: shutting it needs a change in the fork.
+- A connection with four thousand frames unwritten is sent nothing more but the close (B136). Its
+  socket is closed five seconds after the close it was sent, answered or not: a change in the author's fork of
+  juce_simpleweb, which until then waited for the answer of a client that was asleep.
 - The MQTT broker goes on with what the system did not take. Discovery drops an address a device has left, and joins
   again on an adapter that came back.
 - What follows an `await` in a JavaScript script runs, and an async handler's mistake is printed
   (`patches/JUCE-local/0004`). A regular expression that never ends is stopped with its script
-  (`patches/JUCE-local/0005`, B89); a Lua pattern that never ends still is not. **Neither reported to JUCE.**
+  (`patches/JUCE-local/0005`, B89); a Lua pattern that never ends still is not. Both reported, as
+  juce-framework/JUCE issues 1858 and 1859.
 - The DiGiCo SD preset numbers its Multis and matrix inputs, sixteen of each, and is at version 2.
 
 ### 198.10 Importing (B60 to B68, B143 to B149)
@@ -41565,8 +41577,9 @@ says the lock holds against it. Not changed; the author's to decide.
 
 - Esc, Space, F8 and F9 work in the import, template and About windows. A menu's pick is left alone by the pass in every
   panel. A decimal comma is taken by every number box. A cross stops only the run it was pressed on.
-- A run says what it did without: *not sent: sending is off*, *without its rack channel*. Words mine, owed the author's.
-- The warning for cues counts every cue that needs something, not missing files alone. Words mine, owed the author's.
+- A run says what it did without: *not sent: sending is off*, *without its rack channel*.
+- The warning for cues counts every cue that needs something, not missing files alone. These words the author's
+  too: "wording is fine" (2026-12-26).
 - A curve not picked in a picture's grade has its letter at its end (law 8).
 
 ### 198.12 The document, stops and the rest (B90 to B110, B171 to B182)

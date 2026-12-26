@@ -1471,6 +1471,66 @@ TEST_CASE ("oscquery: a page from elsewhere opens no WebSocket and reads nothing
     CHECK (handshake (here, {}).find (" 101 ") != std::string::npos);
 }
 
+TEST_CASE ("oscquery: a connection that reads nothing is given up and its socket closed, whether it answers or not (B136)")
+{
+    /*  Audit 2026-12-26: a tablet asleep with its socket open. The close it was
+        sent is one more thing it does not read, and only the other end's answer
+        ended a connection: the socket stayed for as long as the system kept it.
+        juce_simpleweb now closes one that has not answered in five seconds. */
+    Rig rig;
+    REQUIRE (rig.started);
+
+    juce::StreamingSocket asleep;
+    REQUIRE (asleep.connect ("127.0.0.1", rig.port(), 2000));
+
+    const std::string hello = "GET / HTTP/1.1\r\n"
+                              "Host: 127.0.0.1:" + std::to_string (rig.port()) + "\r\n"
+                              "Upgrade: websocket\r\n"
+                              "Connection: Upgrade\r\n"
+                              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                              "Sec-WebSocket-Version: 13\r\n\r\n";
+    REQUIRE (asleep.write (hello.data(), static_cast<int> (hello.size())) == static_cast<int> (hello.size()));
+
+    //  Named as the server names it: an IPv4 client of a socket that takes both is in its IPv6 form.
+    const std::vector<std::uint8_t> news (16 * 1024, 0x2f);
+    std::string origin;
+    REQUIRE (waitUntil ([&]
+    {
+        for (const auto* host : { "ws:127.0.0.1:", "ws:::ffff:127.0.0.1:" })
+            if (const auto name = host + std::to_string (asleep.getBoundPort());
+                rig.server.sendTo (name, news.data(), news.size()))
+                origin = name;
+
+        return ! origin.empty();
+    }));
+
+    //  And one beside it that reads, which none of this may touch.
+    Client awake;
+    awake.connect (rig.port());
+    REQUIRE (waitUntil ([&awake] { return awake.open.load(); }));
+
+    //  Past what the system takes for it, and the four thousand it may have waiting.
+    auto sent = 0;
+
+    while (sent < 20000 && rig.server.sendTo (origin, news.data(), news.size()))
+        ++sent;
+
+    CHECK (sent >= 4000);
+    CHECK (sent < 20000);
+
+    const auto forgotten = [&rig] (const std::string& who)
+    {
+        const std::lock_guard<std::mutex> lock { rig.nameSpace.mutex };
+        const auto& gone = rig.nameSpace.forgotten;
+        return std::find (gone.begin(), gone.end(), who) != gone.end();
+    };
+
+    //  Asked to close, which it does not read - and closed all the same.
+    CHECK_FALSE (forgotten (origin));
+    CHECK (waitUntil ([&] { return forgotten (origin); }, std::chrono::seconds { 15 }));
+    CHECK (awake.open.load());
+}
+
 TEST_CASE ("remotes: HELLO names a connection, FIND reaches only its remote, and a close forgets it")
 {
     /*  Namespace draft §68, ANT: who is connected as a remote is a fact about

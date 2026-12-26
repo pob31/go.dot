@@ -66,7 +66,7 @@ namespace wfg::video::region
     constexpr std::uint32_t magic = 0x56746f47u;
 
     /** Bumped whenever the structure below changes shape. */
-    constexpr std::uint32_t version = 27;
+    constexpr std::uint32_t version = 28;
 
     constexpr int idChars = 16;
     constexpr int nameChars = 160;
@@ -285,6 +285,9 @@ namespace wfg::video::region
 
         /** A card input's format: `auto`, or a format's word (§71, APM). */
         char videoMode[idChars];
+
+        /** NDI's: whether its last picture stays when it is lost (§198, BYA). */
+        std::atomic<std::uint32_t> holdLast;
     };
 
     /*  A VIDEO INSERT (§44, YE): how the picture goes and comes back, the
@@ -1106,7 +1109,16 @@ namespace wfg::video::region
         std::string sender;
         bool enabled = true;
         std::string videoMode = "auto";
+        bool holdLast = true;
     };
+
+    /*  WHETHER AN INPUT'S NEWEST PICTURE IS DRAWN: always, but an NDI one that is
+        lost and told not to keep its last (§198, BYA). The other kinds let go of
+        theirs as they are lost. */
+    inline bool inputDrawn (const InputReading& input, bool arriving) noexcept
+    {
+        return arriving || input.holdLast || input.kind != OutputKind::ndi;
+    }
 
     struct InsertReading
     {
@@ -1304,6 +1316,7 @@ namespace wfg::video::region
                 entry.sender = readText (in.sender);
                 entry.enabled = in.enabled.load (std::memory_order_relaxed) != 0;
                 entry.videoMode = readText (in.videoMode);
+                entry.holdLast = in.holdLast.load (std::memory_order_relaxed) != 0;
                 out.inputs.push_back (std::move (entry));
             }
 
@@ -1421,6 +1434,7 @@ namespace wfg::video::region
             writeText (in.sender, inputs[n].sender);
             in.enabled.store (inputs[n].enabled ? 1u : 0u, std::memory_order_relaxed);
             writeText (in.videoMode, inputs[n].videoMode);
+            in.holdLast.store (inputs[n].holdLast ? 1u : 0u, std::memory_order_relaxed);
         }
 
         r.config.inputCount.store (static_cast<std::uint32_t> (inputCount), std::memory_order_relaxed);

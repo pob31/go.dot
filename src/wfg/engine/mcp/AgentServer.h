@@ -49,7 +49,8 @@
     and goes on the agent's own history (MCP.1). What an agent may give is
     `agentRefusal`'s (MCP.3): read and edit always, running the show only while
     the operator's switch is open, never the operator's own, the machine's or
-    the engine's, never a device's value, never the lock. And nothing at all on
+    the engine's, never a device's value, never the lock, and no change at all
+    while the show is locked (BXZ). And nothing at all on
     a backup following its main (BNV).
 
     THE ENGINE NEVER WAITS ON IT (PRD §4.1). A tool runs on the HTTP worker that

@@ -53,17 +53,17 @@ namespace
         }
 
         std::optional<AgentRefusal> ask (const std::string& name, std::vector<osc::Value> args = {},
-                                         bool runOpen = false)
+                                         bool runOpen = false, bool locked = false)
         {
             /*  A command this rig does not register - Pause's, the audio
                 side's - is asked about by its name alone, which is all the
                 class table reads. */
             if (const auto* command = engine.commands().find (name))
-                return agentRefusal (*command, args, runOpen);
+                return agentRefusal (*command, args, runOpen, locked);
 
             Command bare;
             bare.name = name;
-            return agentRefusal (bare, args, runOpen);
+            return agentRefusal (bare, args, runOpen, locked);
         }
 
         Engine engine;
@@ -132,6 +132,72 @@ TEST_CASE ("agent rules: the show's lock is the operator's")
                                                    text ("/godot/document/locked"), osc::Value::boolean (true) });
     REQUIRE (inMany.has_value());
     CHECK (inMany->code == "lock");
+}
+
+TEST_CASE ("agent rules: a locked show takes no change from an agent, not even one that is only heard (BXZ)")
+{
+    /*  The author, 2026-12-26: in a locked show no changes from an agent, for
+        the latency of its answers. A hand still rides these under the lock. */
+    Rig rig;
+
+    for (const bool open : { false, true })
+    {
+        CAPTURE (open);
+
+        for (const auto* address : { "/godot/cue/B3N8R5TW/name", "/godot/cue/B3N8R5TW/eqLowGain", "/godot/send/B3N8R5TW/level",
+                                     "/godot/bus/B3N8R5TW/trim", "/godot/fx/B3N8R5TW/p3" })
+        {
+            CAPTURE (address);
+            CHECK_FALSE (rig.ask ("node.set", { text (address), text ("1") }, open, false).has_value());
+
+            const auto refused = rig.ask ("node.set", { text (address), text ("1") }, open, true);
+            REQUIRE (refused.has_value());
+            CHECK (refused->code == "locked");
+        }
+
+        const auto made = rig.ask ("cue.create", { text ("7K2QM9X4"), osc::Value::int32 (0), text ("memo") }, open, true);
+        REQUIRE (made.has_value());
+        CHECK (made->code == "locked");
+
+        CHECK (rig.ask ("agent.undo", { osc::Value::int32 (1) }, open, true).has_value());
+        CHECK_FALSE (rig.ask ("noop", {}, open, true).has_value());
+        CHECK_FALSE (rig.ask ("cue.copyPart", {}, open, true).has_value());
+
+        //  The lock itself is still refused as the lock.
+        CHECK (rig.ask ("node.set", { text ("/godot/document/locked"), osc::Value::boolean (false) }, open, true)->code == "lock");
+    }
+
+    //  What is tonight's and is heard: refused with the switch open too.
+    for (const auto* address : { "/godot/dca/B3N8R5TW/trim", "/godot/run/B3N8R5TW/trim", "/godot/text/score" })
+    {
+        CAPTURE (address);
+        CHECK_FALSE (rig.ask ("node.set", { text (address), text ("0") }, true, false).has_value());
+
+        const auto refused = rig.ask ("node.set", { text (address), text ("0") }, true, true);
+        REQUIRE (refused.has_value());
+        CHECK (refused->code == "locked");
+    }
+
+    for (const auto* recording : { "lane.record", "curve.ride", "curve.record" })
+    {
+        CAPTURE (recording);
+        CHECK_FALSE (rig.ask (recording, {}, true, false).has_value());
+        CHECK (rig.ask (recording, {}, true, true)->code == "locked");
+    }
+
+    //  And running the show stays the switch's: locked is how a show is run.
+    for (const auto* running : { "go", "go.doh", "run.stopAll", "run.pauseAll", "standby.next", "cue.fire" })
+    {
+        CAPTURE (running);
+        CHECK_FALSE (rig.ask (running, {}, true, true).has_value());
+        CHECK (rig.ask (running, {}, false, true)->code == "run-shut");
+    }
+
+    CHECK_FALSE (rig.ask ("node.set", { text ("/godot/list/7K2QM9X4/standby"), text ("B3N8R5TW") }, true, true).has_value());
+
+    //  Beside a change, it is a change.
+    CHECK (rig.ask ("node.setMany", { text ("/godot/list/7K2QM9X4/standby"), text ("B3N8R5TW"),
+                                      text ("/godot/cue/B3N8R5TW/name"), text ("x") }, true, true)->code == "locked");
 }
 
 TEST_CASE ("agent rules: this computer's own rows are never an agent's, alone or beside a show row")

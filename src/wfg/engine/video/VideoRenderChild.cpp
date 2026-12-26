@@ -3022,9 +3022,15 @@ namespace wfg::video
                         {
                             held.receiver->update();
 
+                            /*  LOST, AND TOLD TO GO BLACK (§198, BYA): two seconds
+                                with nothing arriving, as the receiver counts them,
+                                so a dropped frame is held whatever the show says. */
+                            const auto drawn = region::inputDrawn (input, held.receiver->connected());
+
                             if (painter != nullptr)
-                                painter->setInputPicture (input.id, held.receiver->picture(),
-                                                          held.receiver->width(), held.receiver->height());
+                                painter->setInputPicture (input.id, drawn ? held.receiver->picture() : sg_view {},
+                                                          drawn ? held.receiver->width() : 0,
+                                                          drawn ? held.receiver->height() : 0);
                         }
                         else if (painter != nullptr)
                         {

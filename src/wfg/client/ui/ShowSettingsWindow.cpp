@@ -8198,9 +8198,9 @@ namespace wfg::client::ui
                 g.drawText ("Grid", outputCells[8], juce::Justification::centredLeft);
 
                 const auto inputCells = inputCellsFor (inputHeading.withWidth (inputList.getWidth()));
-                const char* inputNames[] { "Input", "Kind", "Takes in from", "On", "Alpha", "State" };
+                const char* inputNames[] { "Input", "Kind", "Takes in from", "On", "Alpha", "If lost", "State" };
 
-                for (auto at = 0; at < 6; ++at)
+                for (auto at = 0; at < 7; ++at)
                     g.drawText (inputNames[at], inputCells[static_cast<std::size_t> (at)], juce::Justification::centredLeft);
 
                 const auto insertCells = insertCellsFor (insertHeading.withWidth (insertList.getWidth()));
@@ -8275,17 +8275,19 @@ namespace wfg::client::ui
             }
 
             /*  ALPHA (namespace draft 61, AKF): whether the program sends a
-                meaningful one, which a capture of it then reads. */
-            static std::array<juce::Rectangle<int>, 7> inputCellsFor (juce::Rectangle<int> row)
+                meaningful one, which a capture of it then reads. LOST (§198,
+                BYA): whether an NDI input that is lost keeps its last picture. */
+            static std::array<juce::Rectangle<int>, 8> inputCellsFor (juce::Rectangle<int> row)
             {
                 auto area = row.reduced (8, 0);
                 const auto cross = area.removeFromRight (24);
                 const auto state = area.removeFromRight (260);
+                const auto lost = area.removeFromRight (64);
                 const auto alpha = area.removeFromRight (56);
                 const auto on = area.removeFromRight (48);
                 const auto sender = area.removeFromRight (260);
                 const auto kind = area.removeFromRight (90);
-                return { area, kind, sender, on, alpha, state, cross };
+                return { area, kind, sender, on, alpha, lost, state, cross };
             }
 
             static std::array<juce::Rectangle<int>, 6> insertCellsFor (juce::Rectangle<int> row)
@@ -8602,6 +8604,13 @@ namespace wfg::client::ui
                     g.setColour (Look::colour (page.theme, entry.alpha ? "ink" : "ink-off"));
                     g.drawText (entry.alpha ? "SENT" : "NONE", cells[4], juce::Justification::centredLeft);
 
+                    /*  AN NDI INPUT THAT IS LOST (§198, BYA): its last picture kept,
+                        or black. The other kinds go black, and have no choice. */
+                    const auto chooses = entry.kind == "ndi";
+                    g.setColour (Look::colour (page.theme, chooses ? "ink" : "ink-off"));
+                    g.drawText (chooses ? juce::String (entry.holdLast ? "KEEP" : "BLACK") : dash, cells[5],
+                                juce::Justification::centredLeft);
+
                     //  In words, never a colour alone (§4.8).
                     const auto arriving = entry.connected && entry.problem.empty();
                     g.setColour (Look::colour (page.theme, arriving || ! entry.enabled ? "ink-dim" : "failed"));
@@ -8609,12 +8618,12 @@ namespace wfg::client::ui
                                              + ", " + juce::String (entry.frameRate, 0) + " a second"
                                              + (entry.format.empty() ? juce::String() : ", " + juce::String (entry.format))
                                          : juce::String (entry.problem.empty() ? std::string ("nothing arriving") : entry.problem),
-                                cells[5], juce::Justification::centredLeft, true);
+                                cells[6], juce::Justification::centredLeft, true);
 
                     if (! page.locked)
                     {
                         g.setColour (Look::colour (page.theme, "ink-dim"));
-                        g.drawText (juce::String::fromUTF8 ("\xc3\x97"), cells[6], juce::Justification::centred);
+                        g.drawText (juce::String::fromUTF8 ("\xc3\x97"), cells[7], juce::Justification::centred);
                     }
                 }
 
@@ -8629,7 +8638,7 @@ namespace wfg::client::ui
                     const auto& entry = page.inputs[static_cast<std::size_t> (row)];
                     const auto base = "/godot/videoInput/" + entry.id + "/";
 
-                    switch (cellIndexAt (cells.data(), 7, event.x))
+                    switch (cellIndexAt (cells.data(), 8, event.x))
                     {
                         case 0: page.editCell (page.inputList, row, cells[0], base + "name", entry.name); return;
                         case 1: page.chooseKind (base + "kind", entry.kind, model::inputKindsHere (page.captures)); return;
@@ -8642,7 +8651,12 @@ namespace wfg::client::ui
                             return;
                         case 3: page.send (gesture::setNode (base + "enabled", entry.enabled ? "false" : "true")); return;
                         case 4: page.send (gesture::setNode (base + "alpha", entry.alpha ? "false" : "true")); return;
-                        case 6: page.send (gesture::deleteObject (entry.id)); return;
+                        case 5:
+                            if (entry.kind == "ndi")
+                                page.send (gesture::setNode (base + "holdLast", entry.holdLast ? "false" : "true"));
+
+                            return;
+                        case 7: page.send (gesture::deleteObject (entry.id)); return;
                         default: return;
                     }
                 }

@@ -112,6 +112,7 @@ namespace wfg::client::model
         std::string sender;
         bool enabled = true;
         bool alpha = false;             ///< the program sends a meaningful alpha (61, AKF)
+        bool holdLast = true;           ///< NDI's: its last picture stays when it is lost (§198, BYA)
         std::string videoMode = "auto"; ///< a capture input's format, or Automatic (§71 APM, §72)
         std::string format;             ///< the format arriving at a card input, tonight's
         bool connected = false;

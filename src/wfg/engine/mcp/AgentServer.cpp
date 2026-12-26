@@ -277,6 +277,14 @@ namespace wfg::mcp
         sc::ToolResult run (const juce::var& args);
         sc::ToolResult check (const juce::var& args);
 
+        /** Whether the show is locked, as last published. */
+        bool showLocked() const
+        {
+            const auto snapshot = snapshots();
+            const auto* node = snapshot != nullptr ? snapshot->find ("/godot/document/locked") : nullptr;
+            return node != nullptr && ! node->values.empty() && node->values.front().isBool() && node->values.front().getBool();
+        }
+
         std::string notNow() const
         {
             return owner.refusal ? owner.refusal() : std::string {};
@@ -515,6 +523,14 @@ namespace wfg::mcp
         const auto filtered = ! match.empty() || ! onlyClass.empty();
         const auto details = static_cast<bool> (args.getProperty ("details", filtered));
         const auto runOpen = owner.isRunAllowed();
+        const auto locked = showLocked();
+
+        const auto allowedWord = [runOpen, locked] (const std::string& word)
+        {
+            return word == "run" && ! runOpen ? "when the operator opens the run switch"
+                 : word == "edit" && locked   ? "when the operator unlocks the show"
+                                              : "yes";
+        };
 
         /*  UNFILTERED, A SUMMARY (2026-12-01): every command with its
             parameters came to two hundred and thirty entries, most of them the
@@ -552,7 +568,7 @@ namespace wfg::mcp
 
                 if (names.count (kind) > 0)
                 {
-                    put (entry, "allowed", kind == "run" && ! runOpen ? "when the operator opens the run switch" : "yes");
+                    put (entry, "allowed", allowedWord (kind));
                     put (entry, "commands", names[kind]);
                 }
                 else
@@ -566,6 +582,7 @@ namespace wfg::mcp
             auto result = object();
             put (result, "classes", classes);
             put (result, "runSwitchOpen", runOpen);
+            put (result, "showLocked", locked);
             put (result, "next", "Give class (read, edit or run) or a word as match for those commands' parameters and"
                                  " what each does.");
             return sc::ToolResult::ok (result);
@@ -609,9 +626,7 @@ namespace wfg::mcp
             put (entry, "class", text (word));
 
             const auto may = kind.has_value() && agentMayEver (*kind);
-            put (entry, "allowed", ! may ? "never"
-                                   : *kind == CommandClass::run && ! runOpen ? "when the operator opens the run switch"
-                                                                            : "yes");
+            put (entry, "allowed", may ? allowedWord (word) : "never");
 
             if (details)
                 put (entry, "description", text (command.description));
@@ -622,6 +637,7 @@ namespace wfg::mcp
         auto result = object();
         put (result, "commands", list);
         put (result, "runSwitchOpen", runOpen);
+        put (result, "showLocked", locked);
         return sc::ToolResult::ok (result);
     }
 
@@ -651,7 +667,7 @@ namespace wfg::mcp
                 values.push_back (std::move (*value));
             }
 
-        if (const auto refused = agentRefusal (*command, values, owner.isRunAllowed()))
+        if (const auto refused = agentRefusal (*command, values, owner.isRunAllowed(), showLocked()))
             return sc::ToolResult::error (text (refused->code), text (refused->sentence));
 
         auto answer = std::make_shared<Answer>();

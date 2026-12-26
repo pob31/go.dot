@@ -88,10 +88,10 @@ above plus both series:
 - `0004-javascript-runs-promises.patch` (2026-12-26): JUCE's `JavascriptEngine`
   never ran what a promise leaves to be run, so nothing after an `await` ran in a
   script cue. Run at the end of every call into the engine now (namespace draft
-  §198). Goes when JUCE runs it.
+  §198). Reported as juce-framework/JUCE issue 1858. Goes when JUCE runs it.
 - `0005-javascript-regexp-interrupted.patch` (2026-12-26): a regular expression in
-  QuickJS asks, every 65,536 steps, whether its script has been stopped. Goes when
-  QuickJS in JUCE does.
+  QuickJS asks, every 65,536 steps, whether its script has been stopped. Reported
+  as juce-framework/JUCE issue 1859. Goes when QuickJS in JUCE does.
 
 JUCE bundles further dependencies with their own licences. HarfBuzz, SheenBidi,
 QuickJS and the LV2 SDK have entries of their own below; these are compiled in too,
@@ -312,7 +312,7 @@ is compatible with GPL-3.0. Full text in `ThirdParty/JUCE/LICENSE.md`.
 
 - **Website**: https://github.com/benkuper/juce_simpleweb
   (Go.dot pins the fork https://github.com/pob31/juce_simpleweb)
-- **Version**: commit `f13214a729b6b29b921667c2a83af20361042473`
+- **Version**: commit `5cbd735fd710a1bccf1c063404fa7132fb57ff53`
 - **Licence**: GPLv3
 - **Copyright**: Ben Kuper
 

@@ -334,6 +334,23 @@ TEST_CASE ("decklink: a card output's and input's settings cross to the renderer
     REQUIRE (read.inputs.size() == 1);
     CHECK (read.inputs[0].kind == video::region::OutputKind::device);
     CHECK (read.inputs[0].videoMode == "1080i50");
+    CHECK (read.inputs[0].holdLast);
+
+    /*  AN NDI INPUT THAT IS LOST (BYA): kept or black, as the show says, and
+        what a receiver holds of another kind is its own affair. */
+    input.kind = video::region::OutputKind::ndi;
+    CHECK (video::region::inputDrawn (input, false));
+
+    input.holdLast = false;
+    video::region::writeConfig (*r, {}, { output }, { input });
+    REQUIRE (video::region::readConfig (*r, read));
+    REQUIRE (read.inputs.size() == 1);
+    CHECK_FALSE (read.inputs[0].holdLast);
+    CHECK_FALSE (video::region::inputDrawn (read.inputs[0], false));
+    CHECK (video::region::inputDrawn (read.inputs[0], true));
+
+    input.kind = video::region::OutputKind::spout;
+    CHECK (video::region::inputDrawn (input, false));
 
     //  The cards found, and a card output's state, the renderer's side.
     video::region::writeCards (*r, "fake-1\tGo.dot test card\toutput input\t1080p50\t1080p50");

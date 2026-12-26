@@ -216,6 +216,17 @@ def run(locale: "str | None") -> int:
             failed, stopped = agent.tool("godot_run", {"command": "run.stopAll"})
             report.check(not failed and stopped.get("applied"), "Esc from the agent is applied", str(stopped))
 
+            # Locked, no change is an agent's, a value heard and not kept
+            # among them, with the run switch open too (BXZ); running still is.
+            operator(server, "node.set", ["/godot/document/locked", "true"])
+            report.check(reached(server, "/godot/document/locked", True), "the operator locks the show")
+            failed, refused = agent.tool("godot_run", {"command": "node.set", "args": [f"/godot/list/{list_id}/name", "x"]})
+            report.check(failed and "The show is locked" in str(refused), "locked, an edit is refused before it is sent", str(refused))
+            failed, stopped = agent.tool("godot_run", {"command": "run.stopAll"})
+            report.check(not failed and stopped.get("applied"), "and Esc still goes", str(stopped))
+            operator(server, "node.set", ["/godot/document/locked", "false"])
+            report.check(reached(server, "/godot/document/locked", False), "the operator unlocks it")
+
             operator(server, "agent.allowRun", [False])
             reached(server, "/godot/engine/agentRun", False)
             failed, refused = agent.tool("godot_run", {"command": "run.stopAll"})

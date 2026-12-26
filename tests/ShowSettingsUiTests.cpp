@@ -2152,6 +2152,86 @@ TEST_CASE ("show settings UI: a network device's Bundles cell switches its messa
     CHECK (theOneSet (rig.sent) == std::pair<std::string, std::string> { "/godot/mount/QX7DESK0/bundles", "false" });
 }
 
+/*  WHAT AN NDI INPUT DOES WHEN IT IS LOST (§198, BYA): its last picture kept, or
+    black. The other kinds have no choice, and a click on theirs sends nothing. */
+TEST_CASE ("show settings UI: an NDI input's If lost cell switches between keeping its picture and black")
+{
+    Rig rig;
+    const auto ndi = rig.document.createVideoInput ("Camera desk", "ndi", "DESK (Camera 1)");
+    const auto spout = rig.document.createVideoInput ("TouchDesigner", "spout", "TDSyphonSpoutOut");
+    REQUIRE (ndi.ok);
+    REQUIRE (spout.ok);
+
+    const auto first = rig.publish();
+    client::ui::ShowSettingsWindow panel (rig.theme, *first,
+        [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+    panel.setSize (1400, 800);
+
+    auto* tabs = component<juce::TabbedComponent> (panel);
+    REQUIRE (tabs != nullptr);
+    tabs->setCurrentTabIndex (tabs->getTabNames().indexOf ("Video"));
+    rig.sent.clear();
+
+    //  The page's lists, and the one with the two inputs in it.
+    juce::ListBox* list = nullptr;
+
+    for (auto* child : tabs->getCurrentContentComponent()->getChildren())
+        if (auto* one = dynamic_cast<juce::ListBox*> (child); one != nullptr && one->getListBoxModel()->getNumRows() == 2)
+            list = one;
+
+    REQUIRE (list != nullptr);
+
+    //  From the right: 8 of padding, the cross 24, the state 260, then If lost, 64.
+    const auto lost = [&list] (int row)
+    {
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const juce::Point<float> at { static_cast<float> (list->getWidth() - 8 - 24 - 260 - 64 / 2), 10.0f };
+        const auto now = juce::Time::getCurrentTime();
+
+        list->getListBoxModel()->listBoxItemClicked (row, juce::MouseEvent (source, at,
+            juce::ModifierKeys { juce::ModifierKeys::leftButtonModifier },
+            juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, list, list, now, at, now, 1, false));
+    };
+
+    const auto address = "/godot/videoInput/" + ndi.id + "/holdLast";
+
+    lost (0);
+    CHECK (theOneSet (rig.sent) == std::pair<std::string, std::string> { address, "false" });
+
+    REQUIRE (rig.document.setAttribute (address, "false").ok);
+    panel.refresh (*rig.publish());
+
+    //  A LOOK, with no screen: the tab painted into a PNG when WFG_SNAPSHOT_DIR is set.
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WFG_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        const auto picture = panel.createComponentSnapshot (panel.getLocalBounds());
+        const juce::File file { juce::File (dir).getChildFile ("video-tab.png") };
+        file.getParentDirectory().createDirectory();
+        file.deleteFile();
+
+        juce::FileOutputStream out { file };
+        REQUIRE (out.openedOk());
+
+        juce::PNGImageFormat png;
+        CHECK (png.writeImageToStream (picture, out));
+    }
+
+    rig.sent.clear();
+    lost (0);
+    CHECK (theOneSet (rig.sent) == std::pair<std::string, std::string> { address, "true" });
+
+    //  Spout's has no choice.
+    rig.sent.clear();
+    lost (1);
+    CHECK (rig.sent.empty());
+
+    //  Locked, a click sends nothing.
+    REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+    panel.refresh (*rig.publish());
+    lost (0);
+    CHECK (rig.sent.empty());
+}
+
 /*  HOW MANY DATAGRAMS A DEVICE IS GIVEN A TICK (namespace draft §88, AUT): a
     number after Bundles, 20 until somebody types another, typed in place. */
 TEST_CASE ("show settings UI: a network device's Per tick cell is typed in place and sent as its row (§88)")

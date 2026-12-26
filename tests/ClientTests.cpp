@@ -14559,6 +14559,13 @@ TEST_CASE ("client: a picture's alpha switch and key are its picture panel's; a 
     captured = model::readFoot (*snapshot, { model::Subject::Kind::picture, camera.id }).picture;
     CHECK (captured.inputAlpha);
     CHECK (model::readVideoInputs (*snapshot).front().alpha);
+
+    //  AND WHAT AN NDI INPUT DOES WHEN IT IS LOST (§198, BYA): keeps its picture unless told not to.
+    CHECK (model::readVideoInputs (*snapshot).front().holdLast);
+    REQUIRE (rig.document.setAttribute ("/godot/videoInput/" + input.id + "/holdLast", "false").ok);
+    rig.parameters.markStale();
+    snapshot = rig.publish (5);
+    CHECK_FALSE (model::readVideoInputs (*snapshot).front().holdLast);
 }
 
 TEST_CASE ("client: a text cue is offered on each canvas, born white and saying Title, and its words and style are its picture panel's (§61)")

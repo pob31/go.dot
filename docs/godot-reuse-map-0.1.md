@@ -80,7 +80,7 @@ over is the drift.
 
 | Need | Reuse | Status |
 |---|---|---|
-| HTTP + WebSocket transport for OSCQuery | `juce_simpleweb` (`SimpleWebSocketServer`, `SimpleWebSocketClient`) | **pinned at `f13214a`** (at `b72ec94` from PR 1.10 to 2026-11-11, at `a793281` to 2026-12-24), and proven on all three platforms by `SimpleWebToolchainTests.cpp`. Two defects found and fixed in the fork: `start(0)` could not report its bound port — see below — and a frame's length could wrap (namespace draft §130, BGB); one taken from upstream, the client's handshake check (BGC) |
+| HTTP + WebSocket transport for OSCQuery | `juce_simpleweb` (`SimpleWebSocketServer`, `SimpleWebSocketClient`) | **pinned at `5cbd735`** (at `b72ec94` from PR 1.10 to 2026-11-11, at `a793281` to 2026-12-24, at `f13214a` to 2026-12-26), and proven on all three platforms by `SimpleWebToolchainTests.cpp`. Two defects found and fixed in the fork: `start(0)` could not report its bound port — see below — and a frame's length could wrap (namespace draft §130, BGB); one taken from upstream, the client's handshake check (BGC) |
 | OSCQuery server shape | `WFS_DIY_v1/Source/Network/OSCQueryServer.{h,cpp}`: HOST_INFO, full tree, attribute queries, LISTEN/IGNORE, 30 ms coalesced binary pushes, PATH_CHANGED, per-IP echo suppression | **pattern only** — the transport shell is generic, the namespace builders are WFS-specific, and its HTTP handler walks the live ValueTree from a worker thread (a race Go.dot's snapshot removes). Go.dot's server is written in-tree behind a namespace-provider seam |
 | OSC codec | `spatcore/control/osc/{OSCParser,OSCSerializer}.h` | **not usable**: it drops bundle time tags, cannot serialise `T`/`F`, decodes them as an int32 `1`/`0`, and throws on an unknown tag. Go.dot writes its own full OSC 1.1 codec, shaped so it can be lifted into spatcore. *(Draft 0.1 also called it JUCE-9-only. That was wrong — see the correction below.)* |
 | UDP/TCP receivers with sender IP | `spatcore/control/osc/{OSCReceiverWithSenderIP,OSCTCPReceiver}` (raw-data callback path) | **shape reused** (raw datagram + sender IP:port), code not: their legacy path pulls `OSCParser.h` in |
@@ -229,11 +229,12 @@ the wire, held a server thread for ever while memory filled; and `a793281`, upst
 `73f6499` taken alone (§130, BGC): the client read `Sec-WebSocket-Accept` before asking
 whether it was there, so a server answering 101 without it crashed the client. Upstream's
 other four commits since `af01ca4` were left out - an asio bump touching only TLS, which the
-family builds without, two getters and a streaming-response close nothing uses. Go.dot is
-on `f13214a` since 2026-12-24 (namespace draft §182): a chunked request cut short after a
+family builds without, two getters and a streaming-response close nothing uses. Go.dot took
+`f13214a` on 2026-12-24 (namespace draft §182): a chunked request cut short after a
 chunk's body no longer ends the server's thread, and `acceptHandshake` lets an app refuse a
-WebSocket handshake before the 101. The other three apps hold `a793281` since 2026-11-11 and
-take both when they next copy the fork.
+WebSocket handshake before the 101. It is on `5cbd735` since 2026-12-26 (§198, audit B136): a
+connection asked to close is closed after five seconds whether the other end answers or not. The other three apps hold `a793281` since 2026-11-11 and
+take all three when they next copy the fork.
 **WFS-DIY's OSCQuery server is open to that frame until it does.**
 
 **The fork is the answer, not a stopgap, and it is the answer FOR EVERY APP IN THE FAMILY**

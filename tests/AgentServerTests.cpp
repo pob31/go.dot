@@ -74,7 +74,7 @@ namespace
             ticker.join();
         }
 
-        static std::shared_ptr<const tree::TreeSnapshot> snapshot()
+        std::shared_ptr<const tree::TreeSnapshot> snapshot() const
         {
             std::vector<tree::Node> nodes;
 
@@ -134,6 +134,9 @@ namespace
             nodes[4].shape = numberShape;
             nodes[5].shape = waitShape;
             nodes[7].shape = nameShape;
+            //  In the tree's own order, which a look-up by address relies on.
+            add ("/godot/document", tree::Kind::container, {}, "");
+            add ("/godot/document/locked", tree::Kind::state, osc::Value::boolean (showLocked.load()), "T");
             add ("/godot/engine", tree::Kind::container, {}, "");
             add ("/godot/engine/tick", tree::Kind::state, osc::Value::int64 (42), "h");
 
@@ -172,8 +175,9 @@ namespace
 
         Engine engine;
         doc::ShowDocument document;
-        mcp::AgentServer server { engine, [] { return snapshot(); }, "0.0.0-test", knowledge() };
+        mcp::AgentServer server { engine, [this] { return snapshot(); }, "0.0.0-test", knowledge() };
         std::atomic<bool> stopping { false };
+        std::atomic<bool> showLocked { false };
         std::thread ticker;
 
         bool lastWasError = false;
@@ -331,6 +335,27 @@ TEST_CASE ("agent server: what an agent may not do is refused before it reaches 
     CHECK (rig.lastText.contains ("unknown-id"));
 }
 
+TEST_CASE ("agent server: a locked show takes no change, and the command list says so (BXZ)")
+{
+    Rig rig;
+    rig.showLocked.store (true);
+    const auto before = rig.engine.sequence();
+
+    rig.call ("godot_run", R"({"command":"node.set","args":["/godot/cue/B3N8R5TW/eqLowGain",3.0]})");
+    CHECK (rig.lastWasError);
+    CHECK (rig.lastText.contains ("The show is locked"));
+    CHECK (rig.engine.sequence() == before);
+
+    auto result = rig.call ("godot_commands", R"({"match":"agent.undo"})");
+    REQUIRE (result["commands"].size() >= 1);
+    CHECK (result["commands"][0]["allowed"].toString() == "when the operator unlocks the show");
+    CHECK (static_cast<bool> (rig.call ("godot_commands", R"({})")["showLocked"]));
+
+    rig.showLocked.store (false);
+    rig.call ("godot_run", R"({"command":"list.create","args":["Main"]})");
+    CHECK_FALSE (rig.lastWasError);
+}
+
 TEST_CASE ("agent server: on a backup following its main, nothing is given")
 {
     Rig rig;
@@ -437,7 +462,7 @@ TEST_CASE ("agent server: the window's warnings, each with where it is put right
     CHECK (result["problems"][1]["cues"][0].toString() == "B3N8R5TW");
 
     //  A console with no window has no warnings to lend, and says so.
-    mcp::AgentServer bare { rig.engine, [] { return Rig::snapshot(); }, "0" };
+    mcp::AgentServer bare { rig.engine, [&rig] { return rig.snapshot(); }, "0" };
     const auto reply = juce::String (bare.handle (
         R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"godot_check","arguments":{}}})"));
     CHECK (reply.contains ("no_window"));

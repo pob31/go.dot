@@ -8,8 +8,8 @@ the runtime's interrupt handler every 65,536 steps, and the match fails when it
 says so. The hunks carry a notice that Go.dot modified the file (AGPL-3 and
 GPL-3, section 5(a)); QuickJS itself is MIT, wrapped by choc (ISC).
 
-Not JUCE's own fix, which is why it is not in patches/JUCE. Not reported to JUCE
-yet. Applied on every platform so every build tree has one state.
+Not JUCE's own fix, which is why it is not in patches/JUCE. Reported as
+juce-framework/JUCE issue 1859: QuickJS itself has had this since 2025. Applied on every platform so every build tree has one state.
 
 LINE ENDINGS. JUCE stores this file with CRLF, so the hunk's lines end in CRLF and
 must stay so; .gitattributes keeps this file byte for byte (-text).

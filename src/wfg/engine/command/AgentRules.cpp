@@ -20,6 +20,8 @@
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/pair/MachineLocal.h>
 
+#include <algorithm>
+
 namespace wfg
 {
     namespace
@@ -61,9 +63,11 @@ namespace wfg
             - and whatever is tonight's and not the show's, heard or seen the
             moment it is written: a run's or a DCA's trim, a flipped fader's or
             knob's ride, a take's loop points, a title's field. */
-        bool runsTheShow (const std::string& address)
+        /*  Of a list, and nothing heard: where the show is, as `standby.set`,
+            `list.focus` and `list.aim` say it. */
+        bool saysWhereTheShowIs (const std::string& address)
         {
-            if (cue::isLiveAddress (address) || address == "/godot/list/focus")
+            if (address == "/godot/list/focus")
                 return true;
 
             static constexpr std::string_view lists = "/godot/list/";
@@ -74,11 +78,33 @@ namespace wfg
             const auto row = address.substr (address.rfind ('/') + 1);
             return row == "standby" || row == "finished" || row == "aim";
         }
+
+        bool runsTheShow (const std::string& address)
+        {
+            return cue::isLiveAddress (address) || saysWhereTheShowIs (address);
+        }
+
+        /*  WHAT A LOCKED SHOW TAKES FROM NO AGENT (BXZ; the author,
+            2026-12-26): every change, and not the kept ones alone. An
+            operator's hand rides an EQ, a send or a plugin under the lock,
+            heard at once; an agent answers seconds late, and a level moved
+            seconds late is a mistake. A curve or a lane recorded is a change
+            too. What starts, stops or moves the show is the run switch's. */
+        bool changesTheShow (CommandClass kind, const std::string& name, const std::vector<std::string>& written)
+        {
+            if (kind == CommandClass::run)
+                return name.rfind ("lane.", 0) == 0 || name.rfind ("curve.", 0) == 0;
+
+            if (kind != CommandClass::edit)
+                return false;
+
+            return written.empty() || ! std::all_of (written.begin(), written.end(), saysWhereTheShowIs);
+        }
     }
 
     std::optional<AgentRefusal> agentRefusal (const Command& command,
                                               const std::vector<osc::Value>& args,
-                                              bool runSwitchOpen)
+                                              bool runSwitchOpen, bool showLocked)
     {
         const auto kind = commandClassOf (command.name);
 
@@ -124,7 +150,9 @@ namespace wfg
         if (pair::isMachineLocal (command, args))
             return AgentRefusal { "not-for-agents", machinesRow };
 
-        for (const auto& address : addressesWritten (command.name, args))
+        const auto written = addressesWritten (command.name, args);
+
+        for (const auto& address : written)
         {
             /*  ANY ONE OF THEM (audit 2026-12-24). `isMachineLocal` above is
                 the backup link's question - is this whole record this
@@ -154,6 +182,12 @@ namespace wfg
                                       " or seen now and not kept in the show - and the operator has not allowed an"
                                       " agent to run the show. Ask them to open the switch in Go.dot's settings." };
         }
+
+        if (showLocked && changesTheShow (*kind, command.name, written))
+            return AgentRefusal { reason::locked,
+                                  "The show is locked, and an agent changes nothing in a locked show - not what is"
+                                  " saved, nor a level, an EQ, a send or a plugin's value for tonight. Tell the"
+                                  " operator what you would change." };
 
         return std::nullopt;
     }

@@ -68,7 +68,7 @@ namespace wfg::video
                                [] (const region::InputReading& x, const region::InputReading& y)
                                {
                                    return x.id == y.id && x.kind == y.kind && x.sender == y.sender && x.enabled == y.enabled
-                                       && x.videoMode == y.videoMode;
+                                       && x.videoMode == y.videoMode && x.holdLast == y.holdLast;
                                });
         }
 
@@ -750,6 +750,8 @@ namespace wfg::video
 
             if (entry.videoMode.empty())
                 entry.videoMode = modes::automatic;
+
+            entry.holdLast = text (base + "holdLast") != "false";
 
             anyEnabled = anyEnabled || entry.enabled;
             inputs.push_back (std::move (entry));

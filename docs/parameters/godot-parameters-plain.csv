@@ -934,6 +934,7 @@ videoInput,sender,"The name the picture is sent under, as videoInputs/available 
 videoInput,videoMode,"For a device input: the format it takes in, such as 1080p50, or auto (the default) to let the card or camera decide."
 videoInput,enabled,"Whether Go.dot takes this input in. It is connected from when it is set up, not at GO, so a cue shows the latest picture straight away."
 videoInput,alpha,"Whether the sending program sends meaningful transparency. Off by default, so captures are drawn solid."
+videoInput,holdLast,"For an NDI input that is lost: on (the default) keeps its last picture up, off goes black after two seconds with nothing arriving. A dropped frame never shows either way."
 videoInput,connected,Whether pictures are arriving now. Go.dot works this out; not saved with the show.
 videoInput,width,"How wide the arriving pictures are, in pixels; 0 while none arrive."
 videoInput,height,"How high the arriving pictures are, in pixels; 0 while none arrive."
