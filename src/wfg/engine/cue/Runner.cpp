@@ -23564,6 +23564,23 @@ namespace wfg::cue
                     job.points.push_back ({ at, job.opacity });
                 }
 
+                /*  OR WHERE THE LEADER'S IS (BYB): a seat's picture comes up at
+                    what a fade has left it at, and on with a ramp under way. */
+                const auto takeUp = [this, &job, at, tick] (const SeatedPicture::Value& value, auto&& place)
+                {
+                    place (video::Point { at, value.at (tick, job.seatedTick) });
+
+                    if (value.endTick > tick && at >= 0)
+                        place (video::Point { at + (value.endTick - tick) * samplesPerTick, value.end });
+                };
+
+                for (const auto& value : job.seated)
+                    if (value.property == static_cast<int> (video::Property::opacity))
+                    {
+                        job.points.clear();
+                        takeUp (value, [&job] (const video::Point& point) { job.points.push_back (point); });
+                    }
+
                 if (videoSink != nullptr)
                 {
                     videoSink->show (job.spec);
@@ -23571,6 +23588,13 @@ namespace wfg::cue
                     for (const auto& point : job.points)
                         videoSink->opacity (job.self, point);
                 }
+
+                for (const auto& value : job.seated)
+                    if (value.property != static_cast<int> (video::Property::opacity))
+                        takeUp (value, [this, &job, &value] (const video::Point& point)
+                                { placeVideoPoint (job, static_cast<video::Property> (value.property), point); });
+
+                job.seated.clear();
 
                 /*  WHERE IT CAME UP (§69, GJ.6): a join's fade-in starts there,
                     and a manual act's picture takes its place from there. */

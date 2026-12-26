@@ -66,6 +66,7 @@
 #include <wfg/engine/pair/Summary.h>
 #include <wfg/engine/process/PatchEditor.h>
 #include <wfg/engine/process/ScriptEditing.h>
+#include <wfg/engine/process/EditorDesk.h>
 #include <wfg/engine/process/PdInstance.h>
 #include <wfg/engine/process/ProcessHost.h>
 #include <wfg/engine/serial/SerialTable.h>
@@ -477,6 +478,7 @@ namespace
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
         wfg::process::scriptedit::registerCommands (engine.commands(), document, nullptr);   // as serve has it (audit 2026-12-02, B3)
+        wfg::process::registerEditorDesk (engine.commands());
         wfg::registerRescanCommands (engine.commands(), {}, {});
         wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
@@ -826,6 +828,7 @@ namespace
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
         wfg::process::scriptedit::registerCommands (engine.commands(), document, nullptr);   // as serve has it (audit 2026-12-02, B3)
+        wfg::process::registerEditorDesk (engine.commands());
         wfg::registerRescanCommands (engine.commands(), {}, {});
         wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
@@ -1564,6 +1567,7 @@ namespace
         wfg::video::ffmpeg::registerInstallCommands (engine.commands(), nullptr);
         wfg::process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
         wfg::process::scriptedit::registerCommands (engine.commands(), document, nullptr);   // as serve has it (audit 2026-12-02, B3)
+        wfg::process::registerEditorDesk (engine.commands());
         wfg::registerRescanCommands (engine.commands(), {}, {});
         wfg::mcp::registerAgentCommands (engine.commands(), {}, {});
 
@@ -6524,14 +6528,20 @@ namespace
                                                      .getChildFile ("edit").getFullPathName().toStdString(),
                                                   patchSearchPaths);
         wfg::process::editor::Installer pdInstaller;
-        wfg::process::editor::registerCommands (engine.commands(), document, &patchEditing, &pdInstaller);
 
         /*  AND A SCRIPT CUE'S SOURCE OPENED IN THIS MACHINE'S EDITOR (namespace
             draft §66, AMU): its file beside the patches', watched for saves. */
         wfg::process::scriptedit::Watch scriptEditing (engineCacheFolder().getChildFile ("process")
                                                           .getChildFile ("scripts").getFullPathName().toStdString());
-        wfg::process::scriptedit::registerCommands (engine.commands(), document, &scriptEditing);
-        std::string patchEditorFound;
+
+        /*  BOTH ON A THREAD OF THEIR OWN (audit 2026-12-26, B87): files, other
+            programs and their windows are no business of the tick thread's. */
+        wfg::process::EditorDesk editorDesk (patchEditing, scriptEditing,
+                                             [&engine] (std::string origin, std::string command, std::vector<wfg::osc::Value> args)
+                                             { engine.submit (std::move (origin), std::move (command), std::move (args)); });
+        wfg::process::editor::registerCommands (engine.commands(), document, &editorDesk, &pdInstaller);
+        wfg::process::scriptedit::registerCommands (engine.commands(), document, &editorDesk);
+        wfg::process::registerEditorDesk (engine.commands());
         std::uint32_t mediaCacheSweepSeen = 0;
         std::uint32_t fontsSeen = 0;
         std::uint32_t editRenderSeen = 0;
@@ -6959,6 +6969,7 @@ namespace
         probe.start();
         fetcher.start();
         presetScanner.start();
+        editorDesk.start();
         listener.start();
         spaceMouse.start();
         streamDecks.start();
@@ -8803,26 +8814,11 @@ namespace
                                          }
                                      }
 
-                                 /*  A SAVE IN PLUGDATA OR PD, every half second:
-                                     the cue's patch as it was saved, one `node.set`
-                                     from `pd` (namespace draft §51, ACN); a
-                                     window just opened brought in front, and a
-                                     patch handed to the one Pd once it listens. */
-                                 if (cadence % 25 == 0)
-                                     patchEditing.tend();
-                                 if (cadence % 25 == 0)
-                                     for (auto& [cue, text] : patchEditing.saved (document.isLocked()))
-                                         engine.submit ("pd", "node.set",
-                                                        { wfg::osc::Value::string ("/godot/cue/" + cue + "/patch"),
-                                                          wfg::osc::Value::string (std::move (text)) });
-
-                                 /*  AND A SAVE IN THE SYSTEM'S EDITOR (§66, AMU):
-                                     the script's source, from `editor`. */
-                                 if (cadence % 25 == 0)
-                                     for (auto& [cue, text] : scriptEditing.saved (document.isLocked()))
-                                         engine.submit ("editor", "node.set",
-                                                        { wfg::osc::Value::string ("/godot/cue/" + cue + "/source"),
-                                                          wfg::osc::Value::string (std::move (text)) });
+                                 /*  A SAVE IN PLUGDATA, IN PD OR IN THE SYSTEM'S EDITOR
+                                     comes from the editors' own thread, a `node.set`
+                                     from `pd` or `editor` (namespace draft §51, ACN;
+                                     §66, AMU): told here only whether the show takes one. */
+                                 editorDesk.setLocked (document.isLocked());
 
                                  /*  THE PUCK, wanted while a curve with a
                                      movement is armed, and during a pass each
@@ -9747,26 +9743,10 @@ namespace
                                     if (! runner.seatNotes().empty())
                                         inStep.recordDiffered (runner.seatNotes().front());
 
-                                    /*  EVERY NOTE IN THE LOG, and the one about the
-                                        pictures kept until they are gone (audit
-                                        2026-12-26, B120): no summary compares what a
-                                        fade left a picture at, so the first that
-                                        matched cleared it, a third of a second on. */
-                                    std::string standing;
-
+                                    //  Every note in the log, which the first summary that matches clears from the row.
                                     for (const auto& note : runner.seatNotes())
-                                    {
                                         engine.log().note ("pair: seated, and " + note);
-
-                                        if (note == wfg::cue::Runner::picturesAsWritten)
-                                            standing = note;
-                                    }
-
-                                    inStep.keepSaying (std::move (standing));
                                 }
-
-                                if (! runner.anyPictureUp())
-                                    inStep.keepSaying ({});
 
                                 if (pairing.seated.seat == wfg::pair::Seat::following && follower.isFollowing())
                                 {
@@ -10508,16 +10488,11 @@ namespace
                                     state.mtcIn = readout (mtcSource, mtcWritten, mtcWatch);
                                 }
 
-                                /*  WHAT A PATCH IS EDITED IN, looked for every five
-                                    seconds - a Pd installed or downloaded meanwhile is
-                                    found - and Pd's download as it goes (§51, ACO). */
                                 if (outcome.tick % 250 == 0 || outcome.tick < 2 || std::exchange (serialLookAgain, false))
                                 {
                                     ++serialScans;
-                                    const auto found = wfg::process::editor::find();
-                                    patchEditorFound = found.has_value() ? found->name : std::string {};
 
-                                    /*  And the serial ports this machine has, for
+                                    /*  The serial ports this machine has, for
                                         the Devices tab's path menu (PC.10). */
                                     serialPortsFound.clear();
                                     for (const auto& port : wfg::serial::systemPorts())
@@ -10525,7 +10500,11 @@ namespace
                                 }
                                 state.serialPorts = serialPortsFound;
                                 state.serialScans = serialScans;
-                                state.patchEditor = patchEditorFound;
+
+                                /*  WHAT A PATCH IS EDITED IN, as the editors' thread last
+                                    found it (§51, ACO): a Pd installed or downloaded
+                                    meanwhile within five seconds. */
+                                state.patchEditor = editorDesk.patchEditor();
 
                                 /*  THE ANALYSIS CACHE'S LAST SWEEP (§52), looked at
                                     under the analyser's lock only when it moved. */
@@ -11649,6 +11628,7 @@ namespace
             queued for an engine that will not tick again, never handed to them. */
         engine.setGated (false);
 
+        editorDesk.stop();
         server.stop();
         fetcher.stop();
         presetScanner.stop();

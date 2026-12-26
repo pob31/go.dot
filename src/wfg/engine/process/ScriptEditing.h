@@ -42,6 +42,8 @@
 namespace wfg { class CommandRegistry; }
 namespace wfg::doc { class ShowDocument; }
 
+namespace wfg::process { class EditorDesk; }
+
 namespace wfg::process::scriptedit
 {
     /*  Opens a file to be edited; empty when asked, else why not. */
@@ -87,5 +89,5 @@ namespace wfg::process::scriptedit
         std::map<std::string, Out> out;     // by cue
     };
 
-    void registerCommands (CommandRegistry& registry, const doc::ShowDocument& document, Watch* watch);
+    void registerCommands (CommandRegistry& registry, const doc::ShowDocument& document, EditorDesk* desk);
 }

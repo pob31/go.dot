@@ -81,6 +81,10 @@ namespace wfg::video
         /*  How many channels the sound came out with, told once it has: what
             its cue's route is laid out for. */
         int soundChannels = 0;
+
+        /*  What to say beside "done", told by the conversion: a sound that did
+            not come out whole (audit 2026-12-26, B37). Empty for nothing. */
+        std::string alsoSaid {};
     };
 
     /*  HOW ONE IS GOING, for the readouts. */

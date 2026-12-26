@@ -59,8 +59,13 @@
 namespace wfg { class CommandRegistry; }
 namespace wfg::doc { class ShowDocument; }
 
+namespace wfg::process { class EditorDesk; }
+
 namespace wfg::process::editor
 {
+    /** What `Watch::openHelp` answers when the help patch is in none of the folders. */
+    inline const std::string helpNotBeside = "Go.dot's help patch is not beside it";
+
     /*  The program a patch is edited in, and what to call it. */
     struct Found
     {
@@ -128,7 +133,7 @@ namespace wfg::process::editor
     };
 
     /*  THE PATCHES OUT FOR EDITING: a file each, the program it was opened in,
-        and what was last read from it. Tick thread. */
+        and what was last read from it. One thread's: the editors' own (EditorDesk.h). */
     class Watch
     {
     public:
@@ -216,7 +221,7 @@ namespace wfg::process::editor
 
     /*  `process.edit` and `pd.install`. Null pieces are what a replay and a
         tree dump have: the commands are taken and do nothing. `find` is asked
-        at the command, so a Pd installed while Go.dot runs is found. */
+        as each is opened, so a Pd installed while Go.dot runs is found. */
     void registerCommands (CommandRegistry& registry, const doc::ShowDocument& document,
-                           Watch* watch, Installer* installer);
+                           EditorDesk* desk, Installer* installer);
 }

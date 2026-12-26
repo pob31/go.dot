@@ -285,6 +285,7 @@ namespace wfg
             { "code.seat", C::engine },
             { "serial.heard", C::engine },
             { "media.converted", C::engine },
+            { "editor.notOpened", C::engine },
             { "media.frozen", C::engine },
             { "plugin.loading", C::engine },
             { "plugin.failed", C::engine },

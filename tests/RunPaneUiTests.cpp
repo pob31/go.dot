@@ -6476,7 +6476,7 @@ TEST_CASE ("picture panel: a text cue's font menu lists the show's fonts above t
     std::vector<juce::String> said;
 
     ui::PicturePanelComponent::Actions actions;
-    actions.carryFont = [&carried] (const std::string& family, bool restricted) { carried.emplace_back (family, restricted); };
+    actions.carryFont = [&carried] (const std::string& family, bool restricted, bool) { carried.emplace_back (family, restricted); };
     actions.say = [&said] (const juce::String& sentence) { said.push_back (sentence); };
 
     ui::PicturePanelComponent panel (model::Theme {}, actions);

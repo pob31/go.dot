@@ -56,9 +56,18 @@ namespace wfg::video::ffmpeg
         std::string profile;        ///< and its profile, where it says one
         int channels = 0;           ///< how many the WAV has
         bool atmos = false;         ///< a Dolby Atmos stream: its channel presentation was taken
+        double seconds = 0.0;       ///< how long the stream says it is; nought where it does not say
     };
 
-    /*  `ffprobe -show_entries stream=codec_name,profile,channels` of a file's
+    /*  WHETHER A SOUND CAME OUT WHOLE (audit 2026-12-26, B37): empty, or how
+        much of it there is, in words. FFmpeg says it succeeded when it did not
+        write all of it - past four gigabytes it warned and went on - so the
+        file made is opened as the show will open it, and its length held to
+        what the source says. Two seconds or two hundredths short is a
+        source's rounding, as `writeAsWav` allows. Nought expected asks nothing. */
+    std::string soundShortBy (const std::string& wav, double expectedSeconds);
+
+    /*  `ffprobe -show_entries stream=codec_name,profile,channels,duration` of a file's
         first sound stream, as `key=value` lines, read. Pure. Not ok when the
         text names no codec: the file has no sound FFmpeg knows. */
     SoundTaken parseSoundProbe (const std::string& text);

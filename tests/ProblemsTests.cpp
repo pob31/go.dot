@@ -9,6 +9,7 @@
 */
 
 #include <3rd_party/doctest/tracktion_doctest.hpp>
+#include <wfg/client/model/Bindings.h>
 #include <wfg/client/model/Problems.h>
 #include <wfg/client/model/SettingsPages.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -75,6 +76,57 @@ namespace
         return std::any_of (problems.begin(), problems.end(),
                             [&words] (const model::Problem& problem) { return problem.sentence.find (words) != std::string::npos; });
     }
+}
+
+TEST_CASE ("problems: a binding whose target has gone says so, on its page and its row (audit 2026-12-26, B116)")
+{
+    std::map<std::string, Value> rows {
+        { "/godot/cue/C1/kind", word ("media") },
+        { "/godot/cue/C1/level", Value::float64 (0.0) },
+        { "/godot/fx/FX1/plugin", word ("PL1") },
+        { "/godot/plugin/PL1/state", word ("loading") },
+        { "/godot/binding/order", word ("B1") },
+        { "/godot/binding/B1/name", word ("Bed") },
+        { "/godot/binding/B1/enabled", yes() },
+        { "/godot/binding/B1/target", word ("/godot/cue/C1/level") },
+    };
+
+    const auto reason = [&rows]
+    {
+        const auto snapshot = snapshotOf (rows);
+        const auto bindings = model::readBindings (snapshot);
+        REQUIRE (bindings.size() == 1u);
+        return model::bindingProblem (bindings.front(), snapshot);
+    };
+
+    CHECK (reason().empty());
+
+    //  A cue's own row by its name alone, on a binding of that cue.
+    rows["/godot/binding/B1/cue"] = word ("C1");
+    rows["/godot/binding/B1/target"] = word ("level");
+    CHECK (reason().empty());
+
+    //  The cue deleted.
+    rows.erase ("/godot/cue/C1/level");
+    CHECK (reason() == "it moves nothing: there is no /godot/cue/C1/level here now");
+
+    const auto pages = model::byPage (model::machineProblems (snapshotOf (rows), {}));
+    const auto page = std::find_if (pages.begin(), pages.end(), [] (const model::PageProblems& entry) { return entry.page == "Bindings"; });
+    REQUIRE (page != pages.end());
+    CHECK (page->sentences.front() == "Binding Bed: it moves nothing: there is no /godot/cue/C1/level here now - Show settings, Bindings.");
+
+    //  Switched off, or with nothing to move yet: nothing to say.
+    rows["/godot/binding/B1/enabled"] = no();
+    CHECK (reason().empty());
+    rows["/godot/binding/B1/enabled"] = yes();
+    rows["/godot/binding/B1/target"] = word ("");
+    CHECK (reason().empty());
+
+    //  A plugin's number: waited for while its plugin loads, said once it is not coming.
+    rows["/godot/binding/B1/target"] = word ("/godot/fx/FX1/p3");
+    CHECK (reason().empty());
+    rows["/godot/plugin/PL1/state"] = word ("missing");
+    CHECK (reason() == "it moves nothing: the plugin whose number that is is not loaded");
 }
 
 TEST_CASE ("problems: what is missing is said on the page that puts it right, in the window's order (§64)")

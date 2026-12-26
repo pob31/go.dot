@@ -1754,6 +1754,105 @@ TEST_CASE ("process editor: process.edit is refused on what is not a process cue
     rig.tickOnce();
 }
 
+#include <wfg/engine/process/EditorDesk.h>
+
+TEST_CASE ("editors' desk: opening is another thread's, a failure said under the origin that asked, a save taken once (audit 2026-12-26, B87)")
+{
+    using wfg::process::EditorDesk;
+
+    struct Sent
+    {
+        std::string origin, command;
+        std::vector<wfg::osc::Value> args;
+    };
+
+    std::mutex guard;
+    std::vector<Sent> sent;
+    const auto submit = [&] (std::string origin, std::string command, std::vector<wfg::osc::Value> args)
+    {
+        const std::lock_guard<std::mutex> held { guard };
+        sent.push_back ({ std::move (origin), std::move (command), std::move (args) });
+    };
+    const auto count = [&] { const std::lock_guard<std::mutex> held { guard }; return sent.size(); };
+
+    const auto patchFolder = scratch ("b87-patch"), scriptFolder = scratch ("b87-script");
+    std::filesystem::remove_all (patchFolder);
+    std::filesystem::remove_all (scriptFolder);
+    wfg::process::editor::Watch patches (patchFolder.string());
+    wfg::process::scriptedit::Watch scripts (scriptFolder.string(), [] (const std::string&) { return std::string ("nothing edits it"); });
+
+    SUBCASE ("asked, it answers at once however long the program takes to be found")
+    {
+        std::atomic<bool> letGo { false };
+        EditorDesk desk (patches, scripts, submit, [&letGo] () -> std::optional<wfg::process::editor::Found>
+        {
+            while (! letGo.load())
+                std::this_thread::sleep_for (5ms);
+            return std::nullopt;
+        });
+        desk.start();
+
+        const auto began = std::chrono::steady_clock::now();
+        desk.editPatch ("window", "PRCS0001", doubling());
+        desk.setLocked (false);
+        CHECK (desk.patchEditor().empty());
+        CHECK (std::chrono::steady_clock::now() - began < 200ms);
+        CHECK (count() == 0u);
+
+        letGo.store (true);
+        for (int n = 0; n < 1000 && count() == 0u; ++n)
+            std::this_thread::sleep_for (5ms);
+        desk.stop();
+
+        REQUIRE (sent.size() == 1u);
+        CHECK (sent[0].origin == "window");
+        CHECK (sent[0].command == "editor.notOpened");
+        CHECK (sent[0].args == std::vector<wfg::osc::Value> { wfg::osc::Value::string ("PRCS0001"), wfg::osc::Value::string ("pd-missing") });
+    }
+
+    SUBCASE ("each failure by its own word, and a save handed back as the cue's")
+    {
+        EditorDesk desk (patches, scripts, submit, [] { return std::optional<wfg::process::editor::Found> { std::in_place }; });
+
+        desk.editScript ("ws:1", "SCRP0001", "javascript", "print(1);");
+        desk.openHelp ("window");
+        desk.editPatch ("window", "PRCS0001", doubling());
+        desk.pass (false);
+        REQUIRE (sent.size() == 2u);
+        CHECK (sent[0].args[1] == wfg::osc::Value::string ("editor-missing"));
+        CHECK (sent[1].args[1] == wfg::osc::Value::string ("help-missing"));
+        CHECK (patches.watching() == 1u);
+
+        const auto file = std::filesystem::path (patches.fileFor ("PRCS0001"));
+        const auto before = std::filesystem::last_write_time (file);
+        const std::string saved = "#N canvas 0 50 450 300 12;\n#X obj 10 10 r /b;\n";
+        {
+            std::ofstream out (file, std::ios::binary | std::ios::trunc);
+            out << saved;
+        }
+        std::filesystem::last_write_time (file, before + std::chrono::seconds (2));
+
+        sent.clear();
+        desk.pass (true);
+        REQUIRE (sent.size() == 1u);
+        CHECK (sent[0].origin == "pd");
+        CHECK (sent[0].command == "node.set");
+        CHECK (sent[0].args[0] == wfg::osc::Value::string ("/godot/cue/PRCS0001/patch"));
+        desk.pass (true);
+        CHECK (sent.size() == 1u);
+    }
+
+    SUBCASE ("and it is refused with that word, which lastError then says")
+    {
+        ProcessRig rig ("b87-refused", false);
+        wfg::process::registerEditorDesk (rig.engine.commands());
+        REQUIRE (rig.engine.submit ("window", "editor.notOpened",
+                                    { wfg::osc::Value::string ("PRCS0001"), wfg::osc::Value::string ("pd-missing") }));
+        rig.tickOnce();
+        CHECK (rig.engine.lastError().find ("window pd-missing editor.notOpened") != std::string::npos);
+    }
+}
+
 /*  SC.7: A SCRIPT OPENED IN THIS MACHINE'S EDITOR (namespace draft §66, AMU).
     Nothing is opened here: the watch is handed an opener that only counts. */
 #include <wfg/engine/process/ScriptEditing.h>

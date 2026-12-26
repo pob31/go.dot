@@ -1337,18 +1337,20 @@ namespace wfg::client::ui
     /*  A fonts.* COMMAND ASKED (§62, ALA), and the job it becomes followed in
         the panel's head: the engine does it on a thread of its own and says
         what it did at /godot/engine/fontsJob. */
-    void PicturePanelComponent::askFontJob (const std::string& verb, const std::string& subject, bool restricted)
+    void PicturePanelComponent::askFontJob (const std::string& verb, const std::string& subject, bool restricted, bool replace)
     {
         if (subject.empty())
             return;
 
         fontJobWaiting = subject;
+        fontJobRestricted = restricted;
+        fontJobReplace = replace;
         fontJobSeen = model::fontsJobOf (reading.fontsJob).number;
 
         if (verb == "carry" && actions.carryFont)
-            actions.carryFont (subject, restricted);
+            actions.carryFont (subject, restricted, replace);
         else if (verb == "add" && actions.addFontFile)
-            actions.addFontFile (subject, restricted);
+            actions.addFontFile (subject, restricted, replace);
         else if (verb == "remove" && actions.removeFont)
             actions.removeFont (subject);
     }
@@ -1388,7 +1390,30 @@ namespace wfg::client::ui
                                           [safe = juce::Component::SafePointer<PicturePanelComponent> (this), verb, subject] (int result)
                                           {
                                               if (result == 1 && safe != nullptr)
-                                                  safe->askFontJob (verb, subject, true);
+                                                  safe->askFontJob (verb, subject, true, safe->fontJobReplace);
+                                          });
+        }
+
+        /*  ANOTHER FILE OF A FONT THE SHOW CARRIES (§62; audit 2026-12-26, B127):
+            asked, and put in its place only on a yes. Words mine, owed the
+            author's. */
+        else if (job.result == "already-carried")
+        {
+            const auto verb = job.verb;
+            const auto subject = job.subject;
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                            .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                            .withTitle ("Replace the font the show carries?")
+                                            .withMessage ("The show already carries this font in another file, "
+                                                          + juce::String::fromUTF8 (job.detail.c_str())
+                                                          + ". Replacing it may move or change the words drawn in it.")
+                                            .withButton ("Replace it", 1)
+                                            .withButton ("Keep the show's", 0)
+                                            .withAssociatedComponent (this),
+                                          [safe = juce::Component::SafePointer<PicturePanelComponent> (this), verb, subject] (int result)
+                                          {
+                                              if (result == 1 && safe != nullptr)
+                                                  safe->askFontJob (verb, subject, safe->fontJobRestricted, true);
                                           });
         }
     }

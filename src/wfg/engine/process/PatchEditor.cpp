@@ -15,6 +15,7 @@
 */
 
 #include <wfg/engine/process/PatchEditor.h>
+#include <wfg/engine/process/EditorDesk.h>
 
 #include <wfg/engine/app/Raise.h>
 #include <wfg/engine/command/CommandRegistry.h>
@@ -33,9 +34,6 @@ namespace wfg::process::editor
     namespace
     {
         constexpr const char* pdRelease = "0.56-5";
-
-        //  What openHelp answers when the help patch is in none of the folders: process.help's `help-missing`.
-        const std::string helpNotBeside = "Go.dot's help patch is not beside it";
 
         juce::File fileOf (const std::string& path)
         {
@@ -714,7 +712,7 @@ namespace wfg::process::editor
 
     //==========================================================================
     void registerCommands (CommandRegistry& registry, const doc::ShowDocument& document,
-                           Watch* watch, Installer* installer)
+                           EditorDesk* desk, Installer* installer)
     {
         /*  BOTH THIS MACHINE'S (namespace draft §58, RD.3, AGC): a program
             opened on its screen, a download into its folder. Never sent to a
@@ -723,11 +721,12 @@ namespace wfg::process::editor
         registry.add (machineLocal ({ "process.edit",
                         "Opens a process cue's patch in plugdata or Pure Data, as a program of its own; each save"
                         " there comes back as the cue's patch (namespace draft 51, ACN). Refused while the show is"
-                        " locked, pd-missing on a machine with neither, and editor-failed when the patch's file cannot be"
-                        " written or the program will not start.",
+                        " locked. Opened by a thread of its own after the command is done, which says so with"
+                        " editor.notOpened where it could not: pd-missing on a machine with neither, editor-failed when"
+                        " the patch's file cannot be written or the program will not start.",
                         { { "cue", 's', false } },
                         false,
-                        [&document, watch] (CommandContext&, const std::vector<osc::Value>& args)
+                        [&document, desk] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto cueId = args[0].getString();
                             const auto cue = document.findById (cueId);
@@ -738,18 +737,10 @@ namespace wfg::process::editor
                             if (document.isLocked())
                                 return Outcome::rejected (reason::locked);
 
-                            if (watch == nullptr)
-                                return Outcome::ok (args);
-
-                            const auto program = find();
-                            if (! program.has_value())
-                                return Outcome::rejected ("pd-missing");
-
-                            const auto text = document.getAttribute ("/godot/cue/" + cueId + "/patch").value_or (std::string {});
-                            /*  An editor was found, so a failure here is the patch's file or the
-                                program's start, never a missing Pd (audit 2026-12-02). */
-                            if (const auto problem = watch->open (*program, cueId, text); ! problem.empty())
-                                return Outcome::rejected ("editor-failed");
+                            //  Nothing of the disk or of another program here (audit 2026-12-26, B87).
+                            if (desk != nullptr)
+                                desk->editPatch (context.origin != nullptr ? *context.origin : std::string {}, cueId,
+                                                 document.getAttribute ("/godot/cue/" + cueId + "/patch").value_or (std::string {}));
 
                             return Outcome::ok (args);
                         } }));
@@ -757,22 +748,14 @@ namespace wfg::process::editor
         registry.add (machineLocal ({ "process.help",
                         "Opens Go.dot's help patch - how a process cue's patch hears and sends - in plugdata or"
                         " Pure Data, as process.edit opens a patch. Taken under the lock: it changes nothing of the"
-                        " show. pd-missing on a machine with neither, help-missing when the help patch is not beside"
-                        " Go.dot, and editor-failed when the program will not start.",
+                        " show. editor.notOpened says pd-missing on a machine with neither, help-missing when the help"
+                        " patch is not beside Go.dot, and editor-failed when the program will not start.",
                         {},
                         false,
-                        [watch] (CommandContext&, const std::vector<osc::Value>& args)
+                        [desk] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
-                            if (watch == nullptr)
-                                return Outcome::ok (args);
-
-                            const auto program = find();
-                            if (! program.has_value())
-                                return Outcome::rejected ("pd-missing");
-
-                            //  The patch not found is one answer, the program not starting another, as process.edit says them.
-                            if (const auto problem = watch->openHelp (*program); ! problem.empty())
-                                return Outcome::rejected (problem == helpNotBeside ? "help-missing" : "editor-failed");
+                            if (desk != nullptr)
+                                desk->openHelp (context.origin != nullptr ? *context.origin : std::string {});
 
                             return Outcome::ok (args);
                         } }));

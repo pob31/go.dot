@@ -95,6 +95,7 @@
 #include <wfg/engine/cue/BeatClock.h>
 #include <wfg/engine/cue/LiveEdits.h>
 #include <wfg/engine/cue/FadeJob.h>
+#include <wfg/engine/cue/SeatedPicture.h>
 #include <wfg/engine/cue/GroupJob.h>
 #include <wfg/engine/cue/ListState.h>
 #include <wfg/engine/cue/RunNames.h>
@@ -190,8 +191,9 @@ namespace wfg::pair
             said for what it is, the two builds' formats. 3 since VFX.5, whose
             `field` lines a format-2 reader would refuse alike. 4 since PRD
             §3.34, whose `held` line says the show is paused. 5 since BXV, whose
-            `live` and `aux` lines say what was ridden, and `grid` and `ongrid`
-            where the bars are. */
+            `live` and `aux` lines say what was ridden, `grid` and `ongrid` where
+            the bars are, and `picture` and `picturefade` where the pictures are
+            (BYB). */
         static constexpr int format = 5;
 
         std::uint64_t counter = 0;          // the last of the leader's stream applied by then
@@ -224,6 +226,10 @@ namespace wfg::pair
             cue, a stop cue's own run - which the engine's next tick reports
             ended: they end on the follower's next tick as they do here. */
         std::vector<std::string> finishing;
+
+        /*  THE PICTURES (BYB): where each one up is, and what is moving it. */
+        std::vector<cue::SeatedPicture> pictures;
+        std::vector<cue::SeatedPictureFade> pictureFades;
 
         std::map<std::string, double> dcas;
 

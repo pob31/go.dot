@@ -176,6 +176,21 @@ namespace wfg::video::ffmpeg
             || name.contains ("argb") || name.contains ("abgr");
     }
 
+    double secondsOfClock (const std::string& text)
+    {
+        const auto parts = juce::StringArray::fromTokens (juce::String::fromUTF8 (text.c_str()).trim(), ":", {});
+
+        if (parts.size() != 3)
+            return 0.0;
+
+        const auto seconds = osc::parseDouble (parts[2].toStdString());
+
+        if (! seconds.has_value() || ! parts[0].containsOnly ("0123456789") || ! parts[1].containsOnly ("0123456789"))
+            return 0.0;
+
+        return parts[0].getIntValue() * 3600.0 + parts[1].getIntValue() * 60.0 + *seconds;
+    }
+
     Probe parseProbe (const std::string& json)
     {
         Probe out;
@@ -244,6 +259,11 @@ namespace wfg::video::ffmpeg
                     out.sound = true;
                     out.soundChannels = static_cast<int> (numberOf (stream["channels"]));
                     out.soundRate = static_cast<int> (numberOf (stream["sample_rate"]));
+                    out.soundDuration = numberOf (stream["duration"]);
+
+                    //  Matroska says it in a tag, as a clock.
+                    if (! (out.soundDuration > 0.0))
+                        out.soundDuration = secondsOfClock (stream["tags"]["DURATION"].toString().toStdString());
                 }
             }
 

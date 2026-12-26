@@ -528,7 +528,7 @@ namespace wfg::doc::generated
           nullptr, 0,
           ""sv, 1.0, false, "park"sv,
           ""sv,
-          "What the last of fonts.add, fonts.carry and fonts.remove did this session (namespace draft 62): a number counting them, working or done, the verb (add, carry or remove), the file or family asked about, the result - carried, removed, restricted (a face's licence restricts carrying it: ask, then ask again with restricted true), not-a-font, not-installed, not-carried, no-folder or failed - and the detail: the files, or the faces, or the system's words, a tab between each. Empty before any. A readout of the machine, never stored and never logged."sv,
+          "What the last of fonts.add, fonts.carry and fonts.remove did this session (namespace draft 62): a number counting them, working or done, the verb (add, carry or remove), the file or family asked about, the result - carried, removed, restricted (a face's licence restricts carrying it: ask, then ask again with restricted true), already-carried (another file of a font the show carries, under the same name: ask, then ask again with replace true), not-a-font, not-installed, not-carried, no-folder or failed - and the detail: the files, or the faces, or the system's words, a tab between each. Empty before any. A readout of the machine, never stored and never logged."sv,
           "What the last fonts.add, fonts.carry or fonts.remove did this session and its result: carried, removed, restricted (the licence restricts it: ask, then repeat with restricted true), not-a-font, failed and so on."sv },
         { "engine"sv, "editRender"sv,
           ValueType::string, 's', false, Access::read, Kind::state, Persist::none, Scope::show,

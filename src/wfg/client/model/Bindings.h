@@ -142,6 +142,14 @@ namespace wfg::client::model
         is an address, its own cue's row when it names one. Empty otherwise. */
     std::string targetAddressOf (const BindingRow& row);
 
+    /*  WHY IT MOVES NOTHING, in a sentence, or empty (audit 2026-12-26, B116):
+        its target taken out of the show, a device's address the device has not
+        got, a plugin that is not there - the engine finds no number to read a
+        range from and writes nothing. Nothing said of one switched off, one
+        with no target yet, or a plugin still loading. A button's GO from a cue
+        that has gone is said too. Words mine, owed the author's. */
+    std::string bindingProblem (const BindingRow& row, const tree::TreeSnapshot& snapshot);
+
     /** The bindings that write this address. */
     std::vector<BindingRow> bindingsOn (const std::vector<BindingRow>& rows, const std::string& address);
 

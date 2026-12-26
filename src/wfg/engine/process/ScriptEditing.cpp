@@ -15,6 +15,7 @@
 */
 
 #include <wfg/engine/process/ScriptEditing.h>
+#include <wfg/engine/process/EditorDesk.h>
 #include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/command/CommandRegistry.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -169,15 +170,16 @@ namespace wfg::process::scriptedit
         return changed;
     }
 
-    void registerCommands (CommandRegistry& registry, const doc::ShowDocument& document, Watch* watch)
+    void registerCommands (CommandRegistry& registry, const doc::ShowDocument& document, EditorDesk* desk)
     {
         registry.add (machineLocal ({ "script.edit",
                         "Opens a script cue's source in this machine's own editor for its language - edited, never"
                         " run; each save there comes back as the cue's source (namespace draft 66, AMU). Refused"
-                        " while the show is locked, and editor-missing where no program edits such a file.",
+                        " while the show is locked; editor.notOpened says editor-missing where no program edits such"
+                        " a file.",
                         { { "cue", 's', false } },
                         false,
-                        [&document, watch] (CommandContext&, const std::vector<osc::Value>& args)
+                        [&document, desk] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto cueId = args[0].getString();
                             const auto cue = document.findById (cueId);
@@ -188,16 +190,15 @@ namespace wfg::process::scriptedit
                             if (document.isLocked())
                                 return Outcome::rejected (reason::locked);
 
-                            if (watch == nullptr)
+                            if (desk == nullptr)
                                 return Outcome::ok (args);
 
                             const auto base = "/godot/cue/" + cueId + "/";
                             const auto language = document.getAttribute (base + "language").value_or (std::string {});
                             const auto text = document.getAttribute (base + "source").value_or (std::string {});
 
-                            if (const auto problem = watch->open (cueId, language, text); ! problem.empty())
-                                return Outcome::rejected ("editor-missing");
-
+                            //  Nothing of the disk or of another program here (audit 2026-12-26, B87).
+                            desk->editScript (context.origin != nullptr ? *context.origin : std::string {}, cueId, language, text);
                             return Outcome::ok (args);
                         } }));
     }

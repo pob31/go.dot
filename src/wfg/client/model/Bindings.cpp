@@ -234,6 +234,44 @@ namespace wfg::client::model
         return "/godot/cue/" + row.cue + "/" + row.target;
     }
 
+    std::string bindingProblem (const BindingRow& row, const tree::TreeSnapshot& snapshot)
+    {
+        if (! row.enabled)
+            return {};
+
+        if (row.control == "command")
+            return row.command == "goFrom" && ! row.fromCue.empty()
+                     && snapshot.find ("/godot/cue/" + row.fromCue + "/kind") == nullptr
+                       ? std::string ("the cue its GO is from is no longer in the show") : std::string {};
+
+        if (row.target.empty())
+            return {};
+
+        const auto address = targetAddressOf (row);
+
+        if (const auto* node = address.empty() ? nullptr : snapshot.find (address))
+        {
+            static constexpr std::string_view numbers = "ihfd";
+
+            return node->typeTags.empty() || (node->typeTags.size() == 1 && numbers.find (node->typeTags.front()) != std::string_view::npos)
+                     ? std::string {} : "it moves nothing: " + address + " is not one number";
+        }
+
+        //  A plugin's own number, `/godot/fx/<insert>/p<n>`: there while its plugin is.
+        static constexpr std::string_view inserts = "/godot/fx/";
+
+        if (address.rfind (inserts, 0) == 0)
+        {
+            const auto insert = address.substr (0, address.find ('/', inserts.size()));
+
+            if (snapshot.find (insert + "/plugin") != nullptr)
+                return text (snapshot, "/godot/plugin/" + text (snapshot, insert + "/plugin") + "/state") == "loading"
+                         ? std::string {} : "it moves nothing: the plugin whose number that is is not loaded";
+        }
+
+        return "it moves nothing: there is no " + (address.empty() ? row.target : address) + " here now";
+    }
+
     std::string movesWords (const BindingRow& row, const tree::TreeSnapshot& snapshot)
     {
         //  A BUTTON (§162): the command it runs, and the cue a GO is from.

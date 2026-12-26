@@ -228,6 +228,42 @@ TEST_CASE ("font shelf: a file added, a restricted one asked about, a family car
         CHECK (shelf.current()->listing().find ("Licensed Face\tRegular\t\trestricted") != std::string::npos);
     }
 
+    SUBCASE ("another file of a font the show carries is asked about; another family's of the same name goes in beside it (audit 2026-12-26, B127)")
+    {
+        const auto file = place.file.getChildFile ("Regular.ttf");
+        const auto carried = show.getChildFile ("fonts/Regular.ttf");
+        const auto first = plain ("Stage Sans", "Regular").bytes();
+        write (file, first);
+        shelf.add (file.getFullPathName().toStdString(), false);
+        shelf.waitIdle();
+        REQUIRE (fieldsOf (shelf.jobText())[4] == "carried");
+
+        //  A later cut of the same font: nothing touched until a yes.
+        auto later = plain ("Stage Sans", "Regular");
+        later.names.push_back (windows (5, "Version 2.000"));
+        write (file, later.bytes());
+        shelf.add (file.getFullPathName().toStdString(), false);
+        shelf.waitIdle();
+        auto job = fieldsOf (shelf.jobText());
+        CHECK (job[4] == "already-carried");
+        CHECK (job[5] == "Regular.ttf");
+        CHECK_FALSE (carried.hasIdenticalContentTo (file));
+
+        shelf.add (file.getFullPathName().toStdString(), false, true);
+        shelf.waitIdle();
+        CHECK (fieldsOf (shelf.jobText())[4] == "carried");
+        CHECK (carried.hasIdenticalContentTo (file));
+
+        //  Another family's file of that name is no replacement, and is not asked about.
+        write (file, plain ("Other Face", "Regular").bytes());
+        shelf.add (file.getFullPathName().toStdString(), false);
+        shelf.waitIdle();
+        CHECK (fieldsOf (shelf.jobText())[4] == "carried");
+        CHECK (fieldsOf (shelf.jobText())[5] == "Regular 2.ttf");
+        CHECK (shelf.current()->carries ("Stage Sans"));
+        CHECK (shelf.current()->carries ("Other Face"));
+    }
+
     SUBCASE ("an installed family carried, every face; then removed")
     {
         shelf.carry ("DejaVu Sans Mono", false);

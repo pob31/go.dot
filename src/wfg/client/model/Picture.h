@@ -99,7 +99,7 @@ namespace wfg::client::model
         std::string state;          ///< working, done
         std::string verb;           ///< add, carry, remove
         std::string subject;        ///< the file or the family
-        std::string result;         ///< carried, removed, restricted, not-a-font, not-installed, not-carried, no-folder, failed
+        std::string result;         ///< carried, removed, restricted, already-carried, not-a-font, not-installed, not-carried, no-folder, failed
         std::string detail;
     };
 

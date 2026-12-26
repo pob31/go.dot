@@ -17,10 +17,15 @@
 #include <wfg/engine/video/FfmpegSound.h>
 
 #include <wfg/engine/audio/CompressedSound.h>
+#include <wfg/engine/osc/OscValue.h>
+#include <wfg/engine/video/Ffmpeg.h>
 #include <wfg/engine/video/PipedChild.h>
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -57,6 +62,9 @@ namespace wfg::video::ffmpeg
             if (key == "codec_name")      out.codec = value.toStdString();
             else if (key == "profile")    out.profile = value.toStdString();
             else if (key == "channels")   out.channels = value.getIntValue();
+            else if (key == "duration")   out.seconds = osc::parseDouble (value.toStdString()).value_or (0.0);
+            else if (key == "TAG:DURATION" && ! (out.seconds > 0.0))
+                out.seconds = secondsOfClock (value.toStdString());
         }
 
         /*  FFmpeg names the profile "Dolby Digital Plus + Dolby Atmos" and
@@ -71,6 +79,31 @@ namespace wfg::video::ffmpeg
         return out;
     }
 
+    std::string soundShortBy (const std::string& wav, double expectedSeconds)
+    {
+        if (! (expectedSeconds > 0.0))
+            return {};
+
+        juce::WavAudioFormat format;
+        double made = 0.0;
+
+        if (auto input = juce::File (juce::String::fromUTF8 (wav.c_str())).createInputStream())
+            if (const std::unique_ptr<juce::AudioFormatReader> reader { format.createReaderFor (input.release(), true) };
+                reader != nullptr && reader->sampleRate > 0.0)
+                made = static_cast<double> (reader->lengthInSamples) / reader->sampleRate;
+
+        if (expectedSeconds - made <= std::max (2.0, expectedSeconds / 50.0))
+            return {};
+
+        const auto minutes = [] (double seconds)
+        {
+            const auto whole = static_cast<int> (seconds + 0.5);
+            return std::to_string (whole / 60) + " min " + std::to_string (whole % 60) + " s";
+        };
+
+        return "only " + minutes (made) + " of its sound's " + minutes (expectedSeconds) + " came out";
+    }
+
     SoundTaken takeSound (const Tools& tools, const std::string& source, const std::string& target,
                           const std::function<bool()>& stopping)
     {
@@ -83,7 +116,7 @@ namespace wfg::video::ffmpeg
             PipedChild asker;
 
             if (! asker.start ({ tools.ffprobe, "-v", "error", "-select_streams", "a:0",
-                                 "-show_entries", "stream=codec_name,profile,channels",
+                                 "-show_entries", "stream=codec_name,profile,channels,duration:stream_tags=DURATION",
                                  "-of", "default=noprint_wrappers=1", source }))
                 return failed ("FFmpeg's ffprobe would not start");
 
@@ -176,6 +209,9 @@ namespace wfg::video::ffmpeg
             const auto said = lastLineOf (errors);
             return giveUp (said.empty() ? std::string ("FFmpeg could not decode its sound") : said);
         }
+
+        if (const auto shortBy = soundShortBy (part.getFullPathName().toStdString(), taken.seconds); ! shortBy.empty())
+            return giveUp (shortBy);
 
         errors.deleteFile();
         wanted.deleteFile();

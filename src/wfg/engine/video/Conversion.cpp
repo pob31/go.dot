@@ -23,6 +23,7 @@
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/video/BelowTheShow.h>
 #include <wfg/engine/video/Ffmpeg.h>
+#include <wfg/engine/video/FfmpegSound.h>
 #include <wfg/engine/video/HapEncoder.h>
 #include <wfg/engine/video/MovieWriter.h>
 #include <wfg/engine/video/PipedChild.h>
@@ -407,6 +408,15 @@ namespace wfg::video
                 return fail (said.empty() ? std::string ("its sound could not be taken out") : said);
             }
 
+            /*  THE PICTURES STAND, an hour's work perhaps, and the sound as far
+                as it goes: what is missing is said beside "done" (B37). */
+            if (probe.soundDuration > 0.0)
+            {
+                const auto left = std::max (0.0, probe.soundDuration - start);
+                request.alsoSaid = ffmpeg::soundShortBy (soundPart.getFullPathName().toStdString(),
+                                                         request.length >= 0.0 ? std::min (length, left) : left);
+            }
+
             sound.deleteFile();
 
             if (! soundPart.moveFileTo (sound))
@@ -582,7 +592,7 @@ namespace wfg::video
         for (auto status = known.rbegin(); status != known.rend(); ++status)
             if (status->sourceName == sourceName)
             {
-                status->problem = sentence;
+                status->problem = status->problem.empty() ? sentence : status->problem + "; " + sentence;
                 return;
             }
     }
@@ -660,7 +670,7 @@ namespace wfg::video
 
             const auto cancelledNow = cancelCurrent.load();
             const auto status = update (ok ? "done" : cancelledNow ? "cancelled" : "failed", ok ? 1.0 : 0.0,
-                                        ok || cancelledNow ? std::string {} : why);
+                                        ok ? request.alsoSaid : cancelledNow ? std::string {} : why);
 
             {
                 const std::lock_guard<std::mutex> held (lock);

@@ -17,6 +17,7 @@
 #include <wfg/engine/pair/Position.h>
 
 #include <wfg/engine/video/Blanks.h>
+#include <wfg/engine/video/VideoSink.h>
 
 #include <wfg/engine/osc/OscValue.h>
 
@@ -226,6 +227,17 @@ namespace wfg::pair
         for (auto& fade : fades)
             moved (fade.stopsAtTick, 0);
 
+        for (auto& picture : pictures)
+        {
+            moved (picture.endsAtTick, -1);
+
+            for (auto& value : picture.values)
+                moved (value.endTick, 0);
+        }
+
+        for (auto& fade : pictureFades)
+            fade.startTick += by;
+
         /*  A SCENE THE CODE PLACED STARTS ON A SAMPLE of the leader's clock
             (namespace draft §60, TG.7), moved with its ticks as a code map's
             anchor is. The frame a time group crossed is the code's, and stays. */
@@ -391,6 +403,27 @@ namespace wfg::pair
                 for (const auto& point : then.points)
                     Line (out, "fadethenpoint").d (point.t).d (point.levelDb);
             }
+        }
+
+        //  THE PICTURES (BYB): each with its values on lines after it, then each of their fades with its moves.
+        for (const auto& picture : at.pictures)
+        {
+            Line (out, "picture").s (picture.run).d (picture.speed).h (picture.endsAtTick);
+
+            for (const auto& value : picture.values)
+                Line (out, "pictureat").i (value.property).d (value.now).h (value.endTick).d (value.end);
+        }
+
+        for (const auto& fade : at.pictureFades)
+        {
+            Line (out, "picturefade").s (fade.self).s (fade.target).h (fade.startTick).i (fade.ticks)
+                .i (static_cast<int> (fade.shape.rising.kind)).b (fade.movesRate).d (fade.rateFrom).d (fade.rateTo)
+                .b (fade.stopWhenDone).b (fade.begun).b (fade.putBack).b (fade.reports);
+
+            writeShapes (out, "pictureshape", fade.shape);
+
+            for (const auto& move : fade.moves)
+                Line (out, "picturemove").i (move.property).d (move.from).d (move.to);
         }
 
         if (! at.finishing.empty())
@@ -576,6 +609,20 @@ namespace wfg::pair
             const auto lastRun = [&at]() -> SeatedRun* { return at.runs.empty() ? nullptr : &at.runs.back(); };
             const auto lastJob = [&at]() -> cue::GroupJob* { return at.groups.empty() ? nullptr : &at.groups.back(); };
             const auto lastFade = [&at]() -> cue::FadeJob* { return at.fades.empty() ? nullptr : &at.fades.back(); };
+
+            //  The shapes a shape's line is about: the last fade's, what comes after it, or a picture's fade's.
+            const auto lastShapes = [&at, &lastFade] (std::string_view said) -> cue::FadeShapes*
+            {
+                if (said.rfind ("picture", 0) == 0)
+                    return at.pictureFades.empty() ? nullptr : &at.pictureFades.back().shape;
+
+                auto* fade = lastFade();
+
+                if (said.rfind ("fadethen", 0) != 0)
+                    return fade != nullptr ? &fade->curve : nullptr;
+
+                return fade != nullptr && fade->then.has_value() ? &fade->then->curve : nullptr;
+            };
 
             if (word == "row")
             {
@@ -792,18 +839,76 @@ namespace wfg::pair
                 fade.curve.rising.kind = static_cast<cue::FadeShape::Kind> (curve);
                 at.fades.push_back (std::move (fade));
             }
-            else if (word == "fadeshape" || word == "fadethenshape")
+            else if (word == "picture")
+            {
+                cue::SeatedPicture picture;
+                picture.run = a.s();
+                picture.speed = a.d();
+                picture.endsAtTick = a.h();
+
+                if (! a.ok() || picture.run.empty())
+                    return bad();
+
+                at.pictures.push_back (std::move (picture));
+            }
+            else if (word == "pictureat")
+            {
+                cue::SeatedPicture::Value value;
+                value.property = a.i();
+                value.now = a.d();
+                value.endTick = a.h();
+                value.end = a.d();
+
+                if (at.pictures.empty() || ! a.ok() || value.property < 0 || value.property >= video::propertyCount)
+                    return bad();
+
+                at.pictures.back().values.push_back (value);
+            }
+            else if (word == "picturefade")
+            {
+                cue::SeatedPictureFade fade;
+                fade.self = a.s();
+                fade.target = a.s();
+                fade.startTick = a.h();
+                fade.ticks = a.i();
+                const auto kind = a.i();
+                fade.movesRate = a.b();
+                fade.rateFrom = a.d();
+                fade.rateTo = a.d();
+                fade.stopWhenDone = a.b();
+                fade.begun = a.b();
+                fade.putBack = a.b();
+                fade.reports = a.b();
+
+                if (! a.ok() || fade.target.empty() || kind < 0 || kind > 3)
+                    return bad();
+
+                fade.shape.rising.kind = static_cast<cue::FadeShape::Kind> (kind);
+                at.pictureFades.push_back (std::move (fade));
+            }
+            else if (word == "picturemove")
+            {
+                cue::SeatedPictureFade::Move move;
+                move.property = a.i();
+                move.from = a.d();
+                move.to = a.d();
+
+                if (at.pictureFades.empty() || ! a.ok() || move.property < 0 || move.property >= video::propertyCount)
+                    return bad();
+
+                at.pictureFades.back().moves.push_back (move);
+            }
+            else if (word == "fadeshape" || word == "fadethenshape" || word == "pictureshape")
             {
                 /*  A SHAPE THAT IS NOT ONE OF THE TWO WORDS, or a falling one of
                     its own (namespace draft §158): after its fade's line. */
-                auto* fade = lastFade();
+                auto* shapes = lastShapes (word);
                 const auto falling = a.b();
                 const auto kind = a.i();
                 const auto intensity = a.d();
                 const auto drawn = cue::readShapePoints (a.s());
 
-                if (fade == nullptr || ! a.ok() || kind < 0 || kind > 3 || ! drawn.has_value()
-                      || (word == "fadethenshape" && ! fade->then.has_value()))
+                if (shapes == nullptr || ! a.ok() || kind < 0 || kind > 3 || ! drawn.has_value())
                     return bad();
 
                 cue::FadeShape shape;
@@ -811,19 +916,17 @@ namespace wfg::pair
                 shape.intensity = intensity;
                 shape.points = *drawn;
 
-                auto& shapes = word == "fadeshape" ? fade->curve : fade->then->curve;
-                (falling ? shapes.falling.emplace() : shapes.rising) = std::move (shape);
+                (falling ? shapes->falling.emplace() : shapes->rising) = std::move (shape);
             }
-            else if (word == "fadeshapelaw" || word == "fadethenshapelaw")
+            else if (word == "fadeshapelaw" || word == "fadethenshapelaw" || word == "pictureshapelaw")
             {
-                auto* fade = lastFade();
+                auto* shapes = lastShapes (word);
                 const auto law = a.i();
 
-                if (fade == nullptr || ! a.ok() || law < 0 || law > 2
-                      || (word == "fadethenshapelaw" && ! fade->then.has_value()))
+                if (shapes == nullptr || ! a.ok() || law < 0 || law > 2)
                     return bad();
 
-                (word == "fadeshapelaw" ? fade->curve : fade->then->curve).law = static_cast<cue::FadeLaw> (law);
+                shapes->law = static_cast<cue::FadeLaw> (law);
             }
             else if (word == "fadepoint" || word == "fadethenpoint")
             {

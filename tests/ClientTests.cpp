@@ -14751,9 +14751,13 @@ TEST_CASE ("client: the show's fonts are carried, added and taken out by a comma
 {
     const auto carry = gesture::carryFont ("DejaVu Sans Mono", false);
     CHECK (carry.command == "fonts.carry");
-    REQUIRE (carry.args.size() == 2u);
+    REQUIRE (carry.args.size() == 3u);
     CHECK (carry.args[0].getString() == "DejaVu Sans Mono");
     CHECK_FALSE (carry.args[1].getBool());
+    CHECK_FALSE (carry.args[2].getBool());
+
+    //  And the yes to replacing another file of the same font (audit 2026-12-26, B127).
+    CHECK (gesture::carryFont ("DejaVu Sans Mono", false, true).args[2].getBool());
 
     const auto add = gesture::addFontFile ("C:/fonts/Title.otf", true);
     CHECK (add.command == "fonts.add");

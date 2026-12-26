@@ -2586,6 +2586,7 @@ namespace wfg::client::ui
             {
                 model::BindingRow row;
                 std::string movedBy, moves, live;
+                std::string wrong {};               ///< why it moves nothing, or empty (audit 2026-12-26, B116)
 
                 bool operator== (const Shown&) const = default;
             };
@@ -2782,7 +2783,13 @@ namespace wfg::client::ui
                 g.setColour (Look::colour (theme, off ? "ink-off" : "ink-dim"));
                 g.drawText (juce::String::fromUTF8 (entry.moves.c_str()), cells[2], juce::Justification::centredLeft, true);
                 g.drawText (juce::String (model::howWords (binding.control)), cells[3], juce::Justification::centredLeft, true);
-                g.drawText (juce::String::fromUTF8 (entry.live.c_str()), cells[4], juce::Justification::centredLeft, true);
+
+                //  IN WORDS WHERE IT WOULD SAY WHEN IT IS LIVE, the whole sentence as the row's tooltip.
+                if (! entry.wrong.empty())
+                    g.setColour (Look::colour (theme, "failed"));
+
+                g.drawText (entry.wrong.empty() ? juce::String::fromUTF8 (entry.live.c_str()) : juce::String ("nothing there to move"),
+                            cells[4], juce::Justification::centredLeft, true);
 
                 const bool switches[] { binding.enabled, binding.pickup, binding.feedback };
                 const auto button = binding.control == "command";
@@ -11525,6 +11532,7 @@ namespace wfg::client::ui
                     }
                     each.moves = model::movesWords (row, snapshot);
                     each.live = model::liveWords (row, snapshot);
+                    each.wrong = model::bindingProblem (row, snapshot);
                     anyButton = anyButton || row.control == "command";
                     each.row = std::move (row);
                     shown.push_back (std::move (each));

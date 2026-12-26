@@ -92,6 +92,41 @@ TEST_CASE ("ffmpeg sound: what ffprobe says of a stream is read, an Atmos one am
     CHECK_FALSE (none.why.empty());
 }
 
+TEST_CASE ("ffmpeg sound: a sound that did not come out whole is said, by the length the source gives (audit 2026-12-26, B37)")
+{
+    using namespace video::ffmpeg;
+
+    CHECK (secondsOfClock ("01:23:45.500000000") == doctest::Approx (5025.5));
+    CHECK (secondsOfClock ("N/A") == doctest::Approx (0.0));
+    CHECK (secondsOfClock ("-1:00:00") == doctest::Approx (0.0));
+
+    CHECK (parseSoundProbe ("codec_name=ac3\nchannels=6\nduration=5400.032000\n").seconds == doctest::Approx (5400.032));
+    CHECK (parseSoundProbe ("codec_name=ac3\nchannels=6\nduration=N/A\nTAG:DURATION=01:30:00.032000000\n").seconds
+             == doctest::Approx (5400.032));
+
+    //  A file of three seconds, opened as the show opens it.
+    const auto file = juce::File::createTempFile (".wav");
+
+    {
+        std::unique_ptr<juce::OutputStream> stream { file.createOutputStream() };
+        juce::WavAudioFormat format;
+        auto writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (8000.0)
+                                                          .withNumChannels (1).withBitsPerSample (16));
+        REQUIRE (writer != nullptr);
+        juce::AudioBuffer<float> quiet { 1, 24000 };
+        quiet.clear();
+        REQUIRE (writer->writeFromAudioSampleBuffer (quiet, 0, 24000));
+    }
+
+    const auto path = file.getFullPathName().toStdString();
+    CHECK (soundShortBy (path, 3.0).empty());
+    CHECK (soundShortBy (path, 4.9).empty());           // a source's rounding
+    CHECK (soundShortBy (path, 0.0).empty());           // it does not say
+    CHECK (soundShortBy (path, 95.0) == "only 0 min 3 s of its sound's 1 min 35 s came out");
+    file.deleteFile();
+    CHECK (soundShortBy (path, 95.0) == "only 0 min 0 s of its sound's 1 min 35 s came out");
+}
+
 TEST_CASE ("ffmpeg sound: where FFmpeg is found, a six-channel Dolby Digital Plus stream comes in as a WAV of six")
 {
     const auto tools = video::ffmpeg::find();

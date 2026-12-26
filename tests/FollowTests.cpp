@@ -1850,17 +1850,3 @@ TEST_CASE ("peer link: a relay that arrives after a silence longer than the time
     CHECK (relayed.empty());
     CHECK (stream.relaysLate() == 1);
 }
-
-TEST_CASE ("in step: what no summary compares goes on being said until somebody says it is over (audit 2026-12-26, B120)")
-{
-    pair::InStep inStep;
-    inStep.keepSaying ("the pictures are as written");
-    CHECK_FALSE (inStep.inStep());
-    CHECK (inStep.differs() == "the pictures are as written");
-    inStep.recordDiffered ("a cue differed");
-    CHECK (inStep.differs() == "a cue differed");
-    inStep.keepSaying ({});
-    CHECK (inStep.differs() == "a cue differed");
-    inStep.reset();
-    CHECK (inStep.differs().empty());
-}

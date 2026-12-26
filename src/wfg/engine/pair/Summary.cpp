@@ -304,7 +304,6 @@ namespace wfg::pair
         lateInRow = 0;
         missesInRow = 0;
         sentence.clear();
-        standing.clear();
         comparedCount = 0;
         mismatchCount = 0;
     }

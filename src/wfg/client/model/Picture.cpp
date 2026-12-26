@@ -166,6 +166,7 @@ namespace wfg::client::model
         if (job.result == "carried")     return (job.verb == "add" ? job.detail : subject) + " carried in the show";
         if (job.result == "removed")     return subject + " taken out of the show";
         if (job.result == "restricted")  return subject + ": its licence restricts carrying it";
+        if (job.result == "already-carried") return "The show already carries " + job.detail + ", another file of the same font";
         if (job.result == "not-a-font")  return "Not carried: " + (job.detail.empty() ? subject : job.detail) + " is not a font Go.dot reads";
         if (job.result == "not-installed") return "Not carried: " + subject + " is not installed on the engine's machine";
         if (job.result == "not-carried") return subject + " is not in the show's fonts";

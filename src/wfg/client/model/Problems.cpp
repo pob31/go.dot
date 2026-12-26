@@ -15,6 +15,7 @@
 */
 
 #include <wfg/client/model/Problems.h>
+#include <wfg/client/model/Bindings.h>
 #include <wfg/client/model/Devices.h>
 #include <wfg/client/model/Fx.h>
 #include <wfg/client/model/InputList.h>
@@ -860,6 +861,12 @@ namespace wfg::client::model
                   ! why.empty() && text (snapshot, "/godot/serial/" + port.id + "/state") == "retrying")
                 add (out, pageName::serial, "serial:" + port.id, "no port", "Serial port " + port.name + ": " + why);
 
+        //  A BINDING THAT MOVES NOTHING (audit 2026-12-26, B116): its target gone, said where it is mended.
+        for (const auto& binding : readBindings (snapshot))
+            if (const auto why = bindingProblem (binding, snapshot); ! why.empty())
+                add (out, pageName::bindings, "binding:" + binding.id, "moves nothing",
+                     "Binding " + (binding.name.empty() ? movesWords (binding, snapshot) : binding.name) + ": " + why);
+
         //  THE PAIR's own sentence (namespace draft §58): its banner says it too.
         if (const auto alarm = text (snapshot, "/godot/pair/alarm"); ! alarm.empty())
             add (out, pageName::redundancy, "pair", {}, alarm);
@@ -1133,7 +1140,8 @@ namespace wfg::client::model
             pageName::audioInterface, pageName::outputs, pageName::outputPatch, pageName::inputs, pageName::inputPatch,
             pageName::rack, pageName::plugins,
             pageName::video,
-            pageName::network, pageName::midi, pageName::surfaces, pageName::timecode, pageName::serial, pageName::agent
+            pageName::network, pageName::midi, pageName::surfaces, pageName::timecode, pageName::serial, pageName::bindings,
+            pageName::agent
         };
 
         /*  AND ANY PAGE THE ORDER DOES NOT NAME, before the files (audit
@@ -1193,7 +1201,7 @@ namespace wfg::client::model
             { pageName::plugins, Icon::plugin }, { pageName::video, Icon::video },
             { pageName::network, Icon::osc }, { pageName::midi, Icon::midi },
             { pageName::surfaces, Icon::surface }, { pageName::timecode, Icon::timecode },
-            { pageName::serial, Icon::serial }, { pageName::redundancy, Icon::warning },
+            { pageName::serial, Icon::serial }, { pageName::bindings, Icon::warning }, { pageName::redundancy, Icon::warning },
             { pageName::thisComputer, Icon::warning }, { pageName::agent, Icon::warning },
             { "", Icon::missing }
         };

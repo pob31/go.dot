@@ -142,8 +142,8 @@ namespace wfg::video
 
         std::string jobText() const;
 
-        void add (std::string path, bool restrictedToo);
-        void carry (std::string family, bool restrictedToo);
+        void add (std::string path, bool restrictedToo, bool replaceToo = false);
+        void carry (std::string family, bool restrictedToo, bool replaceToo = false);
         void remove (std::string family);
 
         /** The folders read again, as a job: after a show is saved somewhere new, or by hand. */
@@ -157,6 +157,7 @@ namespace wfg::video
         {
             std::string verb, subject;
             bool restrictedToo = false;
+            bool replaceToo = false;        // a yes to another file of a font the show carries (B127)
         };
 
         void run();

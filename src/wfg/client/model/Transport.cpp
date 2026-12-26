@@ -244,6 +244,21 @@ namespace wfg::client::model
         if (fields[3] == "chain-full")
             return "Not added: a cue takes eight plugins at most";
 
+        /*  A PATCH OR A SCRIPT THAT COULD NOT BE OPENED (audit 2026-12-26, B87),
+            said a moment after the press by the thread that tried. Words
+            mine, owed the author's. */
+        if (fields[4] == "editor.notOpened")
+        {
+            if (fields[3] == "pd-missing")
+                return "Not opened: neither plugdata nor Pure Data is on this computer";
+            if (fields[3] == "help-missing")
+                return "Not opened: Go.dot's help patch is not beside it";
+            if (fields[3] == "editor-missing")
+                return "Not opened: no program on this computer edits that script";
+
+            return "Not opened: its file could not be written, or the editor would not start";
+        }
+
         /*  A FEEDBACK LOOP (namespace draft §176, BUE): a send, a surface's
             turn or a fade that would make an aux hear itself, or hear itself
             louder. Words mine, owed the author's. */

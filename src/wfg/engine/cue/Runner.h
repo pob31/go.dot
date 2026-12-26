@@ -59,6 +59,7 @@
 #include <wfg/engine/cue/GroupJoin.h>
 #include <wfg/engine/cue/CueList.h>
 #include <wfg/engine/cue/FadeJob.h>
+#include <wfg/engine/cue/SeatedPicture.h>
 #include <wfg/engine/cue/GroupJob.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/ListState.h>
@@ -2259,18 +2260,6 @@ namespace wfg::cue
             Read by serve after the seat, for `pair/differs`. Handler state. */
         const std::vector<std::string>& seatNotes() const noexcept { return seatSaid; }
 
-        /** What a seat says of its pictures, whose fades it does not carry (AG4), and whether any is up. */
-        static constexpr const char* picturesAsWritten
-            = "pictures are up as their cues write them: where a fade left one on the leader is not carried here";
-        bool anyPictureUp() const
-        {
-            for (const auto& run : runs.current())
-                if (run.kind == "video" && ! run.isFinished())
-                    return true;
-
-            return false;
-        }
-
         /*  WHAT AN OPERATOR WOULD LOOK AT, every five ticks on a leader and on
             a follower to compare (pair/Summary.h): each list's standby and each
             live run's state and playhead.
@@ -4144,6 +4133,12 @@ namespace wfg::cue
                 picture is. */
             std::array<std::vector<video::Point>, video::propertyCount> moved;
 
+            /*  WHERE THE LEADER'S IS, for a picture a seat brings up (BYB):
+                each value a fade has moved there, true at `seatedTick` of this
+                machine's, taken up as the picture is placed. */
+            std::vector<SeatedPicture::Value> seated;
+            std::int64_t seatedTick = 0;
+
             /*  A MOVIE'S PLAYHEAD (namespace draft 37, VZ, WA, WB): where in
                 the file it is at `movieAt`, the sample of its last point; how
                 fast it moves; how many passes it plays and how many it has.
@@ -4243,6 +4238,12 @@ namespace wfg::cue
         };
 
         std::vector<VideoFade> videoFades;
+
+        /*  WHAT A SEAT CARRIES OF THE PICTURES (BYB): where one is, what moves
+            it, and whether this machine's own is where the leader's is. */
+        SeatedPicture seatedPictureOf (const VideoJob& job, std::int64_t tick) const;
+        static SeatedPictureFade seatedFadeOf (const VideoFade& fade);
+        bool pictureStands (const std::string& runId, const pair::Position& at, std::int64_t tick) const;
 
         /*  A video run's value of one property at `sample`, as the points the
             Runner placed say: the cue's own number before any. */

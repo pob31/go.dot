@@ -216,31 +216,31 @@ namespace wfg::video
         return lastJob;
     }
 
-    void FontShelf::add (std::string path, bool restrictedToo)
+    void FontShelf::add (std::string path, bool restrictedToo, bool replaceToo)
     {
         const std::lock_guard<std::mutex> lock { guard };
-        jobs.push_back ({ "add", std::move (path), restrictedToo });
+        jobs.push_back ({ "add", std::move (path), restrictedToo, replaceToo });
         wake.notify_all();
     }
 
-    void FontShelf::carry (std::string family, bool restrictedToo)
+    void FontShelf::carry (std::string family, bool restrictedToo, bool replaceToo)
     {
         const std::lock_guard<std::mutex> lock { guard };
-        jobs.push_back ({ "carry", std::move (family), restrictedToo });
+        jobs.push_back ({ "carry", std::move (family), restrictedToo, replaceToo });
         wake.notify_all();
     }
 
     void FontShelf::remove (std::string family)
     {
         const std::lock_guard<std::mutex> lock { guard };
-        jobs.push_back ({ "remove", std::move (family), false });
+        jobs.push_back ({ "remove", std::move (family), false, false });
         wake.notify_all();
     }
 
     void FontShelf::rescan()
     {
         const std::lock_guard<std::mutex> lock { guard };
-        jobs.push_back ({ "rescan", {}, false });
+        jobs.push_back ({ "rescan", {}, false, false });
         wake.notify_all();
     }
 
@@ -369,16 +369,18 @@ namespace wfg::video
         if (! restricted.empty() && ! job.restrictedToo)
             return done ("restricted", joined (restricted, ", "));
 
-        if (! folder.isDirectory() && ! folder.createDirectory())
-            return done ("failed", "the fonts folder could not be made");
+        /*  WHERE EACH GOES, before anything is copied, and which take the place
+            of one the show has. */
+        std::vector<juce::File> targets;
+        std::vector<std::string> replaced;
 
-        std::vector<std::string> copied;
         for (const auto& source : sources)
         {
             /*  A FILE OF THAT NAME HOLDING ANOTHER FAMILY KEEPS IT (audit 2026-12-26,
                 B127), and this one goes in beside it: two fonts of one maker are
                 often both `Regular.ttf`, and the second took the first out of the
-                show. The same family is replaced, as asking for it again means. */
+                show. The same family and style is another file of the same font,
+                and is replaced on a yes (§62). */
             auto target = folder.getChildFile (source.getFileName());
 
             if (target != source && target.existsAsFile() && ! target.hasIdenticalContentTo (source))
@@ -395,7 +397,26 @@ namespace wfg::video
                                   && familyOf (target) != mine; ++n)
                     target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n)
                                                     + source.getFileExtension());
+
+                if (target.existsAsFile() && ! target.hasIdenticalContentTo (source))
+                    replaced.push_back (target.getFileName().toStdString());
             }
+
+            targets.push_back (target);
+        }
+
+        if (! replaced.empty() && ! job.replaceToo)
+            return done ("already-carried", joined (replaced, ", "));
+
+        if (! folder.isDirectory() && ! folder.createDirectory())
+            return done ("failed", "the fonts folder could not be made");
+
+        std::vector<std::string> copied;
+
+        for (std::size_t at = 0; at < sources.size(); ++at)
+        {
+            const auto& source = sources[at];
+            const auto& target = targets[at];
 
             if (target == source || (target.existsAsFile() && target.hasIdenticalContentTo (source)))
             {
@@ -416,29 +437,33 @@ namespace wfg::video
                         "Copies a font file (.ttf, .otf, .ttc) into the show folder's fonts/ (namespace draft 62):"
                         " its families then draw the show's words on every machine the show opens on, over"
                         " an installed font of the same name. A face whose licence restricts carrying it is"
-                        " refused until asked again with restricted true. /godot/engine/fontsJob says what was done.",
-                        { { "path", 's', false }, { "restricted", 'T', true } },
+                        " refused until asked again with restricted true, and another file of a font the show carries"
+                        " - the same family and style under the same name - until asked again with replace true."
+                        " /godot/engine/fontsJob says what was done.",
+                        { { "path", 's', false }, { "restricted", 'T', true }, { "replace", 'T', true } },
                         false,
                         [shelf] (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             if (args[0].getString().empty())
                                 return Outcome::rejected ("bad-value");
                             if (shelf != nullptr)
-                                shelf->add (args[0].getString(), args.size() > 1 && args[1].isBool() && args[1].getBool());
+                                shelf->add (args[0].getString(), args.size() > 1 && args[1].isBool() && args[1].getBool(),
+                                            args.size() > 2 && args[2].isBool() && args[2].getBool());
                             return Outcome::ok (args);
                         } }));
 
         registry.add (machineLocal ({ "fonts.carry",
                         "Copies every face of a font family installed on this machine into the show folder's"
                         " fonts/ (namespace draft 62), as fonts.add does with a file.",
-                        { { "family", 's', false }, { "restricted", 'T', true } },
+                        { { "family", 's', false }, { "restricted", 'T', true }, { "replace", 'T', true } },
                         false,
                         [shelf] (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             if (args[0].getString().empty())
                                 return Outcome::rejected ("bad-value");
                             if (shelf != nullptr)
-                                shelf->carry (args[0].getString(), args.size() > 1 && args[1].isBool() && args[1].getBool());
+                                shelf->carry (args[0].getString(), args.size() > 1 && args[1].isBool() && args[1].getBool(),
+                                              args.size() > 2 && args[2].isBool() && args[2].getBool());
                             return Outcome::ok (args);
                         } }));
 

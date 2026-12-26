@@ -99,8 +99,8 @@ namespace wfg::client::ui
             /*  THE SHOW'S FONTS (namespace draft §62, ALA): an installed family
                 carried, a file added, a family taken out - `restricted` once
                 the operator has said yes to a licence restricting it. */
-            std::function<void (const std::string& family, bool restricted)> carryFont;
-            std::function<void (const std::string& path, bool restricted)> addFontFile;
+            std::function<void (const std::string& family, bool restricted, bool replace)> carryFont;
+            std::function<void (const std::string& path, bool restricted, bool replace)> addFontFile;
             std::function<void (const std::string& family)> removeFont;
         };
 
@@ -186,9 +186,10 @@ namespace wfg::client::ui
             subject, and the job number seen when it was asked. */
         std::string carriedShown;
         std::string fontJobWaiting;
+        bool fontJobRestricted = false, fontJobReplace = false;     // the yeses already given for it
         unsigned fontJobSeen = 0;
         std::unique_ptr<juce::FileChooser> fontChooser;
-        void askFontJob (const std::string& verb, const std::string& subject, bool restricted);
+        void askFontJob (const std::string& verb, const std::string& subject, bool restricted, bool replace = false);
         void followFontJob();
         bool carries (const std::string& family) const;
 

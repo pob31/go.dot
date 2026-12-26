@@ -156,6 +156,129 @@ namespace wfg::cue
     }
 
     //==========================================================================
+    SeatedPicture Runner::seatedPictureOf (const VideoJob& job, std::int64_t tick) const
+    {
+        SeatedPicture out;
+        out.run = job.self;
+        out.speed = job.rate;
+        out.endsAtTick = job.endsAtTick;
+
+        const auto at = videoSampleAhead();
+
+        for (int number = 0; number < video::propertyCount; ++number)
+        {
+            const auto property = static_cast<video::Property> (number);
+
+            //  A movie's second is its run's to say, and the DCAs are carried as the DCAs.
+            if (property == video::Property::time || property == video::Property::dca)
+                continue;
+
+            const auto& points = property == video::Property::opacity ? job.points
+                                                                      : job.moved[static_cast<std::size_t> (number)];
+
+            if (points.empty())
+                continue;
+
+            SeatedPicture::Value value;
+            value.property = number;
+            value.now = at >= 0 ? videoValueOf (job, property, at) : points.back().value;
+
+            /*  WITH A POINT STILL TO COME, a ramp - but Esc's own, which the tick
+                it is black on says. */
+            if (at >= 0 && points.back().sample > at && samplesPerTick > 0 && job.endsAtTick < 0)
+            {
+                value.endTick = tick + std::max<std::int64_t> (1, (points.back().sample - at + samplesPerTick - 1) / samplesPerTick);
+                value.end = points.back().value;
+            }
+
+            out.values.push_back (value);
+        }
+
+        return out;
+    }
+
+    SeatedPictureFade Runner::seatedFadeOf (const VideoFade& fade)
+    {
+        SeatedPictureFade out;
+        out.self = fade.self;
+        out.target = fade.target;
+        out.movesRate = fade.movesRate;
+        out.rateFrom = fade.rateFrom;
+        out.rateTo = fade.rateTo;
+        out.startTick = fade.startTick;
+        out.ticks = fade.ticks;
+        out.shape = fade.shape;
+        out.stopWhenDone = fade.stopWhenDone;
+        out.begun = fade.begun;
+        out.putBack = fade.putBack;
+        out.reports = fade.reports;
+
+        for (const auto& [property, to] : fade.to)
+            out.moves.push_back ({ static_cast<int> (property), fade.from[static_cast<std::size_t> (property)], to });
+
+        return out;
+    }
+
+    bool Runner::pictureStands (const std::string& runId, const pair::Position& at, std::int64_t tick) const
+    {
+        const auto mine = std::find_if (showing.begin(), showing.end(), [&runId] (const VideoJob& job) { return job.self == runId; });
+        const auto theirs = std::find_if (at.pictures.begin(), at.pictures.end(),
+                                          [&runId] (const SeatedPicture& picture) { return picture.run == runId; });
+
+        //  Not up on one of the two: up on neither is the same place.
+        if (mine == showing.end() || ! mine->placed || theirs == at.pictures.end())
+            return theirs == at.pictures.end() && (mine == showing.end() || ! mine->placed);
+
+        const auto own = seatedPictureOf (*mine, tick);
+
+        if ((own.endsAtTick < 0) != (theirs->endsAtTick < 0) || std::abs (own.speed - theirs->speed) > 1.0e-6)
+            return false;
+
+        /*  MOVED BY THE SAME FADES, and neither by one the other has not. What
+            such a fade moves is where that fade is, a tick or two apart. */
+        std::set<int> moving;
+        std::size_t fadesHere = 0, fadesThere = 0;
+
+        for (const auto& fade : videoFades)
+            if (! fade.done && fade.target == runId)
+                ++fadesHere;
+
+        for (const auto& fade : at.pictureFades)
+        {
+            if (fade.target != runId)
+                continue;
+
+            ++fadesThere;
+
+            if (std::none_of (videoFades.begin(), videoFades.end(), [&fade] (const VideoFade& here)
+                              { return ! here.done && here.target == fade.target && here.self == fade.self; }))
+                return false;
+
+            for (const auto& move : fade.moves)
+                moving.insert (move.property);
+        }
+
+        if (fadesHere != fadesThere)
+            return false;
+
+        const auto agree = [&] (const SeatedPicture& one, const SeatedPicture& other, std::int64_t otherFrom)
+        {
+            return std::all_of (one.values.begin(), one.values.end(), [&] (const SeatedPicture::Value& value)
+            {
+                if (moving.count (value.property) > 0 || value.endTick != 0)
+                    return true;
+
+                const auto* against = other.valueOf (value.property);
+                const auto opacity = value.property == static_cast<int> (video::Property::opacity);
+
+                //  Moved on one and never on the other: made again, which costs a frame and is right.
+                return against != nullptr && std::abs (against->at (tick, otherFrom) - value.now) <= (opacity ? 0.01 : 0.1);
+            });
+        };
+
+        return agree (own, *theirs, at.tick) && agree (*theirs, own, tick);
+    }
+
     std::vector<const Run*> Runner::carriedRuns() const
     {
         std::vector<const Run*> out;
@@ -322,6 +445,16 @@ namespace wfg::cue
             copy.handSerial = 0;        // this machine's count of hands, which means nothing on the other
             at.fades.push_back (std::move (copy));
         }
+
+        /*  THE PICTURES: where each one up is, and what is moving it (BYB). One
+            asked for and not up yet comes up from its cue there as it will here. */
+        for (const auto& job : showing)
+            if (job.placed && carriedIds.count (job.self) > 0 && (! job.removed || job.endsAtTick > tick))
+                at.pictures.push_back (seatedPictureOf (job, tick));
+
+        for (const auto& fade : videoFades)
+            if (! fade.done && carriedIds.count (fade.target) > 0 && (fade.putBack || carriedIds.count (fade.self) > 0))
+                at.pictureFades.push_back (seatedFadeOf (fade));
 
         for (const auto& id : finishing)
             if (carriedIds.count (id) > 0)
@@ -572,6 +705,10 @@ namespace wfg::cue
                 continue;
 
             if (! own.parent.empty() && kept.count (own.parent) == 0)
+                continue;
+
+            //  A PICTURE THAT IS NOT WHERE THE LEADER'S IS comes up again there (BYB).
+            if (own.kind == "video" && ! pictureStands (own.id, at, tick))
                 continue;
 
             kept.insert (own.id);
@@ -866,16 +1003,28 @@ namespace wfg::cue
                                their->position + (secondsOf (since + std::max (0, latencyTicks())) + behind) * std::abs (their->rate),
                                true);
 
-                    /*  AND SAID, SINCE IT IS NOT CARRIED (audit 2026-12-24, AG4;
-                        namespace draft §184). A picture is put up here as its
-                        cue writes it. Where a fade has left it on the leader -
-                        a backdrop faded out, a title moved - is not in the
-                        position a backup is seated from, so the backup showed
-                        the backdrop at full and said nothing about it. Until
-                        the position carries a picture's values, the seat's
-                        summary says what it did not do; once, however many
-                        pictures. */
-                    note (picturesAsWritten);
+                    /*  AND WHERE A FADE HAS LEFT IT (BYB; audits 2026-12-24, AG4,
+                        and 2026-12-26, B120): put up from its cue alone, a
+                        backdrop faded out on the leader was up in full here.
+                        Esc's own fade-out goes on to black when the leader's
+                        does. */
+                    const auto picture = std::find_if (at.pictures.begin(), at.pictures.end(),
+                                                       [their] (const SeatedPicture& one) { return one.run == their->id; });
+
+                    if (picture != at.pictures.end())
+                        for (auto& job : showing)
+                            if (job.self == their->id)
+                            {
+                                job.seated = picture->values;
+                                job.seatedTick = at.tick;
+                                job.rate = picture->speed;
+
+                                if (picture->endsAtTick >= 0)
+                                {
+                                    job.endsAtTick = std::max (picture->endsAtTick, tick + 1);
+                                    job.fadeOutTicks = static_cast<int> (std::max<std::int64_t> (0, picture->endsAtTick - tick - videoLeadTicks()));
+                                }
+                            }
                 }
                 else if (their->kind == "osc")
                     seekCurves (their->id, their->position + secondsOf (since), tick);
@@ -891,7 +1040,9 @@ namespace wfg::cue
                 it, and is made over and said: the leader's ends in moments,
                 and the summary says so meanwhile. */
             const auto drivenByAFade = std::any_of (at.fades.begin(), at.fades.end(),
-                                                    [their] (const FadeJob& job) { return job.self == their->id; });
+                                                    [their] (const FadeJob& job) { return job.self == their->id; })
+                                         || std::any_of (at.pictureFades.begin(), at.pictureFades.end(),
+                                                         [their] (const SeatedPictureFade& fade) { return fade.self == their->id; });
             const auto endsNextTick = std::find (at.finishing.begin(), at.finishing.end(), their->id)
                                         != at.finishing.end();
 
@@ -1085,6 +1236,45 @@ namespace wfg::cue
                 job.handSerial = dcas->handSerialOf (job.dca);
 
             running.push_back (std::move (job));
+        }
+
+        /*  AND EACH FADE OF A PICTURE (BYB), as far on as the leader's: its first
+            tick is the leader's on this machine's clock, so it is where that says.
+            One this machine has already, on a picture that stood, goes on. */
+        for (const auto& theirFade : at.pictureFades)
+        {
+            const auto mine = std::any_of (videoFades.begin(), videoFades.end(), [&theirFade] (const VideoFade& fade)
+                                           { return ! fade.done && fade.target == theirFade.target && fade.self == theirFade.self
+                                                      && fade.startTick == theirFade.startTick; })
+                                || (kept.count (theirFade.target) > 0
+                                      && std::any_of (videoFades.begin(), videoFades.end(), [&theirFade] (const VideoFade& fade)
+                                                      { return ! fade.done && fade.target == theirFade.target && fade.self == theirFade.self; }));
+
+            if (mine || runs.find (theirFade.target) == nullptr || (! theirFade.putBack && runs.find (theirFade.self) == nullptr))
+                continue;
+
+            VideoFade fade;
+            fade.self = theirFade.self;
+            fade.target = theirFade.target;
+            fade.movesRate = theirFade.movesRate;
+            fade.rateFrom = theirFade.rateFrom;
+            fade.rateTo = theirFade.rateTo;
+            fade.startTick = theirFade.startTick;
+            fade.ticks = theirFade.ticks;
+            fade.shape = theirFade.shape;
+            fade.stopWhenDone = theirFade.stopWhenDone;
+            fade.begun = theirFade.begun;
+            fade.putBack = theirFade.putBack;
+            fade.reports = theirFade.reports;
+
+            for (const auto& move : theirFade.moves)
+            {
+                const auto property = static_cast<video::Property> (move.property);
+                fade.to.push_back ({ property, move.to });
+                fade.from[static_cast<std::size_t> (property)] = move.from;
+            }
+
+            videoFades.push_back (std::move (fade));
         }
 
         //----------------------------------------------------------------------

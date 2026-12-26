@@ -107,6 +107,7 @@ add_library(wfg_engine STATIC
     wfg/engine/cue/CueList.cpp
     wfg/engine/cue/CurveJob.h
     wfg/engine/cue/FadeJob.h
+    wfg/engine/cue/SeatedPicture.h
     wfg/engine/cue/GroupJob.h
     wfg/engine/cue/FadeJob.cpp
     wfg/engine/cue/OscJob.h
@@ -265,6 +266,8 @@ add_library(wfg_engine STATIC
     wfg/engine/process/ScriptEditing.cpp
     wfg/engine/process/PatchEditor.h
     wfg/engine/process/PatchEditor.cpp
+    wfg/engine/process/EditorDesk.h
+    wfg/engine/process/EditorDesk.cpp
     wfg/engine/pair/Hold.h
     wfg/engine/pair/MachineLocal.h
     wfg/engine/pair/MachineLocal.cpp

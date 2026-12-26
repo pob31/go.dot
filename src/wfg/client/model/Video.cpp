@@ -674,7 +674,8 @@ namespace wfg::client::model
             return "Converting " + named + " to HAP: " + std::to_string (now.percent) + " %.";
 
         if (now.state == "done")
-            return named + " is converted to HAP, and its cues play the HAP file.";
+            return named + " is converted to HAP, and its cues play the HAP file"
+                     + (now.problem.empty() ? std::string (".") : " - but " + now.problem + ".");
 
         if (now.state == "failed")
             return named + " could not be converted to HAP" + (now.problem.empty() ? std::string (".") : ": " + now.problem + ".");

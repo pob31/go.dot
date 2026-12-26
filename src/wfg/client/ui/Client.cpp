@@ -879,10 +879,10 @@ namespace wfg::client
 
                 /*  THE SHOW'S FONTS (namespace draft §62, ALA): carried, added and
                     taken out on the engine's machine, which says what it did. */
-                footActions.carryFont = [this] (const std::string& family, bool restricted)
-                                        { send (gesture::carryFont (family, restricted)); };
-                footActions.addFontFile = [this] (const std::string& path, bool restricted)
-                                          { send (gesture::addFontFile (path, restricted)); };
+                footActions.carryFont = [this] (const std::string& family, bool restricted, bool replace)
+                                        { send (gesture::carryFont (family, restricted, replace)); };
+                footActions.addFontFile = [this] (const std::string& path, bool restricted, bool replace)
+                                          { send (gesture::addFontFile (path, restricted, replace)); };
                 footActions.removeFont = [this] (const std::string& family)
                                          { send (gesture::removeFont (family)); };
 

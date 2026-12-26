@@ -24096,9 +24096,10 @@ Mine, proposed:
 
 ### 51.5 Commands and records
 
-- `process.edit s cue` - the cue's patch opened in plugdata or Pd (ACN). Refused `locked`,
-  `pd-missing`, and `editor-failed` when the patch's file cannot be written or the program will not
-  start (audit 2026-12-02).
+- `process.edit s cue` - the cue's patch opened in plugdata or Pd (ACN). Refused `locked`. Opened by the
+  editors' own thread since 2026-12-26 (§198.14): `editor.notOpened s cue s reason`, under the origin that
+  asked, is refused `pd-missing`, or `editor-failed` when the patch's file cannot be written or the program
+  will not start (audit 2026-12-02).
 - `process.send s run s name [atoms...]` - hands atoms to a name a running patch receives: the
   canvas's live boxes, a surface, a test.
 - `pd.install` - Pure Data 0.56-5 downloaded into Go.dot's own folder (ACO), as `ffmpeg.install`.
@@ -29855,8 +29856,8 @@ Mine, the author's to overrule:
 
 | Command | What it does |
 |---|---|
-| `fonts.carry <family> [restricted]` | every face of an installed family copied into `fonts/`; `restricted` once the operator has said yes to a restricted licence (ALB) |
-| `fonts.add <path>` | one font file copied into `fonts/` |
+| `fonts.carry <family> [restricted] [replace]` | every face of an installed family copied into `fonts/`; `restricted` once the operator has said yes to a restricted licence (ALB); `replace` once they have said yes to another file of a font the show carries, `already-carried` until then (§198.14) |
+| `fonts.add <path> [restricted] [replace]` | one font file copied into `fonts/`, as above |
 | `fonts.remove <family>` | the family's files deleted from `fonts/`; its cues fall back to an installed font, and `wfg validate` says so |
 
 Refused: `no-folder` (a show never saved has no folder yet), `not-installed`, `not-a-font`,
@@ -41509,8 +41510,8 @@ Held back from the public report until mended. Both need the AI Agent turned on.
   Apply, an outage or a dropped buffer moves the two counts apart for good, and it was fixed at the follow. Moved by
   more than two ticks, the leader is asked where it is, as Realign asks.
 - **BXV** *(proposed)* **What is ridden under the lock rides the position**, with what fades moved of the auxes, and
-  the beat grid with each run's place on it. The position's text is format 5. A picture's values are still not carried:
-  the sentence that says so now stays until no picture is up, is in the log, and keeps the backup out of step meanwhile.
+  the beat grid with each run's place on it, and since BYB (§198.14) where the pictures are. The position's text is
+  format 5.
 - **BXW** *(proposed)* **The same show means the same fonts and the same plugin files too**, compared by content.
 - Commands go down one path while it is alive. One that arrives after a silence longer than the link's timeout is not
   played, whichever machine leads.
@@ -41599,5 +41600,33 @@ Held back from the public report until mended. Both need the AI Agent turned on.
 ### 198.13 Left
 
 - For the NUC: B1, B50's Linux half, B86, B88, B140's clock, B171, B173's Linux half.
+- B82's window: a GO pressed on the web page in the first two seconds of silence can still arrive late. Closing it
+  sooner would refuse a GO after a hiccup.
 - B89's Lua half: Lua's pattern matcher has nowhere to ask whether it was stopped, and nothing of Lua is modified.
 - Not seen on hardware: every surface, MIDI, radio, card and projector item above.
+
+### 198.14 What was missed or half done, finished
+
+*The author, 2026-12-26, asked which findings were still open: "Send the faded picture's values to the backup. You can
+proceed with the B87, B37, B116, B127 and then B120".*
+
+- **The editors have a thread of their own** (B87, missed before). `process.edit`, `process.help` and `script.edit` hand
+  over what is to be opened and are done. Finding the program, writing the file, starting it, reaching a Pure Data that
+  is still starting, looking for its window and reading what was saved were on the tick thread, up to a quarter of a
+  second at a time, and a GO waited. What could not be opened is said by `editor.notOpened`, in words on the desktop. The
+  look for an editor every five seconds goes with it. The words are the implementer's, owed the author's.
+- **A sound taken out of a movie or a compressed file is as long as its source says** (B37): two seconds or two
+  hundredths short is let pass. A compressed sound that came out shorter is not brought in, as one JUCE reads already was
+  not; a converted movie stands, and says how much of its sound there is beside "converted".
+- **A binding that moves nothing says so** (B116), on its row in *Show settings > Bindings* and by the warning that opens
+  that page: its target gone, a device that has no such address, a plugin that is not loaded, a GO from a cue no longer in
+  the show. Nothing of one switched off, one with no target yet, or a plugin still loading. The words are the
+  implementer's, owed the author's.
+- **Another file of a font the show carries is asked about** (B127) before it takes the first one's place: the same family
+  and style under the same name. The words are the implementer's, owed the author's.
+- **BYB** **The backup's pictures are where the main's are** (B120, and AG4 of 2026-12-24; the author's). The position says
+  where each value a fade has moved is, for every picture up, with a ramp under way and Esc's own fade-out; and each fade
+  of a picture, by its first tick, so it goes on on the backup where it is on the main and ends with it, stop and all. A
+  picture already where the main's is, within a hundredth of its opacity or a tenth in a value's own unit, is left up by
+  Realign; one that is not comes up again there. The sentence that said pictures were up as their cues write them is gone
+  with its reason.

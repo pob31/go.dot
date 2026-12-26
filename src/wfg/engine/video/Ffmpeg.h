@@ -65,9 +65,13 @@ namespace wfg::video::ffmpeg
         bool sound = false;
         int soundChannels = 0;
         int soundRate = 0;
+        double soundDuration = 0.0; ///< its sound's own, seconds; nought where the file does not say
 
         bool isHap() const noexcept  { return codec == "hap"; }
     };
+
+    /** A length written as a clock, `01:23:45.678`, in seconds; nought for anything else. */
+    double secondsOfClock (const std::string& text);
 
     /*  `ffprobe -show_streams -show_format -of json`'s answer, read. */
     Probe parseProbe (const std::string& json);

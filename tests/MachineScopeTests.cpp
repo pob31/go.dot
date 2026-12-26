@@ -74,6 +74,7 @@
 #include <wfg/engine/plugin/PluginTable.h>
 #include <wfg/engine/process/PatchEditor.h>
 #include <wfg/engine/process/ScriptEditing.h>
+#include <wfg/engine/process/EditorDesk.h>
 #include <wfg/engine/video/Conversion.h>
 #include <wfg/engine/video/FfmpegInstall.h>
 #include <wfg/engine/video/VideoCommands.h>
@@ -123,6 +124,7 @@ namespace
         "plugin.scan", "plugin.scanRetry", "plugin.scanned", "plugin.failed", "plugin.late", "plugin.restart", "plugin.loading",
         "document.saveAs", "document.autosave", "document.recover", "document.discardRecovery",
         "media.cleanCache", "media.lookAgain", "ffmpeg.install", "pd.install", "process.edit", "process.help", "script.edit",
+        "editor.notOpened",
         "videoOutput.identify", "videoOutput.grid", "video.hideProjectors", "spacemouse.closeDriver",
         "pair.setRole", "pair.setPeers", "pair.setTimeout", "pair.saved",
 
@@ -206,6 +208,7 @@ namespace
             registerRescanCommands (engine.commands(), {}, {});
             process::editor::registerCommands (engine.commands(), document, nullptr, nullptr);
             process::scriptedit::registerCommands (engine.commands(), document, nullptr);
+            process::registerEditorDesk (engine.commands());
             doc::registerBundleCommands (engine.commands(), document, session, writer);
             pair::registerPairCommands (engine.commands(), pairing);
 

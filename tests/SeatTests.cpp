@@ -71,6 +71,8 @@
 #include <wfg/engine/pair/ShowCheck.h>
 #include <wfg/engine/pair/Summary.h>
 
+#include "FakeVideoSink.h"
+
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -2428,6 +2430,182 @@ TEST_CASE ("seat: what is ridden under the lock and what fades moved of an aux r
     CHECK (followerLive.sendOf ("SEND0001")->created);
     CHECK (followerLive.sendOf ("SEND0001")->placement == leaderLive.sendOf ("SEND0001")->placement);
     CHECK (follower.runner.positionNow (3001, 4).auxMoved == at.auxMoved);
+}
+
+TEST_CASE ("seat: a picture comes up on the follower where a fade has left it on the leader, a fade under way goes on, and one that stands is left up (BYB; audit 2026-12-26, B120)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    using video::Property;
+
+    doc::ShowDocument show;
+    const auto list = show.createList ("Pictures").id;
+    const auto canvas = show.createCanvas ("Wall").id;
+    REQUIRE (! canvas.empty());
+    const auto backdrop = show.createCue (list, 0, "video", "Backdrop").id;
+    const auto dim = show.createCue (list, 1, "fade", "Dim").id;
+    const auto away = show.createCue (list, 2, "fade", "Away").id;
+
+    const auto set = [&show] (const std::string& cue, const char* row, const std::string& value)
+    {
+        const auto done = show.setAttribute ("/godot/cue/" + cue + "/" + row, value);
+        INFO (row << " " << value << " " << done.reason);
+        REQUIRE (done.ok);
+    };
+
+    set (backdrop, "source", "fill");
+    set (backdrop, "canvas", canvas);
+    set (backdrop, "paint", "#204060");
+    set (backdrop, "fadeIn", "0");
+    set (dim, "target", backdrop);
+    set (dim, "duration", "4");
+    set (dim, "curve", "linear");
+    set (dim, "video", "opacity:20 offsetX:30");
+    set (away, "target", backdrop);
+    set (away, "duration", "2");
+    set (away, "curve", "linear");
+    set (away, "stopWhenDone", "true");
+    REQUIRE (show.setAttribute ("/godot/list/goDebounce", "0").ok);
+    const auto text = doc::CanonicalXml::write (show);
+
+    Machine leader { text }, follower { text };
+    testing::FakeVideoSink leaderSink, followerSink;
+    leader.runner.setVideo (&leaderSink);
+    follower.runner.setVideo (&followerSink);
+
+    constexpr std::int64_t apart = 5000;
+    std::int64_t tick = 10;
+
+    const auto step = [&] (int ticks)
+    {
+        for (int n = 0; n < ticks; ++n)
+        {
+            leader.tickOnce (++tick);
+            follower.tickOnce (tick + apart);
+        }
+    };
+
+    const auto seat = [&]
+    {
+        auto at = leader.runner.positionNow (tick, 100);
+        std::string why;
+        const auto written = pair::toText (at);
+        const auto read = pair::readPosition (written, &why);
+        INFO (why << written);
+        REQUIRE (read.has_value());
+        CHECK (pair::toText (*read) == written);
+
+        auto theirs = *read;
+        theirs.rebase (apart);
+        REQUIRE (follower.engine.submit (std::string (origin::engine), "pair.seat", { s (pair::toText (theirs)) }));
+        ++tick;
+        leader.tickOnce (tick);
+        follower.tickOnce (tick + apart, false);
+    };
+
+    //  Where a value is on a machine now, as its own position says it.
+    const auto valueOn = [&] (Machine& machine, std::int64_t at, Property property) -> double
+    {
+        const auto position = machine.runner.positionNow (at, 1);
+        REQUIRE (position.pictures.size() == 1u);
+        const auto* value = position.pictures.front().valueOf (static_cast<int> (property));
+        REQUIRE (value != nullptr);
+        return value->now;
+    };
+
+    leader.go (tick, list, backdrop);
+    tick += 2;
+    leader.tickOnce (tick);
+    follower.tickOnce (tick + apart);
+    REQUIRE (! leader.runOf (backdrop).empty());
+
+    SUBCASE ("a fade over already: up at what it left, and never at the cue's own")
+    {
+        leader.go (tick + 1, list, dim);
+        tick += 2;
+        step (4 * 50 + 10);
+        CHECK (leader.runOf (dim).empty());
+        CHECK (valueOn (leader, tick, Property::opacity) == doctest::Approx (0.2));
+
+        seat();
+        step (3);
+
+        const auto run = follower.runOf (backdrop);
+        REQUIRE (run == leader.runOf (backdrop));
+        REQUIRE_FALSE (followerSink.points[run].empty());
+        CHECK (followerSink.points[run].front().value == doctest::Approx (0.2));
+        CHECK (followerSink.geometry[run][Property::offsetX].front().value == doctest::Approx (30.0));
+        CHECK (follower.runner.seatNotes().empty());
+
+        //  Realign, with nothing different: the picture is not taken down.
+        const auto removedBefore = followerSink.removed.size();
+        const auto shownBefore = followerSink.shown.size();
+        seat();
+        step (3);
+        CHECK (followerSink.removed.size() == removedBefore);
+        CHECK (followerSink.shown.size() == shownBefore);
+
+        //  Moved on one alone - the follower's own hand on it is nobody's - and it comes up again where the leader's is.
+        leader.go (tick + 1, list, away);
+        tick += 2;
+        step (50);
+        seat();
+        step (3);
+        CHECK (followerSink.shown.size() == shownBefore + 1);
+        CHECK (valueOn (follower, tick + apart, Property::opacity)
+                 == doctest::Approx (valueOn (leader, tick, Property::opacity)).epsilon (0.02));
+
+        //  And the leader's fade takes it away here too.
+        step (2 * 50 + 10);
+        CHECK (leader.runOf (backdrop).empty());
+        CHECK (follower.runOf (backdrop).empty());
+    }
+
+    SUBCASE ("a fade half way: on from where it is, and there together")
+    {
+        leader.go (tick + 1, list, dim);
+        tick += 2;
+        step (2 * 50);
+        seat();
+        step (3);
+
+        for (const auto property : { Property::opacity, Property::offsetX })
+        {
+            CAPTURE (static_cast<int> (property));
+            const auto there = valueOn (leader, tick, property);
+            CHECK (valueOn (follower, tick + apart, property) == doctest::Approx (there).epsilon (0.02));
+            CHECK (there > (property == Property::opacity ? 0.3 : 5.0));
+            CHECK (there < (property == Property::opacity ? 0.9 : 25.0));
+        }
+
+        CHECK_FALSE (follower.runOf (dim).empty());
+        CHECK (follower.runner.seatNotes().empty());
+
+        step (2 * 50 + 10);
+        CHECK (valueOn (follower, tick + apart, Property::opacity) == doctest::Approx (0.2));
+        CHECK (valueOn (follower, tick + apart, Property::offsetX) == doctest::Approx (30.0));
+        CHECK (follower.runOf (dim).empty());
+    }
+
+    SUBCASE ("Esc's own fade-out: black there and here")
+    {
+        REQUIRE (leader.engine.submit (std::string (origin::cli), "run.stopAll"));
+        step (20);
+        REQUIRE_FALSE (leader.runOf (backdrop).empty());
+        const auto dimmed = valueOn (leader, tick, Property::opacity);
+        CHECK (dimmed < 0.95);
+
+        seat();
+        step (3);
+        const auto run = follower.runOf (backdrop);
+        REQUIRE (! run.empty());
+        CHECK (followerSink.points[run].front().value <= dimmed + 0.02);
+        CHECK (followerSink.points[run].back().value == doctest::Approx (0.0));
+
+        step (60);
+        CHECK (leader.runOf (backdrop).empty());
+        CHECK (follower.runOf (backdrop).empty());
+    }
 }
 
 TEST_CASE ("seat: the beat grid rides the position, its anchor moved with the ticks, and each run's place on it (audit 2026-12-26, B121)")

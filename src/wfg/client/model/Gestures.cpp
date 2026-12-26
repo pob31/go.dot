@@ -474,14 +474,14 @@ namespace wfg::client::gesture
         return { origin::window, "media.unfreeze", { osc::Value::string (cueId) } };
     }
 
-    Event carryFont (const std::string& family, bool restricted)
+    Event carryFont (const std::string& family, bool restricted, bool replace)
     {
-        return { origin::window, "fonts.carry", { osc::Value::string (family), osc::Value::boolean (restricted) } };
+        return { origin::window, "fonts.carry", { osc::Value::string (family), osc::Value::boolean (restricted), osc::Value::boolean (replace) } };
     }
 
-    Event addFontFile (const std::string& path, bool restricted)
+    Event addFontFile (const std::string& path, bool restricted, bool replace)
     {
-        return { origin::window, "fonts.add", { osc::Value::string (path), osc::Value::boolean (restricted) } };
+        return { origin::window, "fonts.add", { osc::Value::string (path), osc::Value::boolean (restricted), osc::Value::boolean (replace) } };
     }
 
     Event removeFont (const std::string& family)

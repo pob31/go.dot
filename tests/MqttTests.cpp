@@ -737,7 +737,9 @@ namespace
         {
             REQUIRE (connectTo (port));
             REQUIRE (send (Packet::connectWith (id, keepAlive)));
-            const auto ack = expect();
+
+            //  Ten seconds: a limit for a machine with everything else to do, and nothing this judges.
+            const auto ack = expect (10000);
             REQUIRE (ack.has_value());
             REQUIRE (ack->type == Type::connack);
             REQUIRE (ack->returnCode == connack::accepted);
