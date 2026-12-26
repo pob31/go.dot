@@ -1227,7 +1227,7 @@ TEST_CASE ("document.saveAs with media: the copy carries the sounds, the record 
     CHECK (Bundle::manifestFile (blocked).existsAsFile());
 }
 
-TEST_CASE ("document.autosave: a bundle that has gone is refused, and no twin is made where it was")
+TEST_CASE ("document.autosave: a bundle that has gone is said by the writer, and no twin is made where it was")
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
 
@@ -1248,17 +1248,12 @@ TEST_CASE ("document.autosave: a bundle that has gone is refused, and no twin is
 
     const auto outcome = invokeBundleCommand (document, session, "document.autosave", {}, 777);
 
-    /*  REFUSED AT ONCE, ON THE TICK THREAD, AND STILL IN THE LOG. The bytes
-        moved to a writer thread in PR 5.5's second half; this check did not,
-        because it is one `stat` and the refusal an unattended writer most needs
-        to leave where somebody will read it. */
-    CHECK_FALSE (outcome.applied);
-    CHECK (outcome.reason == reason::writeFailed);
-
-    /*  And the word itself, spelled out. The code is part of the log format
-        and therefore a contract, so a rename that changed the text would be a
-        format change and has to fail here rather than in somebody's parser. */
-    CHECK (outcome.reason == "write-failed");
+    /*  TAKEN, AND THE FAILURE SAID BY THE WRITER (audit 2026-12-26, B3): the
+        handler asks the disk nothing, because a disk that does not answer would
+        hold GO and Esc with it. */
+    CHECK (outcome.applied);
+    CHECK (session.writeError.find ("document.autosave at tick 777") != std::string::npos);
+    CHECK (session.writeError.find ("is no longer a folder") != std::string::npos);
 
     /*  NO TWIN. An unattended writer that invents a folder is how a bundle
         acquires one: the real show with its media in one place, and three
@@ -1945,6 +1940,54 @@ TEST_CASE ("bundle: a renamed folder still opens, and says the manifest no longe
 
     CHECK (result.ok);
     CHECK (mentions (result.problems, "renamed.wfg"));
+}
+
+TEST_CASE ("bundle: a folder renamed twice by hand, saved between, opens, and a save leaves one manifest (audit 2026-12-26, B17)")
+{
+    TempBundle temp { "Show 1" };
+    REQUIRE (fixtureBundle().copyDirectoryTo (temp.folder));   // minimal.wfg
+
+    const auto manifests = [] (const juce::File& folder)
+    { return folder.findChildFiles (juce::File::findFiles, false, "*.wfg").size(); };
+
+    ShowDocument document;
+    REQUIRE (Bundle::open (temp.folder, document).ok);
+    REQUIRE (Bundle::save (temp.folder, document).ok);
+    CHECK (manifests (temp.folder) == 1);
+    CHECK (Bundle::manifestFile (temp.folder).existsAsFile());
+
+    /*  The folder an earlier version left, two manifests and neither its name,
+        with what macOS puts beside a file and somebody's own file. */
+    const auto second = temp.parent.getChildFile ("Show 2");
+    REQUIRE (temp.folder.copyDirectoryTo (second));
+    REQUIRE (second.getChildFile ("Show 1.wfg").copyFileTo (second.getChildFile ("Show.wfg")));
+    writeBytes (second.getChildFile ("._Show.wfg"), "Mac OS X");
+
+    ShowDocument again;
+    const auto opened = Bundle::open (second, again);
+    CHECK (opened.ok);
+    CHECK (mentions (opened.problems, "Show 2.wfg"));
+    REQUIRE (Bundle::save (second, again).ok);
+    CHECK (second.getChildFile ("Show 2.wfg").existsAsFile());
+    CHECK_FALSE (second.getChildFile ("Show 1.wfg").exists());
+    CHECK_FALSE (second.getChildFile ("Show.wfg").exists());
+    CHECK (second.getChildFile ("._Show.wfg").existsAsFile());
+}
+
+TEST_CASE ("bundle: a copy takes what the plugins keep with it (audit 2026-12-26, B18)")
+{
+    TempBundle temp { "minimal" };
+    temp.copyFixture();
+    const auto state = temp.folder.getChildFile ("plugins").getChildFile ("state");
+    REQUIRE (state.createDirectory().wasOk());
+    writeBytes (state.getChildFile ("reverb.state"), "an impulse response");
+
+    ShowDocument document;
+    REQUIRE (Bundle::open (temp.folder, document).ok);
+
+    const auto copy = temp.parent.getChildFile ("Copy");
+    REQUIRE (Bundle::saveCopy (copy, document, temp.folder).ok);
+    CHECK (readBytes (copy.getChildFile ("plugins").getChildFile ("state").getChildFile ("reverb.state")) == "an impulse response");
 }
 
 TEST_CASE ("bundle: a manifest from the future is refused outright")

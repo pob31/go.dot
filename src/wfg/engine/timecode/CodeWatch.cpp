@@ -183,6 +183,7 @@ namespace wfg::timecode
         largestField = -1;
         previousField = -1;
         knownNominal = 0;
+        framesSinceWrap = 0;
 
         current = CodeState::absent;
         locked = false;
@@ -219,14 +220,50 @@ namespace wfg::timecode
 
     void CodeWatch::noteField (int field) noexcept
     {
-        largestField = std::max (largestField, field);
+        /*  A NUMBER LARGER THAN ANY YET IS BELIEVED BESIDE ITS NEIGHBOUR (audit
+            2026-12-26, B26): one frame misread as 28 in a code of 25 made it
+            count to 30 for as long as it ran. The first frame of all has no
+            neighbour, and is taken. */
+        const auto followsOn = previousField >= 0 && std::abs (field - previousField) == 1;
+
+        if (previousField < 0 || followsOn)
+            largestField = std::max (largestField, field);
+
+        /*  AND A WHOLE SECOND HEARD FRAME BY FRAME, WRAP TO WRAP, SAYS THE COUNT
+            EXACTLY, downwards too: a code of 25 after one of 30 on the same line
+            was numbered at 30 until the input was changed, and read as a jump at
+            the start of every second. */
+        const auto wraps = previousField >= 0 && ((field == 0 && previousField >= 23) || (previousField == 0 && field >= 23));
+
+        if (wraps)
+        {
+            const auto top = std::max (field, previousField);
+
+            if (framesSinceWrap == top + 1)
+            {
+                knownNominal = top + 1;
+                largestField = top;
+            }
+
+            framesSinceWrap = 1;
+        }
+        else
+        {
+            framesSinceWrap = followsOn && framesSinceWrap > 0 ? framesSinceWrap + 1 : 0;
+        }
 
         /*  A SECOND'S WRAP SAYS WHAT THE LABELS COUNT TO: a frame field of
             nought beside one of 23 or more, either way round (a code read
             backwards wraps from nought to its largest). Never less than what
             has been seen since. */
-        if (previousField >= 0 && ((field == 0 && previousField >= 23) || (previousField == 0 && field >= 23)))
-            knownNominal = std::max (knownNominal, std::max (field, previousField) + 1);
+        if (wraps)
+        {
+            //  Backwards the largest is the frame just heard, and nought its neighbour; forwards it was believed or not already.
+            if (previousField == 0)
+                largestField = std::max (largestField, field);
+
+            knownNominal = std::max (knownNominal, std::min (std::max (field, previousField), std::max (largestField, 23)) + 1);
+        }
 
         if (knownNominal > 0)
             knownNominal = std::max (knownNominal, largestField + 1);
@@ -289,6 +326,18 @@ namespace wfg::timecode
             restartCounting (counting);
 
         heardAt (observation.sample);
+
+        /*  A LOCATE SAYS WHERE A CODE STANDS, AND NEVER THAT IT RUNS (audit
+            2026-12-26, B27): two clicks along a stopped DAW's timeline, far
+            enough apart in time and place, were read as a code playing, and
+            what waited for it was fired. Only quarter frames run. What was
+            waiting for a second frame goes: the code is somewhere else now. */
+        if (observation.locate)
+        {
+            candidates.clear();
+            return;
+        }
+
         place (static_cast<double> (observation.sample),
                static_cast<double> (observation.frame) + static_cast<double> (observation.quarter) / 4.0);
     }
@@ -332,6 +381,11 @@ namespace wfg::timecode
             a speed a code can have - a quarter of nominal to four times it -
             and each step the same way. One that does not agree with what waits
             starts the wait again: what waited was the glitch. */
+        //  Nor with one heard more than a window ago, which `trim` never reached with no line held (B27).
+        if (! candidates.empty()
+              && point.sample - candidates.back().sample > windowSeconds * static_cast<double> (sampleRate))
+            candidates.clear();
+
         if (! candidates.empty())
         {
             const auto& first = candidates.front();

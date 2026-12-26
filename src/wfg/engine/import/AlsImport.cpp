@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1085,7 +1086,73 @@ namespace wfg::import::als
             mix's aux or bus by `busOf` - a bus is an output, heard a block late
             (BIB) - or an input of the interface, named and patched once for
             every stage that listens to it. */
-        std::map<std::string, std::string> keyInputOf;  // Live's input, "M3" or "S1", to the Input made for it
+
+        /*  ONE INPUT FOR EACH OF LIVE'S (audit 2026-12-26, B64), shared by every
+            mic cue and every key that listens to it: Go.dot's patch names a
+            channel once, and one made for each of them had the whole patch
+            refused. A channel that is also half of a pair somebody listens to
+            is heard through that pair, said. */
+        std::map<std::string, std::string> inputOf;     // Live's input, "M3" or "S1", to the Input made for it
+        std::map<std::string, std::string> inputNames;  // and the first live track on it
+        std::set<int> pairsWanted;
+
+        for (const auto& mix : walked.mixes)
+            if (mix.dyn.key.input >= 0 && mix.dyn.key.inputStereo)
+                pairsWanted.insert (mix.dyn.key.input);
+
+        for (const auto& step : walked.steps)
+            for (const auto& sound : step.sounds)
+            {
+                if (sound.dyn.key.input >= 0 && sound.dyn.key.inputStereo)
+                    pairsWanted.insert (sound.dyn.key.input);
+
+                if (sound.live)
+                {
+                    if (sound.inputStereo)
+                        pairsWanted.insert (sound.inputChannel);
+
+                    inputNames.emplace ((sound.inputStereo ? "S" : "M") + std::to_string (sound.inputChannel), sound.name);
+                }
+            }
+
+        const auto inputFor = [&] (bool stereo, int channel, int scene, const std::string& track) -> std::string
+        {
+            if (! stereo && pairsWanted.count (channel / 2) != 0)
+            {
+                const auto pair = channel / 2;
+                said (Note::Kind::approximated, scene, track, "listens to input " + std::to_string (channel + 1)
+                      + " alone, which is also half of the pair " + std::to_string (2 * pair + 1) + "/"
+                      + std::to_string (2 * pair + 2) + " something else in the set listens to: Go.dot patches a "
+                      "channel once, so it listens to the pair");
+                stereo = true;
+                channel = pair;
+            }
+
+            const auto live = (stereo ? "S" : "M") + std::to_string (channel);
+
+            if (const auto made = inputOf.find (live); made != inputOf.end())
+                return made->second;
+
+            const auto inputId = ids.of ("livein:" + live);
+
+            if (! document.createInput (stereo ? 2 : 1, -1, inputId).ok)
+                return {};
+
+            const auto first = stereo ? 2 * channel : channel;
+            const auto named = inputNames.find (live);
+            write ("/godot/input/" + inputId + "/name",
+                   named != inputNames.end() ? named->second
+                     : stereo ? "Key in " + std::to_string (first + 1) + "/" + std::to_string (first + 2)
+                              : "Key in " + std::to_string (first + 1), scene);
+
+            inputPatch.push_back (std::to_string (first));
+
+            if (stereo)
+                inputPatch.push_back (std::to_string (first + 1));
+
+            inputOf[live] = inputId;
+            return inputId;
+        };
 
         const auto keyWord = [&] (const KeyOut& key, int scene, const std::string& track) -> std::string
         {
@@ -1098,30 +1165,11 @@ namespace wfg::import::als
             if (key.input < 0)
                 return {};
 
-            const auto live = (key.inputStereo ? "S" : "M") + std::to_string (key.input);
+            const auto inputId = inputFor (key.inputStereo, key.input, scene, track);
 
-            if (const auto made = keyInputOf.find (live); made != keyInputOf.end())
-                return made->second;
-
-            const auto inputId = ids.of ("keyin:" + live);
-
-            if (! document.createInput (key.inputStereo ? 2 : 1, -1, inputId).ok)
-            {
+            if (inputId.empty())
                 said (Note::Kind::dropped, scene, track, "the input its sidechain listens to could not be made");
-                return {};
-            }
 
-            const auto first = key.inputStereo ? 2 * key.input : key.input;
-            write ("/godot/input/" + inputId + "/name",
-                   key.inputStereo ? "Key in " + std::to_string (first + 1) + "/" + std::to_string (first + 2)
-                                   : "Key in " + std::to_string (first + 1), scene);
-
-            inputPatch.push_back (std::to_string (first));
-
-            if (key.inputStereo)
-                inputPatch.push_back (std::to_string (first + 1));
-
-            keyInputOf[live] = inputId;
             return inputId;
         };
 
@@ -1249,30 +1297,18 @@ namespace wfg::import::als
                     listened to, through an exclusive rack channel of its own. */
                 if (sound.live)
                 {
-                    const auto inputId = ids.of ("in:" + sound.key);
+                    const auto inputId = inputFor (sound.inputStereo, sound.inputChannel, step.scene, sound.trackName);
                     const auto channelId = ids.of ("chan:" + sound.key);
-                    const auto madeInput = document.createInput (sound.inputStereo ? 2 : 1, -1, inputId);
                     const auto madeChannel = document.createRackChannel (sound.inputStereo ? "stereo" : "mono", channelId);
 
-                    if (! madeInput.ok || ! madeChannel.ok)
+                    if (inputId.empty() || ! madeChannel.ok)
                     {
                         said (Note::Kind::dropped, step.scene, sound.trackName, "the live input \"" + sound.name
-                              + "\" could not be made (" + (madeInput.ok ? madeChannel.reason : madeInput.reason) + ")");
+                              + "\" could not be made (" + (inputId.empty() ? std::string ("no input could be made") : madeChannel.reason) + ")");
                         continue;
                     }
 
-                    write ("/godot/input/" + inputId + "/name", sound.name, step.scene);
                     write ("/godot/slot/" + channelId + "/name", sound.name, step.scene);
-
-                    if (sound.inputStereo)
-                    {
-                        inputPatch.push_back (std::to_string (2 * sound.inputChannel));
-                        inputPatch.push_back (std::to_string (2 * sound.inputChannel + 1));
-                    }
-                    else
-                    {
-                        inputPatch.push_back (std::to_string (sound.inputChannel));
-                    }
 
                     attributes.push_back ({ "input", inputId });
                     attributes.push_back ({ "channel", channelId });
@@ -1693,7 +1729,9 @@ namespace wfg::import::als
             for (const auto& channel : inputPatch)
                 text += (text.empty() ? "" : " ") + channel;
 
-            write ("/godot/audio/inputPatch", text, -1);
+            if (const auto written = document.setAttribute ("/godot/audio/inputPatch", text); ! written.ok)
+                said (Note::Kind::dropped, -1, {}, "the live inputs could not be patched to the interface's channels "
+                      + text + " (counted from nought): patch them in Show settings, Audio");
         }
 
         /*  STANDBY ON THE FIRST GO, where a show made by hand has it once its
@@ -1922,6 +1960,7 @@ namespace wfg::import::als
             return outcome;
         }
 
+        import::MadeFolder made (options.into);
         say ("walking the scenes");
         WalkOptions walkOptions;
         walkOptions.scenes = options.scenes.empty() ? defaultScenes (set) : options.scenes;
@@ -1946,6 +1985,10 @@ namespace wfg::import::als
         say ("writing the show");
         outcome = writeShow (setFile, set, walked, walked.notes, placed, options.into,
                              setFile.getFileNameWithoutExtension().toStdString(), options.knownPlugins);
+
+        if (outcome.ok)
+            made.keep();
+
         say ("done");
         return outcome;
     }
@@ -2020,6 +2063,8 @@ namespace wfg::import::als
                          + " already holds a show; import into a new one";
             return tour;
         }
+
+        import::MadeFolder made (options.into);
 
         //  --- Every set read, the template chosen ------------------------------
         std::vector<LiveSet> read;
@@ -2103,6 +2148,8 @@ namespace wfg::import::als
 
         if (! show.ok)
             return tour;
+
+        made.keep();
 
         //  --- A performance per set, folded inside it ---------------------------
         std::set<std::string> taken;

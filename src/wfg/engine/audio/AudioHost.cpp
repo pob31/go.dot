@@ -597,6 +597,14 @@ namespace wfg::audio
                 tempo->setBpm (60.0);
 
             const auto placeholder = ensureSilentPlaceholder (spec.channelsPerTrack);
+
+            if (placeholder == juce::File())
+            {
+                error = "Go.dot could not write its silent sound in " + storageFolder.getFullPathName().toStdString()
+                          + ", which every voice needs: is the disk full?";
+                return false;
+            }
+
             const auto tracks = te::getAudioTracks (*edit);
             auto trackIndex = 0;
 
@@ -1265,6 +1273,15 @@ namespace wfg::audio
             std::string statePath;
             std::string pluginId;
             std::string fxId;
+
+            /*  WHAT IT IS TOLD WHILE IT WAITS (audit 2026-12-26, B23), for the
+                copy it is given: how many channels go in and come back, once
+                that has been said, and how many things were said in all. They
+                went to the place's own lane, which no child answers, and were
+                lost: a mono sound came out of the left side alone. */
+            int feed = -1;
+            int back = -1;
+            int told = 0;
         };
 
         std::vector<std::unique_ptr<PooledCopy>> pooledCopies;
@@ -1277,6 +1294,11 @@ namespace wfg::audio
         std::map<std::string, int> kindOfEntry;
         std::vector<std::string> builtEntries;
         std::vector<WaitingClaim> waitingClaims;
+
+        /*  THE CLAIMS ARE READ BY THE TICK THREAD and written by the message
+            thread, and an edit to a waiting cue the other way round. Never held
+            across anything but the list. */
+        mutable std::mutex claimsGuard;
         std::int64_t poolDeadline = 0;
         int poolChannels = 2;
 
@@ -1301,6 +1323,8 @@ namespace wfg::audio
             pool.clear();
             kindOfEntry.clear();
             builtEntries.clear();
+
+            const std::lock_guard<std::mutex> lock { claimsGuard };
             waitingClaims.clear();
         }
 
@@ -1387,8 +1411,39 @@ namespace wfg::audio
             return nullptr;
         }
 
+        /*  Something said to a cue whose copy has not come: kept with its claim.
+            False when it is not waiting, and what it plays through is to be told
+            itself. */
+        template <typename Told>
+        bool tellWaiting (int track, int slot, Told&& told)
+        {
+            const std::lock_guard<std::mutex> lock { claimsGuard };
+
+            for (auto& claim : waitingClaims)
+                if (claim.track == track && claim.slot == slot)
+                {
+                    told (claim);
+                    ++claim.told;
+                    return true;
+                }
+
+            return false;
+        }
+
+        std::optional<WaitingClaim> waitingAt (int track, int slot) const
+        {
+            const std::lock_guard<std::mutex> lock { claimsGuard };
+
+            for (const auto& claim : waitingClaims)
+                if (claim.track == track && claim.slot == slot)
+                    return claim;
+
+            return std::nullopt;
+        }
+
         void forgetWaiting (int track, int slot)
         {
+            const std::lock_guard<std::mutex> lock { claimsGuard };
             waitingClaims.erase (std::remove_if (waitingClaims.begin(), waitingClaims.end(),
                                                  [track, slot] (const WaitingClaim& w) { return w.track == track && w.slot == slot; }),
                                  waitingClaims.end());
@@ -1482,7 +1537,7 @@ namespace wfg::audio
             switch, values and whole state. */
         void claimPlace (int track, int slot, const std::string& pluginId, bool enabled,
                          const std::vector<std::pair<int, float>>& values, const std::string& statePath,
-                         const std::string& fxId)
+                         const std::string& fxId, const WaitingClaim* waited = nullptr)
         {
             auto* place = placeAt (track, slot);
 
@@ -1511,8 +1566,23 @@ namespace wfg::audio
                     which the next word from the runner brings: wait. */
                 if (copy == nullptr)
                 {
-                    forgetWaiting (track, slot);
-                    waitingClaims.push_back ({ track, slot, enabled, values, statePath, pluginId, fxId });
+                    //  One that waits already keeps its claim, and what it has been told since.
+                    if (waited == nullptr)
+                    {
+                        WaitingClaim claim;
+                        claim.track = track;
+                        claim.slot = slot;
+                        claim.enabled = enabled;
+                        claim.values = values;
+                        claim.statePath = statePath;
+                        claim.pluginId = pluginId;
+                        claim.fxId = fxId;
+
+                        forgetWaiting (track, slot);
+                        const std::lock_guard<std::mutex> lock { claimsGuard };
+                        waitingClaims.push_back (std::move (claim));
+                    }
+
                     place->lane().setEnabled (enabled);
                     place->setTarget (&place->lane());
 
@@ -1525,8 +1595,6 @@ namespace wfg::audio
                 copy->track = track;
                 copy->slot = slot;
             }
-
-            forgetWaiting (track, slot);
 
             /*  The copy made ready first, and only then heard through - its
                 sidechain switched on when the cue at this place has a key
@@ -1544,26 +1612,50 @@ namespace wfg::audio
             if (enabled)
                 copy->lane.wantState (statePath);
 
+            if (waited != nullptr && waited->feed >= 0)
+                copy->lane.setShape (waited->feed, waited->back);
+
             place->lane().setEnabled (false);
             place->setTarget (&copy->lane);
+
+            /*  NO LONGER WAITING, AND ONLY NOW (audit 2026-12-26, B111): said
+                before the copy was heard through, the tick thread could launch
+                the cue into silence. What was said to it in between is on the
+                claim still, and is passed on as it goes; from here on the place
+                answers with the copy. */
+            if (const auto last = waitingAt (track, slot);
+                last.has_value() && waited != nullptr && last->told > waited->told)
+            {
+                copy->lane.setValues (last->values);
+                copy->lane.setEnabled (last->enabled);
+
+                if (last->feed >= 0)
+                    copy->lane.setShape (last->feed, last->back);
+            }
+
+            forgetWaiting (track, slot);
             growIfNeeded (kindIndex);
         }
 
         /** Every ten milliseconds, after the hosts': the cues that wait for a copy. */
         void pollPool()
         {
-            if (waitingClaims.empty())
-                return;
+            std::vector<WaitingClaim> waiting;
 
-            const auto waiting = waitingClaims;
+            {
+                const std::lock_guard<std::mutex> lock { claimsGuard };
+                waiting = waitingClaims;
+            }
 
             for (const auto& claim : waiting)
                 claimPlace (claim.track, claim.slot, claim.pluginId, claim.enabled, claim.values, claim.statePath,
-                            claim.fxId);
+                            claim.fxId, &claim);
         }
 
         bool isWaiting (int track) const noexcept
         {
+            const std::lock_guard<std::mutex> lock { claimsGuard };
+
             for (const auto& claim : waitingClaims)
                 if (claim.track == track)
                     return true;
@@ -2514,13 +2606,33 @@ namespace wfg::audio
             const auto file = storageFolder.getChildFile (channels == 2 ? juce::String ("silence.wav")
                                                                         : "silence-" + juce::String (channels) + ".wav");
 
-            if (file.existsAsFile())
+            juce::WavAudioFormat format;
+
+            /*  READ BEFORE IT IS TRUSTED (audit 2026-12-26, B24): one cut short -
+                a full disk, a power cut on a machine's first start - was taken
+                for good, no voice was ever ready, and no sound of any show
+                played on that machine, with nothing said. */
+            const auto sound = [&format, channels] (const juce::File& candidate)
+            {
+                auto input = candidate.createInputStream();
+
+                if (input == nullptr)
+                    return false;
+
+                const std::unique_ptr<juce::AudioFormatReader> reader { format.createReaderFor (input.release(), true) };
+                return reader != nullptr && reader->lengthInSamples > 0
+                         && static_cast<int> (reader->numChannels) == channels;
+            };
+
+            if (sound (file))
                 return file;
 
             storageFolder.createDirectory();
 
-            juce::WavAudioFormat format;
-            std::unique_ptr<juce::OutputStream> stream { file.createOutputStream() };
+            //  Beside it first, and put in its place once it is whole.
+            const auto making = file.getSiblingFile (file.getFileName() + ".making");
+            making.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream { making.createOutputStream() };
 
             if (stream == nullptr)
                 return {};
@@ -2542,7 +2654,14 @@ namespace wfg::audio
 
             juce::AudioBuffer<float> silence { channels, rate };
             silence.clear();
-            writer->writeFromAudioSampleBuffer (silence, 0, rate);
+            const auto written = writer->writeFromAudioSampleBuffer (silence, 0, rate) && writer->flush();
+            writer.reset();
+
+            if (! written || ! sound (making) || ! making.moveFileTo (file))
+            {
+                making.deleteFile();
+                return {};
+            }
 
             return file;
         }
@@ -4430,6 +4549,9 @@ namespace wfg::audio
 
     void AudioHost::setTrackFxShape (int trackIndex, int slot, int feed, int back) noexcept
     {
+        if (impl->tellWaiting (trackIndex, slot, [feed, back] (auto& claim) { claim.feed = feed; claim.back = back; }))
+            return;
+
         if (auto* lane = proxyLane (trackIndex, slot))
             lane->setShape (feed, back);
     }
@@ -4491,6 +4613,9 @@ namespace wfg::audio
 
     void AudioHost::setTrackFxEnabled (int trackIndex, int slot, bool enabled) noexcept
     {
+        if (impl->tellWaiting (trackIndex, slot, [enabled] (auto& claim) { claim.enabled = enabled; }))
+            return;
+
         if (auto* lane = proxyLane (trackIndex, slot))
             lane->setEnabled (enabled);
     }
@@ -4502,6 +4627,19 @@ namespace wfg::audio
 
     void AudioHost::setTrackFxParameter (int trackIndex, int slot, int parameter, float normalised) noexcept
     {
+        if (impl->tellWaiting (trackIndex, slot, [parameter, normalised] (auto& claim)
+                               {
+                                   for (auto& [index, value] : claim.values)
+                                       if (index == parameter)
+                                       {
+                                           value = normalised;
+                                           return;
+                                       }
+
+                                   claim.values.emplace_back (parameter, normalised);
+                               }))
+            return;
+
         if (auto* lane = proxyLane (trackIndex, slot))
             lane->setParameter (parameter, normalised);
     }

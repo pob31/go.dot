@@ -1566,3 +1566,29 @@ TEST_CASE ("media info: a file missing when the show opened, put back and read, 
     info.publish ("there.wav", other);
     CHECK (info.durations()->at ("there.wav") == doctest::Approx (opened));
 }
+
+TEST_CASE ("media locator: a name asked for is looked for next, whatever waits before it (audit 2026-12-26, B115)")
+{
+    audio::MediaLocator::Settings settings;
+    settings.patience = std::chrono::milliseconds (400);
+    settings.look = [] (const std::string& folder, const std::string& named)
+    {
+        std::this_thread::sleep_for (std::chrono::milliseconds (5));
+        return std::pair<std::string, bool> { folder + "/" + named, true };
+    };
+    audio::MediaLocator locator { settings };
+    locator.setFolder ("somewhere");
+
+    std::vector<std::string> names;
+
+    for (int n = 0; n < 1000; ++n)
+        names.push_back ("sound" + std::to_string (n) + ".wav");
+
+    //  Five seconds of looking, and the last but fifty asked for.
+    locator.warm (names);
+    const auto found = locator.locate ("sound950.wav");
+    CHECK (found.known);
+    CHECK (found.there);
+    CHECK (locator.isThere ("sound950.wav"));
+    CHECK_FALSE (locator.isThere ("sound949.wav"));
+}

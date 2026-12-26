@@ -78,6 +78,13 @@ namespace wfg::client::model
         is a slip, not a minute and a quarter). */
     std::optional<double> typedTime (const std::string& typed);
 
+    /*  A NUMBER AS SOMEBODY TYPES IT (audit 2026-12-26, B154, B163), its decimal
+        comma made the point every reader below the window takes; anything else
+        as it was, for whoever reads it to judge. One reader for the window's
+        boxes: the document's and the log's stay strict. */
+    std::string withPoint (const std::string& typed);
+    std::optional<double> typedNumber (const std::string& typed);
+
     /*  Whether `typed` is written as a clock - it has a colon, or a unit - or
         with a decimal comma: whatever the row's number reader would not take
         as typed, so the time is written as its seconds. `2,5` used to go to

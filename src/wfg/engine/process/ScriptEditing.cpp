@@ -15,6 +15,7 @@
 */
 
 #include <wfg/engine/process/ScriptEditing.h>
+#include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/command/CommandRegistry.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/process/ScriptText.h>
@@ -86,6 +87,8 @@ namespace wfg::process::scriptedit
        #else
         const juce::StringArray command { "xdg-open", juce::String::fromUTF8 (path.data(), static_cast<int> (path.size())) };
        #endif
+        plugin::inheritNothing();
+
         if (! child.start (command, 0))
             return "no program on this machine edits " + path;
         return {};
@@ -102,6 +105,13 @@ namespace wfg::process::scriptedit
     {
         const auto file = fileFor (cueId, language);
 
+        /*  WORK SAVED THERE AND NOT TAKEN YET IS NOT WRITTEN OVER (B59): the
+            editor is brought up on it, and `saved` hands it over. */
+        if (const auto known = out.find (cueId);
+            known != out.end() && known->second.file == file && modifiedOf (file) != 0
+              && modifiedOf (file) != known->second.modified && read (file) != known->second.text)
+            return opening ? opening (file) : std::string {};
+
         (void) fileOf (files).createDirectory();
         //  JUCE deletes a file replaced with no bytes: an empty script is a file made empty.
         const auto written = text.empty() ? (fileOf (file).deleteFile() && fileOf (file).create().wasOk())
@@ -109,14 +119,14 @@ namespace wfg::process::scriptedit
         if (! written)
             return "the script could not be written to " + file;
 
-        out[cueId] = Out { file, modifiedOf (file), text };
+        out[cueId] = Out { file, modifiedOf (file), text, 0 };
 
         if (! opening)
             return {};
         return opening (file);
     }
 
-    std::vector<std::pair<std::string, std::string>> Watch::saved()
+    std::vector<std::pair<std::string, std::string>> Watch::saved (bool locked)
     {
         std::vector<std::pair<std::string, std::string>> changed;
 
@@ -126,8 +136,30 @@ namespace wfg::process::scriptedit
             if (now == 0 || now == one.modified)
                 continue;
 
-            one.modified = now;
+            if (locked)
+            {
+                if (one.refusedAt == now)
+                    continue;
+
+                one.refusedAt = now;
+
+                if (auto text = read (one.file); text != one.text)
+                    changed.emplace_back (cue, std::move (text));
+
+                continue;
+            }
+
             auto text = read (one.file);
+
+            /*  EMPTIED AND NOT WRITTEN YET, as some editors save (audit
+                2026-12-26, B140): looked at once more, its time not taken. */
+            if (text.empty() && ! one.text.empty() && one.emptyAt != now)
+            {
+                one.emptyAt = now;
+                continue;
+            }
+
+            one.modified = now;
             if (text == one.text)
                 continue;
 

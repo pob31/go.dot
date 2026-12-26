@@ -408,11 +408,21 @@ namespace wfg::mqtt
             bool sayingGoodbye = false;
             bool keepReading = true;
 
+            /*  WHAT THE SOCKET HAS NOT TAKEN YET (audit 2026-12-26, B139): a
+                client that subscribes to a few hundred retained messages is
+                sent more than the system takes in one go, and what it did not
+                take was read as a dead connection. Kept, and gone on with as
+                the socket takes more; given up only when a write fails, or
+                past the bound with nothing taken. */
+            std::string toWrite;
+            constexpr std::size_t mostWaiting = 64u * 1024u * 1024u;
+            auto takenAt = std::chrono::steady_clock::now();
+
             while (! stopping && socket->isConnected())
             {
                 if (keepReading)
                 {
-                    const auto ready = socket->waitUntilReady (true, readWaitMs);
+                    const auto ready = socket->waitUntilReady (true, toWrite.empty() ? readWaitMs : 0);
                     if (ready < 0)
                         break;
 
@@ -434,22 +444,67 @@ namespace wfg::mqtt
                     }
                 }
 
-                std::string toWrite;
                 bool closed = false;
                 {
                     std::unique_lock<std::mutex> held (client->lock);
-                    if (keepReading)
+                    if (keepReading && toWrite.empty())
                         client->woken.wait_for (held, std::chrono::milliseconds (1),
                                                 [&] { return ! client->outgoing.empty() || client->closed; });
-                    toWrite.swap (client->outgoing);
+
+                    if (toWrite.empty())
+                        toWrite.swap (client->outgoing);
+
                     closed = client->closed;
+
+                    if (client->outgoing.size() > mostWaiting)
+                        break;
                 }
 
-                if (! toWrite.empty() && socket->write (toWrite.data(), static_cast<int> (toWrite.size())) != static_cast<int> (toWrite.size()))
-                    break;
+                if (! toWrite.empty())
+                {
+                    //  In pieces, so what is taken of one is known.
+                    const auto piece = static_cast<int> (std::min<std::size_t> (toWrite.size(), 16384));
+                    const auto ready = socket->waitUntilReady (false, 20);
+
+                    if (ready < 0)
+                        break;
+
+                    const auto now = std::chrono::steady_clock::now();
+
+                    if (ready > 0)
+                    {
+                        const auto took = socket->write (toWrite.data(), piece);
+
+                        if (took < 0)
+                            break;
+
+                        toWrite.erase (0, static_cast<std::size_t> (took));
+
+                        if (took > 0)
+                            takenAt = now;
+                    }
+
+                    //  Thirty seconds with nothing taken is a client that is gone.
+                    if (! toWrite.empty())
+                    {
+                        if (now - takenAt > std::chrono::seconds (30))
+                            break;
+
+                        continue;
+                    }
+                }
+                else
+                {
+                    takenAt = std::chrono::steady_clock::now();
+                }
 
                 if (! keepReading || closed)
-                    break;
+                {
+                    const std::lock_guard<std::mutex> held (client->lock);
+
+                    if (client->outgoing.empty())
+                        break;
+                }
             }
 
             socket->close();

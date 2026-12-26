@@ -74,7 +74,7 @@ namespace wfg::process
         if (slot.language.empty())
         {
             PdInstance::Settings pd;
-            pd.patchFile = (std::filesystem::path (settings.cacheFolder) / (slot.cue + ".pd")).string();
+            pd.patchFile = settings.cacheFolder + "/" + slot.cue + ".pd";      // UTF-8, as the folder is
             pd.searchPaths = settings.searchPaths;
             return std::make_unique<PdInstance> (pd);
         }
@@ -95,6 +95,22 @@ namespace wfg::process
         //  MIDI keeps every message: a note's on and its off are both the news.
         if (input.to == midiName)
         {
+            pending.push_back (std::move (input));
+            return;
+        }
+
+        /*  AND A SERIAL PORT EVERY LINE (audit 2026-12-26, B55): all of a port's
+            lines have one address, and a device that prints one for each of
+            its sensors was heard for the last alone. A port that floods keeps
+            its newest. */
+        if (input.to.starts_with ("/godot/serial/") && input.to.ends_with ("/in"))
+        {
+            constexpr std::ptrdiff_t linesKept = 256;
+            const auto sameLine = [&input] (const Input& waiting) { return waiting.to == input.to; };
+
+            if (std::count_if (pending.begin(), pending.end(), sameLine) >= linesKept)
+                pending.erase (std::find_if (pending.begin(), pending.end(), sameLine));
+
             pending.push_back (std::move (input));
             return;
         }

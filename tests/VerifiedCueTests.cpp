@@ -462,6 +462,9 @@ namespace
       }
     })JSON";
 
+    /*  A `timeout` no wait of this rig's comes near; why, where it was first needed (`PreparedScene`). */
+    constexpr const char* patientTimeout = "600";
+
     /*  A show with one verified cue, a device that can be scripted, and the
         whole path between them: the sender, the probe thread, the readback
         command and the Runner's own comparison. */
@@ -577,7 +580,12 @@ namespace
             tickOnce();
         }
 
-        std::string makeVerified (const std::string& atom, const char* timeout = "5")
+        /*  Ten minutes unless a case is about the timeout: this rig's ticks are
+            ten times a show's while it waits (`patientTimeout`, below), and the
+            five seconds a cue is born with were half a second of a loaded
+            machine's time - "a node of several values agrees on all of them"
+            timed out in fr_FR beside eleven other suites (2026-12-26). */
+        std::string makeVerified (const std::string& atom, const char* timeout = patientTimeout)
         {
             const auto id = document.createCue (listId, index++, "osc", "Desk").id;
             const auto base = "/godot/cue/" + id + "/";
@@ -606,7 +614,7 @@ namespace
             crosses a socket and comes back on another thread, so how many ticks
             it takes is the operating system's business - a fixed count is
             either slow or flaky and usually both. */
-        const cue::Run* runUntilFinished (const std::string& cueId, int atMost = 600)
+        const cue::Run* runUntilFinished (const std::string& cueId, int atMost = 5000)
         {
             for (int i = 0; i < atMost; ++i)
             {
@@ -1001,8 +1009,6 @@ namespace
         line. Ten minutes of a show are a minute of this rig's ticks, longer
         than any wait in this file. The cases about a timeout give their cue
         its own (`makeVerified`). */
-    constexpr const char* patientTimeout = "600";
-
     struct PreparedScene
     {
         PreparedScene (VerifiedRig& rig, const char* atom, const char* wait)

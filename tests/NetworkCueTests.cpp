@@ -5498,3 +5498,31 @@ TEST_CASE ("seek: a scene scrubbed to a second puts the state its members had se
     REQUIRE (rig.sink.taken.size() == 1u);
     CHECK (rig.sink.taken[0].second == std::vector<std::uint8_t> { 0xB0, 0x07, 0x40 });
 }
+
+TEST_CASE ("rate cap: two lines on one address take turns, neither left to the end (audit 2026-12-26, B96)")
+{
+    Listener listener;
+    tree::MountSender sender { listener.endpoint };
+    const tree::MountSender::Destination desk { "127.0.0.1", listener.port(), 25.0, false };
+
+    //  Twenty flushes at half the rate, both lines written on each, in the same order.
+    for (int n = 0; n < 20; ++n)
+    {
+        for (const auto line : { 1, 2 })
+            sender.queue ("DESK0001", desk, "/lx/eq",
+                          osc::Values { osc::Value::int32 (3), osc::Value::int32 (line), osc::Value::float32 (static_cast<float> (n)) },
+                          "RUN00001", "message " + std::to_string (line));
+
+        sender.flush();
+    }
+
+    REQUIRE (listener.waitFor (9));
+    std::this_thread::sleep_for (std::chrono::milliseconds (100));
+    std::map<int, int> heard;
+
+    for (const auto& datagram : listener.all())
+        ++heard[decodedFrom (datagram).args.at (1).getInt32()];
+
+    CHECK (heard[1] >= 4);
+    CHECK (heard[2] >= 4);
+}

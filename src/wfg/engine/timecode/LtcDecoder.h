@@ -554,6 +554,14 @@ namespace wfg::timecode
             orphan = false;
             sinceFrame = 0;
             pendingCount = 0;
+
+            /*  AND THE PERIOD WITH IT (audit 2026-12-26, B25). Kept, one too
+                short for what comes next - a code at twice the speed that
+                stopped dead - made each nought bit of a code at speed a silence
+                of its own, which came back here with the same wrong period, and
+                no frame was read again. Found anew it costs nothing: the first
+                stretches are read again once it is. */
+            locked = false;
         }
 
         /*  THE EDGE WAITING, PLACED BY ITS AREA over `reach` either side of

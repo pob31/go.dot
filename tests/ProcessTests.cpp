@@ -38,6 +38,7 @@
 #include <wfg/engine/osc/OscCodec.h>
 #include <wfg/engine/osc/UdpEndpoint.h>
 #include <wfg/engine/process/PatchEditor.h>
+#include <wfg/engine/process/ScriptEditing.h>
 #include <wfg/engine/tree/AuthoringCommands.h>
 #include <wfg/engine/tree/RawSender.h>
 #include <wfg/engine/process/PatchText.h>
@@ -1002,11 +1003,19 @@ TEST_CASE ("process cue: a stuck patch fails its run and holds Pd, and the show 
         rig.fire (steady);
         REQUIRE (rig.running (steady));
 
-        // Fifty million passes of [until]: seconds of Pd, far past five ticks and
-        // their hundred milliseconds.
+        /*  Passes of [until] for seconds of Pd, far past five ticks and their
+            hundred milliseconds: fifty million here, twenty times that where Pd
+            is optimised, which runs fifty in a hundred and twenty milliseconds -
+            in time, and rightly not stuck (audit 2026-12-26, B177). */
+       #if defined (NDEBUG)
+        const std::string passes = "1000000000";
+       #else
+        const std::string passes = "50000000";
+       #endif
+
         const auto loop = rig.makeProcess ("#N canvas 0 0 450 300 12;\n"
                                            "#X obj 10 10 r /dev/in;\n"
-                                           "#X msg 10 40 50000000;\n"
+                                           "#X msg 10 40 " + passes + ";\n"
                                            "#X obj 10 70 until;\n"
                                            "#X connect 0 0 1 0;\n"
                                            "#X connect 1 0 2 0;\n");
@@ -1498,6 +1507,54 @@ TEST_CASE ("script cue: a running script whose language changes is opened again 
     CHECK (rig.host.instances() == 1u);
 }
 
+TEST_CASE ("script cue: an object handed to send, a loop of them included, is said and sends nothing, and lists still go (audit 2026-12-26, B56)")
+{
+    /*  An object that leads back to itself was walked for ever on the way out,
+        and Go.dot ended with it. */
+    ProcessRig rig ("sc4-object");
+    const auto cue = rig.makeScript ("const show = { cues: [] };\n"
+                                     "show.cues.push({ parent: show });\n"
+                                     "const ring = [1]; ring.push(ring);\n"
+                                     "godot.hear('/dev/in', (x) => {\n"
+                                     "    for (const bad of [show, ring, () => 1])\n"
+                                     "        for (const way of [(v) => godot.send('/dev/bad', v), (v) => godot.set('/dev/bad', v),\n"
+                                     "                           (v) => godot.command('go', v), (v) => godot.fire(v), (v) => godot.midi.send(v)])\n"
+                                     "            try { way(bad); print('sent'); } catch (e) { if (! (e instanceof TypeError)) print('other'); }\n"
+                                     "    godot.send('/dev/out', [x]);\n"
+                                     "    godot.send('/dev/bad', show);\n"
+                                     "});\n");
+    rig.fire (cue);
+    REQUIRE (rig.running (cue));
+
+    rig.listener.clear();
+    rig.hear ("/dev/in", 0.5f);
+    rig.tickOnce();
+
+    CHECK (rig.listener.valueAt ("/dev/out").has_value());
+    CHECK_FALSE (rig.listener.valueAt ("/dev/bad").has_value());
+    CHECK (rig.listener.packets().size() == 1u);
+    CHECK (rig.runOf (cue)->state == wfg::cue::runState::playing);
+    INFO ("said: " << rig.runOf (cue)->processSaid);
+    CHECK (rig.runOf (cue)->processSaid.find ("an object") != std::string::npos);
+}
+
+TEST_CASE ("script cue: two lines of one serial port in one tick are both heard, in order (audit 2026-12-26, B55)")
+{
+    ProcessRig rig ("sc-serial-two");
+    const auto cue = rig.makeScript ("const heard = [];\n"
+                                     "godot.hear('/godot/serial/SR000001/in', (...w) => { heard.push(w.join(' ')); print(heard.join(',')); });\n");
+    rig.fire (cue);
+    REQUIRE (rig.running (cue));
+
+    for (const auto* line : { "pot 1", "button 1", "pot 2" })
+        REQUIRE (rig.engine.submit (std::string (wfg::origin::engine), "serial.heard",
+                                    { wfg::osc::Value::string ("SR000001"), wfg::osc::Value::string (line) }));
+
+    rig.tickOnce();
+    rig.tickOnce();
+    CHECK (rig.runOf (cue)->processSaid == "pot 1,button 1,pot 2");
+}
+
 TEST_CASE ("script cue: MIDI on the port its cue listens on reaches midi.hear, and midi.send leaves on the port it names")
 {
     ProcessRig rig ("sc4-midi");
@@ -1617,6 +1674,54 @@ TEST_CASE ("process editor: a patch written out for editing, and each save there
     //  A save of the same words is not a change.
     std::filesystem::last_write_time (file, std::filesystem::last_write_time (file) + std::chrono::seconds (2));
     CHECK (watch.saved().empty());
+}
+
+TEST_CASE ("process editor: a save made while the show is locked is taken once it is unlocked, and never written over (audit 2026-12-26, B59)")
+{
+    const auto save = [] (const std::filesystem::path& file, const std::string& words)
+    {
+        const auto before = std::filesystem::last_write_time (file);
+        {
+            std::ofstream out (file, std::ios::binary | std::ios::trunc);
+            out << words;
+        }
+        std::filesystem::last_write_time (file, before + std::chrono::seconds (2));
+    };
+
+    const std::string first = "#N canvas 0 50 450 300 12;\n#X obj 10 10 r /a;\n";
+    const std::string mine = "#N canvas 0 50 450 300 12;\n#X obj 10 10 r /mine;\n";
+
+    const auto check = [&] (auto& watch, const std::filesystem::path& file, auto&& reopen)
+    {
+        save (file, mine);
+
+        //  Offered once under the lock, to be refused and said; and again once it is off.
+        CHECK (watch.saved (true).size() == 1u);
+        CHECK (watch.saved (true).empty());
+
+        //  Edit pressed again: the words saved there stand.
+        reopen();
+        std::ifstream in (file, std::ios::binary);
+        const std::string there { std::istreambuf_iterator<char> (in), {} };
+        CHECK (there == mine);
+
+        const auto taken = watch.saved (false);
+        REQUIRE (taken.size() == 1u);
+        CHECK (taken.front().second == mine);
+        CHECK (watch.saved (false).empty());
+    };
+
+    const auto patches = scratch ("b59-patch");
+    std::filesystem::remove_all (patches);
+    wfg::process::editor::Watch patch (patches.string());
+    REQUIRE (patch.open ({}, "PRCS0001", first).empty());
+    check (patch, patch.fileFor ("PRCS0001"), [&] { CHECK (patch.open ({}, "PRCS0001", first).empty()); });
+
+    const auto scripts = scratch ("b59-script");
+    std::filesystem::remove_all (scripts);
+    wfg::process::scriptedit::Watch script (scripts.string(), [] (const std::string&) { return std::string {}; });
+    REQUIRE (script.open ("SCRP0001", "javascript", first).empty());
+    check (script, script.fileFor ("SCRP0001", "javascript"), [&] { CHECK (script.open ("SCRP0001", "javascript", first).empty()); });
 }
 
 TEST_CASE ("process editor: process.edit is refused on what is not a process cue and under the lock, taken in a replay")

@@ -272,6 +272,11 @@ namespace wfg::pair
         slotOffset = 0;
         beatsMeasured = 0;
         earliestSeen = latestSeen = clocks = 0.0;
+        provisional = false;
+        standingPasses = 0;
+        mappedAt.reset();
+        mappedOffPasses = 0;
+        moved = 0;
 
         lateCount = 0;
         differenceCount = 0;
@@ -308,8 +313,42 @@ namespace wfg::pair
     void Follower::beat (std::int64_t mainTick, LinkClock::time_point arrival)
     {
         //  Measured only until the offset is fixed; afterwards a beat says nothing new.
-        if (! fixed)
+        if (! fixed || provisional)
             beats.push_back ({ mainTick, arrival });
+    }
+
+    void Follower::tickOffsetMapped (double clocksNow) noexcept
+    {
+        constexpr auto apart = 1.5;
+        constexpr auto passes = 25;
+
+        if (! fixed || provisional || ! std::isfinite (clocksNow))
+        {
+            mappedAt.reset();
+            mappedOffPasses = 0;
+            return;
+        }
+
+        if (! mappedAt.has_value())
+            mappedAt = clocksNow;
+
+        if (std::abs (clocksNow - *mappedAt) <= apart)
+        {
+            mappedOffPasses = 0;
+            return;
+        }
+
+        if (++mappedOffPasses < passes)
+            return;
+
+        const auto shift = static_cast<std::int64_t> (std::llround (clocksNow - *mappedAt));
+        slotOffset += shift;
+        clocks += static_cast<double> (shift);
+        earliestSeen += static_cast<double> (shift);
+        latestSeen += static_cast<double> (shift);
+        moved += shift;
+        mappedAt = clocksNow;
+        mappedOffPasses = 0;
     }
 
     void Follower::record (const LogRecord& mainRecord)
@@ -353,8 +392,10 @@ namespace wfg::pair
             return;
         }
 
-        if (! fixed)
+        if (! fixed || provisional)
         {
+            const auto anyBeat = ! beats.empty();
+
             /*  EACH BEAT AS A FRACTIONAL TICK OF THIS MACHINE'S CLOCK: the tick
                 that was due at `due`, and how far before or after that moment
                 it arrived, less the main's tick it beat for. */
@@ -374,7 +415,13 @@ namespace wfg::pair
             {
                 /*  A WHOLE TICK AFTER THE LATEST ARRIVAL SEEN, so a record a tick
                     of jitter later than any measured still makes its slot. */
+                const auto before = slotOffset;
                 slotOffset = static_cast<std::int64_t> (std::ceil (latestSeen - 1.0e-9)) + 1;
+
+                if (provisional)
+                    moved += slotOffset - before;
+
+                provisional = false;
 
                 /*  THE CLOCKS' OWN OFFSET: the earliest arrival, less the wire's
                     half of the round trip - what is left is the local tick at
@@ -384,6 +431,22 @@ namespace wfg::pair
                 clocks = earliestSeen - (std::max (0.0, roundTripSeconds) / 2.0) / tickSeconds;
                 delta = std::max (1, static_cast<int> (std::lround (static_cast<double> (slotOffset) - clocks)));
                 fixed = true;
+            }
+
+            /*  A POSITION WAITS AND THE LEADER'S TICK STANDS, for a second:
+                seated against it as it stands (`provisional`). */
+            standingPasses = anyBeat || fixed || ! seatHeld() ? 0 : standingPasses + 1;
+
+            if (standingPasses >= 50)
+            {
+                const auto seat = std::find_if (held.begin(), held.end(), [] (const Held& entry) { return entry.seat; });
+                slotOffset = localTick - seat->record.tick;
+                clocks = static_cast<double> (slotOffset - 1);
+                delta = 1;
+                fixed = true;
+                provisional = true;
+                beatsMeasured = 0;
+                standingPasses = 0;
             }
         }
 

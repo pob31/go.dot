@@ -367,17 +367,23 @@ def block_means(samples: "array.array", width: int = 480) -> "list[float]":
             for i in range(0, len(samples) - width + 1, width)]
 
 
-def loud_edges(samples: "array.array", floor: float = 0.03) -> "list[int]":
-    """Every frame where a channel goes from silence to sound."""
+def loud_edges(samples: "array.array", floor: float = 0.03, hole: int = RATE // 10) -> "list[int]":
+    """Every frame where a channel goes from silence to sound. Silence is a
+    tenth of a second of it: a block the recorder dropped is a hole, and was
+    read as the bed made again, a few blocks into the first one (the Mac mini
+    beside five other suites, 2026-12-26)."""
     out = []
     quiet = True
+    still = 0
 
     for n, value in enumerate(samples):
         if quiet and abs(value) > floor:
             out.append(n)
             quiet = False
-        elif not quiet and abs(value) < 0.0005:
-            quiet = True
+            still = 0
+        elif not quiet:
+            still = still + 1 if abs(value) < 0.0005 else 0
+            quiet = still >= hole
 
     return out
 

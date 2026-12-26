@@ -2238,6 +2238,42 @@ TEST_CASE ("ltc decoder: a code played at half and at twice its speed, or sped u
     CHECK (heard.back().bitPeriod == doctest::Approx (24.0 / 1.5).epsilon (0.005));
 }
 
+TEST_CASE ("ltc decoder: a fast code that stops dead, or a tone, leaves a code at speed readable (audit 2026-12-26, B25)")
+{
+    constexpr int sampleRate = 48000;
+    constexpr std::int64_t zero = 0;
+    const auto rate = Rate::fps25;
+    const auto code = codeLine (rate, sampleRate, zero, 10 * sampleRate);
+    const auto fast = codeLine (rate, sampleRate, zero, 8 * sampleRate);
+
+    for (const double speed : { 1.4, 1.6, 2.0, 2.5, 0.0 })      // nought: a tone near 2 kHz
+    {
+        INFO ("before it: " << speed);
+
+        std::vector<float> before;
+
+        if (speed > 0.0)
+        {
+            before = playedAt (fast, speed);
+            before.resize (std::min (before.size(), static_cast<std::size_t> (3 * sampleRate)));
+        }
+        else
+        {
+            for (int n = 0; n < 3 * sampleRate; ++n)
+                before.push_back (0.5f * static_cast<float> (std::sin (2.0 * 3.14159265358979 * 2000.0 * n / sampleRate)));
+        }
+
+        before.resize (before.size() + static_cast<std::size_t> (sampleRate), 0.0f);
+
+        LtcDecoder decoder;
+        decoder.prepare (sampleRate);
+        hear (decoder, before, 0, 512);
+        const auto after = hear (decoder, code, static_cast<std::int64_t> (before.size()), 512);
+        const auto read = std::count_if (after.begin(), after.end(), [] (const LtcHeard& frame) { return ! frame.lost; });
+        CHECK (read >= 248);
+    }
+}
+
 TEST_CASE ("ltc decoder: a code at -40 dBFS, off-centre, inverted or under white noise reads every frame, and noise alone reads nothing")
 {
     /*  29.97 drop-frame at 44.1 kHz, the fractional worst case, three

@@ -3531,6 +3531,9 @@ namespace wfg::client::ui
                 presetChooser.clear (juce::dontSendNotification);
                 std::string vendor;
 
+                //  WHAT THIS MENU OFFERS, kept with it: the folder's new reading comes while it is open (audit 2026-12-26, B157).
+                presetsOffered = presets;
+
                 for (std::size_t at = 0; at < presets.size(); ++at)
                 {
                     const auto& preset = presets[at];
@@ -3574,8 +3577,8 @@ namespace wfg::client::ui
 
                 const auto at = static_cast<std::size_t> (chosen - 1);
 
-                if (at < presets.size() && presets[at].usable())
-                    send (gesture::createDeviceFromPreset (presets[at].slug));
+                if (at < presetsOffered.size() && presetsOffered[at].usable())
+                    send (gesture::createDeviceFromPreset (presetsOffered[at].slug));
             }
 
             /*  How wide a row actually is, which is the list's width less
@@ -4398,7 +4401,7 @@ namespace wfg::client::ui
             juce::TextButton addDevice { "ADD" };
             juce::TextButton addPreset { "PRESET" };
             CellChooser presetChooser;
-            std::vector<model::PresetRow> presets;
+            std::vector<model::PresetRow> presets, presetsOffered;
             juce::TextButton showPresets { "Show presets folder" };
             juce::Label presetsLabel;
             model::PresetBank bank;
@@ -11375,7 +11378,14 @@ namespace wfg::client::ui
             apply.setEnabled (! waiting && state != "applying" && ! locked);
             tabs.setEnabled (! waiting && state != "applying" && ! locked);
             pageList->setEnabled (tabs.isEnabled());
-            if (locked) status.setText ("Unlock the show to change the show settings.", juce::dontSendNotification);
+
+            //  Said while it is so, and taken away with it (audit 2026-12-26, B162).
+            static const juce::String lockSentence { "Unlock the show to change the show settings." };
+
+            if (locked)
+                status.setText (lockSentence, juce::dontSendNotification);
+            else if (status.getText() == lockSentence)
+                status.setText ({}, juce::dontSendNotification);
         }
 
         void readPages (const tree::TreeSnapshot& snapshot)

@@ -58,6 +58,7 @@
 #include <wfg/engine/osc/OscCodec.h>
 #include <wfg/engine/pair/Follow.h>
 #include <wfg/engine/pair/PeerLink.h>
+#include <wfg/engine/pair/Position.h>
 #include <wfg/engine/timecode/CodeMap.h>
 
 #include <algorithm>
@@ -531,6 +532,107 @@ TEST_CASE ("follow: every record of a main tick on one local tick, the main's ga
         CHECK (submitted.size() == 1u);
         CHECK (follower.waiting() == 0u);
     }
+}
+
+TEST_CASE ("follow: a sound clock that stood moves the offset with it, by the map and not by late beats (audit 2026-12-26, B28)")
+{
+    std::vector<std::pair<std::int64_t, Event>> submitted;
+    std::int64_t localTick = 500;
+
+    pair::Follower follower { [&] (Event event) { submitted.emplace_back (localTick, std::move (event)); return true; } };
+    const auto dueAt = [] (std::int64_t local) { return t0 + 20ms * local; };
+
+    follower.start();
+
+    for (; localTick < 520; ++localTick)
+    {
+        follower.beat (localTick - 500, dueAt (localTick));
+        follower.beforeTick (localTick, dueAt (localTick), 0.0004);
+    }
+
+    REQUIRE (follower.delayFixed());
+    const auto offset = follower.offset();
+    const auto clocks = follower.clockOffset();
+
+    //  A tick of wobble, and one reading far off: nothing.
+    for (int n = 0; n < 200; ++n)
+        follower.tickOffsetMapped (clocks + (n % 2 == 0 ? 0.9 : -0.2));
+
+    follower.tickOffsetMapped (clocks + 30.0);
+    follower.tickOffsetMapped (clocks);
+    CHECK (follower.offset() == offset);
+    CHECK (follower.takeMoved() == 0);
+
+    //  This machine's count stood for 47 ticks: the leader's tick is now that much earlier here.
+    for (int n = 0; n < 40; ++n)
+        follower.tickOffsetMapped (clocks + 0.9 - 47.0);
+
+    CHECK (follower.offset() == offset - 47);
+    CHECK (follower.takeMoved() == -47);
+    CHECK (follower.takeMoved() == 0);
+
+    //  A record of the leader's goes in where the two are now.
+    follower.record (mainRecord (200, "go"));
+
+    for (localTick = 600; localTick < 760; ++localTick)
+        follower.beforeTick (localTick, dueAt (localTick), 0.0004);
+
+    REQUIRE (submitted.size() == 1u);
+    CHECK (submitted.front().first == 200 + offset - 47);
+}
+
+TEST_CASE ("follow: a leader whose tick stands seats its backup all the same, and is measured once it goes on (audit 2026-12-26, B32)")
+{
+    std::vector<std::pair<std::int64_t, Event>> submitted;
+    std::int64_t localTick = 100;
+
+    pair::Follower follower { [&] (Event event) { submitted.emplace_back (localTick, std::move (event)); return true; } };
+    const auto dueAt = [] (std::int64_t local) { return t0 + 20ms * local; };
+
+    //  Paused at its tick 5000, which it beat once as the link came up, and never again.
+    follower.start();
+    follower.beat (5000, dueAt (localTick));
+
+    pair::Position at;
+    at.counter = 1;
+    at.tick = 5000;
+    at.showPaused = true;
+    follower.position (5000, pair::toText (at));
+
+    for (; localTick < 200 && submitted.empty(); ++localTick)
+        follower.beforeTick (localTick, dueAt (localTick), 0.0004);
+
+    REQUIRE (submitted.size() == 1u);
+    CHECK (submitted.front().second.command == "pair.seat");
+    CHECK (submitted.front().first < 160);
+    CHECK (follower.delayFixed());
+
+    //  Its Play goes in at once, and its ticks are measured as they come.
+    const auto held = localTick;
+
+    for (int n = 0; n < 30; ++n, ++localTick)
+    {
+        follower.beat (5001 + n, dueAt (localTick) + 5ms);
+        follower.beforeTick (localTick, dueAt (localTick), 0.0004);
+    }
+
+    const auto measured = follower.offset();
+    CHECK (measured >= held - 5001 + 1);
+    CHECK (measured <= held - 5001 + 3);
+
+    //  A leader that beats is measured, and no position is taken early.
+    pair::Follower ordinary { [&] (Event event) { submitted.emplace_back (localTick, std::move (event)); return true; } };
+    submitted.clear();
+    ordinary.start();
+    ordinary.position (5000, pair::toText (at));
+
+    for (int n = 0; n < 5; ++n, ++localTick)
+    {
+        ordinary.beat (5000 + n, dueAt (localTick));
+        ordinary.beforeTick (localTick, dueAt (localTick), 0.0004);
+    }
+
+    CHECK (submitted.empty());
 }
 
 TEST_CASE ("follow: Δ is the beats' spread and a tick's margin - more on a network that jitters more")
@@ -1725,4 +1827,40 @@ TEST_CASE ("follow: a main's code.heard that locates re-seats the backup's chase
             ++windRuns;
 
     CHECK (windRuns == 1u);
+}
+
+TEST_CASE ("peer link: a relay that arrives after a silence longer than the timeout is not played, before any late ping (audit 2026-12-26, B118)")
+{
+    pair::Stream stream { "S1" };
+    stream.setLeading (true);
+    std::vector<LogRecord> relayed;
+    stream.setRelayed ([&relayed] (const LogRecord& record) { relayed.push_back (record); });
+
+    const std::string origin = "ws:10.0.0.2:50001";
+    const auto bytes = pair::relayOf (Event { "window", "go", {} }, 7);
+    const auto relay = osc::decode (bytes.data(), bytes.size());
+    REQUIRE (relay.ok);
+
+    for (int n = 0; n < 10; ++n)
+        stream.received (origin, osc::Packet::message (pair::wire::ping, { osc::Value::int64 (n * 100'000'000LL) }),
+                         t0 + std::chrono::milliseconds (100 * n + 2));
+
+    //  The GO was first in the queue as the link came back, eight seconds on.
+    stream.received (origin, relay.packet, t0 + std::chrono::seconds (9));
+    CHECK (relayed.empty());
+    CHECK (stream.relaysLate() == 1);
+}
+
+TEST_CASE ("in step: what no summary compares goes on being said until somebody says it is over (audit 2026-12-26, B120)")
+{
+    pair::InStep inStep;
+    inStep.keepSaying ("the pictures are as written");
+    CHECK_FALSE (inStep.inStep());
+    CHECK (inStep.differs() == "the pictures are as written");
+    inStep.recordDiffered ("a cue differed");
+    CHECK (inStep.differs() == "a cue differed");
+    inStep.keepSaying ({});
+    CHECK (inStep.differs() == "a cue differed");
+    inStep.reset();
+    CHECK (inStep.differs().empty());
 }

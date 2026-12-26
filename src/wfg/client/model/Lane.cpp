@@ -16,6 +16,7 @@
 
 #include <wfg/client/model/Lane.h>
 
+#include <wfg/client/model/TimeText.h>
 #include <wfg/client/model/Fader.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -250,7 +251,7 @@ namespace wfg::client::model
     {
         std::string word;
 
-        for (const auto c : typed)
+        for (const auto c : withPoint (typed))      // a comma for the point (audit 2026-12-26, B154)
             if (std::isspace (static_cast<unsigned char> (c)) == 0)
                 word += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
 
@@ -303,7 +304,7 @@ namespace wfg::client::model
     {
         std::string word;
 
-        for (const auto c : typed)
+        for (const auto c : withPoint (typed))      // a comma for the point (audit 2026-12-26, B154)
             if (std::isspace (static_cast<unsigned char> (c)) == 0)
                 word += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
 
@@ -486,7 +487,7 @@ namespace wfg::client::model
     {
         std::string word;
 
-        for (const auto c : typed)
+        for (const auto c : withPoint (typed))      // a comma for the point (audit 2026-12-26, B154)
             if (std::isspace (static_cast<unsigned char> (c)) == 0)
                 word += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
 

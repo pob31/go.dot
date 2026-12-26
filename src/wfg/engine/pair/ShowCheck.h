@@ -306,6 +306,7 @@ namespace wfg::pair
 
         Verdict showSame = Verdict::unknown, mediaSame = Verdict::unknown;
         int showMisses = 0, mediaMisses = 0;
+        int lateInRow = 0;      // as InStep's
         std::string leaderPrint, leaderDigest;              // the leader's, as last compared
         std::string showWords, mediaWords, sentence;
 

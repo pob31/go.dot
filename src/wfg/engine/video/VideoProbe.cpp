@@ -364,6 +364,15 @@ namespace wfg::video
         {
             std::ofstream file (report, std::ios::binary);
             file << out.str();
+            file.close();
+
+            //  Said only when it is so (audit 2026-12-26, B182).
+            if (file.fail())
+            {
+                said << "\nThe report could not be written to " << report << "\n";
+                return code != 0 ? code : 1;
+            }
+
             said << "\nWritten to " << report << "\n";
         }
 

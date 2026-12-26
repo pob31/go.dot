@@ -175,6 +175,7 @@ namespace wfg::audio
         bool isCurrent (const EditRender& entry) const;
         bool publishIfCurrent (const EditRender& entry);
         void superseded (const EditRender& entry);
+        void deleteRender (const std::string& relativeFile) const;
         std::string keyFor (const RenderJob& job) const;
 
         MediaInfo* media = nullptr;
@@ -188,6 +189,7 @@ namespace wfg::audio
         bool sweepAsked = false;
         std::shared_ptr<const EditRenders> known { std::make_shared<EditRenders>() };
         std::vector<std::string> replaced;
+        std::vector<std::string> toDelete;      // let go by the tick thread, deleted by this one
         FreezeDone onFrozen;
         std::atomic<std::uint32_t> moved { 0 };
 

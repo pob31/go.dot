@@ -658,6 +658,11 @@ namespace wfg::client::model
     {
         const auto named = now.file;
 
+        //  What the edit could not take with it, said after "done" (audit 2026-12-26, B128).
+        if (before != nullptr && before->state == "done" && now.state == "done" && before->problem != now.problem
+              && ! now.problem.empty())
+            return named + " is converted to HAP; " + now.problem + ".";
+
         if (before != nullptr && before->state == now.state
               && (now.state != "converting" || before->percent / 10 == now.percent / 10))
             return {};

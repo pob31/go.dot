@@ -445,6 +445,17 @@ namespace wfg::import::qlab
                             cue.wallDays |= 1 << day;
                 }
 
+                cue.fadeAndStopOthers = countOrFlag (handle, "fadeAndStopOthers");
+                cue.fadeAndStopOthersTime = f.number (handle, "fadeAndStopOthersTime");
+                cue.duckOthers = countOrFlag (handle, "duckOthers");
+                cue.duckLevel = f.number (handle, "duckLevel");
+                cue.duckTime = f.number (handle, "duckTime");
+                cue.secondTriggerAction = f.whole (handle, "secondTriggerAction");
+                cue.secondTriggerOnRelease = f.flag (handle, "secondTriggerOnRelease");
+
+                if (type == "Audio" || type == "Mic")
+                    cue.audioEffects = static_cast<int> (f.archive.items (f.at (handle, "effects")).size());
+
                 if (type == "Group")
                     readGroup (handle, cue, depth);
                 else if (type == "Audio")
@@ -458,6 +469,7 @@ namespace wfg::import::qlab
                     cue.inputPatch = f.idText (handle, "audioInputPatchID");
                     cue.inputChannel = f.whole (handle, "channelOffset");
                     cue.inputChannels = f.whole (handle, "channels");
+                    cue.levels = levelsOf (f.at (handle, "levels"));
                 }
                 else if (type == "Script")
                 {
@@ -481,6 +493,14 @@ namespace wfg::import::qlab
                 }
 
                 return cue;
+            }
+
+            /*  A SETTING THAT IS A NUMBER, or a yes in a workspace that keeps it
+                as one: a yes is QLab's first, its peers. */
+            int countOrFlag (Handle handle, const char* key) const
+            {
+                const auto count = f.whole (handle, key);
+                return count != 0 ? count : f.flag (handle, key) ? 1 : 0;
             }
 
             /*  A MIDI CUE (namespace draft §100): every field of its message, by
@@ -554,6 +574,8 @@ namespace wfg::import::qlab
                     {
                         cue.levels = levelsOf (f.at (sound, "levels"));
                         cue.audioPatch = f.idText (sound, major >= 5 ? "audioOutputPatchID" : "patch");
+                        cue.ownFade = cue.ownFade || f.flag (sound, "doFade");
+                        cue.audioEffects = static_cast<int> (f.archive.items (f.at (sound, "effects")).size());
                     }
                 }
                 else if (cue.type == "Titles")
@@ -623,6 +645,7 @@ namespace wfg::import::qlab
                 cue.fileDuration = f.number (handle, "lastSeenFileDuration");
                 cue.playCount = f.whole (handle, "playCount", 1);
                 cue.infiniteLoop = f.flag (handle, "infiniteLoop");
+                cue.ownFade = f.flag (handle, "doFade");
 
                 for (const auto slice : f.archive.items (f.at (handle, "slices")))
                     cue.slices.push_back ({ f.number (slice, "time"), f.whole (slice, "playCount", 1),

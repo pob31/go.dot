@@ -723,6 +723,34 @@ TEST_CASE ("beat grid: a quantised GO while nothing is on the grid starts at onc
     CHECK (second - anchor == 96000);
 }
 
+TEST_CASE ("beat grid: a scene made ready on its row starts its sound on the bar's own sample (audit 2026-12-26, B5)")
+{
+    GridRig rig;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/quantise", "bar").ok);
+
+    const auto scene = rig.document.createCue (rig.listId, 3, "group", "Verse").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/mode", "timeline").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/quantise", "bar").ok);
+    const auto member = rig.document.createCue (scene, 0, "media", "Drums").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + member + "/file", "thunder.wav").ok);
+
+    const auto anchor = rig.fire (rig.mediaId);
+
+    rig.setStandby (scene);
+
+    for (int n = 0; n < 10; ++n)
+    {
+        rig.tickOnce();
+        rig.audio.completeArms (rig.engine);
+    }
+
+    REQUIRE (rig.runs.preparedRunOf (scene) != nullptr);
+    const auto before = rig.audio.launches.size();
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    REQUIRE (rig.tickUntil ([&] { return rig.audio.launches.size() > before; }, 200));
+    CHECK (rig.audio.launches.back().second - anchor == 96000);
+}
+
 TEST_CASE ("beat grid: a cue that does not ask never waits, and the grid is not live once its runs are gone")
 {
     GridRig rig;
@@ -7989,6 +8017,46 @@ TEST_CASE ("prepare: a scene with a pre-wait, adopted on its row inside a runnin
     CHECK (rig.audio.arms.size() == 1u);
 }
 
+TEST_CASE ("prepare: a scene at the top of a list waits its pre-wait though the pointer had rested on it (audit 2026-12-26, B5)")
+{
+    for (const auto* mode : { "timeline", "sequence" })
+    {
+        CAPTURE (std::string (mode));
+        ManualRig rig;
+
+        const auto scene = rig.document.createCue (rig.listId, 3, "group", "Storm").id;
+        rig.setCue (scene, "mode", mode);
+        rig.setCue (scene, "advance", "auto");
+        rig.setCue (scene, "preWait", "1");
+        const auto rain = rig.document.createCue (scene, 0, "media", "Rain").id;
+        rig.setCue (rain, "file", "thunder.wav");
+
+        rig.setStandby (scene);
+        REQUIRE (rig.tickUntil ([&] { return rig.runs.preparedRunOf (scene) != nullptr && ! rig.runOf (rain).empty(); }));
+
+        const auto block = rig.runs.preparedRunOf (scene)->id;
+        const auto armed = rig.runOf (rain);
+        const auto goTick = rig.tick;
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        CHECK (rig.runs.find (block)->state == cue::runState::waiting);
+        CHECK (rig.runs.find (block)->prepare.empty());
+
+        for (int n = 0; n < 45; ++n)
+            rig.tickOnce();
+
+        CHECK_FALSE (rig.runs.find (armed)->launchRequested);
+        REQUIRE (rig.tickUntil ([&] { return rig.runs.find (armed)->launchRequested; }, 40));
+
+        const auto after = rig.runs.find (armed)->launchRequestedAtTick - goTick;
+        CHECK (after >= 50);
+        CHECK (after <= 55);
+        CHECK (rig.audio.arms.size() == 1u);
+
+        /*  And stopped while it waits, it is over and nothing sounds. */
+        rig.submitAndTick ("run.stopAll");
+    }
+}
+
 /*  A SCENE INSIDE A BLOCK THAT IS ONLY MADE READY (2026-10-01, namespace draft
     §23.9, HZ). The give-back reaches a block under any parent, not only a
     running act: the pointer moving from one manual scene of an act nobody has
@@ -12361,6 +12429,82 @@ TEST_CASE ("rounds: a pruned member sits out the round, or the whole run")
     CHECK (rig.document.findById (rig.second).isValid());
 }
 
+TEST_CASE ("rounds: a scene that loops all evening leaves its past behind (audit 2026-12-26, B4)")
+{
+    /*  Asked each tick whether the scene may be sought, Go.dot looked up every
+        run it had ever made and so put each settled one back among those the
+        tick reads. What the tick reads stays what a few seconds make. */
+    for (const auto* mode : { "sequence", "timeline" })
+    {
+        CAPTURE (std::string (mode));
+        RoundRig rig;
+        rig.setGroup ("mode", mode);
+        rig.setGroup ("loops", "0");
+        rig.setStandby (rig.groupId);
+        rig.goAndSettle (1500);
+
+        const auto early = rig.runs.current().size();
+        const auto made = rig.runs.all().size();
+
+        for (int n = 0; n < 1500; ++n)
+            rig.tickOnce();
+
+        CHECK (rig.runs.all().size() > made + 300);
+        CHECK (rig.runs.current().size() < early + early / 2);
+        CHECK (rig.runs.current().size() < rig.runs.all().size() / 2);
+        CHECK_FALSE (rig.runs.find (rig.groupRun())->isFinished());
+    }
+}
+
+TEST_CASE ("rounds: a member deleted before its turn is passed by, and the footer still runs (audit 2026-12-26, B9)")
+{
+    for (const bool last : { false, true })
+    {
+        CAPTURE (last);
+        RoundRig rig;
+
+        for (const auto& cueId : { rig.first, rig.second, rig.third })
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/postWait", "0.3").ok);
+
+        const auto footer = rig.document.createRole (rig.groupId, "footer");
+        REQUIRE (footer.ok);
+        const auto release = rig.document.createCue (footer.id, 0, "memo", "Release").id;
+
+        rig.setStandby (rig.groupId);
+        REQUIRE (rig.submitAndTick ("go").applied == 1);
+        REQUIRE (rig.tickUntil ([&] { return ! rig.runOf (rig.first).empty(); }));
+        const auto run = rig.groupRun();
+
+        const auto gone = last ? rig.third : rig.second;
+        REQUIRE (rig.document.remove (gone).ok);
+
+        REQUIRE (rig.tickUntil ([&] { return rig.runs.find (run)->isFinished(); }, 200));
+
+        CHECK (rig.runOf (gone).empty());
+        CHECK_FALSE (rig.runOf (last ? rig.second : rig.third).empty());
+        CHECK_FALSE (rig.runOf (release).empty());
+    }
+}
+
+TEST_CASE ("rounds: a member pruned after it has played takes nobody's turn away (audit 2026-12-26, B10)")
+{
+    RoundRig rig;
+    rig.setGroup ("loops", "2");
+
+    for (const auto& cueId : { rig.first, rig.second, rig.third })
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/postWait", "0.3").ok);
+
+    rig.setStandby (rig.groupId);
+    REQUIRE (rig.submitAndTick ("go").applied == 1);
+    REQUIRE (rig.tickUntil ([&] { return ! rig.runOf (rig.second).empty(); }));
+
+    REQUIRE (rig.submitAndTick ("run.prune", { osc::Value::string (rig.groupRun()), osc::Value::string (rig.first),
+                                               osc::Value::string ("group") }).applied >= 1);
+    REQUIRE (rig.tickUntil ([&] { return rig.runs.find (rig.groupRun())->isFinished(); }, 300));
+
+    CHECK (rig.played() == std::vector<std::string> { rig.first, rig.second, rig.third, rig.second, rig.third });
+}
+
 TEST_CASE ("rounds: pruning every member completes the group rather than spinning")
 {
     RoundRig rig;
@@ -13489,6 +13633,39 @@ TEST_CASE ("persistent: a bed that ended on its own is put back at the next trig
     /*  And the record says who did it and why. */
     const auto log = rig.engine.log().contents();
     CHECK (log.find ("run.assert") != std::string::npos);
+}
+
+TEST_CASE ("persistent: a bed taken out by a fade that stops when done stays out at the next GO (audit 2026-12-26, B6)")
+{
+    //  With a fade that only fades, the bed is still the section's to keep: the case beside it.
+    for (const bool stops : { true, false })
+    {
+        CAPTURE (stops);
+        PersistentRig rig;
+
+        const auto out = rig.document.createCue (rig.listId, 2, "fade", "Rain out", {},
+                                                 { { "target", rig.bed }, { "duration", "0.2" },
+                                                   { "stopWhenDone", stops ? "true" : "false" } }).id;
+        REQUIRE_FALSE (out.empty());
+        const auto after = rig.document.createCue (rig.listId, 3, "memo", "After").id;
+
+        const auto* bed = rig.stepAndSound();
+        REQUIRE (bed != nullptr);
+        const auto run = bed->id;
+
+        rig.step (out);
+        rig.settle();
+
+        if (! rig.runs.find (run)->isFinished())
+        {
+            REQUIRE (rig.engine.submit (origin::engine, "run.ended", { osc::Value::string (run) }));
+            rig.tickOnce();
+        }
+
+        rig.step (after);
+        rig.settle();
+        CHECK ((rig.liveBed() == nullptr) == stops);
+    }
 }
 
 TEST_CASE ("persistent: the assertion moves neither standby nor focus")
@@ -22580,6 +22757,68 @@ TEST_CASE ("go.doh: a scene the GO stopped comes back without sending late what 
     }
 }
 
+TEST_CASE ("go.doh: a scene the GO stopped sends back every message it holds, a finished curve at its end (audit 2026-12-26, B12)")
+{
+    JumpRig rig;
+    rig.clockRuns = true;
+    rig.durations["thunder.wav"] = 30.0;
+
+    tree::MountTable mounts;
+    tree::MountDeclaration desk;
+    desk.id = "QX7DESK0";
+    desk.prefix = "/lx";
+    desk.host = "127.0.0.1";
+    desk.port = 9;
+    REQUIRE (mounts.declare (desk).ok);
+    rig.runner.setMounts (&mounts, nullptr);
+    REQUIRE (rig.document.createMount ("/lx", "", "QX7DESK0").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/mount/QX7DESK0/port", "9").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/mount/QX7DESK0/doh", "takeBack").ok);
+
+    //  A fader brought up by a curve, and a cue of two messages.
+    const auto up = rig.document.createCue (rig.scene, 3, "osc", "Up").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + up + "/address", "/lx/fader").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + up + "/value", "f:0").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + up + "/duration", "0.4").ok);
+    const auto curve = rig.document.createCurve (up, 0);
+    REQUIRE (curve.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/curve/" + curve.id + "/points", "0 0 0.4 0.8").ok);
+
+    const auto two = rig.document.createCue (rig.scene, 4, "osc", "Two").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + two + "/address", "/lx/a").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + two + "/value", "i:1").ok);
+    REQUIRE (rig.document.createMessage (two, "/lx/b", "i:1").ok);
+
+    const auto stop = rig.document.createCue (rig.listId, 4, "transport", "Scene out").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + stop + "/target", rig.scene).ok);
+
+    REQUIRE (rig.submitAndTick ("cue.fire", { osc::Value::string (rig.scene) }).rejected == 0);
+    const auto scene = newestRunOf (rig, rig.scene);
+
+    std::map<std::string, std::int64_t> since;
+    runOn (rig, rig.tick + 49, 30.0, since);
+    parkFor (rig, stop);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    runOn (rig, rig.tick + 48, 30.0, since);
+    REQUIRE (rig.runs.find (scene)->isFinished());
+
+    REQUIRE (doh (rig).rejected == 0);
+    runOn (rig, rig.tick + 3, 30.0, since);
+
+    std::map<std::string, std::string> sent;
+
+    for (const auto& record : LogFile::parse (rig.engine.log().contents()).records)
+        if (record.command == "node.set" && record.args.size() >= 2 && record.args[0].isString())
+            sent[record.args[0].getString()] = record.args[1].isNumber() ? osc::formatDouble (record.args[1].asDouble())
+                                                                         : record.args[1].isString() ? record.args[1].getString() : "?";
+
+    INFO (rig.engine.log().contents());
+    REQUIRE (sent.count ("/lx/fader") == 1);
+    CHECK (osc::parseDouble (sent["/lx/fader"]).value_or (0.0) == doctest::Approx (0.8));
+    CHECK (sent.count ("/lx/a") == 1);
+    CHECK (sent.count ("/lx/b") == 1);
+}
+
 TEST_CASE ("go.doh: an act the GO finished a round of, which loops, is not brought back - and the report says so")
 {
     /*  The design's test 23, its looping SUBCASE (L27): an act that loops went
@@ -24706,4 +24945,107 @@ TEST_CASE ("esc: pressed in the tick of a start cue's GO, its target does not st
         rig.tickOnce();
 
     CHECK_FALSE (rig.runOf (rig.mediaId).empty());
+}
+
+//==============================================================================
+/*  THE LOW FINDINGS OF THE AUDIT OF 2026-12-26 about GO and the stops
+    (namespace draft §198). */
+TEST_CASE ("a cue deleted while its pre-wait counts down ends when the wait does (audit 2026-12-26, B90)")
+{
+    FadeRig rig;
+    rig.setCue (rig.memoId, "preWait", "0.2");
+    rig.fire (rig.memoId);
+
+    const auto run = rig.runs.all().back().id;
+    REQUIRE (rig.runs.find (run)->state == cue::runState::waiting);
+    REQUIRE (rig.document.remove (rig.memoId).ok);
+
+    CHECK (rig.tickUntil ([&] { const auto* gone = rig.runs.find (run); return gone == nullptr || gone->isFinished(); }, 30));
+}
+
+TEST_CASE ("Esc on the tick after a start cue fired stops what it was about to start (audit 2026-12-26, B94)")
+{
+    FadeRig rig;
+    const auto start = rig.document.createCue (rig.listId, 4, "start", "Start it").id;
+    rig.setCue (start, "target", rig.mediaId);
+
+    //  The start cue fires on this tick; its target is submitted for the next, ahead of the press.
+    rig.fire (start);
+    REQUIRE (rig.submitAndTick ("run.stopAll").applied >= 1);
+
+    for (int n = 0; n < 20; ++n)
+        rig.tickOnce();
+
+    for (const auto& run : rig.runs.all())
+        if (run.cue == rig.mediaId)
+        {
+            CHECK (run.isFinished());
+            CHECK (run.startedAtTick < 0);
+        }
+
+    //  And the start cue still starts it, unpressed.
+    rig.fire (start);
+    CHECK (rig.tickUntil ([&]
+    {
+        return std::any_of (rig.runs.all().begin(), rig.runs.all().end(),
+                            [&] (const cue::Run& run) { return run.cue == rig.mediaId && ! run.isFinished(); });
+    }, 10));
+}
+
+TEST_CASE ("a sound fired straight after a double Esc plays, in the voice the cut one gives back (audit 2026-12-26, B101)")
+{
+    FadeRig rig;
+    rig.audio.tracks = 1;
+    const auto cut = rig.startMedia();
+
+    //  Both before the same tick, as a macro sends them.
+    REQUIRE (rig.engine.submit ("cli", "run.killAll", {}));
+    REQUIRE (rig.engine.submit ("cli", "cue.fire", { osc::Value::string (rig.mediaId) }));
+    rig.tickOnce();
+
+    const auto again = [&]() -> const cue::Run*
+    {
+        for (const auto& run : rig.runs.all())
+            if (run.cue == rig.mediaId && run.id != cut)
+                return &run;
+
+        return nullptr;
+    };
+
+    REQUIRE (again() != nullptr);
+    CHECK_FALSE (again()->isFinished());
+
+    //  The cut one's voice comes back as the player says it has stopped.
+    CHECK (rig.tickUntil ([&]
+    {
+        rig.audio.completeArms (rig.engine);
+        return again() != nullptr && again()->track >= 0;
+    }, 30));
+    CHECK (again()->error.empty());
+}
+
+TEST_CASE ("a sound handed back by a killed fade-and-stop is no longer marked as being stopped (audit 2026-12-26, B93)")
+{
+    FadeRig rig;
+    const auto media = rig.startMedia();
+    rig.setCue (rig.fadeId, "stopWhenDone", "true");
+    rig.setCue (rig.fadeId, "duration", "10");
+    rig.fire (rig.fadeId);
+
+    for (int n = 0; n < 5; ++n)
+        rig.tickOnce();
+
+    REQUIRE (rig.runs.find (media)->stopAsked);
+    std::string fade;
+
+    for (const auto& run : rig.runs.all())
+        if (run.cue == rig.fadeId)
+            fade = run.id;
+
+    REQUIRE (rig.submitAndTick ("run.kill", { osc::Value::string (fade) }).applied == 1);
+    rig.tickOnce();
+    rig.tickOnce();
+
+    CHECK (rig.runs.find (media)->state == cue::runState::playing);
+    CHECK_FALSE (rig.runs.find (media)->stopAsked);
 }

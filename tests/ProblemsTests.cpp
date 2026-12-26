@@ -777,3 +777,14 @@ TEST_CASE ("problems: an output is a key the show has - an insert's or a stage's
     CHECK (needs.lostKeys.empty());
     CHECK (model::fileProblems (snapshot, needs).empty());
 }
+
+TEST_CASE ("problems: the warning for cues counts and names every cue that needs something, not missing files alone (audit 2026-12-26, B158)")
+{
+    std::vector<model::Problem> problems { { {}, "range:SND1", "outside the file", "One." },
+                                           { {}, "layout:SND2", "no layout", "Two." },
+                                           { {}, "key:FX1", "no key", "Three.", "SND3" },
+                                           { {}, "file:SND1", "missing", "Four." } };
+    const auto pages = model::byPage (problems);
+    REQUIRE (pages.size() == 1u);
+    CHECK (pages.front().cues == std::vector<std::string> { "SND1", "SND2", "SND3" });
+}

@@ -38,6 +38,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <string>
+
 namespace wfg::client::ui
 {
     class MenuHold
@@ -49,6 +51,19 @@ namespace wfg::client::ui
         bool holds (const juce::ComboBox& box) noexcept
         {
             return holds (box.isPopupActive(), juce::Time::getMillisecondCounter());
+        }
+
+        /*  Of a panel whose cue can change while it stands: a pick is held for
+            the thing it was made on, and another's menu is refilled at once. */
+        bool holds (const juce::ComboBox& box, const std::string& of)
+        {
+            if (of != whose)
+            {
+                whose = of;
+                letGo();
+            }
+
+            return holds (box);
         }
 
         /** The same, told whether the popup is open and the time, for a test. */
@@ -63,7 +78,11 @@ namespace wfg::client::ui
             return seen && now - seenAt < holdMs;
         }
 
+        /** Nobody's any more: the row is another cue's now (audit 2026-12-26, B75). */
+        void letGo() noexcept { seen = false; }
+
     private:
+        std::string whose;
         juce::uint32 seenAt = 0;
         bool seen = false;
     };

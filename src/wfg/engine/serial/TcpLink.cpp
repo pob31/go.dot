@@ -18,10 +18,25 @@
 
 #include <cstdlib>
 
+#if defined (_WIN32)
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
+#else
+ #include <netinet/in.h>
+ #include <netinet/tcp.h>
+ #include <sys/socket.h>
+#endif
+
 namespace wfg::serial
 {
     namespace
     {
+       #if defined (_WIN32)
+        using SocketHandle = SOCKET;
+       #else
+        using SocketHandle = int;
+       #endif
+
         /*  Connecting waits this long and no longer: the worker is on its own
             thread, but a device that is off should be reported as retrying
             within the tick thread's patience, not after a TCP handshake has
@@ -124,6 +139,26 @@ namespace wfg::serial
             problem = hostPort + ": nothing answered";
             return nullptr;
         }
+
+        /*  AND ASKED WHETHER IT IS STILL THERE (audit 2026-12-26, B52): a desk
+            that loses its power says no goodbye, the line read `open`, and the
+            first message after it came back went into the old connection and was
+            reported sent. Asked after five quiet seconds, a second apart, three
+            times: eight seconds on it reads as gone and is dialled again. */
+        const auto handle = socket->getRawSocketHandle();
+        const auto option = [handle] (int level, int name, int value)
+        {
+            ::setsockopt (static_cast<SocketHandle> (handle), level, name, reinterpret_cast<const char*> (&value), sizeof (value));
+        };
+
+        option (SOL_SOCKET, SO_KEEPALIVE, 1);
+       #if defined (__APPLE__)
+        option (IPPROTO_TCP, TCP_KEEPALIVE, 5);
+       #else
+        option (IPPROTO_TCP, TCP_KEEPIDLE, 5);
+       #endif
+        option (IPPROTO_TCP, TCP_KEEPINTVL, 1);
+        option (IPPROTO_TCP, TCP_KEEPCNT, 3);
 
         return std::make_unique<TcpLink> (std::move (socket));
     }

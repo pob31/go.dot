@@ -20,6 +20,8 @@
 #include <wfg/engine/oscquery/OscQueryClient.h>
 #include <wfg/engine/pair/Hold.h>
 
+#include <algorithm>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -97,7 +99,15 @@ namespace wfg::tree
             if (! inFlight.insert (keyOf (question)).second)
                 return false;
 
-            queued.push_back (question);
+            /*  A VERIFY BEFORE ANY OBSERVATION (audit 2026-12-26, B51): the first
+                holds a list up and has five seconds, the second is asked by the
+                dozen after every GO - and one device away, two seconds a
+                question, used up the patience of a cue on another. */
+            if (question.observation)
+                queued.push_back (question);
+            else
+                queued.insert (std::find_if (queued.begin(), queued.end(),
+                                             [] (const Question& waiting) { return waiting.observation; }), question);
         }
 
         wake.notify_one();
@@ -134,13 +144,35 @@ namespace wfg::tree
                 Holding it here would make `ask` - which runs on the tick thread
                 - block behind a device that has gone away, which is the whole
                 thing this class exists to prevent. */
+            const auto asked = std::chrono::steady_clock::now();
+            const auto patience = timeoutMs.load (std::memory_order_relaxed);
             const auto value = oscquery::OscQueryClient::readValue (
                                  question.host, question.queryPort, question.address,
-                                 question.typeTag, timeoutMs.load (std::memory_order_relaxed));
+                                 question.typeTag, patience);
+
+            //  Silent is having said nothing for as long as it is given; one that says at once it has no such value is there.
+            const auto silent = ! value.has_value()
+                                  && std::chrono::steady_clock::now() - asked >= std::chrono::milliseconds (patience / 2);
 
             {
                 const std::lock_guard<std::mutex> lock { guard };
                 inFlight.erase (keyOf (question));
+
+                /*  AND THE REST OF A SILENT DEVICE'S SWEEP IS LET GO (B51): it has
+                    just said, by saying nothing for two seconds, what each of
+                    the others would. The next GO asks again. */
+                if (question.observation && silent)
+                    for (auto at = queued.begin(); at != queued.end();)
+                    {
+                        if (! at->observation || at->mountId != question.mountId)
+                        {
+                            ++at;
+                            continue;
+                        }
+
+                        inFlight.erase (keyOf (*at));
+                        at = queued.erase (at);
+                    }
             }
 
             /*  NOTHING IS SUBMITTED WHEN NOTHING ANSWERED, and that is

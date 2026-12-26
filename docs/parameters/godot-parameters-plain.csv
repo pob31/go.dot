@@ -771,7 +771,7 @@ surface,brightness,"For a Stream Deck: how bright its keys are, in percent."
 surface,model,"For a Stream Deck: the model of deck found for this surface (original, mini, xl, neo, pedal, plus and so on), empty when none is found. Go.dot fills this in; not saved with the show."
 surface,keys,"For a Stream Deck: what each key shows now, one line per key from the top left, with its action, number, words, state, colour and whether it is lit. Go.dot fills this in."
 surface,strips,"How many strips (faders or pads) this surface has. Read-only: strip.create adds one, surface.extend adds those an extension's faders need, object.delete removes one."
-surface,connected,Whether Go.dot is talking to this surface now: every port it names is present and switched on. Go.dot works this out; not saved with the show.
+surface,connected,Whether Go.dot is talking to this surface now: at least one of its ports is present and switched on. Go.dot works this out; not saved with the show.
 surface,problem,"Why the surface is not connected, in one sentence (a port with no device, a port switched off, no port named), or empty when it is."
 surface,serial,"The serial number the hardware reported when asked, empty until it answers. For information only."
 surface,page,"What the surface's knobs are showing: show (normal), eq, send (send levels), fx (plugin settings), loop, pan, width or dyn, for the cue it is aimed at. Changed by the surface's own buttons, not by a command."

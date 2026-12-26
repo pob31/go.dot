@@ -140,6 +140,9 @@ namespace wfg::video
         /*  Every one asked for this session, the last of each source. */
         std::vector<ConversionStatus> statuses() const;
 
+        /** A sentence beside the last conversion of a movie, done as it is (audit 2026-12-26, B128). */
+        void alsoSay (const std::string& sourceName, const std::string& sentence);
+
         /*  Where FFmpeg is, as last looked for - when the converter was made,
             and at each conversion asked for. Empty when it was not found. */
         std::string ffmpegPath() const;

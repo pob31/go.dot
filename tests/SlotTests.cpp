@@ -290,13 +290,30 @@ TEST_CASE ("validate: a slot has to be an input of the processor that declares i
 
     CHECK (rig.document.validate().empty());
 
-    rig.document.setAttribute ("/godot/slot/" + slot.id + "/address", "/xoa/input/3");
+    //  Refused at the door since the audit of 2026-12-26 (B104), so a file is what brings one: written past the door here.
+    CHECK_FALSE (rig.document.setAttribute ("/godot/slot/" + slot.id + "/address", "/xoa/input/3").ok);
+    CHECK_FALSE (rig.document.createSlot (rig.mountId, "/xoa/input/4").ok);
+    rig.document.findById (slot.id).setProperty (juce::Identifier ("address"), juce::String ("/xoa/input/3"), nullptr);
 
     const auto problems = rig.document.validate();
     REQUIRE (problems.size() == 1u);
     INFO (problems.front());
     CHECK (problems.front().find ("/wfs") != std::string::npos);
     CHECK (problems.front().find (slot.id) != std::string::npos);
+}
+
+TEST_CASE ("a device whose root is retyped takes its inputs with it, in one step (audit 2026-12-26, B104)")
+{
+    SlotRig rig;
+    const auto slot = rig.document.createSlot (rig.mountId, "/wfs/input/3");
+    REQUIRE (slot.ok);
+
+    REQUIRE (rig.document.setAttribute ("/godot/mount/" + rig.mountId + "/prefix", "/wfs2").ok);
+    CHECK (rig.document.getAttribute ("/godot/slot/" + slot.id + "/address") == std::string ("/wfs2/input/3"));
+    CHECK (rig.document.validate().empty());
+
+    REQUIRE (rig.document.undo (wfg::doc::UndoDomain::document).has_value());
+    CHECK (rig.document.validate().empty());
 }
 
 TEST_CASE ("validate: a slot has to fit inside the bus that feeds it")
@@ -314,7 +331,8 @@ TEST_CASE ("validate: a slot has to fit inside the bus that feeds it")
 
     CHECK (rig.document.validate().empty());        // 10 and 11 of twelve
 
-    rig.document.setAttribute ("/godot/slot/" + slot.id + "/firstChannel", "11");
+    CHECK_FALSE (rig.document.setAttribute ("/godot/slot/" + slot.id + "/firstChannel", "11").ok);     // B104
+    rig.document.findById (slot.id).setProperty (juce::Identifier ("firstChannel"), 11, nullptr);
 
     const auto problems = rig.document.validate();
     REQUIRE (problems.size() == 1u);

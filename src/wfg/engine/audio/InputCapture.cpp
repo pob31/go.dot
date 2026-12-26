@@ -314,7 +314,14 @@ namespace wfg::audio
                 for (auto& pointer : pointers)
                     pointer = silence.data();
 
-                file->writer->writeFromFloatArrays (pointers.data(), channelCount, frames);
+                if (! file->writer->writeFromFloatArrays (pointers.data(), channelCount, frames))
+                {
+                    finishWith ("the disk would not take the recording - it may be full");
+                    axisBroken = true;
+                    emptied.store (upTo, std::memory_order_release);
+                    return;
+                }
+
                 framesInFile.fetch_add (frames, std::memory_order_release);
                 hole -= frames;
             }
@@ -325,7 +332,14 @@ namespace wfg::audio
                 pointers[static_cast<std::size_t> (channel)] = base + static_cast<std::size_t> (channel)
                                                                         * static_cast<std::size_t> (slotFrames);
 
-            file->writer->writeFromFloatArrays (pointers.data(), channelCount, slot.frames);
+            if (! file->writer->writeFromFloatArrays (pointers.data(), channelCount, slot.frames))
+            {
+                finishWith ("the disk would not take the recording - it may be full");
+                axisBroken = true;
+                emptied.store (upTo, std::memory_order_release);
+                return;
+            }
+
             framesInFile.fetch_add (slot.frames, std::memory_order_release);
 
             expected = slot.sample + slot.frames;

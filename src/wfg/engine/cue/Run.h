@@ -652,6 +652,11 @@ namespace wfg::cue
         bool eqOwed = false;
         bool fxOwed = false;
 
+        /*  What the arm carried and the cue let go of while it was arming, as
+            (slot, parameter): put back to the preset once it lands (audit
+            2026-12-26, B97). */
+        std::vector<std::pair<int, int>> fxWithdrawn;
+
         /*  AND ITS SENDS' LANES (namespace draft §28): each a curve over the
             same file, by the bus its send feeds - the key a fade's moved
             send uses, so the two are found the same way (§26 PB). Read with
@@ -833,6 +838,10 @@ namespace wfg::cue
             does - `voice` in `pending`, its movie reading pending too (ABH) -
             rather than failing `no-track`. It holds no strip: its movie does. */
         bool waitsForVoice = false;
+
+        /*  EVERY VOICE WAS TAKEN AND ONE WAS BEING CUT (audit 2026-12-26, B101):
+            armed again until it is free. */
+        bool waitsForCutVoice = false;
 
         /*  A PAD IS DOWN ON IT: pressed and not yet released, for a clip whose
             `release` is hold. While it is held a press from any other origin
@@ -1989,6 +1998,11 @@ namespace wfg::cue
             rather than by trusting the parent's own list, because the two could
             disagree and only one of them is what the runs actually say. */
         std::vector<const Run*> childrenOf (const std::string& parentRun) const;
+
+        /*  The same, of the runs the tick still reads alone: what a pass made
+            every tick asks, so that a scene that has looped all evening costs
+            what it did in its first round. */
+        std::vector<const Run*> openChildrenOf (const std::string& parentRun) const;
 
         /*  WHETHER ANYBODY ASKED FOR SOMETHING UNDER THIS RUN: an unfinished
             descendant with no `prepare` mark. A block the horizon made ready

@@ -54,6 +54,12 @@ namespace wfg::tree { class TreeSnapshot; }
 
 namespace wfg::client::model
 {
+    /*  A RUN'S WARNING IN WORDS (audit 2026-12-26, B170): the engine's, which
+        neither window showed - a sound playing without its plugins, a message
+        that never left, looked as one that had worked. Empty for none, and for
+        one that says nothing an operator can use. */
+    std::string runWarningWords (const std::string& warning);
+
     struct RunRow
     {
         std::string id;
@@ -63,6 +69,7 @@ namespace wfg::client::model
         std::string state;       ///< preparing, waiting, armed, playing, postWait, stopping, failed, done
         std::string position;    ///< seconds, one decimal; empty before a launch
         std::string error;       ///< why it failed, when it did
+        std::string warning;     ///< what it did without, when it ran all the same (B170)
         std::string round;       ///< which round of a group, when it is in one
         bool pruned = false;
         bool asserted = false;

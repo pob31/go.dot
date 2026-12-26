@@ -355,13 +355,6 @@ namespace wfg::import::qlab
                     const auto named = media.find (item.cueId);
                     const auto channels = named != media.end() ? named->second.second : 0;
 
-                    if (item.defaultRoute && channels > 0)
-                    {
-                        if (! document.defaultMediaRoute (id, channels, ids.of (item.key + ":route")).ok)
-                            said (Note::Kind::dropped, item.name, "Go.dot's default route could not be given: the show "
-                                                                  "has no output to give it");
-                    }
-
                     /*  ITS SENDS INTO THE PAIRS (namespace draft §113, BCF): a
                         level and a place, the rows at rest left unwritten. */
                     for (const auto& send : item.sends)
@@ -944,6 +937,8 @@ namespace wfg::import::qlab
             return outcome;
         }
 
+        MadeFolder made (options.into);
+
         for (const auto index : options.lists)
             if (index < 0 || static_cast<std::size_t> (index) >= workspace.lists.size())
             {
@@ -1071,6 +1066,7 @@ namespace wfg::import::qlab
         }
 
         outcome.ok = true;
+        made.keep();
         outcome.show = options.into;
         outcome.lists = built.lists;
         outcome.cues = plan.cues;

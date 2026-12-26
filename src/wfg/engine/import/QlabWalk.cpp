@@ -573,7 +573,41 @@ namespace wfg::import::qlab
                 ++plan.cues;
                 auto item = buildKind (cue);
                 item.triggers = triggers (cue);
+                unheard (cue);
                 return item;
+            }
+
+            /*  WHAT CHANGES WHAT IS HEARD AND HAS NO ROW HERE, each said on its
+                cue (audit 2026-12-26, B68). */
+            void unheard (const Cue& cue)
+            {
+                const auto whom = [] (int scope) -> std::string
+                {
+                    return scope == 1 ? "its peers" : scope == 2 ? "the rest of its list" : scope == 3 ? "every other cue"
+                                                                                                       : "other cues";
+                };
+
+                if (cue.fadeAndStopOthers != 0)
+                    note (Note::Kind::dropped, cue, "QLab faded and stopped " + whom (cue.fadeAndStopOthers) + " as it started, over "
+                          + number (cue.fadeAndStopOthersTime, 2) + " s: not imported - what was playing plays on under it; "
+                          "a fade cue that stops its target, or a stop cue, beside it does that here");
+
+                if (cue.duckOthers != 0)
+                    note (Note::Kind::dropped, cue, "QLab ducked " + whom (cue.duckOthers) + " while it played, to "
+                          + number (cue.duckLevel, 2) + " dB over " + number (cue.duckTime, 2) + " s: not imported");
+
+                if (cue.secondTriggerAction != 0)
+                    note (Note::Kind::dropped, cue, std::string ("QLab did something of its own when it was fired again while running")
+                          + (cue.secondTriggerOnRelease ? ", and when its key was let go" : "") + " (second trigger action "
+                          + std::to_string (cue.secondTriggerAction) + "): not imported");
+
+                if (cue.ownFade)
+                    note (Note::Kind::dropped, cue, "its own fade envelope, drawn over the sound in QLab, is not imported: draw it "
+                          "on the level lane");
+
+                if (cue.audioEffects > 0)
+                    note (Note::Kind::dropped, cue, "its " + std::to_string (cue.audioEffects) + (cue.audioEffects == 1
+                          ? " audio effect is" : " audio effects are") + " not imported: a plugin of yours goes on its FX");
             }
 
             Item buildKind (const Cue& cue)
@@ -1381,21 +1415,7 @@ namespace wfg::import::qlab
                     case 2:
                         item.attributes.push_back ({ "mode", "sequence" });
 
-                        if (cue.children.size() > 1)
-                        {
-                            /*  QLAB FIRES THE FIRST AND MOVES PAST THE GROUP: the
-                                rest run only when somebody fires them. Manual
-                                keeps a GO between them; automatic would fire them
-                                unasked (§46.2, ZS - the author's "REALLY ?"). */
-                            item.attributes.push_back ({ "advance", "manual" });
-                            note (Note::Kind::approximated, cue, "start first with several members: QLab fires the "
-                                  "first only and moves on, so each of the others needs its own GO here");
-                        }
-                        else
-                        {
-                            item.attributes.push_back ({ "advance", "auto" });
-                        }
-                        break;
+                        break;          //  its advance once its members are made, below
 
                     case 3:
                         item.attributes.push_back ({ "mode", "timeline" });
@@ -1447,6 +1467,28 @@ namespace wfg::import::qlab
                 }
 
                 item.children = members (cue);
+
+                /*  START FIRST, BY WHAT ITS MEMBERS BECAME (audit 2026-12-26, B149):
+                    cues linked by auto-continues or auto-follows are one member
+                    here, and one GO plays them all as in QLab. */
+                if (cue.groupMode == 2)
+                {
+                    if (item.children.size() > 1)
+                    {
+                        /*  QLAB FIRES THE FIRST AND MOVES PAST THE GROUP: the
+                            rest run only when somebody fires them. Manual
+                            keeps a GO between them; automatic would fire them
+                            unasked (§46.2, ZS - the author's "REALLY ?"). */
+                        item.attributes.push_back ({ "advance", "manual" });
+                        note (Note::Kind::approximated, cue, "start first with several members: QLab fires the "
+                              "first only and moves on, so each of the others needs its own GO here");
+                    }
+                    else
+                    {
+                        item.attributes.push_back ({ "advance", "auto" });
+                    }
+                }
+
                 return item;
             }
 
@@ -1762,19 +1804,53 @@ namespace wfg::import::qlab
 
                 //  --- Where it goes -------------------------------------------------
                 const auto channels = options.channels.find (cue.id);
-                const auto crosspoints = std::any_of (cue.levels.begin(), cue.levels.end(),
-                                                      [] (const Level& l) { return l.row >= 1 && l.column >= 1; });
+                const auto known = channels != options.channels.end() && channels->second > 0;
 
-                if (channels == options.channels.end() || channels->second <= 0)
+                /*  LEFT ON QLAB'S OWN ROUTING, which the workspace does not store:
+                    each channel on the output of its number, a mono file on all
+                    of the first output's pair - of the cue's own patch, through
+                    the same way as levels somebody set (audit 2026-12-26, B67).
+                    It was given Go.dot's default route, which takes the lowest
+                    output the show has: none where nobody had set any level,
+                    and otherwise whichever the others happened to use. */
+                std::vector<Level> levels = cue.levels;
+
+                if (known && std::none_of (levels.begin(), levels.end(), [] (const Level& l) { return l.row >= 1 && l.column >= 1; }))
+                {
+                    std::set<int> given;
+
+                    if (channels->second == 1)
+                        for (const auto output : spanOf (cue.audioPatch, 1).outputs)
+                            given.insert (output);
+                    else
+                    {
+                        const auto* patch = audioPatch (cue.audioPatch);
+                        const auto most = std::min ({ channels->second, outputsAtMost,
+                                                      patch != nullptr && patch->outputs > 0 ? patch->outputs : outputsAtMost });
+
+                        for (int output = 1; output <= most; ++output)
+                            given.insert (output);
+                    }
+
+                    std::string words;
+
+                    for (const auto output : given)
+                    {
+                        const auto row = channels->second == 1 ? 1 : output;
+                        levels.push_back ({ row, output, 1.0 });
+                        cell[{ row, output }] = 1.0;
+                        words += (words.empty() ? "" : " ") + std::to_string (output);
+                    }
+
+                    note (Note::Kind::approximated, cue, "QLab's routing was left as it was, which the workspace does not "
+                          "store: it is sent to " + std::string (given.size() == 1 ? "output " : "outputs ") + words
+                          + " of its own patch, a channel each");
+                }
+
+                if (! known)
                 {
                     note (Note::Kind::dropped, cue, "its file was not found, so how many channels it has - and so its "
                           "routing - is not known: it is written with no route");
-                }
-                else if (! crosspoints)
-                {
-                    item.defaultRoute = true;
-                    note (Note::Kind::approximated, cue, "QLab's routing was left as it was, which the workspace does not "
-                          "store: it is given Go.dot's default route");
                 }
                 else
                 {
@@ -1787,7 +1863,7 @@ namespace wfg::import::qlab
                         2147483647 made a bus on that channel, and pairing it
                         with "the one after" was an overflow. Left out, and
                         said. */
-                    for (const auto& level : cue.levels)
+                    for (const auto& level : levels)
                         if (level.row >= 1 && level.row <= channels->second && level.column >= 1)
                         {
                             if (level.column <= outputsAtMost)
@@ -2087,6 +2163,12 @@ namespace wfg::import::qlab
                 item.key = "cue:" + cue.id;
                 item.name = displayName (cue);
                 item.attributes = common (cue);
+
+                for (const auto& level : cue.levels)
+                    if (level.row == 0 && level.column == 0)
+                        if (const auto main = decibels (level.gain, workspace.minVolume); std::abs (main) > 0.005)
+                            item.attributes.push_back ({ "level", number (main, 2) });
+
                 note (Note::Kind::approximated, cue, "a live input with no input or rack channel assigned: QLab took "
                       + std::to_string (cue.inputChannels) + " channel(s) from input " + std::to_string (cue.inputChannel + 1)
                       + "; which of the show's inputs it is, is the designer's to say (PRD §3.18)");
@@ -2344,7 +2426,7 @@ namespace wfg::import::qlab
                 item.attributes = common (cue);
 
                 std::vector<std::string> atoms;
-                int faded = -1;
+                std::vector<int> faded;         // every argument that is a #v# (audit 2026-12-26, B147)
 
                 const auto valueAtom = [&cue] (double v)
                 {
@@ -2368,7 +2450,7 @@ namespace wfg::import::qlab
 
                     if (parts[at] == "#v#")
                     {
-                        faded = static_cast<int> (at - 1);
+                        faded.push_back (static_cast<int> (at - 1));
                         atom = valueAtom (cue.fadeFrom);
                     }
                     else if (parts[at].find ('#') != std::string::npos
@@ -2399,18 +2481,20 @@ namespace wfg::import::qlab
                 if (! atoms.empty())
                     item.attributes.push_back ({ "value", joined() });
 
-                if (faded >= 0 && cue.networkFadeType == 1)
+                if (! faded.empty() && cue.networkFadeType == 1)
                 {
                     if (cue.duration <= tiny)
                     {
-                        atoms[static_cast<std::size_t> (faded)] = valueAtom (cue.fadeTo);
+                        for (const auto at : faded)
+                            atoms[static_cast<std::size_t> (at)] = valueAtom (cue.fadeTo);
+
                         setRow (item.attributes, "value", joined());
                         note (Note::Kind::approximated, cue, "a fade of no duration: its last value is sent");
                     }
                     else
                     {
                         Curve curve;
-                        curve.arg = faded;
+                        curve.arg = faded.front();
 
                         /*  ITS SHAPE, AS MEASURED (§158.5): straight is two points;
                             any other shape sampled at seventeen, in the value
@@ -2436,11 +2520,16 @@ namespace wfg::import::qlab
                             note (Note::Kind::info, cue, "QLab's fade shape, sampled at seventeen points");
                         }
 
-                        item.curves.push_back (std::move (curve));
+                        for (const auto at : faded)
+                        {
+                            curve.arg = at;
+                            item.curves.push_back (curve);
+                        }
+
                         item.attributes.push_back ({ "duration", number (cue.duration, 4) });
                     }
                 }
-                else if (faded >= 0)
+                else if (! faded.empty())
                 {
                     note (Note::Kind::approximated, cue, "a #v# in a message that is not a fade: its start value is sent");
                 }

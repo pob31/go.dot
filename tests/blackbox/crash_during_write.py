@@ -899,6 +899,8 @@ def dying(server: Server):
     clean exit - one that drains the writer, and may delete `recovery/` - and a
     check session that tidied the folder before the next one looked at it would
     be a check of shutdown rather than of the crash."""
+    server.ends_here()
+
     try:
         yield server
     finally:

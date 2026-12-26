@@ -335,6 +335,7 @@ def crash(server: Server) -> None:
     end a server in `common.py` that every other driver would then have to
     choose between.
     """
+    server.ends_here()
     server.process.kill()
     server.process.wait(timeout=10)
 

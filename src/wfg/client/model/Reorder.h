@@ -54,6 +54,7 @@
     std only, like the rest of model/.
 */
 
+#include <wfg/engine/tree/TreeSnapshot.h>
 #include <wfg/client/model/ShowModel.h>
 
 #include <cstddef>
@@ -292,6 +293,11 @@ namespace wfg::client::model
     /*  The identifier of the one cue `text` names: by identifier, else by
         number, else by name. Empty when none does, or more than one. */
     std::string resolveCueRef (const std::string& text, const std::vector<Row>& rows);
+
+    /*  EVERY CUE OF A LIST by its identifier, number and shown name - whatever is
+        folded in the window - as rows with nothing else in them (audit
+        2026-12-26, B165). */
+    std::vector<Row> namesOfList (const tree::TreeSnapshot& snapshot, const std::string& listId);
 
     /*  THE PRESET GESTURE (author, 2026-09-18: "drag and drop with alt onto
         a group label adds this cue to the header"): with alt held, letting

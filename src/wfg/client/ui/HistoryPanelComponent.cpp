@@ -16,6 +16,8 @@
 
 #include <wfg/client/ui/HistoryPanelComponent.h>
 
+#include <wfg/client/model/TimeText.h>
+
 #include <wfg/client/model/Scrub.h>
 #include <wfg/client/ui/Look.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -399,8 +401,23 @@ namespace wfg::client::ui
             return;
 
         const auto typed = offsetBox.getText().trim().toStdString();
-        const auto number = osc::parseDouble (typed);
-        const auto offset = number.has_value() && *number >= 0.0 ? *number : -1.0;
+
+        /*  A TIME AS EVERY OTHER BOX TAKES ONE (§151, BKM; audit 2026-12-26,
+            B71): 1:30, 12,5, 90 s. "before", nothing at all or a number below
+            nought is before the cue; what does not read changes nothing, and
+            the box says again where the aim is. It was read as "before", and GO
+            started the cue from its top. */
+        const auto seconds = model::typedTime (typed);
+        const auto before = typed.empty() || juce::String (typed).equalsIgnoreCase ("before");
+
+        if (! seconds.has_value() && ! before)
+        {
+            offsetBox.setText (reading.aimed && reading.aimOffset >= 0.0 ? juce::String (osc::formatDouble (reading.aimOffset))
+                                                                          : juce::String ("before"), false);
+            return;
+        }
+
+        const auto offset = seconds.has_value() && *seconds >= 0.0 ? *seconds : -1.0;
 
         if (reading.aimed && std::abs (offset - reading.aimOffset) < 1.0e-9)
             return;

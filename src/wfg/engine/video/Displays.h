@@ -55,6 +55,14 @@ namespace wfg::video
 
     std::vector<DisplayInfo> listDisplays();
 
+    /*  TWO THAT CALL THEMSELVES THE SAME ARE TOLD APART (audit 2026-12-26, B36),
+        as two projectors of one model do: the first keeps the name, the others
+        are "<name> #2", "#3" - in the order of what this machine calls them,
+        which is the same at every start while they stay on their sockets. One
+        entry in the menu stood for both, and an output on either was on
+        neither. */
+    void tellTwinsApart (std::vector<DisplayInfo>& displays);
+
     /*  HOW FAR A PROJECTOR'S WINDOW REACHES PAST ITS DISPLAY, in pixels on each
         side (§39, the author's report of 2026-10-08: "a lot of window
         flickering", both screens going black). An OpenGL window covering a

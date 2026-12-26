@@ -84,6 +84,8 @@ def main():
     parser.add_argument("--matrix", type=int, default=8)
     parser.add_argument("--control-groups", type=int, default=12)
     parser.add_argument("--geq", type=int, default=8)
+    parser.add_argument("--multis", type=int, default=16)
+    parser.add_argument("--matrix-inputs", type=int, default=16)
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
 
@@ -94,6 +96,9 @@ def main():
         "Matrix_Outputs": args.matrix,
         "Control_Groups": args.control_groups,
         "Graphic_EQ": args.geq,
+        # Left as the list writes them until 2026-12-26 (audit B142): six rows named `*`, which no message reaches.
+        "Multis": args.multis,
+        "Matrix_Inputs": args.matrix_inputs,
     }
     send_counts = {"Aux_Send": args.aux, "Group_Send": args.groups, "Matrix_Send": args.matrix}
 
@@ -101,7 +106,7 @@ def main():
                      "control group strip, the graphic EQs, and the snapshot recall. Levels are 0 to 1 on the console's own law. "
                      "The port is the External Control device's.",
                 "digico-sd-osc", "DiGiCo", "SD, Quantum (Other OSC)", SOURCES, "scripts/presets/digico_sd.py",
-                transport="udp", port=0)
+                transport="udp", port=0, version=2)
 
     count = 0
     for cells in read_rows():

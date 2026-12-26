@@ -123,7 +123,11 @@ namespace wfg::doc
         Outcome fromEdit (const EditResult& edit, std::vector<osc::Value> appliedArgs)
         {
             if (! edit.ok)
-                return Outcome::rejected (edit.reason);
+            {
+                auto outcome = Outcome::rejected (edit.reason);
+                outcome.detail = edit.detail;
+                return outcome;
+            }
 
             return Outcome::ok (std::move (appliedArgs));
         }

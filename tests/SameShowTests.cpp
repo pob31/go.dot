@@ -991,3 +991,52 @@ TEST_CASE ("same show: what a fingerprint costs - the tick's copy and the worker
     MESSAGE ("500 cues: the tick's copy " << median (copies) << " ms; the worker's fingerprint, units and answers "
              << median (works) << " ms; the canonical text alone, for comparison, " << median (texts) << " ms");
 }
+
+TEST_CASE ("same show: a carried font, an insert's state and a preset are among the files compared (audit 2026-12-26, B34)")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wfg-tests")
+                        .getChildFile (juce::Uuid().toDashedString());
+    const auto main = root.getChildFile ("main"), backup = root.getChildFile ("backup");
+
+    for (const auto& folder : { main, backup })
+        REQUIRE (folder.getChildFile ("media").createDirectory().wasOk());
+
+    juce::ValueTree show { "Show" }, set { "Plugins" }, plugin { "Plugin" }, fx { "Fx" };
+    plugin.setProperty ("preset", "hall.vstpreset", nullptr);
+    fx.setProperty ("stateFile", "state/reverb.state", nullptr);
+    set.appendChild (plugin, nullptr);
+    show.appendChild (set, nullptr);
+    show.appendChild (fx, nullptr);
+
+    const auto put = [] (const juce::File& file, const char* words)
+    {
+        REQUIRE (file.getParentDirectory().createDirectory().wasOk());
+        REQUIRE (file.replaceWithText (words));
+    };
+
+    put (main.getChildFile ("fonts/Garamond.ttf"), "font");
+    put (main.getChildFile ("plugins/state/reverb.state"), "impulse");
+    put (main.getChildFile ("plugins/hall.vstpreset"), "hall");
+
+    const auto listOf = [&show] (const juce::File& folder)
+    { return doc::mediaListOf (show, folder.getChildFile ("media").getFullPathName().toStdString(), nullptr); };
+
+    const auto said = pair::mediaDifferenceOf (listOf (main), listOf (backup), "MAIN");
+    INFO (said);
+    CHECK (said.find ("fonts/Garamond.ttf") != std::string::npos);
+    CHECK (said.find ("plugins/state/reverb.state") != std::string::npos);
+    CHECK (said.find ("plugins/hall.vstpreset") != std::string::npos);
+    CHECK (said.find ("missing here") != std::string::npos);
+
+    //  Copied across, whatever date the copies bear, they are the same; another file of one name is not.
+    put (backup.getChildFile ("fonts/Garamond.ttf"), "font");
+    put (backup.getChildFile ("plugins/state/reverb.state"), "impulse");
+    put (backup.getChildFile ("plugins/hall.vstpreset"), "hall");
+    REQUIRE (backup.getChildFile ("fonts/Garamond.ttf").setLastModificationTime (juce::Time (2020, 1, 1, 0, 0)));
+    CHECK (pair::mediaDifferenceOf (listOf (main), listOf (backup), "MAIN").empty());
+
+    put (backup.getChildFile ("plugins/hall.vstpreset"), "room");
+    CHECK (pair::mediaDifferenceOf (listOf (main), listOf (backup), "MAIN").find ("hall.vstpreset") != std::string::npos);
+
+    root.deleteRecursively();
+}

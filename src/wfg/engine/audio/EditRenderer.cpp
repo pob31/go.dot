@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <set>
 
 namespace wfg::audio
@@ -515,6 +516,25 @@ namespace wfg::audio
         if (relativeFile.rfind (std::string (editsFolder) + "/", 0) != 0)
             return;
 
+        /*  ON THIS OBJECT'S OWN THREAD (audit 2026-12-26, B3): the tick thread
+            says which, and a disk that does not answer holds nobody but the
+            renders. With no thread running there is nobody to wait for. */
+        if (running.load (std::memory_order_relaxed))
+        {
+            {
+                const std::lock_guard<std::mutex> lock { guard };
+                toDelete.push_back (relativeFile);
+            }
+
+            wake.notify_all();
+            return;
+        }
+
+        deleteRender (relativeFile);
+    }
+
+    void EditRenderer::deleteRender (const std::string& relativeFile) const
+    {
         juce::File (juce::String::fromUTF8 (resolveMediaPath (folder, relativeFile).c_str())).deleteFile();
     }
 
@@ -618,10 +638,30 @@ namespace wfg::audio
             {
                 std::unique_lock<std::mutex> lock { guard };
                 wake.wait (lock, [this] { return stopping.load (std::memory_order_relaxed)
-                                                 || ! queued.empty() || ! freezes.empty() || sweepAsked; });
+                                                 || ! queued.empty() || ! freezes.empty() || sweepAsked
+                                                 || ! toDelete.empty(); });
 
                 if (stopping.load (std::memory_order_relaxed))
                     return;
+
+                /*  WHAT WAS LET GO, before anything is made: an edit put back by
+                    Undo asks for a render of the same name, and must find it
+                    or make it after the delete and never before. One a cue has
+                    taken up again meanwhile stays. */
+                if (! toDelete.empty())
+                {
+                    const auto gone = std::move (toDelete);
+                    toDelete.clear();
+                    const auto entries = known;
+                    lock.unlock();
+
+                    for (const auto& file : gone)
+                        if (std::none_of (entries->begin(), entries->end(),
+                                          [&file] (const auto& entry) { return entry.second.file == file; }))
+                            deleteRender (file);
+
+                    continue;
+                }
 
                 /*  A freeze first - somebody is waiting on it - then the renders
                     in the order they were asked for, then the sweep. */

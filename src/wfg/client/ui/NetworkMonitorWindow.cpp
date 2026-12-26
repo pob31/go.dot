@@ -141,6 +141,8 @@ namespace wfg::client::ui
                 }
 
             //  The oldest go, and with them their places in what is shown.
+            const auto dropping = lines.size() > mostLines;
+
             while (lines.size() > mostLines)
             {
                 lines.pop_front();
@@ -152,6 +154,10 @@ namespace wfg::client::ui
                 shown.pop_front();
 
             table.updateContent();
+
+            //  As many rows as before, and other lines in them: the list redraws a row only when their number moves (B78).
+            if (dropping)
+                table.repaint();
 
             if (atBottom && ! shown.empty())
                 table.scrollToEnsureRowIsOnscreen (static_cast<int> (shown.size()) - 1);

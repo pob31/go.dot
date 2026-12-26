@@ -573,6 +573,7 @@ namespace wfg::client::ui
             {
                 WaveformEditorComponent::Actions editing;
                 editing.set = actions.set;
+                editing.setMany = actions.setMany;
 
                 //  Curves copied and pasted (namespace draft §174): one kept here, past this editor; all as a part.
                 editing.keepCurve = [this] (const model::CurveClip& clip) { keptCurve = clip; };
@@ -640,6 +641,18 @@ namespace wfg::client::ui
 
         if (sends != nullptr)
             sends->showDial (address);
+    }
+
+    void FootPanelComponent::commitTyping()
+    {
+        if (picture != nullptr)
+            picture->commitTyping();
+
+        if (patchCanvas != nullptr)
+            patchCanvas->commitTyping();
+
+        if (scriptEditor != nullptr)
+            scriptEditor->commit();
     }
 
     void FootPanelComponent::show (const model::FootReading& reading,

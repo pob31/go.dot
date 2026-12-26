@@ -1022,3 +1022,29 @@ TEST_CASE ("mdns pacer: two hundred responders asked at once say it once, not tw
     for (auto& pacer : pacers)
         CHECK_FALSE (pacer.want ({ pacedPtr }, pacedBytes, pacedFrom + 400ms, 50ms));
 }
+
+TEST_CASE ("mdns: an address a device has left is no longer offered once it says its new one (audit 2026-12-26, B137)")
+{
+    FakeResponder responder ([] (const mdns::Message& asked, int)
+                             {
+                                 for (const auto& question : asked.questions)
+                                     if (question.type == mdns::type::ptr && mdns::sameName (question.name, service))
+                                         return wholeAnswer (120);
+
+                                 return std::vector<std::uint8_t> {};
+                             });
+
+    oscquery::Discovery browser;
+    REQUIRE (browser.start (askingOnly (responder.port())));
+    REQUIRE (within (3000, [&browser] { return ! browser.found().empty(); }));
+    REQUIRE (browser.found()[0].host == "127.0.0.1");
+
+    //  The same host, the whole of its addresses said again, a second and more on.
+    std::this_thread::sleep_for (std::chrono::milliseconds (1200));
+    auto moved = aRecord (120);
+    moved.address = { 127, 0, 0, 2 };
+    responder.sendTo (browser.boundPort(), mdns::encodeResponse ({ moved }));
+
+    CHECK (within (2000, [&browser] { return ! browser.found().empty() && browser.found()[0].host == "127.0.0.2"; }));
+    browser.stop();
+}

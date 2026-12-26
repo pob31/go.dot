@@ -16,6 +16,7 @@
 
 #include <wfg/engine/command/AgentRules.h>
 #include <wfg/engine/command/CommandClass.h>
+#include <wfg/engine/cue/LiveRows.h>
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/pair/MachineLocal.h>
 
@@ -44,6 +45,34 @@ namespace wfg
         {
             static constexpr std::string_view root = "/godot/";
             return address.compare (0, root.size(), root) == 0;
+        }
+
+        /*  ONE SPELLING OF AN ADDRESS (audit 2026-12-26). The document's reader
+            passes over an empty part, so a slash too many still names a row,
+            and every rule below reads the text: the lock and this computer's
+            rows were an agent's to write by adding one. */
+        bool plainlySpelled (const std::string& address)
+        {
+            return address.find ("//") == std::string::npos && address.back() != '/';
+        }
+
+        /*  A VALUE THAT RUNS THE SHOW, as its command does (BXP): the standby,
+            whether a list ran out, which list GO acts on, a load-to-time's aim
+            - and whatever is tonight's and not the show's, heard or seen the
+            moment it is written: a run's or a DCA's trim, a flipped fader's or
+            knob's ride, a take's loop points, a title's field. */
+        bool runsTheShow (const std::string& address)
+        {
+            if (cue::isLiveAddress (address) || address == "/godot/list/focus")
+                return true;
+
+            static constexpr std::string_view lists = "/godot/list/";
+
+            if (address.compare (0, lists.size(), lists) != 0)
+                return false;
+
+            const auto row = address.substr (address.rfind ('/') + 1);
+            return row == "standby" || row == "finished" || row == "aim";
         }
     }
 
@@ -111,9 +140,19 @@ namespace wfg
                                       address + " is not the show's: an agent may read a device's values but"
                                       " never write them." };
 
+            if (! plainlySpelled (address))
+                return AgentRefusal { "bad-address",
+                                      address + " has a slash too many. Write the address as godot_read gives it." };
+
             if (address == "/godot/document/locked")
                 return AgentRefusal { "lock",
                                       "The show's lock is the operator's: an agent may not lock or unlock it." };
+
+            if (! runSwitchOpen && runsTheShow (address))
+                return AgentRefusal { "run-shut",
+                                      address + " runs the show - the standby, the list GO acts on, or what is heard"
+                                      " or seen now and not kept in the show - and the operator has not allowed an"
+                                      " agent to run the show. Ask them to open the switch in Go.dot's settings." };
         }
 
         return std::nullopt;

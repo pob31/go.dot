@@ -48,6 +48,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <thread>
 #include <vector>
 
 using namespace wfg;
@@ -1426,15 +1427,23 @@ TEST_CASE ("video gpu: stills read ahead go onto the device before a layer draws
     frame (all, plenty, { shown });
     CHECK (painter.uploadsAhead() == 3);
 
-    /*  DROPPED FROM THE LIST, let go at the frame's end: named again, it is
-        uploaded again. */
-    frame ({ "a.png" }, plenty);
+    /*  DROPPED FROM THE LIST, let go of a quarter of a second on (audit
+        2026-12-26, B39: a picture two cues share is not made again between
+        them): named again after that, it is uploaded again. */
+    const auto letGo = [&]
+    {
+        frame ({ "a.png" }, plenty);
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        frame ({ "a.png" }, plenty);
+    };
+
+    letGo();
     frame (all, plenty);
     CHECK (painter.uploadsAhead() == 4);
 
     /*  THE BUDGET: room for two - the third is settled as read, and left to be
         uploaded when it is drawn. */
-    frame ({ "a.png" }, plenty);
+    letGo();
     const auto before = painter.uploadsAhead();
     frame (all, onePicture * 2);
     frame (all, onePicture * 2);

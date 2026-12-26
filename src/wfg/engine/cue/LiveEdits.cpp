@@ -358,6 +358,17 @@ namespace wfg::cue
         ++rev;
     }
 
+    void LiveEdits::replaceBy (const LiveEdits& theirs)
+    {
+        if (empty() && theirs.empty())
+            return;
+
+        rows = theirs.rows;
+        sends = theirs.sends;
+        fx = theirs.fx;
+        ++rev;
+    }
+
     void LiveEdits::putBack (const LiveEdits& kept)
     {
         /*  NOTHING CHANGED SINCE THE COPY - every change moves the revision -

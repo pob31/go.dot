@@ -248,12 +248,7 @@ namespace wfg::client::ui
             ground a colour of its own while held, the word carrying it (§4.8). */
         juce::TextButton pauseButton { "Pause" };
 
-        /*  F9's latch: shut by the press that sent the Doh!, open again once
-            the key is up. And F8's, for Pause / Play. */
-        bool dohKeyDown = false;
-        bool pauseKeyDown = false;
-
-        /*  SPACE'S, shared with the cue list, which answers Space too (audit
+        /*  SPACE'S LATCH, and F8's and F9's, shared with the cue list, which answers Space too (audit
             2026-12-24, A49): a held Space is one GO, whichever of the two
             has the keys and whether or not they change hands meanwhile. */
         juce::SharedResourcePointer<KeyOnce> goKey;

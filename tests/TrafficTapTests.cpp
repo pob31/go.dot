@@ -170,7 +170,8 @@ TEST_CASE ("traffic tap: a peer is written without allocating, host then port")
     CHECK (monitor::peerText ("", 0).view() == ":0");
 
     //  A host too long for the buffer keeps its port.
-    const auto long_ = monitor::peerText (std::string (200, 'h'), 65535).view();
+    const auto kept = monitor::peerText (std::string (200, 'h'), 65535);
+    const auto long_ = kept.view();
     CHECK (long_.size() <= monitor::maxPeer);
     CHECK (long_.substr (long_.size() - 6) == ":65535");
 }

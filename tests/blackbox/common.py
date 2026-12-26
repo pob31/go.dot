@@ -744,8 +744,24 @@ class Server:
     def __exit__(self, *exc) -> None:
         self.stop()
 
+    def ends_here(self) -> None:
+        """The driver's word that it has ended this engine itself, or waits for
+        its end: `stop` then has no fault to find in how it went (B178)."""
+        self.end_is_meant = True
+
     def stop(self) -> None:
         asked_to_leave = False
+
+        # GONE BEFORE IT WAS ASKED (audit 2026-12-26, B178): an engine that died
+        # after a driver's last question - in a fade's tail, an Esc's teardown,
+        # a last autosave - left a code nobody looked at, and the driver was
+        # green. Nought is an engine told to quit by the driver's own command.
+        died = self.process.poll()
+
+        if died not in (None, 0) and not getattr(self, "end_is_meant", False) and not getattr(self, "end_told", False):
+            self.end_told = True
+            raise HarnessError(f"serve had already ended, with code {died}, before the driver was done with it:\n"
+                               + (_rest_of(self.process.stderr) or "")[-2000:])
 
         if self.process.poll() is None:
             self._let_the_log_catch_up()

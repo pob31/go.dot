@@ -56,7 +56,13 @@ namespace wfg::process
     }
 
     function call (fn, args) {
-        try { fn (...args); } catch (e) { host.print (problem (e)); }
+        try {
+            const left = fn (...args);
+
+            //  An async one's mistakes come after it has returned (B141).
+            if (left !== null && typeof left === 'object' && typeof left.then === 'function')
+                left.then (undefined, e => host.print (problem (e)));
+        } catch (e) { host.print (problem (e)); }
     }
 
     function needFunction (fn, what) {
@@ -84,6 +90,33 @@ namespace wfg::process
         return id;
     }
 
+    /*  WHAT A DEVICE CAN TAKE - numbers, words, yes and no, and a list of them -
+        AND NOTHING ELSE (audit 2026-12-26, B56). The way out to the engine walks
+        into every object it is given with no limit, and one that leads back to
+        itself ended Go.dot. Said to the script instead, on its own line. */
+    function plain (values, what) {
+        const out = [];
+        const add = (v) => {
+            const kind = typeof v;
+            if (kind === 'number' || kind === 'string' || kind === 'boolean')
+                out.push (v);
+            else if (kind === 'bigint')
+                out.push (Number (v));
+            else if (v !== undefined && v !== null)
+                throw new TypeError (what + ' takes numbers, words and lists of them, not ' +
+                                     (kind === 'object' ? (Array.isArray (v) ? 'a list in a list' : 'an object')
+                                                        : 'a ' + kind));
+        };
+        for (const v of values) {
+            if (Array.isArray (v))
+                for (const each of v)
+                    add (each);
+            else
+                add (v);
+        }
+        return out;
+    }
+
     const godot = {
         self: 'self',
         hear (address, fn) {
@@ -103,19 +136,19 @@ namespace wfg::process
         },
         send (address, ...values) {
             needAddress (address, 'godot.send');
-            host.out (address, ...values);
+            host.out (address, ...plain (values, 'godot.send'));
         },
         set (address, ...values) {
             needAddress (address, 'godot.set');
             const row = address.startsWith ('/godot/') ? address : '/godot/' + address.replace (/^\/+/, '');
-            host.out (row, ...values);
+            host.out (row, ...plain (values, 'godot.set'));
         },
         command (name, ...args) {
             needAddress (name, 'godot.command');
-            host.out ('/godot/cmd/' + name.replace (/^\/+/, '').replace (/\./g, '/'), ...args);
+            host.out ('/godot/cmd/' + name.replace (/^\/+/, '').replace (/\./g, '/'), ...plain (args, 'godot.command'));
         },
         fire (cue) {
-            host.out ('/godot/cmd/cue/fire', cue);
+            host.out ('/godot/cmd/cue/fire', ...plain ([cue], 'godot.fire'));
         },
         midi: Object.freeze ({
             hear (fn) {
@@ -123,7 +156,7 @@ namespace wfg::process
                 midiHears.push (fn);
             },
             send (...bytes) {
-                host.out ('#midi', ...bytes);
+                host.out ('#midi', ...plain (bytes, 'godot.midi.send'));
             }
         }),
         tick (fn) {

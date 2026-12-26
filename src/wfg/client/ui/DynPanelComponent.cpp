@@ -16,6 +16,8 @@
 
 #include <wfg/client/ui/DynPanelComponent.h>
 
+#include <spatcore/ui/TypedValue.h>
+
 #include <wfg/client/model/Dyn.h>
 #include <wfg/client/model/FadeMix.h>
 #include <wfg/client/ui/Look.h>
@@ -418,6 +420,15 @@ namespace wfg::client::ui
             const auto row = knob->row;
             const auto decimals = spec.decimals;
             auto* slider = &knob->slider;
+
+            /*  TYPED AS THE EQ'S AND THE SENDS' ARE (audit 2026-12-26, B72): a comma
+                is a decimal point. JUCE's own reader stopped at it, and a ratio of
+                2,5 was 2. What does not read leaves the number as it is. */
+            knob->slider.valueFromTextFunction = [slider] (const juce::String& text)
+            {
+                const auto number = spatcore::ui::typed::number (text);
+                return number.has_value() ? static_cast<double> (*number) : slider->getValue();
+            };
             knob->slider.onValueChange = [this, row, decimals, slider]
             {
                 if (! updating)
@@ -655,7 +666,9 @@ namespace wfg::client::ui
         inSwitch.setToggleState (s.on, juce::dontSendNotification);
         compSwitch.setToggleState (s.compOn, juce::dontSendNotification);
         gateSwitchButton.setToggleState (s.gateOn, juce::dontSendNotification);
-        detector.setSelectedId (s.rms ? 2 : 1, juce::dontSendNotification);
+
+        if (! detectorHold.holds (detector, reading.subject.objectId))
+            detector.setSelectedId (s.rms ? 2 : 1, juce::dontSendNotification);
 
         for (auto& knob : knobs)
         {
@@ -694,6 +707,9 @@ namespace wfg::client::ui
 
     void DynPanelComponent::refreshKey()
     {
+        if (keyHold.holds (keyMenu, reading.subject.objectId))
+            return;
+
         const auto& dyn = reading.dyn;
         std::vector<std::string> values;
         std::vector<std::string> labels;

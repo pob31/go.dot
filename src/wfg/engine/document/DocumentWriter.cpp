@@ -20,6 +20,7 @@
 #include <wfg/engine/document/ShowDocument.h>
 
 #include <algorithm>
+#include <chrono>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -230,7 +231,12 @@ namespace wfg::doc
             return;
         }
 
-        if (job.kind == WriteJob::Kind::saveAs && job.withMedia && isRunning())
+        /*  AND ONE INTO A FOLDER A COPY IS STILL GOING INTO, sounds or not, so
+            the two land in the order they were asked (audit 2026-12-26, B102). */
+        const auto behindOne = std::any_of (copiers.begin(), copiers.end(), [&job] (const Copier& copier)
+                                            { return copier.folder == job.folder && ! copier.over->load(); });
+
+        if (job.kind == WriteJob::Kind::saveAs && (job.withMedia || behindOne) && isRunning())
         {
             copyAside (std::move (job));
             return;
@@ -271,9 +277,20 @@ namespace wfg::doc
         }
 
         auto over = std::make_shared<std::atomic<bool>> (false);
+        const auto folder = job.folder;
 
-        copiers.push_back ({ std::thread ([this, over, asked = std::move (job)]
+        //  THE ONE BEFORE IT INTO THIS FOLDER, waited for (audit 2026-12-26, B102).
+        std::shared_ptr<std::atomic<bool>> before;
+
+        for (const auto& copier : copiers)
+            if (copier.folder == folder)
+                before = copier.over;
+
+        copiers.push_back ({ std::thread ([this, over, before, asked = std::move (job)]
         {
+            while (before != nullptr && ! before->load())
+                std::this_thread::sleep_for (std::chrono::milliseconds (10));
+
             WriteCompletion done;
             done.kind = asked.kind;
             done.revision = asked.snapshot.revision;
@@ -297,7 +314,7 @@ namespace wfg::doc
             }
 
             over->store (true);
-        }), over });
+        }), over, folder });
     }
 
     void DocumentWriter::copyInto (const WriteJob& job, WriteCompletion& done)

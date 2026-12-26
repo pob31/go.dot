@@ -662,7 +662,11 @@ namespace wfg::client
                                                       return;
                                                   }
 
-                                                  const auto id = model::resolveCueRef (text, show.rows());
+                                                  /*  AMONG ALL OF THE LIST'S CUES, a folded group's too
+                                                      (audit 2026-12-26, B165). */
+                                                  const auto id = latest != nullptr
+                                                                    ? model::resolveCueRef (text, model::namesOfList (*latest, show.list()))
+                                                                    : model::resolveCueRef (text, show.rows());
 
                                                   if (id.empty())
                                                       shell->transport.setNotice ("no one cue is numbered or named "
@@ -2962,6 +2966,13 @@ namespace wfg::client
 
                 auto bornWith = line.settings;
                 bornWith.emplace_back ("target", cueId);
+
+                /*  A PICTURE'S FADE-OUT SAYS ITS OPACITY (B7), so its panel
+                    shows what the fade does and a hand can change it. */
+                if (line.kind == "fade" && model::text (*latest, "/godot/cue/" + cueId + "/kind") == "video"
+                      && std::any_of (line.settings.begin(), line.settings.end(),
+                                      [] (const auto& setting) { return setting.first == "stopWhenDone"; }))
+                    bornWith.emplace_back ("video", "opacity:0");
 
                 const auto members = static_cast<int> (model::words (orderOf (parent)).size());
                 const auto index = model::positionAfter (orderOf (parent), after);
@@ -5277,7 +5288,19 @@ namespace wfg::client
                 just run (audit 2026-12-24, A50; namespace draft §184). */
             bool showIsInUse() const
             {
-                return model::isYes (last.locked) || (latest != nullptr && ! model::readRuns (*latest).empty());
+                if (model::isYes (last.locked))
+                    return true;
+
+                if (latest == nullptr)
+                    return false;
+
+                /*  RUNNING, and not only made ready (audit 2026-12-26, B76): the
+                    sound the standby rests on is a run too, so a show being built
+                    with its audio open was never at rest. */
+                const auto runs = model::readRuns (*latest);
+                return std::any_of (runs.begin(), runs.end(), [] (const model::RunRow& run)
+                                    { return run.state != "armed" && run.state != "preparing" && run.state != "done"
+                                               && run.state != "failed"; });
             }
 
             void probeNextMovie()
@@ -6212,6 +6235,7 @@ namespace wfg::client
                 };
 
                 actions.cancel = [this] { closeTemplateReview(); };
+                actions.panic = [this] { panic(); };
 
                 templateReview = std::make_unique<ui::TemplateReviewWindow> (theme, model::TemplateReview (comparison.changes),
                                                                              showAroundThisDocument(), std::move (actions));
@@ -6339,6 +6363,7 @@ namespace wfg::client
                         }).detach();
                     };
 
+                actions.panic = [this] { panic(); };
                 importWindow = std::make_unique<ui::ImportWindow> (theme, names, scenes, showsFolder(), name,
                                                                    std::move (actions));
                 importWindow->setVisible (true);
@@ -6420,6 +6445,7 @@ namespace wfg::client
                         }).detach();
                     };
 
+                actions.panic = [this] { panic(); };
                 importWindow = std::make_unique<ui::ImportWindow> (theme, juce::StringArray { file.getFileNameWithoutExtension() },
                                                                    lists, showsFolder(), file.getFileNameWithoutExtension(),
                                                                    std::move (actions));
@@ -6818,7 +6844,10 @@ namespace wfg::client
             {
                 //  Notes still being typed are part of what is saved (A52).
                 if (shell != nullptr)
+                {
                     shell->inspector.commitTyping();
+                    shell->foot.commitTyping();
+                }
 
                 send (gesture::save());
             }
@@ -7430,6 +7459,21 @@ namespace wfg::client
                 nothing to ask about closes, and one that has asks in front. */
             void closeRequested (bool fromAnotherWindow = false)
             {
+                /*  WHAT IS STILL BEING TYPED IS WRITTEN FIRST (audit 2026-12-26,
+                    B21), by its box letting go of the keyboard as it does when
+                    somebody clicks elsewhere, and the show read again before
+                    anything is asked: a title half typed was a show with
+                    nothing to save, and the words went with it. */
+                if (auto* typing = juce::Component::getCurrentlyFocusedComponent();
+                    dynamic_cast<juce::TextEditor*> (typing) != nullptr && window != nullptr && window->isParentOf (typing))
+                {
+                    typing->giveAwayKeyboardFocus();
+                    juce::Timer::callAfterDelay (150, [this, fromAnotherWindow,
+                                                       safe = juce::Component::SafePointer<ui::MainWindow> (window.get())]
+                                                      { if (safe != nullptr) closeRequested (fromAnotherWindow); });
+                    return;
+                }
+
                 const auto ask = [this, fromAnotherWindow] { askToClose (fromAnotherWindow); };
 
                 if (model::isYes (last.locked) || ! host.compareWithTemplate || ! templateAroundThisDocument())

@@ -285,6 +285,7 @@ def run() -> int:
                          f"lastError {read_main('/godot/engine/lastError')!r}")
 
             # === THE MAIN KILLED; STARTED AGAIN, IT FOLLOWS AND IS SEATED ============
+            main.ends_here() if hasattr(main, "ends_here") else None
             main.process.terminate()
             killed = time.monotonic()
             took_over = wait_for(lambda: read_backup("/godot/pair/state") == "leading", TIMEOUT + 3.0)

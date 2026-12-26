@@ -525,8 +525,15 @@ namespace wfg::pair
         {
             const auto found = mine.find (entry.path);
 
+            /*  BUT A FONT IS NAMED BY NO SHOW (B34): carried by one machine and
+                not by the other, it is missing on the other. */
             if (found == mine.end())
+            {
+                if (entry.kind == "font" && entry.present)
+                    missingHere.push_back (&entry);
+
                 continue;
+            }
 
             const auto& own = *found->second;
 
@@ -537,6 +544,12 @@ namespace wfg::pair
             else if (entry.present && own.present && ! sameFile (entry, own))
                 differing.push_back (&entry);
         }
+
+        for (const auto& own : ours)
+            if (own.kind == "font" && own.present
+                  && std::none_of (theirs.begin(), theirs.end(),
+                                   [&own] (const doc::MediaEntry& entry) { return entry.path == own.path; }))
+                missingThere.push_back (&own);
 
         std::vector<std::string> parts;
 
@@ -797,7 +810,24 @@ namespace wfg::pair
                 machine has left - OR ONE SIDE IS NOT OF ITS SHOW YET: the
                 leader still working its fingerprint out (an empty one), or this
                 machine; nothing is said until both are. */
-            if (slot < localTick || said.fingerprint.empty() || mine == nullptr || ! own.current)
+            if (slot < localTick)
+            {
+                //  A second of them: no longer known to be the same (B29).
+                if (++lateInRow >= 10)
+                {
+                    if (showSame == Verdict::same)
+                        showSame = Verdict::unknown;
+
+                    if (mediaSame == Verdict::same)
+                        mediaSame = Verdict::unknown;
+                }
+
+                continue;
+            }
+
+            lateInRow = 0;
+
+            if (said.fingerprint.empty() || mine == nullptr || ! own.current)
                 continue;
 
             //  THE SHOW: twice in a row before it is said to differ, as a summary's runs are.

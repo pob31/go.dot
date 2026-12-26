@@ -21,6 +21,7 @@
 #include <spatcore/effects/modules/DynamicsModule.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace wfg::audio
 {
@@ -226,6 +227,34 @@ namespace wfg::audio
 
             heard = own;
         }
+
+        /*  WHAT THE DETECTOR HEARS HELD TO A SANE RANGE (audit 2026-12-26, B114):
+            it squares each sample in RMS, and one past 2e19 - a filter run
+            away, a damaged float file - made its level no number from then on:
+            a gate shut, a compressor doing nothing, until the stage was reset.
+            A thousand times full scale is far above anything it can mean. */
+        constexpr auto sane = 1.0e3f;
+
+        const float* tamed[2] = { nullptr, nullptr };
+
+        for (int ch = 0; ch < heardChannels && heard != nullptr; ++ch)
+        {
+            const auto* from = heard[ch];
+            tamed[ch] = from;
+
+            if (from == nullptr || std::all_of (from, from + frames, [] (float x) { return std::abs (x) <= sane; }))
+                continue;
+
+            auto* into = fold.data() + ch * blockLimit;
+
+            for (int n = 0; n < frames; ++n)
+                into[n] = std::isfinite (from[n]) ? std::clamp (from[n], -sane, sane) : 0.0f;
+
+            tamed[ch] = into;
+        }
+
+        if (heardChannels > 0 && heard != nullptr)
+            heard = tamed;
 
         module->processKeyed (channelData, usable, heardChannels > 0 ? heard : nullptr, heardChannels, frames);
         reduction.store (module->getMeterDb(), std::memory_order_relaxed);

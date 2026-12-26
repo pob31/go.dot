@@ -1121,3 +1121,50 @@ TEST_CASE ("net: a write to a peer that has hung up fails, and the program goes 
 
     CHECK (written < 0);
 }
+
+TEST_CASE ("mqtt broker: a client that subscribes to more than the system takes in one go is sent all of it (audit 2026-12-26, B139)")
+{
+    Broker broker;
+    REQUIRE (broker.start (0, {}));
+    const auto port = broker.stateNow().port;
+
+    RawClient sensor, home;
+    sensor.join (port, "sensor");
+    constexpr int many = 1200;
+    const std::string payload (3000, 'x');
+
+    for (int n = 0; n < many; ++n)
+    {
+        auto message = Packet::publishOf ("house/" + std::to_string (n), payload);
+        message.retain = true;
+        REQUIRE (sensor.socket.waitUntilReady (false, 5000) > 0);
+        REQUIRE (sensor.send (message));
+
+        //  At the pace the broker reads: its end has the same buffers as any.
+        if (n % 20 == 19)
+            std::this_thread::sleep_for (std::chrono::milliseconds (20));
+    }
+
+    //  Every one taken by the broker, before the other asks for them.
+    REQUIRE (sensor.send (Packet::plain (Type::pingreq)));
+    std::this_thread::sleep_for (std::chrono::milliseconds (1500));
+
+    home.join (port, "home");
+    REQUIRE (home.send (Packet::subscribeTo (1, { { "house/#", 0 } })));
+    std::this_thread::sleep_for (std::chrono::milliseconds (300));      // reads nothing for a while
+
+    auto heard = 0;
+
+    while (heard < many)
+    {
+        const auto packet = home.expect (4000);
+
+        if (! packet.has_value())
+            break;
+
+        if (packet->type == Type::publish)
+            ++heard;
+    }
+
+    CHECK (heard == many);
+}

@@ -737,6 +737,29 @@ namespace wfg::doc
     {
         constexpr std::string_view godot = "/godot/";
 
+        /*  AS THE DOCUMENT'S READER TAKES IT (audit 2026-12-26): an empty part is
+            passed over there, so a slash too many names the same row, and asked
+            of the text alone it was not known for the machine's - and went on
+            to the backup. Spelled plainly first; a plain one costs one search. */
+        if (address.find ("//") != std::string_view::npos || (address.size() > 1 && address.back() == '/'))
+        {
+            std::string plain;
+
+            for (std::size_t at = 0; at < address.size();)
+            {
+                const auto from = address.find_first_not_of ('/', at);
+
+                if (from == std::string_view::npos)
+                    break;
+
+                const auto to = std::min (address.find ('/', from), address.size());
+                plain.append (1, '/').append (address.substr (from, to - from));
+                at = to;
+            }
+
+            return ! plain.empty() && isMachineAddress (plain);
+        }
+
         if (address.substr (0, godot.size()) != godot)
             return false;
 

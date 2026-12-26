@@ -1668,9 +1668,14 @@ namespace wfg::cue
 
             read.pass (entry.node);
 
-            if (entry.element == "Transport" && read.flag (entry.node, "cue", "enabled")
-                  && ! isNotAStop (read, entry.node))
-                stopped.push_back (read.text (entry.node, "transport", "target"));
+            /*  THE TARGET'S OWN ROW COUNTS A FADE ONLY ONCE IT HAS ARRIVED. */
+            const auto arrived = entry.row < target->row
+                                   || aim.offset >= read.number (entry.node, "cue", "preWait")
+                                                 + read.number (entry.node, "fade", "duration");
+
+            if (const auto ended = whatItStops (read, entry.node); ! ended.empty()
+                  && (entry.element == "Transport" || arrived))
+                stopped.push_back (ended);
         }
 
         read.forgetSwitches();
@@ -1896,6 +1901,16 @@ namespace wfg::cue
                     happened inside it: a fade three seconds into six has moved
                     its target half of the way. */
                 placeTrim (read, document, entry->node, seconds, placing);
+
+                //  And its stop, once it has arrived (B6).
+                if (const auto ended = whatItStops (read, entry->node); ! ended.empty()
+                      && seconds >= read.number (entry->node, "cue", "preWait")
+                                      + read.number (entry->node, "fade", "duration"))
+                {
+                    stopped.push_back (ended);
+                    unplan (ended);
+                }
+
                 continue;
             }
 
@@ -2106,9 +2121,8 @@ namespace wfg::cue
                 asserted again. */
             read.pass (entry.node);
 
-            if (entry.element == "Transport"
-                 && read.flag (entry.node, "cue", "enabled") && ! isNotAStop (read, entry.node))
-                stopped.push_back (read.text (entry.node, "transport", "target"));
+            if (const auto ended = whatItStops (read, entry.node); ! ended.empty())
+                stopped.push_back (ended);
         }
 
         for (const auto& cue : section)

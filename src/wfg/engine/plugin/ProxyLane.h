@@ -477,6 +477,11 @@ namespace wfg::plugin
         std::atomic<std::uint32_t> clearRequests { 0 };
         std::uint32_t clearsSeen = 0;
 
+        /*  How many children this lane has lost, and how many the audio thread
+            has seen lost (audit 2026-12-26, B112). */
+        std::atomic<std::uint32_t> childrenLost { 0 };
+        std::uint32_t childrenLostSeen = 0;
+
         void silenceFrom (float* const* channelData, int channels, int from, int numSamples) noexcept;
 
         /** What a relaunched child is to be given back (`restoreState`); the message thread's. */

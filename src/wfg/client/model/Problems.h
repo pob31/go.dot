@@ -69,6 +69,7 @@ namespace wfg::client::model
         std::string key;
         std::string word;
         std::string sentence;
+        std::string cue {};         ///< the cue it is about, for one no page of the settings mends (audit 2026-12-26, B158)
 
         bool operator== (const Problem&) const = default;
     };

@@ -686,6 +686,8 @@ namespace wfg::import::als
                     clip.followAction = integer (&element, "FollowAction/FollowActionA", 0) != 0
                                           || integer (&element, "FollowAction/FollowActionB", 0) != 0;
 
+                clip.groove = integer (&element, "GrooveSettings/GrooveId", -1) >= 0;
+
                 if (const auto* envelopes = at (&element, "Envelopes/Envelopes"))
                 {
                     for (auto* one : envelopes->getChildWithTagNameIterator ("ClipEnvelope"))
@@ -825,6 +827,53 @@ namespace wfg::import::als
                     set.arrangementClips += events->getNumChildElements();
             }
 
+            /*  A SCENE'S TEMPO AND BAR IN ITS NAME (audit 2026-12-26, B143): before
+                Live 11 that is how one was set - `Song 90 BPM`, `6/8` - by the
+                words themselves, within Live's own range. */
+            static void readTempoFromName (Scene& scene)
+            {
+                const auto name = juce::String::fromUTF8 (scene.name.c_str());
+
+                if (const auto at = name.indexOfIgnoreCase ("bpm"); at > 0)
+                {
+                    const auto before = name.substring (0, at).trimEnd();
+                    auto from = before.length();
+
+                    while (from > 0 && (juce::CharacterFunctions::isDigit (before[from - 1]) || before[from - 1] == '.'))
+                        --from;
+
+                    const auto tempo = osc::parseDouble (before.substring (from).toStdString()).value_or (0.0);
+
+                    if (tempo >= 20.0 && tempo <= 999.0)
+                    {
+                        scene.tempo = tempo;
+                        scene.tempoEnabled = true;
+                    }
+                }
+
+                for (auto at = name.indexOfChar ('/'); at > 0; at = name.indexOfChar (at + 1, '/'))
+                {
+                    auto from = at, to = at + 1;
+
+                    while (from > 0 && juce::CharacterFunctions::isDigit (name[from - 1]))
+                        --from;
+
+                    while (to < name.length() && juce::CharacterFunctions::isDigit (name[to]))
+                        ++to;
+
+                    const auto numerator = name.substring (from, at).getIntValue();
+                    const auto denominator = name.substring (at + 1, to).getIntValue();
+
+                    if (numerator >= 1 && numerator <= 99 && (denominator == 1 || denominator == 2 || denominator == 4
+                                                                || denominator == 8 || denominator == 16))
+                    {
+                        scene.timeSignature = { numerator, denominator };
+                        scene.timeSignatureEnabled = true;
+                        break;
+                    }
+                }
+            }
+
             void readScenes (const juce::XmlElement& liveSet)
             {
                 /*  LIVE 11 AND AFTER: `Scenes`, the name an element of its own. */
@@ -859,6 +908,7 @@ namespace wfg::import::als
                         scene.name = element->getStringAttribute ("Value").toStdString();
                         scene.annotation = text (element, "Annotation");
                         scene.colour = integer (element, "ColorIndex", -1);
+                        readTempoFromName (scene);
                         set.scenes.push_back (std::move (scene));
                     }
 

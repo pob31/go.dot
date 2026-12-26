@@ -22,6 +22,7 @@ DiGiCo preset seven megabytes."""
 
 import json
 import os
+import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEVICES = os.path.join(REPO, "presets", "devices")
@@ -163,7 +164,16 @@ def count_leaves(node):
     return own + sum(count_leaves(child) for child in contents.values())
 
 
+def refuse_wildcards(node, path=""):
+    """A node named `*` is one no message can be sent to (audit 2026-12-26, B142)."""
+    for name, child in node.get("CONTENTS", {}).items():
+        if any(c in name for c in "*?[]{}"):
+            sys.exit("the node %s/%s has a wildcard for a name: number it in the generator" % (path, name))
+        refuse_wildcards(child, path + "/" + name)
+
+
 def write(tree, slug, out=None):
+    refuse_wildcards(tree)
     folder = out or DEVICES
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, slug + ".json")

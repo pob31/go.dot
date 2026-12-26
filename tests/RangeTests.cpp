@@ -2224,3 +2224,16 @@ TEST_CASE ("vamp: a group after the vamp - La Clairière's shape - starts its fi
     CHECK (member->launchedAtSample == boundary);
     CHECK (rig.run (bed)->range == 1);
 }
+
+TEST_CASE ("range: cutting a slice that plays back and forth gives two that do (audit 2026-12-26, B106)")
+{
+    RangeRig rig;
+    const auto bed = rig.add (0.0, 30.0);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + bed + "/loops", "0").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + bed + "/pingPong", "true").ok);
+
+    const auto half = rig.document.splitRange (rig.cueId, 10.0);
+    REQUIRE (half.ok);
+    CHECK (rig.document.getAttribute ("/godot/range/" + bed + "/pingPong") == std::string ("true"));
+    CHECK (rig.document.getAttribute ("/godot/range/" + half.id + "/pingPong") == std::string ("true"));
+}

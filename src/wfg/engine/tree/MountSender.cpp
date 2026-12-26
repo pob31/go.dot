@@ -231,6 +231,30 @@ namespace wfg::tree
         //  Capped addresses this flush's bundles already carry one message of.
         std::set<std::string> cappedInBundle;
 
+        /*  SEVERAL LINES ON ONE CAPPED ADDRESS TAKE TURNS (audit 2026-12-26,
+            B96): the one that left longest ago goes, the one never sent first.
+            In the queue's order the same one was always in front, two curves
+            being written every tick in the same order, and the other left once,
+            when both had ended. */
+        std::map<std::string, std::size_t> turnOf;
+
+        for (std::size_t index = 0; index < queued.size(); ++index)
+        {
+            if (queued[index].line.empty() || intervalFor (queued[index].destination.rateCap) <= 1)
+                continue;
+
+            const auto sentAt = [this] (std::size_t which)
+            {
+                const auto found = lineSentAt.find (keyOf (queued[which]));
+                return found == lineSentAt.end() ? std::uint64_t { 0 } : found->second + 1;
+            };
+
+            const auto [held, first] = turnOf.emplace (capKeyOf (queued[index]), index);
+
+            if (! first && sentAt (index) < sentAt (held->second))
+                held->second = index;
+        }
+
         for (std::size_t index = 0; index < queued.size(); ++index)
         {
             const auto& message = queued[index];
@@ -241,7 +265,8 @@ namespace wfg::tree
             /*  A MESSAGE THE RATE CAP HOLDS STAYS OUT OF THE BUNDLE, in its
                 place in the queue: it goes in a later flush's. */
             if (interval > 1 && ((last != lastSentAt.end() && flushes - last->second < interval)
-                                  || cappedInBundle.count (key) > 0))
+                                  || cappedInBundle.count (key) > 0
+                                  || (! message.line.empty() && turnOf.count (key) > 0 && turnOf.at (key) != index)))
             {
                 stays[index] = true;
                 continue;
@@ -276,6 +301,10 @@ namespace wfg::tree
             }
 
             lastSentAt[key] = flushes;
+
+            if (! message.line.empty())
+                lineSentAt[keyOf (message)] = flushes;
+
             ++given[message.mountId];
             sendAlone (message);
         }
@@ -300,6 +329,9 @@ namespace wfg::tree
                 if (at < went.messages)
                 {
                     lastSentAt[capKeyOf (queued[indexes[at]])] = flushes;
+
+                    if (! queued[indexes[at]].line.empty())
+                        lineSentAt[keyOf (queued[indexes[at]])] = flushes;
                 }
                 else
                 {

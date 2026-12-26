@@ -84,10 +84,13 @@ namespace
 
     /*  Which frame and which channel, in the value itself: the channel in the
         units, the frame in the fraction - never nought, so silence is only
-        ever a hole. Exact through a 32-bit float WAV both ways. */
+        ever a hole. Exact through a 32-bit float WAV both ways, and exact in
+        a float to begin with - eighths of a thousandth, not tenths - so the
+        writing loop and the checking one cannot round it two ways, as an
+        optimising compiler did (audit 2026-12-26, B177). */
     float inputValue (int channel, std::int64_t sample)
     {
-        return static_cast<float> (channel) + static_cast<float> (sample % inputLength + 1) * 1.0e-4f;
+        return static_cast<float> (channel) + static_cast<float> (sample % inputLength + 1) / 8192.0f;
     }
 
     /*  The SAME float, bit for bit: what went into a 32-bit float WAV comes out

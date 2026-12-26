@@ -298,6 +298,20 @@ namespace wfg::import::qlab
         //  A script cue, kept as text and never run (PRD §3.20).
         std::string source;
 
+        /*  WHAT QLAB'S TRIGGERS AND AUDIO PAGES SAY THAT GO.DOT DOES NOT CARRY,
+            read so that it is said (audit 2026-12-26, B68; the keys as a QLab 5
+            workspace spells them). 0 nobody, 1 its peers, 2 its list or cart,
+            3 everything - the numbers of QLab's OSC dictionary. */
+        int fadeAndStopOthers = 0;
+        double fadeAndStopOthersTime = 0.0;
+        int duckOthers = 0;
+        double duckLevel = 0.0;
+        double duckTime = 0.0;
+        int secondTriggerAction = 0;        ///< 0 nothing
+        bool secondTriggerOnRelease = false;
+        bool ownFade = false;               ///< the sound's own fade envelope
+        int audioEffects = 0;
+
         /*  A MIDI CUE (namespace draft §100), as QLab stores it - the numbers of
             QLab's OSC dictionary: `messageType` 1 a voice message, 2 MIDI Show
             Control, 3 raw bytes ("SysEx", though any bytes may be typed);

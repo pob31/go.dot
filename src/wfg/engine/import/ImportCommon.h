@@ -191,6 +191,31 @@ namespace wfg::import
     /** A folder that already holds a show, which no import writes over. */
     bool holdsAShow (const juce::File& folder);
 
+    /*  THE FOLDER AN IMPORT MADE GOES WITH AN IMPORT THAT FAILS (audit
+        2026-12-26, B148): its copies were left behind, and the window then
+        refused the name. One that was there before is never touched. */
+    class MadeFolder
+    {
+    public:
+        explicit MadeFolder (juce::File folderToWatch)
+            : folder (std::move (folderToWatch)), wasThere (folder.exists()) {}
+
+        ~MadeFolder()
+        {
+            if (! wasThere && ! kept && folder.isDirectory())
+                folder.deleteRecursively();
+        }
+
+        MadeFolder (const MadeFolder&) = delete;
+        MadeFolder& operator= (const MadeFolder&) = delete;
+
+        void keep() noexcept { kept = true; }
+
+    private:
+        juce::File folder;
+        bool wasThere = false, kept = false;
+    };
+
     struct SavedShow
     {
         bool ok = false;

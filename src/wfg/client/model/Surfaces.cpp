@@ -192,6 +192,10 @@ namespace wfg::client::model
         if (! enabled)
             return "off";
 
+        //  Working, with one of its lines away (B44): both are said.
+        if (connected && ! problem.empty())
+            return "connected, but " + problem;
+
         if (connected || profile == "virtual" || profile.empty())
             return "connected";
 

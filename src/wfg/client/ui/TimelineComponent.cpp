@@ -166,14 +166,33 @@ namespace wfg::client::ui
             return;
 
         dragging = at;
+        draggedId = reading.timeline.bars[at].id;
         heldStart = reading.timeline.bars[at].at;
         shownStart = heldStart;
         grabbedAt = view.secondsForX (event.position.x, getWidth());
     }
 
+    /*  THE BAR IN THE HAND IS A CUE, NOT A PLACE (audit 2026-12-26, B153): found
+        again after the members have changed under it, and let go of when its
+        cue has gone. */
+    bool TimelineComponent::findDragged()
+    {
+        const auto& bars = reading.timeline.bars;
+
+        if (dragging == static_cast<std::size_t> (-1))
+            return false;
+
+        if (dragging < bars.size() && bars[dragging].id == draggedId)
+            return true;
+
+        const auto at = std::find_if (bars.begin(), bars.end(), [this] (const auto& bar) { return bar.id == draggedId; });
+        dragging = at != bars.end() ? static_cast<std::size_t> (at - bars.begin()) : static_cast<std::size_t> (-1);
+        return at != bars.end();
+    }
+
     void TimelineComponent::mouseDrag (const juce::MouseEvent& event)
     {
-        if (dragging >= reading.timeline.bars.size())
+        if (! findDragged())
             return;
 
         const auto& bar = reading.timeline.bars[dragging];
@@ -215,7 +234,7 @@ namespace wfg::client::ui
 
     void TimelineComponent::mouseUp (const juce::MouseEvent&)
     {
-        if (dragging >= reading.timeline.bars.size())
+        if (! findDragged())
             return;
 
         const auto& bar = reading.timeline.bars[dragging];

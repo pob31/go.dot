@@ -92,6 +92,8 @@
     whole across builds.
 */
 
+#include <wfg/engine/cue/BeatClock.h>
+#include <wfg/engine/cue/LiveEdits.h>
 #include <wfg/engine/cue/FadeJob.h>
 #include <wfg/engine/cue/GroupJob.h>
 #include <wfg/engine/cue/ListState.h>
@@ -187,8 +189,10 @@ namespace wfg::pair
             reader would refuse as a word it does not know - so the refusal is
             said for what it is, the two builds' formats. 3 since VFX.5, whose
             `field` lines a format-2 reader would refuse alike. 4 since PRD
-            §3.34, whose `held` line says the show is paused. */
-        static constexpr int format = 4;
+            §3.34, whose `held` line says the show is paused. 5 since BXV, whose
+            `live` and `aux` lines say what was ridden, and `grid` and `ongrid`
+            where the bars are. */
+        static constexpr int format = 5;
 
         std::uint64_t counter = 0;          // the last of the leader's stream applied by then
         std::int64_t tick = 0;              // the tick it is true at, after that tick ran
@@ -222,6 +226,38 @@ namespace wfg::pair
         std::vector<std::string> finishing;
 
         std::map<std::string, double> dcas;
+
+        /*  WHAT IS RIDDEN OVER THE SHOW UNDER THE LOCK (BXV; audit 2026-12-26,
+            B31) - a cue's EQ, sends and plugin values, an output's trim, a
+            canvas's curve - and what fades have moved of the auxes. No show
+            holds them and no summary compares them, so a backup started after a
+            ride sounded as saved while both said they matched. */
+        cue::LiveEdits live;
+        std::map<std::string, std::map<std::string, double>> auxMoved;
+
+        /*  THE BEAT GRID (namespace draft §122; audit 2026-12-26, B121): where
+            its bars count from, its tempo, and each run's place on it. */
+        struct Grid
+        {
+            bool anchored = false;
+            bool tempoSet = false;
+            std::int64_t anchorTick = 0;
+            cue::BeatClock clock;
+            std::string anchorRun;
+            std::int64_t anchorSample = 0;
+            int sampleRate = 0;
+        };
+
+        struct OnGrid
+        {
+            std::string quantise;
+            double beat = -1.0;
+            bool onGrid = false;
+            bool anchors = false;
+        };
+
+        Grid grid;
+        std::map<std::string, OnGrid> onGrid;
         std::string laneCue;
         std::vector<std::string> laneArmed;
 

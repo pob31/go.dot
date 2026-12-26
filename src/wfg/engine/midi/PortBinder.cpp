@@ -260,19 +260,39 @@ namespace wfg::midi
     }
 
     //==========================================================================
+    namespace
+    {
+        /*  WHETHER A PORT'S DEVICE IS IN THE LIST (audit 2026-12-26, B48): by the
+            identifier it was bound by, and by the name only where no other port
+            is bound to the device of that name. By either, the twin of two
+            interfaces of one make answered for the one unplugged, which was
+            neither let go of nor opened again when it came back. */
+        bool there (const std::vector<PortWish>& all, const PortWish& wish, bool input, const std::vector<Device>& devices)
+        {
+            const auto& id = input ? wish.inputDeviceId : wish.outputDeviceId;
+            const auto& name = input ? wish.inputDevice : wish.outputDevice;
+
+            const auto anotherPorts = [&all, &wish, input] (const Device& device)
+            {
+                return std::any_of (all.begin(), all.end(), [&] (const PortWish& other)
+                                    { return other.id != wish.id
+                                               && (input ? other.inputDeviceId : other.outputDeviceId) == device.identifier; });
+            };
+
+            return std::any_of (devices.begin(), devices.end(), [&] (const Device& device)
+            {
+                return (! id.empty() && device.identifier == id)
+                         || (! name.empty() && device.name == name && (id.empty() || ! anotherPorts (device)));
+            });
+        }
+    }
+
     std::vector<std::string> PortBinder::portsToRetry (const std::vector<PortWish>& applied,
                                                        const std::map<std::string, bool>& bound,
                                                        const std::vector<Device>& inputs,
                                                        const std::vector<Device>& outputs,
                                                        const std::map<std::string, bool>& inputOpen)
     {
-        const auto there = [] (const std::vector<Device>& devices, const std::string& name, const std::string& id)
-        {
-            return std::any_of (devices.begin(), devices.end(), [&name, &id] (const Device& device)
-            {
-                return (! id.empty() && device.identifier == id) || (! name.empty() && device.name == name);
-            });
-        };
 
         std::vector<std::string> out;
 
@@ -293,8 +313,8 @@ namespace wfg::midi
                 continue;
             }
 
-            const auto inputGone = namesInput && ! there (inputs, wish.inputDevice, wish.inputDeviceId);
-            const auto outputGone = namesOutput && ! there (outputs, wish.outputDevice, wish.outputDeviceId);
+            const auto inputGone = namesInput && ! there (applied, wish, true, inputs);
+            const auto outputGone = namesOutput && ! there (applied, wish, false, outputs);
 
             /*  AND A BOUND PORT WHOSE INPUT IS BACK (proofread 2026-12-02): bound
                 is the output's word, so a port that kept its output while its
@@ -340,13 +360,6 @@ namespace wfg::midi
         lastLook = std::make_pair (found.inputs, found.outputs);
         std::vector<PortBound> results;
 
-        const auto there = [] (const std::vector<Device>& devices, const std::string& name, const std::string& id)
-        {
-            return std::any_of (devices.begin(), devices.end(), [&name, &id] (const Device& device)
-            {
-                return (! id.empty() && device.identifier == id) || (! name.empty() && device.name == name);
-            });
-        };
 
         const auto was = [] (const std::map<std::string, bool>& kept, const std::string& id)
         {
@@ -368,8 +381,8 @@ namespace wfg::midi
                         `bound`, which is the output's. */
                     const auto namesInput = ! wish.inputDevice.empty() || ! wish.inputDeviceId.empty();
                     const auto namesOutput = ! wish.outputDevice.empty() || ! wish.outputDeviceId.empty();
-                    const auto inputThere = namesInput && there (found.inputs, wish.inputDevice, wish.inputDeviceId);
-                    const auto outputThere = namesOutput && there (found.outputs, wish.outputDevice, wish.outputDeviceId);
+                    const auto inputThere = namesInput && there (applied, wish, true, found.inputs);
+                    const auto outputThere = namesOutput && there (applied, wish, false, found.outputs);
                     const auto sides = sidesToRetry (namesInput, namesOutput, was (lastInputOpen, id), was (lastOutputBound, id),
                                                      inputThere, outputThere);
 
@@ -377,6 +390,12 @@ namespace wfg::midi
                     {
                         const auto keptOutput = sides == RetrySides::input;
                         auto half = wish;
+
+                        if (! inputThere && ! wish.inputDeviceId.empty())
+                            half.inputDevice.clear();
+
+                        if (! outputThere && ! wish.outputDeviceId.empty())
+                            half.outputDevice.clear();
 
                         if (keptOutput)
                         {
@@ -412,8 +431,18 @@ namespace wfg::midi
                         continue;
                     }
 
+                    /*  AND NEVER ONTO THE TWIN: a side whose own device is away is
+                        asked for by its identifier alone. */
+                    auto own = wish;
+
+                    if (namesInput && ! inputThere && ! wish.inputDeviceId.empty())
+                        own.inputDevice.clear();
+
+                    if (namesOutput && ! outputThere && ! wish.outputDeviceId.empty())
+                        own.outputDevice.clear();
+
                     release (id);
-                    results.push_back (bindOne (wish));
+                    results.push_back (bindOne (own));
                 }
 
         remember (results);

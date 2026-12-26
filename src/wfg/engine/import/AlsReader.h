@@ -165,6 +165,7 @@ namespace wfg::import::als
 
         bool deactivated = false;   ///< `Disabled`: a clip switched off in Live
         bool followAction = false;  ///< a follow action switched on - reported, not imported
+        bool groove = false;        ///< a groove from the pool on it - reported, not imported
         bool legato = false;
         int launchMode = 0;
         int quantisation = 0;

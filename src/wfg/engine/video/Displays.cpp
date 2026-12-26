@@ -30,6 +30,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <string>
@@ -290,7 +291,24 @@ namespace wfg::video
             out.push_back (std::move (info));
         }
 
+        tellTwinsApart (out);
         return out;
+    }
+
+    void tellTwinsApart (std::vector<DisplayInfo>& displays)
+    {
+        std::map<std::string, std::vector<DisplayInfo*>> named;
+
+        for (auto& display : displays)
+            named[display.name].push_back (&display);
+
+        for (auto& [name, twins] : named)
+        {
+            std::sort (twins.begin(), twins.end(), [] (const DisplayInfo* a, const DisplayInfo* b) { return a->id < b->id; });
+
+            for (std::size_t n = 1; n < twins.size(); ++n)
+                twins[n]->name = name + " #" + std::to_string (n + 1);
+        }
     }
 
     int findDisplay (const std::vector<DisplayInfo>& displays, const std::string& name,

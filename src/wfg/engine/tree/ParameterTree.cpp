@@ -1926,7 +1926,8 @@ namespace wfg::tree
                         break;
 
                     case CueRow::sections:
-                        text = isMedia || isVideo ? sectionsOf (node) : storedText (attribute, node);
+                        text = isMedia || (isVideo && node["source"].toString() == "movie") ? sectionsOf (node)
+                                                                                                        : storedText (attribute, node);
                         break;
 
                     /*  AN OSC CUE'S FURTHER MESSAGES, in their order (namespace
@@ -4094,6 +4095,9 @@ namespace wfg::tree
             };
 
             walk (showNode.getChildWithName ("Lists"));
+
+            //  AND THE AUXES' (audit 2026-12-26, B116): their inserts sit under the rack.
+            walk (showNode.getChildWithName ("Audio").getChildWithName ("Rack"));
         }
 
         sortWithContainers (nodes, {}, true, &documentSort);

@@ -16,6 +16,7 @@
 
 #include <wfg/client/model/OscMessages.h>
 
+#include <wfg/client/model/TimeText.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
@@ -297,7 +298,7 @@ namespace wfg::client::model
 
     std::optional<std::string> atomFor (char tag, const std::string& typed)
     {
-        const auto number = osc::parseDouble (typed);
+        const auto number = osc::parseDouble (withPoint (typed));       // a comma for the point (audit 2026-12-26, B154)
 
         /*  A WHOLE NUMBER ONLY, for the integers: "2.5" as an integer would be
             a value nobody typed. */

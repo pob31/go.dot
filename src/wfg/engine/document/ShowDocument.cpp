@@ -641,6 +641,17 @@ namespace wfg::doc
             return address == prefix || address.rfind (prefix + "/", 0) == 0;
         }
 
+        /*  UNDER ANY ROOT OF A DEVICE'S ROW, which may name several with spaces
+            between them (audit 2026-12-26, B14): a Yamaha console's answers at
+            four, and compared as one string no address was ever under it. */
+        bool addressUnderRow (const std::string& address, const std::string& prefixRow)
+        {
+            const auto prefixes = tree::prefixesOf (prefixRow);
+
+            return std::any_of (prefixes.begin(), prefixes.end(),
+                                [&address] (const std::string& prefix) { return addressUnder (address, prefix); });
+        }
+
         template <typename Visit>
         void eachMount (const juce::ValueTree& show, Visit&& visit)
         {
@@ -662,7 +673,7 @@ namespace wfg::doc
             {
                 const auto prefix = mount[juce::Identifier ("prefix")].toString().toStdString();
 
-                if (! prefix.empty() && addressUnder (address, prefix))
+                if (! prefix.empty() && addressUnderRow (address, prefix))
                     collides = true;
             });
 
@@ -685,7 +696,7 @@ namespace wfg::doc
 
             if (isOscTrigger (node))
                 if (const auto address = node[juce::Identifier ("address")].toString().toStdString();
-                    ! address.empty() && addressUnder (address, prefix))
+                    ! address.empty() && addressUnderRow (address, prefix))
                     return true;
 
             for (const auto& child : node)
@@ -723,16 +734,21 @@ namespace wfg::doc
 
         bool canBeVerified (const juce::ValueTree& show, const std::string& address)
         {
+            /*  THE DEVICE WITH THE LONGEST ROOT the address sits below, as the
+                engine sends to and asks (`tree::prefixMatchLength`). */
             juce::ValueTree owner;
+            std::size_t longest = 0;
 
             eachMount (show, [&] (const juce::ValueTree& mount)
             {
-                const auto prefix = mount[juce::Identifier ("prefix")].toString().toStdString();
+                const auto length = tree::prefixMatchLength (address, mount[juce::Identifier ("prefix")]
+                                                                          .toString().toStdString());
 
-                if (address.size() > prefix.size()
-                      && address.compare (0, prefix.size(), prefix) == 0
-                      && address[prefix.size()] == '/')
+                if (length > longest)
+                {
+                    longest = length;
                     owner = mount;
+                }
             });
 
             return owner.isValid() && mountCanBeAsked (owner);
@@ -757,6 +773,99 @@ namespace wfg::doc
                 return anyOscTriggerUnder (show, text ("prefix"));
 
             return false;
+        }
+
+        /*  A PROCESSOR'S INPUT as `validate()` judges one (audit 2026-12-26,
+            B104): under its device's own root, and inside its bus. */
+        bool slotRefused (const juce::ValueTree& show, const juce::ValueTree& mount, const juce::ValueTree& slot)
+        {
+            const auto prefix = mount[juce::Identifier ("prefix")].toString().toStdString();
+            const auto address = slot[juce::Identifier ("address")].toString().toStdString();
+
+            if (! prefix.empty() && tree::prefixMatchLength (address, prefix) == 0)
+                return true;
+
+            const auto busId = slot[juce::Identifier ("bus")].toString();
+
+            if (busId.isNotEmpty())
+                for (const auto& bus : show.getChildWithName ("Audio"))
+                    if (bus.hasType ("Bus") && bus[idProperty].toString() == busId)
+                        return static_cast<int> (slot.getProperty ("firstChannel", 0)) + static_cast<int> (slot.getProperty ("width", 1))
+                                 > static_cast<int> (bus.getProperty ("width", 1));
+
+            return false;
+        }
+
+        /*  A LIST AN OBJECT IS BORN WITH that its reader would refuse, by the
+            judges `setAttribute` asks of one written after (B104). */
+        bool bornListRefused (const juce::ValueTree& node, const juce::ValueTree& parent)
+        {
+            const auto text = [&node] (const char* row)
+            {
+                return node[juce::Identifier (row)].toString().toStdString();
+            };
+
+            if (node.hasType ("Fade"))
+                return ! readFadePoints (text ("points")).problem.empty()
+                        || (! text ("curveShape").empty() && ! cue::readShapePoints (text ("curveShape")).has_value())
+                        || (! text ("fallShape").empty() && ! cue::readShapePoints (text ("fallShape")).has_value());
+
+            if (node.hasType ("Curve"))
+            {
+                std::string problem;
+                const auto range = readLaneRange (text ("range"), problem);
+                return ! problem.empty() || ! readLane (text ("points"), range).problem.empty();
+            }
+
+            if (node.hasType ("Send"))
+                return ! readLevelLane (text ("levelLane")).problem.empty() || ! readPanLane (text ("panLane")).problem.empty()
+                        || (! parent.hasType ("Media") && ! (text ("levelLane") + text ("panLane")).empty());
+
+            if (node.hasType ("Media"))
+                for (int at = 0; at < node.getNumProperties(); ++at)
+                {
+                    const auto name = node.getPropertyName (at).toString().toStdString();
+
+                    if (name == "levelLane" && ! readLevelLane (text ("levelLane")).problem.empty())
+                        return true;
+
+                    if (name.size() > 4 && name.compare (name.size() - 4, 4, "Lane") == 0
+                          && cue::isParamLane (std::string_view (name).substr (0, name.size() - 4))
+                          && ! readParamLane (std::string_view (name).substr (0, name.size() - 4), text (name.c_str())).problem.empty())
+                        return true;
+                }
+
+            return false;
+        }
+
+        /*  THE SAME OF A WHOLE BRANCH ARRIVING, a paste's (audit 2026-12-26,
+            B13), and with it the widths a route's or a feed's gains are
+            shaped for: what is wrong in it, in words, or nothing. */
+        std::string branchReopenRefuses (const ShowDocument& document, const juce::ValueTree& show,
+                                         const juce::ValueTree& node)
+        {
+            const auto type = node.getType().toString().toStdString();
+
+            if (reopenRefuses (show, node))
+            {
+                const auto address = node[juce::Identifier ("address")].toString().toStdString();
+
+                return type == "Osc" ? "a cue waits to be verified at " + address
+                                         + ", and no device here can be asked"
+                                     : "an OSC trigger listens at " + address
+                                         + ", where Go.dot or a device of this show answers";
+            }
+
+            if ((type == "Route" || type == "Feed")
+                  && ! coefficientsFit (countTokens (node[juce::Identifier ("gains")].toString().toStdString()),
+                                        destinationWidth (document, node)))
+                return "a cue is routed to an output that has another width here";
+
+            for (const auto& child : node)
+                if (auto said = branchReopenRefuses (document, show, child); ! said.empty())
+                    return said;
+
+            return {};
         }
 
         std::vector<std::string> splitAddress (const std::string& address)
@@ -1107,6 +1216,17 @@ namespace wfg::doc
             root.addChild (juce::ValueTree ("Sync"), -1, nullptr);
     }
 
+    namespace
+    {
+        /*  HOW MUCH UNDO KEEPS. JUCE's own are 30000 bytes of actions and thirty
+            steps, and a step made by a drag is the drag's every write: a few
+            seconds on an EQ band left the last thirty steps and nothing before
+            them (audit 2026-12-26, B20, B108). Eight megabytes, and never fewer
+            than five hundred steps. */
+        constexpr int undoUnitsKept = 8'000'000;
+        constexpr int undoStepsKept = 500;
+    }
+
     ShowDocument::ShowDocument()
         : showNode (juce::Identifier (juce::String (std::string (Schema::rootElement)))),
           registry (IdRegistry::withSystemEntropy())
@@ -1205,11 +1325,12 @@ namespace wfg::doc
     void ShowDocument::makeHistories()
     {
         for (auto& domain : histories)
-            domain = std::make_unique<juce::UndoManager>();
+            domain = std::make_unique<juce::UndoManager> (undoUnitsKept, undoStepsKept);
 
         //  The agent's steps with them (§159): rebuilt empty, never carried.
         agentHistory.clear();
         agentStepOpen = false;
+        derivedGiven.clear();
         lastShowWrite.clear();
     }
 
@@ -1274,6 +1395,7 @@ namespace wfg::doc
 
         agentHistory.clear();
         agentStepOpen = false;
+        derivedGiven.clear();
         lastShowWrite.clear();
         forgetCoalescing();
 
@@ -2047,6 +2169,48 @@ namespace wfg::doc
         openStep (pendingStepName, pendingStepTick, std::string (origin::engine), pendingStepAddress, std::string {});
     }
 
+    /*  WHAT THE AGENT WROTE AND NOBODY HAS WRITTEN OVER (audit 2026-12-26, B109;
+        BNR: "the operator's undo never takes them back"). JUCE's own undo of a
+        value puts back what its step found, whatever has been written since -
+        so the agent's, written after the operator's on the same row, went with
+        the operator's. Read before an undo or a redo, and put back after it. */
+    std::vector<ShowDocument::AgentStep::Value> ShowDocument::agentValuesStanding() const
+    {
+        std::vector<AgentStep::Value> standing, seen;
+
+        for (auto step = agentHistory.rbegin(); step != agentHistory.rend(); ++step)
+        {
+            if (step->undone)
+                continue;
+
+            for (const auto& value : step->values)
+            {
+                if (std::any_of (seen.begin(), seen.end(), [&value] (const AgentStep::Value& v)
+                                 { return v.node == value.node && v.property == value.property; }))
+                    continue;
+
+                seen.push_back (value);
+
+                if (value.node.getProperty (value.property).equalsWithSameType (value.after))
+                    standing.push_back (value);
+            }
+        }
+
+        return standing;
+    }
+
+    void ShowDocument::putAgentValuesBack (const std::vector<AgentStep::Value>& standing)
+    {
+        for (auto value : standing)
+            if (isInShow (value.node) && ! value.node.getProperty (value.property).equalsWithSameType (value.after))
+            {
+                if (value.after.isVoid())
+                    value.node.removeProperty (value.property, nullptr);
+                else
+                    value.node.setProperty (value.property, value.after, nullptr);
+            }
+    }
+
     std::optional<std::string> ShowDocument::undo (UndoDomain domain)
     {
         closeAgentStep();
@@ -2060,10 +2224,12 @@ namespace wfg::doc
             is the name of the one this command actually unmade. */
         const auto name = manager.getUndoDescription().toStdString();
         const auto standbys = watchStandbys (showNode);
+        const auto agents = agentValuesStanding();
 
         if (! manager.undo())
             return std::nullopt;
 
+        putAgentValuesBack (agents);
         rebuildRegistry();
         forgetCoalescing();
 
@@ -2084,9 +2250,12 @@ namespace wfg::doc
 
         const auto name = manager.getRedoDescription().toStdString();
         const auto standbys = watchStandbys (showNode);
+        const auto agents = agentValuesStanding();
 
         if (! manager.redo())
             return std::nullopt;
+
+        putAgentValuesBack (agents);
 
         /*  A REDO REBUILDS THE REGISTRY TOO, and for the mirrored reason: redoing
             a delete takes a subtree out again, and the identifiers under it have
@@ -2191,23 +2360,87 @@ namespace wfg::doc
           changesAt (documentToKeep.changeCount), showChangesAt (documentToKeep.showChangeCount)
     {
         target.keeping = this;
+        target.showNode.addListener (this);
     }
 
     ShowDocument::ScopedKeep::~ScopedKeep()
     {
+        target.showNode.removeListener (this);
         target.keeping = outer;
+    }
+
+    void ShowDocument::ScopedKeep::keepChild (Kept::What what, const juce::ValueTree& parent,
+                                              const juce::ValueTree& child, int index)
+    {
+        if (target.keeping != this)
+            return;
+
+        Kept entry;
+        entry.node = parent;
+        entry.what = what;
+        entry.child = child;
+        entry.index = index;
+        entry.onto = target.structuralHistory();
+        kept.push_back (std::move (entry));
+    }
+
+    void ShowDocument::ScopedKeep::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child)
+    {
+        keepChild (Kept::What::added, parent, child, parent.indexOf (child));
+    }
+
+    void ShowDocument::ScopedKeep::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int index)
+    {
+        keepChild (Kept::What::removed, parent, child, index);
+    }
+
+    void ShowDocument::ScopedKeep::valueTreeChildOrderChanged (juce::ValueTree& parent, int from, int to)
+    {
+        keepChild (Kept::What::moved, parent, parent.getChild (to), from);
     }
 
     void ShowDocument::ScopedKeep::putBack()
     {
         /*  THE LAST FIRST, through the history each went on: a value written
-            twice comes back to what it was before the first. */
-        for (auto entry = kept.rbegin(); entry != kept.rend(); ++entry)
+            twice comes back to what it was before the first. Taken out of the
+            scope first, since the putting back is heard by the same ears. */
+        const auto undoing = std::exchange (kept, {});
+
+        for (auto entry = undoing.rbegin(); entry != undoing.rend(); ++entry)
         {
+            auto node = entry->node;
+
+            if (entry->what != Kept::What::value)
+            {
+                std::vector<std::string> ids;
+                target.collectIds (entry->child, ids);
+
+                if (entry->what == Kept::What::added)
+                {
+                    undoable::removeChild (node, entry->child, entry->onto);
+
+                    for (const auto& id : ids)
+                        target.registry.release (id);
+                }
+                else if (entry->what == Kept::What::removed)
+                {
+                    undoable::addChild (node, entry->child, entry->index, entry->onto);
+
+                    for (const auto& id : ids)
+                        target.registry.reserve (id);
+                }
+                else
+                {
+                    undoable::moveChild (node, node.indexOf (entry->child), entry->index, entry->onto);
+                }
+
+                continue;
+            }
+
             if (entry->had)
-                entry->node.setProperty (entry->property, entry->before, entry->onto);
+                node.setProperty (entry->property, entry->before, entry->onto);
             else
-                entry->node.removeProperty (entry->property, entry->onto);
+                node.removeProperty (entry->property, entry->onto);
         }
 
         /*  AND THE COUNTERS WITH THEM: the show is again what it was when the
@@ -2225,7 +2458,13 @@ namespace wfg::doc
         if (keeping == nullptr)
             return;
 
-        keeping->kept.push_back ({ node, property, node.hasProperty (property), node[property], onto });
+        ScopedKeep::Kept entry;
+        entry.node = node;
+        entry.property = property;
+        entry.had = node.hasProperty (property);
+        entry.before = node[property];
+        entry.onto = onto;
+        keeping->kept.push_back (std::move (entry));
     }
 
     //==============================================================================
@@ -2756,6 +2995,18 @@ namespace wfg::doc
                     return EditResult::failed (reason::badValue);
             }
 
+            /*  A PROCESSOR'S INPUT MOVED OUT FROM UNDER ITS DEVICE, or past its bus (B104). */
+            if (element == "Slot" && (name == "address" || name == "bus" || name == "width" || name == "firstChannel"))
+            {
+                juce::ValueTree after { target.node.getType() };
+                after.copyPropertiesFrom (target.node, nullptr);
+                after.setProperty (juce::Identifier (juce::String (std::string (name))),
+                                   juce::String (std::string (text)), nullptr);
+
+                if (slotRefused (showNode, target.node.getParent(), after))
+                    return EditResult::failed (reason::badValue);
+            }
+
             /*  A ROUTE OR A FEED POINTED AT A DESTINATION OF ANOTHER WIDTH with
                 gains that no longer divide into it: the hazard §14.6 left for
                 the author, by the remedy it names. */
@@ -2785,6 +3036,29 @@ namespace wfg::doc
         auto* const onto = historyFor (*target.attribute);
 
         const auto defaultName = defaultNameBefore (target.node, target.attribute->name());
+
+        /*  A DEVICE'S ROOT RETYPED TAKES ITS INPUTS WITH IT (audit 2026-12-26,
+            B104), in the same step: left at the old one they were nobody's,
+            and the show did not open again. */
+        if (target.node.hasType ("Mount") && target.attribute->name() == "prefix")
+        {
+            const auto was = target.node[property].toString().toStdString();
+            const auto roots = tree::prefixesOf (std::string (text));
+
+            if (! roots.empty())
+                for (auto slot : target.node)
+                {
+                    const juce::Identifier addressRow { "address" };
+                    const auto at = slot[addressRow].toString().toStdString();
+                    const auto under = tree::prefixMatchLength (at, was);
+
+                    if (slot.hasType ("Slot") && under > 0 && tree::prefixMatchLength (at, std::string (text)) == 0)
+                    {
+                        keepBefore (slot, addressRow, onto);
+                        slot.setProperty (addressRow, juce::String (roots.front() + at.substr (under)), onto);
+                    }
+                }
+        }
 
         keepBefore (target.node, property, onto);
         target.node.setProperty (property, toVar (value), onto);
@@ -3258,7 +3532,8 @@ namespace wfg::doc
             draft §183): a trigger born with its address, a cue born waiting to
             be verified, a device born at a prefix, each judged as
             `setAttribute` judges one written after. */
-        if (reopenRefuses (showNode, node))
+        if (reopenRefuses (showNode, node) || bornListRefused (node, parent)
+              || (node.hasType ("Slot") && slotRefused (showNode, parent, node)))
         {
             registry.release (objectId);
             return EditResult::failed (reason::badValue);
@@ -4735,6 +5010,11 @@ namespace wfg::doc
                                                     std::to_string (loops)); ! kept.ok)
                     return kept;
 
+            //  Back and forth as the first half is (audit 2026-12-26, B106).
+            if (static_cast<bool> (child.getProperty ("pingPong", false)))
+                if (const auto kept = setAttribute ("/godot/range/" + made.id + "/pingPong", "true"); ! kept.ok)
+                    return kept;
+
             //  The end, if the range ran to it, is the second half's now (§99).
             if (static_cast<bool> (child.getProperty ("toEnd", false)))
                 if (const auto ended = setAttribute ("/godot/range/" + made.id + "/toEnd", "true"); ! ended.ok)
@@ -5225,7 +5505,8 @@ namespace wfg::doc
     {
         std::vector<Section> sections;
 
-        if (! cue.isValid())
+        //  A video cue that is not a movie now has no time to cut: any it kept are asleep (BXR).
+        if (! cue.isValid() || (cue.hasType ("Video") && ! isMovieCue (cue)))
             return sections;
 
         for (const auto& child : cue)
@@ -5281,7 +5562,11 @@ namespace wfg::doc
         /*  FNV-1a over the words, the same on every machine, salted until the
             identifier is free: the pattern a sound's copy of a movie's range
             uses, so a replay of the log that made it makes the same one. */
-        for (std::uint64_t salt = 0; salt < 64; ++salt)
+        /*  NOR ONE GIVEN BEFORE (audit 2026-12-26, B103): an object of that name
+            taken out of the show may be waiting in a history, the operator's or
+            the agent's, and an Undo that brought it back beside a second of the
+            same name made a show that does not open. */
+        for (std::uint64_t salt = 0; salt < 4096; ++salt)
         {
             std::uint64_t hash = 14695981039346656037ull ^ salt;
 
@@ -5293,7 +5578,7 @@ namespace wfg::doc
 
             /*  Free, not reserved: the door that makes the object reserves it,
                 and would refuse one reserved twice. */
-            if (const auto candidate = Id::encode (hash); ! registry.isTaken (candidate))
+            if (const auto candidate = Id::encode (hash); ! registry.isTaken (candidate) && derivedGiven.insert (candidate).second)
                 return candidate;
         }
 
@@ -5338,6 +5623,12 @@ namespace wfg::doc
                 under an identifier drawn from the cue's - the record carries the
                 second half's, and a replay must make the same first half. */
             if (! std::isfinite (fileLength) || ! (fileLength > 0.0))
+                return EditResult::failed (reason::badValue);
+
+            /*  THE PLACE JUDGED FIRST (audit 2026-12-26, B16): refused below, at
+                the file's top or its end, it left the whole file as a section -
+                and a movie that disagreed with the sound locked to it. */
+            if (! (at > sameInstant) || ! (at < fileLength - sameInstant))
                 return EditResult::failed (reason::badValue);
 
             const auto wholeId = derivedIdFor (cueId + "/whole");
@@ -7509,6 +7800,24 @@ namespace wfg::doc
                 the node's own identifier. */
             if (std::find (released.begin(), released.end(), repairStandby) != released.end())
                 repairStandby.clear();
+
+            /*  NOR ONE THE POINTER MAY NOT STAND ON (audit 2026-12-26, known and
+                left open until then): with the next cue switched off the write
+                below was refused, the pointer went on naming the cue that had
+                gone, and GO, next and previous did nothing until somebody
+                clicked a cue. The next one it may, else the one before, as an
+                Undo's repair looks for it (A11). */
+            if (! repairStandby.empty() && ! isLegalStandbyFor (list, repairStandby))
+            {
+                repairStandby.clear();
+
+                for (const auto& watch : watchStandbys (showNode))
+                    if (watch.list == repairList)
+                        for (const auto& candidate : watch.fallbacks)
+                            if (repairStandby.empty() && isLegalStandbyFor (list, candidate)
+                                  && std::find (released.begin(), released.end(), candidate) == released.end())
+                                repairStandby = candidate;
+            }
         }
 
         /*  THE HISTORY IS THE SECOND ARGUMENT TO THIS OVERLOAD, not the third:
@@ -8301,6 +8610,18 @@ namespace wfg::doc
             }
         }
 
+        /*  AND WHAT A REOPEN WOULD REFUSE (audit 2026-12-26, B13), asked of the
+            whole branch before anything is added, and said: a paste was the one
+            door those checks were not on. */
+        for (const auto& node : read.nodes)
+            if (auto said = branchReopenRefuses (*this, showNode, node); ! said.empty())
+            {
+                for (const auto& id : read.ids)
+                    registry.release (id);
+
+                return EditResult::failed (reason::badValue, std::move (said));
+            }
+
         /*  IN ORDER, EACH ONE FURTHER ALONG, under the structural history so
             the whole paste is one step of undo. The position is a member
             position, translated as every insert's is. */
@@ -8585,8 +8906,7 @@ namespace wfg::doc
 
             static bool under (const std::string& address, const std::string& prefix)
             {
-                return address == prefix
-                         || address.rfind (prefix + "/", 0) == 0;
+                return addressUnderRow (address, prefix);
             }
 
             void visit (const juce::ValueTree& node)
@@ -8671,11 +8991,16 @@ namespace wfg::doc
         Offsets { problems }.visit (showNode);
 
         /*  A SECTION IS A PIECE OF THE FILE (namespace draft §55), so one
-            that ends before it begins is no piece at all; a still has no time
-            to cut; and a sound locked to a movie carries the movie's sections,
+            that ends before it begins is no piece at all; and a sound locked to a movie carries the movie's sections,
             copied (55.5) - ones of its own that do not match are a show
             somebody edited by hand, refused as a range that ends before it
-            begins is refused at its door. */
+            begins is refused at its door.
+
+            A CUE WHOSE SOURCE IS NO LONGER A MOVIE KEEPS ITS CUTS (BXR; audit
+            2026-12-26, B15): nothing reads them while it is a picture or a
+            text, and they are there again when it is a movie again. It was
+            refused here, so changing a cut movie's Source saved a show that
+            did not open. */
         struct Sections
         {
             std::vector<std::string>& problems;
@@ -8703,7 +9028,6 @@ namespace wfg::doc
                                          ? document.findById (node[juce::Identifier ("lockedTo")].toString().toStdString())
                                          : juce::ValueTree();
                     const auto followsAMovie = movie.isValid() && movie.hasType (juce::Identifier ("Video"));
-                    const auto still = type == "Video" && node[juce::Identifier ("source")].toString() != "movie";
                     const auto theirs = followsAMovie ? sectionsUnder (movie) : std::vector<juce::ValueTree> {};
                     const auto mine = sectionsUnder (node);
 
@@ -8718,10 +9042,6 @@ namespace wfg::doc
                         if (! (out > in))
                             problems.push_back (here + ": a section that ends before it begins is no piece"
                                                        " of the file - its out must be after its in");
-
-                        if (still)
-                            problems.push_back (here + ": a still has no time to cut into sections - only a"
-                                                       " movie or a sound has");
 
                         if (followsAMovie)
                         {
@@ -8825,12 +9145,14 @@ namespace wfg::doc
                 const auto address = node[juce::Identifier ("address")].toString().toStdString();
 
                 const MountFacts* owner = nullptr;
+                std::size_t longest = 0;
 
                 for (const auto& mount : mounts)
-                    if (address.size() > mount.prefix.size()
-                          && address.compare (0, mount.prefix.size(), mount.prefix) == 0
-                          && address[mount.prefix.size()] == '/')
+                    if (const auto length = tree::prefixMatchLength (address, mount.prefix); length > longest)
+                    {
+                        longest = length;
                         owner = &mount;
+                    }
 
                 if (owner == nullptr)
                 {
@@ -8906,10 +9228,7 @@ namespace wfg::doc
                         would claim exclusivity over parameters the mount does
                         not carry - and the osc cues that write those parameters
                         would go somewhere else entirely. */
-                    if (! prefix.empty()
-                          && ! (address.size() > prefix.size()
-                                  && address.compare (0, prefix.size(), prefix) == 0
-                                  && address[prefix.size()] == '/'))
+                    if (! prefix.empty() && tree::prefixMatchLength (address, prefix) == 0)
                         problems.push_back (where + "\"" + address + "\" is not under \"" + prefix
                                               + "\", which is the prefix of the mount that"
                                                 " declares it");

@@ -2576,7 +2576,7 @@ set(WFG_REALTIME_DRIVERS
     phase9a-fx phase9b-width phase9b-mic phase9c-take later
     pair-link pair-follow pair-seat redundancy-failover
     osc-curves process
-    sound-trigger key-output key-self)
+    sound-trigger key-output key-self pool)
 
 set(wfg_lane 0)
 

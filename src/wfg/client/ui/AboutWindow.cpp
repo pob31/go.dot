@@ -16,6 +16,7 @@
 
 #include <wfg/client/ui/AboutWindow.h>
 #include <wfg/client/ui/Look.h>
+#include <wfg/client/ui/ShowKeys.h>
 
 #include <utility>
 
@@ -104,7 +105,7 @@ namespace wfg::client::ui
     {
         //  ESC IS PANIC HERE TOO, whichever window has the focus (§4.4).
         if (key != juce::KeyPress (juce::KeyPress::escapeKey))
-            return false;
+            return showKeys::pass (key);
 
         if (panic)
             panic();

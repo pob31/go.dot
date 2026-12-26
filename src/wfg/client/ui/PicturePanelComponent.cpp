@@ -16,6 +16,8 @@
 
 #include <wfg/client/ui/PicturePanelComponent.h>
 
+#include <spatcore/ui/TypedValue.h>
+
 #include <wfg/client/ui/Look.h>
 #include <wfg/client/model/FadeMix.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -665,8 +667,21 @@ namespace wfg::client::ui
             g.setColour (colourOf (which).withAlpha (picked ? 1.0f : 0.35f));
             g.strokePath (line, juce::PathStrokeType (picked ? 2.0f : 1.0f));
 
+            /*  ITS LETTER AT ITS END (audit 2026-12-26, B156; law 8): the ones not
+                picked were told apart by their colour alone. Each a little
+                further in than the last, so two that end together both read. */
             if (! picked)
+            {
+                const auto end = fromCurve (1.0, points.back().second);
+                const auto place = juce::Rectangle<float> (24.0f, 12.0f)
+                                       .withCentre ({ end.x - 14.0f - 14.0f * static_cast<float> (which), end.y })
+                                       .constrainedWithin (square());
+
+                g.setColour (colourOf (which).withAlpha (0.9f));
+                g.setFont (Look::font (owner.theme, 10.0f));
+                g.drawText (curveWords[which], place, juce::Justification::centred, false);
                 return;
+            }
 
             for (const auto& [in, out] : points)
             {
@@ -985,6 +1000,15 @@ namespace wfg::client::ui
         slider.setNumDecimalPlacesToDisplay (decimals);
         slider.setTextValueSuffix (suffix);
 
+        /*  TYPED AS THE EQ'S AND THE SENDS' ARE (audit 2026-12-26, B72): a comma
+            is a decimal point. JUCE's own reader stopped at it, and a ratio of
+            2,5 was 2. What does not read leaves the number as it is. */
+        slider.valueFromTextFunction = [&slider] (const juce::String& text)
+        {
+            const auto number = spatcore::ui::typed::number (text);
+            return number.has_value() ? static_cast<double> (*number) : slider.getValue();
+        };
+
         /*  THE ARROW KEYS STEP THE NUMBER CLICKED (2026-10-20): from what the
             hand last sent, not from the document still catching up, so a key
             held down climbs steadily. */
@@ -1071,9 +1095,9 @@ namespace wfg::client::ui
                 return;
 
             const auto rgb = static_cast<std::uint32_t> (std::strtoul (text.c_str() + 1, nullptr, 16));
-            actions.set (addressOf ("paintRed"), std::to_string ((rgb >> 16) & 0xffu));
-            actions.set (addressOf ("paintGreen"), std::to_string ((rgb >> 8) & 0xffu));
-            actions.set (addressOf ("paintBlue"), std::to_string (rgb & 0xffu));
+            writeMany ({ { addressOf ("paintRed"), std::to_string ((rgb >> 16) & 0xffu) },
+                         { addressOf ("paintGreen"), std::to_string ((rgb >> 8) & 0xffu) },
+                         { addressOf ("paintBlue"), std::to_string (rgb & 0xffu) } });
             return;
         }
 
@@ -1091,8 +1115,7 @@ namespace wfg::client::ui
         if (moves)
             write ("paint", reading.paint.empty() ? std::string ("#000000") : reading.paint);
         else
-            for (const auto* row : { "paintRed", "paintGreen", "paintBlue" })
-                actions.set (addressOf (row), {});
+            writeMany ({ { addressOf ("paintRed"), {} }, { addressOf ("paintGreen"), {} }, { addressOf ("paintBlue"), {} } });
     }
 
     void PicturePanelComponent::hold (const char* row, double value)
@@ -1110,8 +1133,10 @@ namespace wfg::client::ui
         if (reading.cueId.empty() || reading.locked || rows.empty())
             return;
 
-        //  A fade's door takes one pair a write.
-        if (rows.size() == 1 || actions.setMany == nullptr || reading.onFade())
+        /*  ONE SET, A FADE'S TOO (audit 2026-12-26, B20): its door takes several
+            pairs in one `node.setMany`, and as several writes a frame of a drag
+            each was a step of Undo of its own. */
+        if (rows.size() == 1 || actions.setMany == nullptr)
         {
             if (actions.set != nullptr)
                 for (const auto& [address, text] : rows)
@@ -1216,6 +1241,12 @@ namespace wfg::client::ui
         for (std::size_t at = 0; at < fieldRows.size(); ++at)
             if (! fieldRows[at]->value.hasKeyboardFocus (true))
                 fieldRows[at]->value.setText (juce::String::fromUTF8 (reading.fields[at].value.c_str()), false);
+    }
+
+    void PicturePanelComponent::commitTyping()
+    {
+        if (wordsBox.hasKeyboardFocus (true))
+            writeWords();
     }
 
     void PicturePanelComponent::writeWords()
@@ -1442,11 +1473,13 @@ namespace wfg::client::ui
         bold.setToggleState (reading.bold, juce::dontSendNotification);
         italic.setToggleState (reading.italic, juce::dontSendNotification);
 
+        const auto alignHeld = alignVHold.holds (alignVMenu, reading.cueId);
+
         for (int at = 0; at < 3; ++at)
         {
             alignButtons[at].setToggleState (reading.align == alignRows[at], juce::dontSendNotification);
 
-            if (reading.alignV == alignVRows[at])
+            if (! alignHeld && reading.alignV == alignVRows[at])
                 alignVMenu.setSelectedId (at + 1, juce::dontSendNotification);
         }
 
@@ -1469,8 +1502,10 @@ namespace wfg::client::ui
         useAlpha.setToggleState (reading.useAlpha, juce::dontSendNotification);
         keyInvert.setToggleState (reading.keyInvert, juce::dontSendNotification);
 
+        const auto keyHeld = keyModeHold.holds (keyMode, reading.cueId);
+
         for (int at = 0; at < 4; ++at)
-            if (reading.key == keyRows[at])
+            if (! keyHeld && reading.key == keyRows[at])
                 keyMode.setSelectedId (at + 1, juce::dontSendNotification);
 
         /*  THE PICK SAYS A KEY IS ON IN WORDS, never by a colour alone (§4.8),

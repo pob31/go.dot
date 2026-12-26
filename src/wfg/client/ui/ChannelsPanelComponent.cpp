@@ -529,6 +529,10 @@ namespace wfg::client::ui
         if (picked < 0 || static_cast<std::size_t> (picked) >= layoutWords.size() || ! actions.preset)
             return;
 
+        //  The one it has already: nothing to fill the grid from again.
+        if (layoutWords[static_cast<std::size_t> (picked)] == reading.channels.layout && reading.channels.laidOut)
+            return;
+
         actions.preset (reading.channels.cueId, layoutWords[static_cast<std::size_t> (picked)], reading.channels.width);
     }
 
@@ -607,7 +611,9 @@ namespace wfg::client::ui
             lines.add (juce::String::fromUTF8 (one.label.c_str()));
         }
 
-        if (offered != layoutWords || before.fileChannels != channels.fileChannels)
+        const auto layoutHeld = layoutHold.holds (layouts, channels.cueId);
+
+        if (! layoutHeld && (offered != layoutWords || before.fileChannels != channels.fileChannels))
         {
             layoutWords = offered;
             layouts.clear (juce::dontSendNotification);
@@ -622,8 +628,9 @@ namespace wfg::client::ui
         const auto chosen = static_cast<int> (std::find (layoutWords.begin(), layoutWords.end(), channels.layout)
                                                 - layoutWords.begin());
 
-        layouts.setSelectedItemIndex (chosen < static_cast<int> (layoutWords.size()) ? chosen : -1,
-                                      juce::dontSendNotification);
+        if (! layoutHeld)
+            layouts.setSelectedItemIndex (chosen < static_cast<int> (layoutWords.size()) ? chosen : -1,
+                                          juce::dontSendNotification);
 
         //  The start: as many outputs as the matrix has, one where the show has none.
         const auto outputs = std::max (1, channels.matrixOutputs);

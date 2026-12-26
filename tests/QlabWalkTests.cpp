@@ -495,11 +495,17 @@ TEST_CASE ("qlab walk: a sound's slices, an untouched matrix, a file not found")
     CHECK (siren.ranges[2].out == doctest::Approx (22.7));
     CHECK (siren.ranges[2].loops == 0);
 
-    CHECK (siren.defaultRoute);
-    CHECK (said (plan, "Go.dot's default route"));
+    /*  ON THE FIRST OUTPUT'S PAIR of its own patch, both sides (audit
+        2026-12-26, B67). */
+    REQUIRE (siren.sends.size() == 1);
+    REQUIRE (plan.buses.size() == 1);
+    CHECK (siren.sends[0].bus == plan.buses[0].key);
+    CHECK (plan.buses[0].outputs == std::vector<int> { 1, 2 });
+    CHECK (siren.sends[0].pan == doctest::Approx (0.0));
+    CHECK (said (plan, "outputs 1 2 of its own patch"));
 
     CHECK (top (plan)[1].routes.empty());
-    CHECK_FALSE (top (plan)[1].defaultRoute);
+    CHECK (top (plan)[1].sends.empty());
     CHECK (said (plan, "its file was not found"));
 }
 
@@ -1756,4 +1762,86 @@ TEST_CASE ("qlab walk: QLab's fade shapes and Audio Domain as measured - S, para
 
     CHECK (attribute (items[6], "curve").empty());
     CHECK (said (plan, "is none QLab 5 draws: taken as linear"));
+}
+
+TEST_CASE ("qlab walk: a sound left on QLab's routing goes to the first outputs, whatever the others use (audit 2026-12-26, B67)")
+{
+    auto bed = cue ("Audio", "Bed");
+    auto monitor = cue ("Audio", "Monitor");
+    monitor.audioPatch = bed.audioPatch = "A";
+    monitor.levels = { { 1, 3, 1.0 } };
+
+    WalkOptions options;
+    options.channels[bed.id] = 2;
+    options.channels[monitor.id] = 1;
+    const auto plan = walk (workspaceOf ({ bed, monitor }), options);
+
+    const auto& items = top (plan);
+    REQUIRE (items[0].sends.size() == 1);
+    CHECK (items[0].sends[0].bus == "out:A:1-2");
+    CHECK (items[0].sends[0].levelDb == doctest::Approx (0.0));
+    CHECK (items[0].routes.empty());
+}
+
+TEST_CASE ("qlab walk: what QLab did and Go.dot does not is said on its cue, and a mic keeps its level (audit 2026-12-26, B68)")
+{
+    auto music = cue ("Audio", "Second music");
+    music.fadeAndStopOthers = 1;
+    music.fadeAndStopOthersTime = 3.0;
+    music.ownFade = true;
+    music.audioEffects = 2;
+
+    auto voice = cue ("Mic", "Voice");
+    voice.levels = { { 0, 0, gain (-15.0) } };
+    voice.duckOthers = 2;
+    voice.duckLevel = -12.0;
+    voice.duckTime = 0.5;
+    voice.secondTriggerAction = 1;
+
+    WalkOptions options;
+    options.channels[music.id] = 2;
+    const auto plan = walk (workspaceOf ({ music, voice }), options);
+
+    CHECK (said (plan, "faded and stopped its peers as it started, over 3 s"));
+    CHECK (said (plan, "its own fade envelope"));
+    CHECK (said (plan, "its 2 audio effects are not imported"));
+    CHECK (said (plan, "ducked the rest of its list while it played, to -12 dB over 0.5 s"));
+    CHECK (said (plan, "second trigger action 1"));
+    CHECK (attribute (top (plan)[1], "level") == "-15");
+
+    const auto plain = walk (workspaceOf ({ cue ("Memo", "Nothing of it") }));
+    CHECK (plain.notes.empty());
+}
+
+TEST_CASE ("qlab walk: a network fade moves every #v# of its message (audit 2026-12-26, B147)")
+{
+    auto pan = network ("/pan #v# #v#");
+    pan.networkFadeType = 1;
+    pan.fadeFrom = 0.0;
+    pan.fadeTo = 1.0;
+    pan.duration = 5.0;
+
+    const auto plan = walk (workspaceOf ({ pan }));
+    const auto& item = top (plan)[0];
+    REQUIRE (item.curves.size() == 2);
+    CHECK (item.curves[0].arg == 0);
+    CHECK (item.curves[1].arg == 1);
+    CHECK (item.curves[0].points == item.curves[1].points);
+}
+
+TEST_CASE ("qlab walk: a start-first group whose cues follow one another is one GO, and is not said to need more (audit 2026-12-26, B149)")
+{
+    auto a = network ("/a");
+    auto b = network ("/b");
+    auto c = network ("/c");
+    a.continueMode = b.continueMode = 1;
+
+    const auto linked = walk (workspaceOf ({ group ("Linked", 2, { a, b, c }) }, 4));
+    CHECK (attribute (top (linked)[0], "advance") == "auto");
+    CHECK_FALSE (said (linked, "needs its own GO here"));
+
+    a.continueMode = b.continueMode = 0;
+    const auto apart = walk (workspaceOf ({ group ("Apart", 2, { a, b, c }) }, 4));
+    CHECK (attribute (top (apart)[0], "advance") == "manual");
+    CHECK (said (apart, "needs its own GO here"));
 }

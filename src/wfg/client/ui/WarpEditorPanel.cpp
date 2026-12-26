@@ -16,6 +16,8 @@
 
 #include <wfg/client/ui/WarpEditorPanel.h>
 
+#include <wfg/client/model/TimeText.h>
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/Gestures.h>
 #include <wfg/client/model/Text.h>
 #include <wfg/client/ui/Look.h>
@@ -176,7 +178,7 @@ namespace wfg::client::ui
                 if (layer == nullptr || layer->zoneId.empty() || locked || ! send)
                     return;
 
-                if (const auto value = osc::parseDouble (opacityBox.getText().trim().toStdString()); value.has_value())
+                if (const auto value = model::typedNumber (opacityBox.getText().toStdString()); value.has_value())
                     send (gesture::setNode (layer->base + "opacity", osc::formatDouble (std::clamp (*value, 0.0, 100.0))));
             };
 
@@ -246,8 +248,20 @@ namespace wfg::client::ui
                   && now[pickedLayer].base == layers[pickedLayer].base)
                 now[pickedLayer].warp = layers[pickedLayer].warp;
 
+            /*  THE POINT IS LET GO WITH ITS WARP (audit 2026-12-26, B69): a zone
+                removed, or a grid undone, left its number on a warp of fewer
+                points, and the next arrow key wrote past the end of them. */
+            const auto pickedBase = pickedLayer < layers.size() ? layers[pickedLayer].base : std::string {};
+
             layers = std::move (now);
             pickedLayer = std::min (pickedLayer, layers.size() - 1);
+
+            if (layers[pickedLayer].base != pickedBase || ! pointHeld (layers[pickedLayer].warp))
+            {
+                pickedPoint.reset();
+                dragging = false;
+            }
+
             fillControls();
             repaint();
         }
@@ -451,6 +465,9 @@ namespace wfg::client::ui
             auto warp = layers[pickedLayer].warp;
             const auto at = *pickedPoint;
 
+            if (! pointHeld (warp))
+                return false;
+
             if (key.isKeyCode (juce::KeyPress::leftKey))       warp.x[at] -= step;
             else if (key.isKeyCode (juce::KeyPress::rightKey)) warp.x[at] += step;
             else if (key.isKeyCode (juce::KeyPress::upKey))    warp.y[at] -= step;
@@ -479,6 +496,12 @@ namespace wfg::client::ui
                 return area.withSizeKeepingCentre (static_cast<int> (area.getHeight() * aspect), area.getHeight());
 
             return area.withSizeKeepingCentre (area.getWidth(), static_cast<int> (area.getWidth() / aspect));
+        }
+
+        /** Whether `warp` has the picked point. */
+        bool pointHeld (const model::WarpPoints& warp) const
+        {
+            return pickedPoint.has_value() && *pickedPoint < warp.x.size() && *pickedPoint < warp.y.size();
         }
 
         std::string canvasName (const std::string& id) const
@@ -614,23 +637,29 @@ namespace wfg::client::ui
             const auto* layer = picked();
             const auto isZone = layer != nullptr && ! layer->zoneId.empty();
 
-            canvasKeys.clear();
-            canvasBox.clear (juce::dontSendNotification);
-
-            for (const auto& [key, label] : model::canvasChoices (canvases))
+            if (! canvasHold.holds (canvasBox, layer != nullptr ? layer->base : std::string {}))
             {
-                canvasKeys.push_back (key);
-                canvasBox.addItem (juce::String (label), static_cast<int> (canvasKeys.size()));
+                canvasKeys.clear();
+                canvasBox.clear (juce::dontSendNotification);
+
+                for (const auto& [key, label] : model::canvasChoices (canvases))
+                {
+                    canvasKeys.push_back (key);
+                    canvasBox.addItem (juce::String (label), static_cast<int> (canvasKeys.size()));
+                }
+
+                if (layer != nullptr)
+                    for (std::size_t n = 0; n < canvasKeys.size(); ++n)
+                        if (canvasKeys[n] == layer->canvas)
+                            canvasBox.setSelectedItemIndex (static_cast<int> (n), juce::dontSendNotification);
             }
 
-            if (layer != nullptr)
-                for (std::size_t n = 0; n < canvasKeys.size(); ++n)
-                    if (canvasKeys[n] == layer->canvas)
-                        canvasBox.setSelectedItemIndex (static_cast<int> (n), juce::dontSendNotification);
+            const auto blendHeld = blendHold.holds (blendBox, layer != nullptr ? layer->base : std::string {});
 
-            blendBox.setSelectedId (1, juce::dontSendNotification);
+            if (! blendHeld)
+                blendBox.setSelectedId (1, juce::dontSendNotification);
 
-            if (layer != nullptr)
+            if (layer != nullptr && ! blendHeld)
                 for (int n = 0; n < 4; ++n)
                     if (layer->blend == blends[n])
                         blendBox.setSelectedId (n + 1, juce::dontSendNotification);
@@ -674,13 +703,21 @@ namespace wfg::client::ui
             if (layer == nullptr || ! pickedPoint.has_value() || locked)
                 return;
 
-            const auto x = osc::parseDouble (pointX.getText().trim().toStdString());
-            const auto y = osc::parseDouble (pointY.getText().trim().toStdString());
+            const auto x = model::typedNumber (pointX.getText().toStdString());
+            const auto y = model::typedNumber (pointY.getText().toStdString());
+
+            //  Not a number: the box that was typed in says so until it is typed in again (audit 2026-12-26, B154).
+            pointX.setTooltip (x.has_value() ? juce::String() : juce::String ("Not a number: a place is a number, such as 0.5"));
+            pointY.setTooltip (y.has_value() ? juce::String() : juce::String ("Not a number: a place is a number, such as 0.5"));
 
             if (! x.has_value() || ! y.has_value())
                 return;
 
             auto warp = layer->warp;
+
+            if (! pointHeld (warp))
+                return;
+
             warp.x[*pickedPoint] = *x;
             warp.y[*pickedPoint] = *y;
             writeWarp (warp, false);
@@ -792,6 +829,7 @@ namespace wfg::client::ui
         juce::TextButton moreColumns { "+ col" }, fewerColumns { "- col" }, moreRows { "+ row" }, fewerRows { "- row" };
         juce::TextButton whole { "Whole output" }, copyTo { "Copy to..." };
         juce::ComboBox canvasBox, blendBox;
+        MenuHold canvasHold, blendHold;     ///< a pick is left alone by the pass (audit 2026-12-26, B151)
         juce::Label opacityBox, pointX, pointY;
         juce::Label canvasLabel, blendLabel, opacityLabel, pointLabel, gridLabel, hint;
     };

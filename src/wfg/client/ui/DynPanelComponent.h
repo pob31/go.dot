@@ -46,6 +46,7 @@
     detector, the key and Reset show the target's and take no hand.
 */
 
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/Foot.h>
 #include <wfg/client/model/Theme.h>
 
@@ -116,6 +117,7 @@ namespace wfg::client::ui
 
         juce::ToggleButton inSwitch, compSwitch, gateSwitchButton;
         juce::ComboBox detector, keyMenu;
+        MenuHold detectorHold, keyHold;     ///< a pick is left alone by the pass (audit 2026-12-26, B151)
         juce::TextButton reset;
         std::vector<std::string> keyValues;
 

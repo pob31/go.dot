@@ -255,7 +255,6 @@ namespace wfg::import::qlab
         std::vector<Range> ranges;
         std::vector<Route> routes;  ///< per input channel; the import trims them to the file's channels
         std::vector<Send> sends;    ///< into the stereo pairs its matrix fits as a place (§113)
-        bool defaultRoute = false;  ///< QLab left the matrix as it was: Go.dot's default route
 
         /*  A FILE WIDER THAN TWO (namespace draft 156, the author's pick of
             2026-11-29: "By its crosspoints"). Its crosspoints onto one output

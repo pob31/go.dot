@@ -35,6 +35,7 @@
     its code, over `model/OscCurves`.
 */
 
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/OscCurves.h>
 #include <wfg/client/model/Theme.h>
 
@@ -148,6 +149,7 @@ namespace wfg::client::ui
         bool wasRecording = false;
 
         juce::ComboBox curveMenu;
+        MenuHold curveHold, axisHold;       ///< a pick is left alone by the pass (audit 2026-12-26, B151)
         juce::Label pointAt, pointValue;
         juce::TextButton playButton { "Play" }, stopButton { "Stop" };
         juce::TextButton recordAll, curveRec { "REC" }, freeArming;

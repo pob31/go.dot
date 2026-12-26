@@ -17,6 +17,7 @@
 #include <wfg/client/ui/TemplateReviewWindow.h>
 
 #include <wfg/client/ui/Look.h>
+#include <wfg/client/ui/ShowKeys.h>
 
 #include <utility>
 #include <vector>
@@ -219,6 +220,19 @@ namespace wfg::client::ui
     TemplateReviewWindow::~TemplateReviewWindow()
     {
         clearContentComponent();
+    }
+
+    bool TemplateReviewWindow::keyPressed (const juce::KeyPress& key)
+    {
+        /*  ESC, SPACE, F8 AND F9 ARE THE SHOW'S HERE TOO, as in every window
+            (audit 2026-12-26, B150; ShowKeys.h). */
+        if (key != juce::KeyPress (juce::KeyPress::escapeKey))
+            return showKeys::pass (key);
+
+        if (actions.panic)
+            actions.panic();
+
+        return true;
     }
 
     void TemplateReviewWindow::closeButtonPressed()

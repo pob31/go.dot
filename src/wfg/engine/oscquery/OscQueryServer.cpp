@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -250,6 +251,63 @@ namespace wfg::oscquery
             holds far more than a hundred small ones - so a connection this far
             behind has had its buffer full for a while. */
         static constexpr int streamBacklog = 100;
+
+        /*  AND ANYTHING ELSE SENT TO A CONNECTION (audit 2026-12-26, B136): a
+            tablet asleep with its socket open was let go by the stream and went
+            on being queued every cue's news, for as long as the connection
+            lasted. Counted whatever they carry; this many not yet written, or a
+            stream given up, and nothing more is queued for it but the close. */
+        static constexpr int mostUnsent = 4000;
+
+        struct Backlog
+        {
+            std::atomic<int> unsent { 0 };
+            std::atomic<bool> givenUp { false };
+        };
+
+        std::mutex backlogsMutex;
+        std::map<std::string, std::shared_ptr<Backlog>> backlogs;     ///< by juce_simpleweb's own name for a connection
+
+        std::shared_ptr<Backlog> backlogOf (const std::string& connection)
+        {
+            const std::lock_guard<std::mutex> held (backlogsMutex);
+            auto& known = backlogs[connection];
+
+            if (known == nullptr)
+                known = std::make_shared<Backlog>();
+
+            return known;
+        }
+
+        void forgetBacklog (const std::string& connection)
+        {
+            const std::lock_guard<std::mutex> held (backlogsMutex);
+            backlogs.erase (connection);
+        }
+
+        /** Queued, and counted until it is written; false for a connection given up. */
+        template <typename Connection>
+        bool sendCounted (const std::string& name, const std::shared_ptr<Connection>& connection,
+                          std::shared_ptr<WsServer::OutMessage> message, unsigned char opcode)
+        {
+            const auto backlog = backlogOf (name);
+
+            if (backlog->givenUp.load (std::memory_order_relaxed))
+                return false;
+
+            if (backlog->unsent.load (std::memory_order_relaxed) >= mostUnsent)
+            {
+                backlog->givenUp.store (true, std::memory_order_relaxed);
+                connection->send_close (1008, "too far behind - connect again");
+                return false;
+            }
+
+            backlog->unsent.fetch_add (1, std::memory_order_relaxed);
+            connection->send (std::move (message),
+                              [backlog] (const SimpleWeb::error_code&) { backlog->unsent.fetch_sub (1, std::memory_order_relaxed); },
+                              opcode);
+            return true;
+        }
 
         /*  Whether raw OSC bytes are a message under the door's prefix, read
             before decoding: an OSC message begins with its address. And from
@@ -616,6 +674,7 @@ namespace wfg::oscquery
             const ConnectionId connection = originOf (id);
 
             subscriptions.drop (connection);
+            forgetBacklog (id.toStdString());
 
             {
                 const std::lock_guard<std::mutex> lock (streamsMutex);
@@ -826,8 +885,7 @@ namespace wfg::oscquery
 
         auto message = std::make_shared<WsServer::OutMessage>();
         message->write (reinterpret_cast<const char*> (data), static_cast<std::streamsize> (size));
-        connection->send (message, nullptr, 130);   // 130: one binary frame
-        return true;
+        return impl->sendCounted (connectionId, connection, std::move (message), 130);   // 130: one binary frame
     }
 
     bool OscQueryServer::start (int portToBind, Namespace& nameSpace)
@@ -1080,6 +1138,7 @@ namespace wfg::oscquery
                     impl->streams.erase (connection);
                 }
 
+                impl->backlogOf (connection.substr (3))->givenUp.store (true, std::memory_order_relaxed);
                 socket->send_close (1008, "too far behind the stream - connect again");
                 continue;
             }
@@ -1173,7 +1232,30 @@ namespace wfg::oscquery
 
     void OscQueryServer::broadcastText (const std::string& message)
     {
-        impl->server.send (juce::String (message));
+        /*  THE CONNECTIONS COPIED UNDER THE MAP'S LOCK, AND WRITTEN TO OUTSIDE IT
+            (audit 2026-12-26, B2). juce_simpleweb's own `send` walks the map
+            with no lock, while the server's thread adds and removes entries as
+            clients come and go: a cue that started as a tablet left read freed
+            memory on the tick thread. The copy keeps each one alive while it is
+            written to, as `sendBinary`'s does. */
+        std::vector<std::pair<std::string, std::shared_ptr<WsServer::Connection>>> open;
+
+        {
+            auto& map = impl->server.connectionMap;
+            const juce::ScopedLock lock (map.getLock());
+            open.reserve (static_cast<std::size_t> (map.size()));
+
+            for (std::decay_t<decltype (map)>::Iterator it (map); it.next();)
+                open.emplace_back (it.getKey().toStdString(), it.getValue());
+        }
+
+        const auto text = std::make_shared<WsServer::OutMessage>();
+        text->write (message.data(), static_cast<std::streamsize> (message.size()));
+
+        for (const auto& [name, connection] : open)
+            if (connection != nullptr)
+                impl->sendCounted (name, connection, text, 129);    // 129: one text frame
+
         outbound.fetch_add (1, std::memory_order_relaxed);
     }
 

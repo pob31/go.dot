@@ -351,6 +351,7 @@ namespace wfg::doc
         {
             std::thread thread;
             std::shared_ptr<std::atomic<bool>> over;
+            juce::File folder;
         };
 
         /*  Touched by `submit` on the tick thread and by `stop` on the verb's,

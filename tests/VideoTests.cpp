@@ -1675,6 +1675,130 @@ TEST_CASE ("video: a fade keeps what a later one does not name, and ends when th
     CHECK_FALSE (rig.runs.find (picture)->isFinished());
 }
 
+TEST_CASE ("video: a fade that stops when done and names nothing takes the picture out, and so does a stop's fade, alone and in a scene (audit 2026-12-26, B7, B8)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+
+    for (const auto* how : { "fade", "stop", "scene" })
+    {
+        CAPTURE (std::string (how));
+        VideoRig rig;
+        const auto inScene = std::string (how) == "scene";
+        std::string shownCue = "VD000002";
+        std::string aimedAt = shownCue;
+
+        if (inScene)
+        {
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (0), str ("group"), str ("Scene"),
+                                                        str ("VD000070"), str ("mode"), str ("timeline") }).applied >= 1);
+            REQUIRE (rig.submitAndTick ("object.move", { str ("VD000002"), str ("VD000070"), osc::Value::int32 (0) }).applied >= 1);
+            aimedAt = "VD000070";
+        }
+
+        if (std::string (how) == "fade")
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("fade"), str (""), str ("VD000050"),
+                                                        str ("stopWhenDone"), str ("true"), str ("duration"), str ("2"),
+                                                        str ("target"), str (aimedAt) }).applied >= 1);
+        else
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("transport"), str (""), str ("VD000050"),
+                                                        str ("verb"), str ("fade"), str ("duration"), str ("2"),
+                                                        str ("target"), str (aimedAt) }).applied >= 1);
+
+        rig.submitAndTick ("cue.fire", { str (aimedAt) });
+        rig.ticks (80);
+        REQUIRE (rig.runOf (shownCue) != nullptr);
+        const auto picture = rig.runOf (shownCue)->id;
+
+        //  Half-way it is half lit, still up, and the cue doing it is running.
+        rig.submitAndTick ("cue.fire", { str ("VD000050") });
+        rig.ticks (50);
+        REQUIRE_FALSE (rig.sink.points[picture].empty());
+        CHECK (rig.sink.points[picture].back().value > 0.3);
+        CHECK (rig.sink.points[picture].back().value < 0.7);
+        CHECK (rig.sink.removed.empty());
+        CHECK_FALSE (rig.runOf ("VD000050")->isFinished());
+
+        //  And at the end black, gone, and every run over.
+        rig.ticks (90);
+        CHECK (rig.sink.points[picture].back().value == doctest::Approx (0.0));
+        CHECK (rig.sink.removed.size() == 1);
+        CHECK (rig.runs.find (picture)->isFinished());
+        CHECK (rig.runOf ("VD000050")->isFinished());
+        CHECK ((! inScene || rig.runOf ("VD000070")->isFinished()));
+
+        //  The cue's one report, however many things it faded.
+        const auto records = LogFile::parse (rig.engine.log().contents()).records;
+        CHECK (std::count_if (records.begin(), records.end(), [&rig] (const LogRecord& record)
+                              { return record.command == "run.ended" && ! record.args.empty() && record.args[0].isString()
+                                         && record.args[0].getString() == rig.runOf ("VD000050")->id; }) == 1);
+    }
+}
+
+TEST_CASE ("video: a fade-out fired while the picture waits its pre-wait takes it out all the same (audit 2026-12-26, B92)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+    VideoRig rig;
+    REQUIRE (rig.submitAndTick ("node.set", { str ("/godot/cue/VD000002/preWait"), str ("2") }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("fade"), str (""), str ("VD000050"),
+                                                str ("stopWhenDone"), str ("true"), str ("duration"), str ("0.5"),
+                                                str ("target"), str ("VD000002"), str ("video"), str ("opacity:0") }).applied >= 1);
+
+    rig.submitAndTick ("cue.fire", { str ("VD000002") });
+    rig.ticks (10);
+    rig.submitAndTick ("cue.fire", { str ("VD000050") });
+    rig.ticks (40);
+    CHECK (rig.runOf ("VD000002")->isFinished());
+    CHECK (rig.runOf ("VD000050")->isFinished());
+    rig.ticks (120);
+    CHECK (rig.runOf ("VD000002")->isFinished());
+    CHECK (rig.sink.shown.empty());
+}
+
+TEST_CASE ("video: Doh! on a GO that caught a picture fading out lets it go on to black (audit 2026-12-26, B11)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+
+    for (const bool stops : { false, true })
+    {
+        CAPTURE (stops);
+        VideoRig rig;
+
+        const auto fade = [&] (int index, const char* id, const char* seconds, const char* moves, const char* stop)
+        {
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (index), str ("fade"), str (id), str (id),
+                                                        str ("target"), str ("VD000002"), str ("duration"), str (seconds),
+                                                        str ("video"), str (moves), str ("stopWhenDone"), str (stop) }).applied >= 1);
+        };
+
+        fade (1, "VD000050", "6", "opacity:0", stops ? "true" : "false");
+        fade (2, "VD000051", "0.5", "opacity:100", "false");
+        REQUIRE (rig.submitAndTick ("list.focus", { str ("VD000001") }).applied >= 1);
+
+        rig.submitAndTick ("go");
+        rig.ticks (80);
+        const auto picture = rig.runOf ("VD000002")->id;
+
+        rig.submitAndTick ("go");
+        rig.ticks (100);
+        const auto caught = rig.sink.points[picture].back().value;
+        CHECK (caught < 0.75);
+        CHECK (caught > 0.55);
+
+        rig.submitAndTick ("go");
+        rig.ticks (15);
+        rig.submitAndTick ("go.doh");
+
+        //  Two seconds on, it is well under where the GO caught it, and going down.
+        rig.ticks (100);
+        CHECK (rig.sink.points[picture].back().value < 0.5);
+        CHECK (rig.sink.points[picture].back().value > 0.1);
+
+        rig.ticks (110);
+        CHECK (rig.sink.points[picture].back().value < 0.01);
+        CHECK (rig.sink.removed.size() == (stops ? 1u : 0u));
+    }
+}
+
 TEST_CASE ("video: Doh! says a picture its GO stopped was not put back")
 {
     /*  AG2 (audit 2026-12-24; namespace draft §184). The picture stayed down
@@ -2797,6 +2921,58 @@ TEST_CASE ("video: a movie converted to HAP by FFmpeg and Go.dot, with its sound
     leads - its start offset, speed and Ranges are copied onto the sound in
     the same edit, refused on the sound, undone together; detached, the sound
     is its own again; the movie deleted, the sound stays. */
+TEST_CASE ("video: several sounds locked to a movie at once are one step, and Undo gives each its own slices back (audit 2026-12-26, B19)")
+{
+    Rig rig;
+
+    REQUIRE (rig.applied ("node.set", { text ("/godot/cue/VD000002/source"), text ("movie") }));
+    REQUIRE (rig.applied ("node.set", { text ("/godot/cue/VD000002/file"), text ("clip.mov") }));
+    REQUIRE (rig.applied ("range.create", { text ("VD000002"), osc::Value::float64 (5.0), osc::Value::float64 (9.0), text ("VD000081") }));
+
+    for (const auto* id : { "VD000040", "VD000041" })
+        REQUIRE (rig.applied ("cue.create", { text ("VD000001"), osc::Value::int32 (1), text ("media"), text ("Sound"), text (id) }));
+
+    REQUIRE (rig.applied ("range.create", { text ("VD000041"), osc::Value::float64 (1.0), osc::Value::float64 (2.0), text ("VD000091") }));
+    REQUIRE (rig.applied ("range.create", { text ("VD000041"), osc::Value::float64 (3.0), osc::Value::float64 (4.0), text ("VD000092") }));
+
+    const auto slices = [&rig] (const std::string& cue)
+    {
+        std::string out;
+
+        for (const auto& child : rig.document.findById (cue))
+            if (child.hasType ("Range"))
+                out += child["id"].toString().toStdString() + ":" + osc::formatDouble (static_cast<double> (child["in"])) + "-"
+                     + osc::formatDouble (static_cast<double> (child["out"])) + " ";
+
+        return out;
+    };
+
+    const auto had = slices ("VD000041");
+    REQUIRE (slices ("VD000040").empty());
+
+    REQUIRE (rig.applied ("node.setMany", { text ("/godot/cue/VD000040/lockedTo"), text ("VD000002"),
+                                            text ("/godot/cue/VD000041/lockedTo"), text ("VD000002") }));
+    CHECK (slices ("VD000040").find (":5-9") != std::string::npos);
+    CHECK (slices ("VD000041").find (":5-9") != std::string::npos);
+    CHECK (rig.document.validate().empty());
+
+    REQUIRE (rig.applied ("undo", { text ("document") }));
+    CHECK (rig.at ("/godot/cue/VD000040/lockedTo") == "");
+    CHECK (slices ("VD000040") == "");
+    CHECK (slices ("VD000041") == had);
+
+    REQUIRE (rig.applied ("redo", { text ("document") }));
+    CHECK (slices ("VD000041").find (":5-9") != std::string::npos);
+    CHECK (rig.document.validate().empty());
+
+    /*  A set refused half-way leaves the slices as they were too. */
+    REQUIRE (rig.applied ("undo", { text ("document") }));
+    CHECK (rig.apply ("node.setMany", { text ("/godot/cue/VD000041/lockedTo"), text ("VD000002"),
+                                        text ("/godot/cue/VD000040/rate"), text ("nonsense") }).applied == 0);
+    CHECK (slices ("VD000041") == had);
+    CHECK (rig.at ("/godot/cue/VD000041/lockedTo") == "");
+}
+
 TEST_CASE ("video: a sound locked to its movie takes its start, speed and Ranges, in the same edit")
 {
     Rig rig;

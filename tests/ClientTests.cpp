@@ -14888,7 +14888,6 @@ TEST_CASE ("client: the outputs on the main display are found as the renderer fi
     //  Either on: every one off, the others left alone.
     auto mixed = outputs;
     mixed[2].enabled = false;
-    using Writes = std::vector<std::pair<std::string, std::string>>;
     CHECK (model::mainDisplaySwitch (mixed, displays) == Writes { { "/godot/videoOutput/OUT00001/enabled", "false" } });
 
     //  All off: every one on.
@@ -20468,4 +20467,60 @@ TEST_CASE ("client: the right-click's DCA submenu - (none) then each DCA, ticked
         CHECK_FALSE (lines[0].ticked);
         CHECK_FALSE (lines[2].ticked);
     }
+}
+
+//==============================================================================
+/*  WHAT THE AUDIT OF 2026-12-26 FOUND IN THE WINDOW'S MODELS (namespace draft §198). */
+TEST_CASE ("client: a sound played backwards counts from its end, elapsed up and remaining down (audit 2026-12-26, B160)")
+{
+    model::RunRow row;
+    row.kind = "media";
+    row.state = "playing";
+    row.file = "bed.wav";
+    row.position = "40.0";
+    row.seconds = 40.0;
+    row.playFrom = 0.0;
+    row.playTo = 45.0;
+    row.rate = -1.0;
+
+    REQUIRE (row.elapsedSeconds().has_value());
+    REQUIRE (row.remainingSeconds().has_value());
+    CHECK (*row.elapsedSeconds() == doctest::Approx (5.0));
+    CHECK (*row.remainingSeconds() == doctest::Approx (40.0));
+}
+
+TEST_CASE ("client: a run says what it did without, and a cue that worked says nothing (audit 2026-12-26, B170)")
+{
+    CHECK (model::runWarningWords ("not-sent") == "not sent: sending is off");
+    CHECK (model::runWarningWords ("no-channel") == "without its rack channel");
+    CHECK (model::runWarningWords ({}).empty());
+    CHECK (model::runWarningWords ("revoked").empty());
+}
+
+TEST_CASE ("client: a number typed with a comma is the number (audit 2026-12-26, B154, B163)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    REQUIRE (model::typedNumber ("-3,5").has_value());
+    CHECK (*model::typedNumber ("-3,5") == doctest::Approx (-3.5));
+    CHECK (*model::typedNumber (" 0.25 ") == doctest::Approx (0.25));
+    CHECK_FALSE (model::typedNumber ("1,2,3").has_value());
+    CHECK_FALSE (model::typedNumber ("three").has_value());
+    CHECK (model::withPoint ("Rain, then wind") == "Rain, then wind");
+}
+
+TEST_CASE ("client: a cue inside a folded group is found by its number (audit 2026-12-26, B165)")
+{
+    Rig rig;
+    rig.apply (1, "window", "cue.create", { osc::Value::string ("7K2QM9X4"), osc::Value::int32 (0),
+                                            osc::Value::string ("group"), osc::Value::string ("Scene"),
+                                            osc::Value::string ("GRPF0001") });
+    rig.apply (2, "window", "cue.create", { osc::Value::string ("GRPF0001"), osc::Value::int32 (0),
+                                            osc::Value::string ("memo"), osc::Value::string ("Inside"),
+                                            osc::Value::string ("MEMF0001") });
+    REQUIRE (rig.document.setAttribute ("/godot/cue/MEMF0001/number", "12").ok);
+    rig.parameters.markStale();
+
+    const auto names = model::namesOfList (*rig.publish (3), "7K2QM9X4");
+    CHECK (model::resolveCueRef ("12", names) == "MEMF0001");
+    CHECK (model::resolveCueRef ("Inside", names) == "MEMF0001");
 }

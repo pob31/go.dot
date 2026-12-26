@@ -58,6 +58,7 @@
 
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/cue/PlayedMedia.h>
+#include <wfg/engine/document/LevelLane.h>
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/osc/OscValue.h>
 
@@ -261,6 +262,25 @@ namespace wfg::cue
         return verb == "enable" || verb == "disable" || verb == "jump";
     }
 
+    /*  THE CUE THIS ONE STOPS, or nothing: a transport cue that is a stop, and a
+        fade that stops when done (audit 2026-12-26, B6). Only the first was
+        counted, so a bed taken out by a "Fade out and stop" was put back at
+        full by the next GO. A fade that names a DCA or an aux stops nothing. */
+    inline std::string whatItStops (const Reader& read, const juce::ValueTree& node)
+    {
+        if (! read.flag (node, "cue", "enabled"))
+            return {};
+
+        if (node.hasType ("Transport"))
+            return isNotAStop (read, node) ? std::string {} : read.text (node, "transport", "target");
+
+        if (node.hasType ("Fade") && read.flag (node, "fade", "stopWhenDone")
+              && read.text (node, "fade", "dca").empty() && read.text (node, "fade", "aux").empty())
+            return read.text (node, "fade", "target");
+
+        return {};
+    }
+
     //======================================================================
     /** Where in the list a cue sits, and when - if when is knowable. */
     struct Placed
@@ -421,7 +441,12 @@ namespace wfg::cue
                     entry.mayLandHere = false;
             }
 
-            entry.timed = timing.known && length.has_value();
+            /*  CURVES THAT LOOP START AT A KNOWN SECOND and end at none (B91):
+                the cue is placed, as it was, and what follows it in an
+                automatic sequence is not. */
+            const auto loops = element == "Osc" && ! length.has_value();
+
+            entry.timed = timing.known && (length.has_value() || loops);
             entry.chain = entry.timed ? timing.origin : std::string {};
             entry.startChain = timing.known ? timing.origin : std::string {};
             entry.from = timing.at;
@@ -652,8 +677,60 @@ namespace wfg::cue
 
             const auto element = node.getType().toString();
 
-            if (element == "Cue" || element == "Osc" || element == "Midi"
-                 || element == "Transport" || element == "Start")
+            /*  A MIDI FADE AND AN OSC CUE'S CURVES TAKE THEIR TIME (audit
+                2026-12-26, B91): an automatic sequence waits for either, so the
+                walk that places what follows counts them. Curves that loop go
+                on until something stops them, and have no length. */
+            if (element == "Midi")
+            {
+                const auto type = reader.text (node, "midi", "type");
+                const auto to = reader.integer (node, "midi", "fadeTo");
+                const auto fades = (type == "controlChange" || type == "aftertouch" || type == "channelPressure"
+                                      || type == "pitchBend")
+                                   && to >= 0 && to != reader.integer (node, "midi", "data2");
+
+                return fades ? std::max (reader.number (node, "midi", "fadeTime"), 0.0) : 0.0;
+            }
+
+            if (element == "Osc")
+            {
+                double last = 0.0;
+                auto curved = false;
+
+                const auto read = [this, &last, &curved] (const juce::ValueTree& message)
+                {
+                    for (const auto& child : message)
+                        if (child.hasType ("Curve") && reader.number (child, "curve", "arg") >= 0.0)
+                        {
+                            std::string problem;
+                            const auto lane = doc::readLane (reader.text (child, "curve", "points"),
+                                                             doc::readLaneRange (reader.text (child, "curve", "range"), problem));
+
+                            for (const auto& point : lane.points)
+                            {
+                                last = std::max (last, point.seconds);
+                                curved = true;
+                            }
+                        }
+                };
+
+                read (node);
+
+                for (const auto& child : node)
+                    if (child.hasType ("Message"))
+                        read (child);
+
+                if (! curved)
+                    return 0.0;
+
+                if (reader.flag (node, "osc", "loop"))
+                    return std::nullopt;
+
+                const auto written = reader.number (node, "osc", "duration");
+                return written > 0.0 ? written : last;
+            }
+
+            if (element == "Cue" || element == "Transport" || element == "Start")
                 return 0.0;
 
             if (element == "Fade")

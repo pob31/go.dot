@@ -609,7 +609,7 @@ namespace wfg::plugin
                     is kept with the cue. The engine joins it to the turn that
                     left it, so the turn and its state are one Undo. */
                 if (dirty && canCapture() && ! anyGesture()
-                      && juce::Time::getMillisecondCounter() - lastChangeAt >= quietMs)
+                      && static_cast<std::int32_t> (juce::Time::getMillisecondCounter() - lastChangeAt) >= static_cast<std::int32_t> (quietMs))
                     captureNow();
 
                 if (ticks % 5 == 0)
@@ -727,8 +727,14 @@ namespace wfg::plugin
 
                     if (! temp.replaceWithData (state.getData(), state.getSize()) || ! temp.moveFileTo (file))
                     {
+                        /*  STILL OWED (audit 2026-12-26, B117): tried again in
+                            a few seconds, once more as the window closes or the
+                            helper leaves, and said on the window's own title
+                            meanwhile. It was dropped without a word, and the
+                            cue played on without what the window showed. */
                         temp.deleteFile();
-                        dirty = false;          // not tried again until the hand moves again
+                        lastChangeAt = juce::Time::getMillisecondCounter() + retryMs;
+                        sayUnkept (true);
                         return true;
                     }
                 }
@@ -748,7 +754,26 @@ namespace wfg::plugin
                 cleanHash = hash;
                 lastCapturedPath = file.getFullPathName().toStdString();
                 dirty = false;
+                sayUnkept (false);
                 return true;
+            }
+
+            void sayUnkept (bool notKept)
+            {
+                if (window == nullptr || notKept == saidUnkept)
+                    return;
+
+                saidUnkept = notKept;
+
+                if (notKept)
+                {
+                    titleKept = window->getName();
+                    window->setName ("Not kept: the show folder could not be written - " + titleKept);
+                }
+                else
+                {
+                    window->setName (titleKept);
+                }
             }
 
             /*  A CUE'S STATE PUT ON THE PLUGIN, or the preset's for a cue that
@@ -1157,6 +1182,9 @@ namespace wfg::plugin
             juce::MemoryBlock initialState;
             std::string cleanHash, loadedStatePath, lastCapturedPath, fxId;
             bool dirty = false;
+            bool saidUnkept = false;
+            juce::String titleKept;
+            static constexpr juce::uint32 retryMs = 4000;
             std::uint32_t lastChangeAt = 0;
             int exitWaits = 0;
 

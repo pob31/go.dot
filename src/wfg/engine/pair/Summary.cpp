@@ -255,8 +255,20 @@ namespace wfg::pair
             if (slot < localTick || slot < settleFrom || ! own)
             {
                 held.pop_front();
+
+                /*  A SECOND OF THEM, AND NOTHING IS KNOWN (audit 2026-12-26,
+                    B29): the last answer was kept with no age, and said "in
+                    step" for as long as the link lasted. */
+                if (slot < localTick && slot >= settleFrom && ++lateInRow >= 10)
+                {
+                    matched = false;
+                    sentence = "it cannot be compared: what " + labels.leader + " says arrives after its moment here";
+                }
+
                 continue;
             }
+
+            lateInRow = 0;
 
             const auto leader = std::move (held.front());
             held.pop_front();
@@ -289,8 +301,10 @@ namespace wfg::pair
         held.clear();
         settleFrom = 0;
         matched = false;
+        lateInRow = 0;
         missesInRow = 0;
         sentence.clear();
+        standing.clear();
         comparedCount = 0;
         mismatchCount = 0;
     }

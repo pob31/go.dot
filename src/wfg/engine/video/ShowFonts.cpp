@@ -375,7 +375,28 @@ namespace wfg::video
         std::vector<std::string> copied;
         for (const auto& source : sources)
         {
-            const auto target = folder.getChildFile (source.getFileName());
+            /*  A FILE OF THAT NAME HOLDING ANOTHER FAMILY KEEPS IT (audit 2026-12-26,
+                B127), and this one goes in beside it: two fonts of one maker are
+                often both `Regular.ttf`, and the second took the first out of the
+                show. The same family is replaced, as asking for it again means. */
+            auto target = folder.getChildFile (source.getFileName());
+
+            if (target != source && target.existsAsFile() && ! target.hasIdenticalContentTo (source))
+            {
+                const auto familyOf = [] (const juce::File& file)
+                {
+                    const auto reading = readFontFile (file);
+                    return reading.faces.empty() ? std::string {} : reading.faces.front().family + "|" + reading.faces.front().style;
+                };
+
+                const auto mine = familyOf (source);
+
+                for (int n = 2; n < 1000 && target.existsAsFile() && ! target.hasIdenticalContentTo (source)
+                                  && familyOf (target) != mine; ++n)
+                    target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n)
+                                                    + source.getFileExtension());
+            }
+
             if (target == source || (target.existsAsFile() && target.hasIdenticalContentTo (source)))
             {
                 copied.push_back (target.getFileName().toStdString());

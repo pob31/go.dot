@@ -312,6 +312,8 @@ namespace wfg::binding
             bool heldOver = false;          ///< rate: pushed through a double Esc, not yet back at rest
             std::string pushedFrom;         ///< rate: the MIDI port the push came in on, empty for none
             std::optional<double> written;  ///< the value it last wrote
+            std::optional<double> ridden;   ///< rate: that value before it was made a whole number
+            std::string pressedFrom;        ///< command: the MIDI port the button's press came in on
             bool live = false;
             std::string shape;
             std::optional<int> sent;        ///< feedback: what the control last sent or was sent
@@ -335,6 +337,7 @@ namespace wfg::binding
         {
             held.pickup.reset();
             held.deflection = 0.0;
+            held.ridden.reset();
             held.heldOver = false;
             held.written.reset();
             held.sent.reset();
@@ -407,6 +410,7 @@ namespace wfg::binding
                     state.pressedAt = tick;
                     state.escalated = false;
                     state.down = true;
+                    state.pressedFrom = heard->port;
                 }
 
                 if (heard->down.has_value())
@@ -438,6 +442,8 @@ namespace wfg::binding
             {
                 const auto at = travelFor (binding.scale, *target.current, target.range);
 
+                const auto wasCaught = state.pickup.caught;
+
                 if (state.pickup.caught && state.written.has_value()
                       && std::abs (travelFor (binding.scale, *state.written, target.range) - at) > pickupStep)
                     state.pickup.caught = false;
@@ -451,6 +457,14 @@ namespace wfg::binding
 
                 if (! pickUp (state.pickup, travel, at, pickupStep))
                     return std::nullopt;
+
+                /*  WHERE IT WAS CAUGHT IS WHERE IT LAST WAS (audit 2026-12-26,
+                    B47), written or not: caught on the very value - both at the
+                    bottom - there is nothing to write, and nothing was kept to
+                    see it moved by, so the next touch pulled the level from
+                    wherever it had been put since. */
+                if (! wasCaught || ! state.written.has_value())
+                    state.written = *target.current;
             }
 
             return wanted;
@@ -473,9 +487,25 @@ namespace wfg::binding
             }
 
             if (std::abs (state.deflection) < nothing || ! target.current.has_value())
+            {
+                state.ridden.reset();
                 return std::nullopt;
+            }
 
-            return rateValue (binding.scale, *target.current, state.deflection, tickSeconds, target.range);
+            if (! target.range.integer)
+                return rateValue (binding.scale, *target.current, state.deflection, tickSeconds, target.range);
+
+            /*  A WHOLE NUMBER IS RIDDEN BY ITS FRACTIONS (audit 2026-12-26,
+                B131), from the value it has: rounded at every tick, a step
+                under a half was lost each time and the number never moved.
+                Something else having written it starts from what that wrote. */
+            auto range = target.range;
+            range.integer = false;
+
+            const auto from = state.ridden.has_value() && std::abs (std::round (*state.ridden) - *target.current) < 0.5
+                                ? *state.ridden : *target.current;
+            state.ridden = rateValue (binding.scale, from, state.deflection, tickSeconds, range);
+            return std::round (*state.ridden);
         }
 
         /*  WHICH BINDINGS ARE LIVE NOW (AQY): every one switched on with no
@@ -671,6 +701,7 @@ namespace wfg::binding
                 }
 
                 heard.down = nowDown;
+                heard.port = portId;
                 continue;
             }
 
@@ -998,6 +1029,15 @@ namespace wfg::binding
         for (auto& entry : impl->held)
         {
             auto& state = entry.second;
+
+            /*  A BUTTON'S CABLE GONE IS THE BUTTON LET GO (audit 2026-12-26,
+                B133), with no command: no release could come, and an Esc held
+                as the plug came out was counted on to Esc Esc. */
+            if (state.down && state.pressedFrom == portId)
+            {
+                state.down = false;
+                state.pressedFrom.clear();
+            }
 
             if (state.pushedFrom != portId)
                 continue;

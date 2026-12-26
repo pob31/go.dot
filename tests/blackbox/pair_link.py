@@ -207,6 +207,7 @@ def run() -> int:
                          next((line for line in text.splitlines() if "/godot/pair/" in line), ""))
 
             # --- the main goes ---------------------------------------------------
+            main.ends_here() if hasattr(main, "ends_here") else None
             main.process.terminate()
             killed = time.monotonic()
             lost = wait_for(lambda: read_backup("/godot/pair/linked") == "false", TIMEOUT + 3.0)

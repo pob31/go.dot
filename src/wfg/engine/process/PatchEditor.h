@@ -158,7 +158,9 @@ namespace wfg::process::editor
 
         /*  What was saved since the last call: each cue and its new text. A
             file's time is read on every call, so the caller paces it. */
-        std::vector<std::pair<std::string, std::string>> saved();
+        /*  With the show `locked` a save is offered, and refused as any edit is,
+            and offered again once it is unlocked (audit 2026-12-26, B59). */
+        std::vector<std::pair<std::string, std::string>> saved (bool locked = false);
 
         std::size_t watching() const noexcept { return out.size(); }
 
@@ -173,6 +175,7 @@ namespace wfg::process::editor
             std::int64_t modified = 0;
             std::string text;
             std::unique_ptr<plugin::ChildLaunch> child;     // plugdata's; Pd's is the one below
+            std::int64_t refusedAt = 0;                     // the save offered while the show was locked
         };
 
         /*  The file handed to the program, its window to be raised: Pd's one,

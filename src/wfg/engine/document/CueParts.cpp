@@ -39,6 +39,12 @@ namespace wfg::doc::parts
             std::vector<std::string_view> childRows;    ///< of each such child
         };
 
+        //  What a send may go into: a mix, or an aux - a shared channel of the rack.
+        bool takesSends (const juce::ValueTree& node)
+        {
+            return node.hasType ("Bus") || (node.hasType ("Channel") && node["access"].toString() == "shared");
+        }
+
         const std::vector<Entry>& table()
         {
             static const std::vector<Entry> entries {
@@ -276,8 +282,15 @@ namespace wfg::doc
 
             for (const auto& original : childrenOfType (cue, child))
             {
-                juce::ValueTree made { original.getType() };
-                made.setProperty (idOf, original[idOf], nullptr);
+                //  ONE CHILD, WITH THE ROWS OF EVERY PART THAT KEEPS SOMETHING ON IT (audit 2026-12-26, B107).
+                auto made = copy.getChildWithProperty (idOf, original[idOf]);
+                const auto fresh = ! made.isValid();
+
+                if (fresh)
+                {
+                    made = juce::ValueTree { original.getType() };
+                    made.setProperty (idOf, original[idOf], nullptr);
+                }
 
                 for (const auto row : parts::childRowsOf (part))
                 {
@@ -287,7 +300,8 @@ namespace wfg::doc
                         made.setProperty (property, original[property], nullptr);
                 }
 
-                copy.appendChild (made, nullptr);
+                if (fresh)
+                    copy.appendChild (made, nullptr);
             }
         }
 
@@ -511,6 +525,13 @@ namespace wfg::doc
                 {
                     const auto wanted = childrenOfType (source, "Send");
 
+                    /*  AN AUX THAT WOULD HEAR ITSELF is asked before the first
+                        write (§176, BUE): refused half-way, it had lost its own
+                        sends and gained some of the others. */
+                    for (const auto& want : wanted)
+                        if (closesALoop (cueId, want["bus"].toString().toStdString()))
+                            return EditResult::failed (reason::badValue, "an aux cannot send into itself");
+
                     for (const auto& send : childrenOfType (target.cue, "Send"))
                     {
                         const auto bus = send["bus"].toString();
@@ -526,10 +547,12 @@ namespace wfg::doc
                     {
                         const auto busId = want["bus"].toString().toStdString();
 
-                        /*  A MIX THE SHOW DOES NOT HAVE - a fragment from another
-                            show, or a bus taken away since the copy - is passed
-                            over: there is nowhere to send to. */
-                        if (! findById (busId).hasType ("Bus"))
+                        /*  A MIX OR AN AUX THE SHOW DOES NOT HAVE - a fragment
+                            from another show, or one taken away since the copy -
+                            is passed over: there is nowhere to send to. An aux
+                            counts (audit 2026-12-26, B22): it was passed over as
+                            if it were not there, and the reverb with it. */
+                        if (! parts::takesSends (findById (busId)))
                             continue;
 
                         juce::ValueTree send;

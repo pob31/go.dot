@@ -224,6 +224,9 @@ namespace wfg::cue
         std::vector<std::string> phaseRuns;
         TakenRuns taken;
 
+        //  The phase whose beginning has looked at every child, settled ones too; after it, only the open ones.
+        std::string lookedOverFor;
+
         bool hasTaken (const std::string& runId) const
         {
             return taken.has (runId);

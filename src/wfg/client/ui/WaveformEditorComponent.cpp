@@ -840,7 +840,7 @@ namespace wfg::client::ui
             menu.addItem (pasteOne, "Paste " + juce::String (kept->name)
                                       + (kept->cueName.empty() ? juce::String() : " of " + juce::String (kept->cueName))
                                       + (fits ? juce::String (" onto this curve")
-                                              : juce::String::fromUTF8 (" â not this kind of curve")),
+                                              : juce::String (" - not this kind of curve")),
                           fits);
 
         menu.addItem (copyAll, "Copy all of this cue's curves", actions.copyPart != nullptr);
@@ -4223,13 +4223,21 @@ namespace wfg::client::ui
                 break;
 
             case model::LengthCopy::Kind::setNext:
+                //  The slice joined to it goes with it (BTN): the two keep one instant, and are one edit.
+                if (! copy.followingId.empty() && actions.setMany != nullptr)
+                {
+                    actions.setMany ({ { model::rangeAddress (copy.rangeId, "out"), osc::formatDouble (copy.out) },
+                                       { model::rangeAddress (copy.followingId, "in"), osc::formatDouble (copy.out) } });
+                    break;
+                }
+
                 if (actions.set != nullptr)
+                {
                     actions.set (model::rangeAddress (copy.rangeId, "out"), osc::formatDouble (copy.out));
 
-                //  The slice joined to it goes with it (BTN): the two keep one instant.
-                if (actions.set != nullptr)
                     if (! copy.followingId.empty())
                         actions.set (model::rangeAddress (copy.followingId, "in"), osc::formatDouble (copy.out));
+                }
 
                 break;
 
@@ -5129,9 +5137,21 @@ namespace wfg::client::ui
             repaint();
         }
         else
+        {
+            std::vector<std::pair<std::string, std::string>> rows;
+
             for (const auto& write : writes)
-                actions.set (model::rangeAddress (write.rangeId, write.attribute),
-                             osc::formatDouble (write.seconds));
+                rows.emplace_back (model::rangeAddress (write.rangeId, write.attribute), osc::formatDouble (write.seconds));
+
+            /*  A JOIN'S TWO EDGES AS ONE EDIT (audit 2026-12-26, B20): two writes
+                a frame on two addresses taking turns joined nothing, and a few
+                seconds of dragging pushed everything before it out of Undo. */
+            if (rows.size() > 1 && actions.setMany)
+                actions.setMany (rows);
+            else
+                for (const auto& [address, text] : rows)
+                    actions.set (address, text);
+        }
 
         //  Where the edge is now, for the monitor's tile of a movie (§47, AAH).
         if (! writes.empty())

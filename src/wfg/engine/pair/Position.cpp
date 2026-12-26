@@ -233,6 +233,15 @@ namespace wfg::pair
             if (job.codeSample > 0)
                 job.codeSample = map.sampleOnThisClock (job.codeSample, by, job.codeRate);
 
+        //  THE BEAT GRID'S ANCHOR, a tick and the sample it was placed on (B121).
+        if (grid.anchored)
+        {
+            grid.anchorTick += by;
+
+            if (grid.anchorSample > 0 && grid.sampleRate > 0)
+                grid.anchorSample = map.sampleOnThisClock (grid.anchorSample, by, grid.sampleRate);
+        }
+
         //  A CODE MAP'S ANCHOR IS A SAMPLE of the leader's clock, moved with its ticks (TG.5).
         for (auto& [source, codeMap] : codes)
             codeMap.sample = map.sampleOnThisClock (codeMap.sample, by, codeMap.sampleRate);
@@ -407,6 +416,48 @@ namespace wfg::pair
         //  EACH TEXT CUE'S FIELD (§61, AKM): its name and its value tonight.
         for (const auto& [name, value] : at.fields)
             Line (out, "field").s (name).s (value);
+
+        //  WHAT IS RIDDEN UNDER THE LOCK (BXV), each value its own line, a send made live before its values.
+        for (const auto& [owner, rows] : at.live.allRows())
+            for (const auto& [row, value] : rows)
+                Line (out, "live").s ("row").s (owner).s (row).s (value);
+
+        for (const auto& [id, send] : at.live.allSends())
+        {
+            if (send.created)
+                Line (out, "live").s ("made").s (id).s (send.cue).s (send.bus).s (send.level.value_or ("0"));
+
+            const auto value = [&] (const char* row, const std::optional<std::string>& said)
+            {
+                if (said.has_value())
+                    Line (out, "live").s ("send").s (id).s (send.cue).s (send.bus).s (row).s (*said);
+            };
+
+            value ("level", send.level);
+            value ("on", send.on);
+
+            for (const auto& [row, said] : send.placement)
+                value (row.c_str(), said);
+        }
+
+        for (const auto& [id, values] : at.live.allFx())
+            for (const auto& [index, value] : values)
+                Line (out, "live").s ("fx").s (id).i (index).d (value);
+
+        for (const auto& [id, values] : at.auxMoved)
+            for (const auto& [entry, value] : values)
+                Line (out, "aux").s (id).s (entry).d (value);
+
+        if (at.grid.anchored || at.grid.tempoSet)
+        {
+            const auto& clock = at.grid.clock;
+            Line (out, "grid").b (at.grid.anchored).b (at.grid.tempoSet).h (at.grid.anchorTick).s (at.grid.anchorRun)
+                .h (at.grid.anchorSample).i (at.grid.sampleRate).d (clock.anchorBeat).d (clock.bpmFrom).d (clock.bpmTo)
+                .d (clock.rampStart).d (clock.rampLength).d (clock.shape).i (clock.beatsPerBar);
+        }
+
+        for (const auto& [id, place] : at.onGrid)
+            Line (out, "ongrid").s (id).s (place.quantise).d (place.beat).b (place.onGrid).b (place.anchors);
 
         if (! at.laneCue.empty())
         {
@@ -821,6 +872,108 @@ namespace wfg::pair
                     return bad();
 
                 at.fields[name] = value;
+            }
+            else if (word == "live")
+            {
+                const auto what = a.s();
+
+                if (what == "row")
+                {
+                    const auto owner = a.s();
+                    const auto row = a.s();
+                    auto value = a.s();
+
+                    if (! a.ok() || owner.empty() || row.empty())
+                        return bad();
+
+                    at.live.setRow (owner, row, std::move (value));
+                }
+                else if (what == "made" || what == "send")
+                {
+                    const auto id = a.s();
+                    const auto cueId = a.s();
+                    const auto bus = a.s();
+
+                    if (what == "made")
+                    {
+                        auto level = a.s();
+
+                        if (! a.ok() || id.empty())
+                            return bad();
+
+                        at.live.createSend (id, cueId, bus, std::move (level));
+                    }
+                    else
+                    {
+                        const auto row = a.s();
+                        auto value = a.s();
+
+                        if (! a.ok() || id.empty())
+                            return bad();
+
+                        at.live.setSendValue (id, cueId, bus, row, std::move (value));
+                    }
+                }
+                else if (what == "fx")
+                {
+                    const auto id = a.s();
+                    const auto index = a.i();
+                    const auto value = a.d();
+
+                    if (! a.ok() || id.empty())
+                        return bad();
+
+                    at.live.setFxValue (id, index, value);
+                }
+                else
+                {
+                    return bad();
+                }
+            }
+            else if (word == "aux")
+            {
+                const auto id = a.s();
+                const auto entry = a.s();
+                const auto value = a.d();
+
+                if (! a.ok() || id.empty() || entry.empty())
+                    return bad();
+
+                at.auxMoved[id][entry] = value;
+            }
+            else if (word == "grid")
+            {
+                auto& grid = at.grid;
+                grid.anchored = a.b();
+                grid.tempoSet = a.b();
+                grid.anchorTick = a.h();
+                grid.anchorRun = a.s();
+                grid.anchorSample = a.h();
+                grid.sampleRate = a.i();
+                grid.clock.anchorBeat = a.d();
+                grid.clock.bpmFrom = a.d();
+                grid.clock.bpmTo = a.d();
+                grid.clock.rampStart = a.d();
+                grid.clock.rampLength = a.d();
+                grid.clock.shape = a.d();
+                grid.clock.beatsPerBar = a.i();
+
+                if (! a.ok() || grid.clock.beatsPerBar < 1)
+                    return bad();
+            }
+            else if (word == "ongrid")
+            {
+                const auto id = a.s();
+                Position::OnGrid place;
+                place.quantise = a.s();
+                place.beat = a.d();
+                place.onGrid = a.b();
+                place.anchors = a.b();
+
+                if (! a.ok() || id.empty())
+                    return bad();
+
+                at.onGrid[id] = std::move (place);
             }
             else if (word == "code")
             {

@@ -988,7 +988,10 @@ namespace wfg::client::ui
                                              { return row.id == scrubRun; });
 
             if (still == runs.end() || ! scrubbable (*still))
+            {
                 endScrub();
+                scrubEndedInHand = true;
+            }
             else if (scrubPush != 0)
             {
                 scrub.push (scrubPush, 1.0 / juce::jmax (1.0, theme.refreshHz), scrubDistance);
@@ -1208,7 +1211,12 @@ namespace wfg::client::ui
         if (entry.aimed)
             name = juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8e ")) + name;
 
-        g.drawText (entry.error.empty() ? name : name + "  " + juce::String (entry.error),
+        //  AND WHAT IT DID WITHOUT, in words (audit 2026-12-26, B170): nothing sent, or no rack channel.
+        const auto without = model::runWarningWords (entry.warning);
+
+        g.drawText (! entry.error.empty() ? name + "  " + juce::String (entry.error)
+                    : ! without.empty()   ? name + "  - " + juce::String (without)
+                                          : name,
                     area, juce::Justification::centredLeft, true);
 
         if (entry.aimed)
@@ -1259,7 +1267,8 @@ namespace wfg::client::ui
 
         if (x >= canvas.getWidth() - unit * 3)
         {
-            if (actions.kill)
+            //  Only the run whose cross was pressed, and only for a press on a cross (B159).
+            if (actions.kill && (! pressedInPane || crossPressed == entry.id))
                 actions.kill (entry.id);
 
             return;
@@ -1411,7 +1420,14 @@ namespace wfg::client::ui
 
     void RunPaneComponent::pressed (const juce::MouseEvent& event)
     {
+        scrubEndedInHand = false;
         const auto index = rowAt (event.y);
+
+        /*  WHICH RUN'S CROSS THE BUTTON WENT DOWN ON (audit 2026-12-26, B159),
+            or none: a row that leaves above moves the next one's cross under a
+            hand that has not moved. */
+        pressedInPane = true;
+        crossPressed = index >= 0 && overCross (event.x) ? rows[static_cast<std::size_t> (index)].id : std::string {};
 
         if (index < 0 || overCross (event.x) || ! actions.seek)
             return;
@@ -1542,6 +1558,17 @@ namespace wfg::client::ui
 
     void RunPaneComponent::released (const juce::MouseEvent& event)
     {
+        const juce::ScopeGuard over { [this] { pressedInPane = false; crossPressed.clear(); } };
+
+        /*  THE END OF A SCRUB WHOSE RUN HAS ENDED IS THE END OF IT (audit
+            2026-12-26, B74): taken for a click, it stopped the cue whose cross
+            the pointer had come to rest on. */
+        if (std::exchange (scrubEndedInHand, false))
+        {
+            pressedOnTime = false;
+            return;
+        }
+
         if (! scrub.active())
         {
             clicked (event);

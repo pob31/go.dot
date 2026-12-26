@@ -67,6 +67,9 @@ namespace wfg::client::ui
 
             /** Cancel, or the close button: nothing is written. */
             std::function<void()> cancel;
+
+            /** The show's Esc, from here too (audit 2026-12-26, B150). */
+            std::function<void()> panic {};
         };
 
         /*  `sets` is what was picked, for the sentence at the top; `scenes`
@@ -76,6 +79,7 @@ namespace wfg::client::ui
         ~ImportWindow() override;
 
         void closeButtonPressed() override;
+        bool keyPressed (const juce::KeyPress& key) override;
 
     private:
         class Content;

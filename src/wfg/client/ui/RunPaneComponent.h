@@ -332,7 +332,10 @@ namespace wfg::client::ui
         std::string bigRun, bigWhich;
 
         //  A press on a time cell, and where: let go there, it is a click on the time.
+        bool pressedInPane = false;         ///< a button went down in the pane and has not come up
+        std::string crossPressed;           ///< the run whose cross it went down on (audit 2026-12-26, B159)
         bool pressedOnTime = false;
+        bool scrubEndedInHand = false;      // the run ended while its head was held: the release is no click (B74)
         juce::Point<int> pressedAt;
         int bigHeight() const noexcept;
 

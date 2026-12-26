@@ -309,6 +309,7 @@ def run() -> int:
             report.equal(heard_since(base), (1, 1), "and no more: the backup held both")
 
             # === THE MAIN KILLED MID-SHOW ===========================================
+            main.ends_here() if hasattr(main, "ends_here") else None
             main.process.terminate()
             killed = time.monotonic()
             took_over = wait_for(lambda: read_backup("/godot/pair/state") == "leading"

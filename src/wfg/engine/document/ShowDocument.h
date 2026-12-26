@@ -88,6 +88,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -154,11 +155,13 @@ namespace wfg::doc
         bool ok = false;
         std::string reason;
         std::string id;          ///< the object created or touched, when there is one
+        std::string detail;      ///< with a refusal: what it was about, where the reason alone cannot say
 
-        static EditResult failed (std::string reasonCode)
+        static EditResult failed (std::string reasonCode, std::string about = {})
         {
             EditResult r;
             r.reason = std::move (reasonCode);
+            r.detail = std::move (about);
             return r;
         }
 
@@ -1283,19 +1286,24 @@ namespace wfg::doc
             JUCE's `undoCurrentTransactionOnly` also hands back, as Redo, a step
             the operator undid and then replaced (the review of 72e5723).
 
-            ONLY WHAT `setAttribute` WRITES IS KEPT, so nothing else may change
-            the show inside the scope - the counters are put back on that
-            promise. Kept here and not by the command, because every door that
-            reaches the document - the EQ and send door unlocked, a plugin's
-            values, a fade's moves - writes through `setAttribute`, and the
-            keeping has to see them all. Nested scopes keep into the innermost. */
-        class ScopedKeep
+            VALUES ARE KEPT BY THE DOOR, `setAttribute`, and by the copies onto a
+            movie's sounds. Kept here and not by the command, because every
+            door that reaches the document - the EQ and send door unlocked, a
+            plugin's values, a fade's moves - writes through it, and the
+            keeping has to see them all.
+
+            AND WHAT A VALUE BRINGS WITH IT IS HEARD FROM THE TREE (audit
+            2026-12-26, B19): a sound locked to a movie takes the movie's ranges
+            and sections and loses its own, a pool is made of a strip. The try
+            left those done, so the write that followed found nothing to do and
+            the step held nothing to undo. Nested scopes keep into the innermost. */
+        class ScopedKeep final : private juce::ValueTree::Listener
         {
         public:
             explicit ScopedKeep (ShowDocument& documentToKeep);
-            ~ScopedKeep();
+            ~ScopedKeep() override;
 
-            /** Every value written since this scope opened, as it was. */
+            /** Everything changed since this scope opened, as it was. */
             void putBack();
 
             ScopedKeep (const ScopedKeep&) = delete;
@@ -1309,7 +1317,17 @@ namespace wfg::doc
                 bool had = false;
                 juce::var before;
                 juce::UndoManager* onto = nullptr;
+
+                //  For a child: `node` is its parent, `child` the one it is about.
+                enum class What { value, added, removed, moved } what = What::value;
+                juce::ValueTree child;
+                int index = -1;
             };
+
+            void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child) override;
+            void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int index) override;
+            void valueTreeChildOrderChanged (juce::ValueTree& parent, int from, int to) override;
+            void keepChild (Kept::What what, const juce::ValueTree& parent, const juce::ValueTree& child, int index);
 
             friend class ShowDocument;
 
@@ -1852,6 +1870,13 @@ namespace wfg::doc
         };
 
         std::deque<AgentStep> agentHistory;
+
+        //  The agent's values nobody has written over since, and those an undo or a redo took put back (B109).
+        std::vector<AgentStep::Value> agentValuesStanding() const;
+        void putAgentValuesBack (const std::vector<AgentStep::Value>& standing);
+
+        /** Every name `derivedIdFor` has given, so none is given twice (audit 2026-12-26, B103). */
+        std::set<std::string> derivedGiven;
         std::uint64_t nextAgentStep = 1;
         bool agentStepOpen = false;
 

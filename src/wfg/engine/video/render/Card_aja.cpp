@@ -817,7 +817,13 @@ namespace wfg::video::card
 
                         if (since >= 1)
                         {
-                            stampedStream = (first + since - 1) * chosen.format.frameDuration * 1'000'000'000 / chosen.format.timeScale;
+                            /*  WHOLE SECONDS FIRST (audit 2026-12-26, B125): in one
+                                product it ran out of 64 bits after 43 hours at
+                                59.94, the clock read below nought, and the
+                                output's sound stopped. */
+                            const auto units = (first + since - 1) * chosen.format.frameDuration;
+                            const auto scale = chosen.format.timeScale;
+                            stampedStream = units / scale * 1'000'000'000 + units % scale * 1'000'000'000 / scale;
                             stampedSteady = at;
                             stamped = true;
                         }

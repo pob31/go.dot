@@ -4282,3 +4282,24 @@ TEST_CASE ("video host: a movie stopped and named again, then started as the lis
 
     folder.deleteRecursively();
 }
+
+TEST_CASE ("video displays: two that call themselves the same are told apart, alike at every start (audit 2026-12-26, B36)")
+{
+    video::DisplayInfo left, right, desk;
+    left.name = right.name = "NEC P525";
+    left.id = "socket-b";
+    right.id = "socket-a";
+    desk.name = "Desk";
+    desk.id = "socket-c";
+
+    std::vector<video::DisplayInfo> displays { left, desk, right };
+    video::tellTwinsApart (displays);
+    CHECK (displays[0].name == "NEC P525 #2");
+    CHECK (displays[1].name == "Desk");
+    CHECK (displays[2].name == "NEC P525");
+
+    //  The one an output was on is found by what this machine calls it, whatever its name is now.
+    std::string why;
+    CHECK (video::findDisplay (displays, "NEC P525", "socket-b", why) == 0);
+    CHECK (video::findDisplay (displays, "NEC P525", {}, why) == 2);
+}

@@ -611,6 +611,11 @@ namespace wfg::pair
         //  The server's thread.
 
         /** A `/godot/pair/` message from a WebSocket connection. */
+        /*  A pong down a connection this machine dialled, by when it left the
+            other: how late that connection runs, as a ping says of one it
+            answers (audit 2026-12-26, B118). */
+        void notePong (const std::string& origin, std::int64_t leftNanos, LinkClock::time_point arrival);
+
         void received (const std::string& origin, const osc::Packet& message, LinkClock::time_point arrival);
 
         /** That connection closed: its follower is forgotten. */
@@ -712,7 +717,7 @@ namespace wfg::pair
         };
 
         void notePing (const std::string& origin, std::int64_t sentNanos, LinkClock::time_point arrival);
-        bool runningLate (const std::string& origin);
+        bool runningLate (const std::string& origin, LinkClock::time_point arrival);
 
         std::mutex latenessLock;
         std::map<std::string, Lateness> lateness;

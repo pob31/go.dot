@@ -476,6 +476,7 @@ namespace wfg::client::ui
         model::EditCell editCell = model::EditCell::none;
         std::string editId;                  ///< the cue the open box is about, so a rebuild can follow it
         std::string editAttribute;
+        std::string editOpenedWith;     ///< what the box showed as it opened (audit 2026-12-26, B164)
         bool editable = true;
         /*  THE GROUP WHOSE EMPTY BANDS ARE SHOWING, while a drag is over it
             (author, 2026-09-22: "showing temporarily the bands while dragging

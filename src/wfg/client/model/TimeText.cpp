@@ -223,6 +223,30 @@ namespace wfg::client::model
                  || std::any_of (typed.begin(), typed.end(), isUnit);
     }
 
+    std::string withPoint (const std::string& typed)
+    {
+        const auto comma = typed.find (',');
+
+        if (comma == std::string::npos || typed.find (',', comma + 1) != std::string::npos
+              || typed.find ('.') != std::string::npos)
+            return typed;
+
+        //  Only a number's: digits, a sign, spaces and a unit's letters after it, never a list.
+        const auto digit = [&typed] (std::size_t at) { return at < typed.size() && typed[at] >= '0' && typed[at] <= '9'; };
+
+        if (! digit (comma + 1))
+            return typed;
+
+        auto out = typed;
+        out[comma] = '.';
+        return out;
+    }
+
+    std::optional<double> typedNumber (const std::string& typed)
+    {
+        return osc::parseDouble (trimmed (withPoint (typed)));
+    }
+
     std::optional<double> typedTime (const std::string& typed)
     {
         const auto text = trimmed (typed);

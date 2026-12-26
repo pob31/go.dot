@@ -448,7 +448,7 @@ namespace wfg::client::ui
 
             juce::StringArray said;
             said.add (page.page.empty()
-                        ? juce::String ("Missing files - press to pick the next cue whose file is missing:")
+                        ? juce::String ("Cues that need something - press to pick the next one:")
                         : computer
                         ? juce::String (page.page) + (mac ? " - press to open the Mac's Battery settings:"
                                                       : windows ? " - press to open Windows' Power & battery settings:"
@@ -1045,17 +1045,16 @@ namespace wfg::client::ui
         /*  F9 IS DOH! (PRD §3.32), ONCE PER KEY-DOWN. JUCE repeats a held
             key's `keyPressed`, and nothing here filtered that - Space, F5 and
             Esc still do not - so a held F9 would have been a string of Dohs.
-            The latch lets the first through and is opened again by
-            `keyStateChanged` once F9 is up; the engine's own debounce covers a
-            bounce, a second surface and a second person. */
+            The latch is Space's (KeyOnce), which asks the keyboard itself
+            whether the key is still down: a press handed on from another window
+            comes up there and never here, and the one this strip kept for
+            itself then swallowed every later F8 and F9 (audit 2026-12-26, B70).
+            The engine's own debounce covers a bounce, a second surface and a
+            second person. */
         if (key == juce::KeyPress (juce::KeyPress::F9Key))
         {
-            if (! dohKeyDown)
-            {
-                dohKeyDown = true;
-
-                if (actions.doh) actions.doh();
-            }
+            if (goKey->firstPress (juce::KeyPress::F9Key) && actions.doh)
+                actions.doh();
 
             return true;
         }
@@ -1065,11 +1064,8 @@ namespace wfg::client::ui
             and let it go and hold it again. */
         if (key == juce::KeyPress (juce::KeyPress::F8Key))
         {
-            if (! pauseKeyDown)
-            {
-                pauseKeyDown = true;
+            if (goKey->firstPress (juce::KeyPress::F8Key))
                 pressPause();
-            }
 
             return true;
         }
@@ -1108,12 +1104,6 @@ namespace wfg::client::ui
         juce::ignoreUnused (isKeyDown);
 
         goKey->look();
-
-        if (dohKeyDown && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::F9Key))
-            dohKeyDown = false;
-
-        if (pauseKeyDown && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::F8Key))
-            pauseKeyDown = false;
 
         /*  Nothing is consumed: every other key's change is somebody else's. */
         return false;

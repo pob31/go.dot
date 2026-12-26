@@ -531,6 +531,32 @@ TEST_CASE ("binding bridge: a knob with no motor picks the value up, and again o
     CHECK (std::abs (rig.number (level) - surface::dbForFraction (50.0 / 127.0)) < 1.0e-3);
 }
 
+TEST_CASE ("binding bridge: a fader caught where there was nothing to write must be picked up again once the level is moved (audit 2026-12-26, B47)")
+{
+    BridgeRig rig;
+    const auto level = "/godot/cue/" + rig.cueId + "/level";
+    REQUIRE (rig.document.setAttribute (level, "-120").ok);
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00002"), s ("number"), s ("7"), s ("target"), s (level) }).rejected == 0);
+    rig.settle();
+
+    //  Pulled to the bottom in one tick, where the level is already.
+    for (const auto value : { 40, 12, 3, 0 })
+        rig.cc (7, value);
+
+    CHECK (rig.step().empty());
+
+    //  The window puts it at nought; the fader's next touch, still at the bottom, leaves it there.
+    REQUIRE (rig.document.setAttribute (level, "0").ok);
+    rig.settle();
+    rig.cc (7, 5);
+    CHECK (rig.step().empty());
+    CHECK (std::abs (rig.number (level)) < 1.0e-9);
+
+    //  And swept past it, moves it.
+    rig.cc (7, 120);
+    CHECK (rig.step().size() == 1u);
+}
+
 TEST_CASE ("binding bridge: an encoder turns as the master dial does, a pedal moves by its push, and a double Esc lets go of the push")
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
@@ -1189,4 +1215,39 @@ TEST_CASE ("binding bridge: a surface's fader moves its binding by the binding's
     rig.bridge.stripMoved ("BNDMD001", 0.0);
     CHECK (rig.step().empty());
     CHECK_FALSE (rig.bridge.stripTravel ("BNDMD001").has_value());
+}
+
+TEST_CASE ("binding bridge: a stick rides a whole number by its fractions (audit 2026-12-26, B131)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+    BridgeRig rig;
+    const auto note = rig.document.createCue (rig.listId, 1, "midi", "Fader").id;
+    const auto data2 = "/godot/cue/" + note + "/data2";
+
+    //  Ten a second at full push: a fifth of a unit a tick.
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDRATE9"), s ("number"), s ("9"), s ("control"), s ("rate"),
+                                            s ("target"), s (data2), s ("ownRange"), s ("false"),
+                                            s ("outLow"), s ("0"), s ("outHigh"), s ("10"), s ("speed"), s ("1") }).rejected == 0);
+    rig.settle();
+    const auto from = rig.number (data2);
+    rig.cc (9, 127);
+
+    for (int n = 0; n < 50; ++n)
+        rig.step();
+
+    CHECK (std::abs (rig.number (data2) - (from + 10.0)) <= 1.0);
+}
+
+TEST_CASE ("binding bridge: an Esc button whose cable goes while it is down is let go, not held on to Esc Esc (audit 2026-12-26, B133)")
+{
+    BridgeRig rig;
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDESC01"), s ("type"), s ("noteVelocity"), s ("number"), s ("10"),
+                                            s ("control"), s ("command"), s ("command"), s ("esc") }).rejected == 0);
+    rig.settle();
+    note (rig, 10, 100);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    rig.bridge.inputClosed ("PORT0001");
+
+    for (auto n = 0; n < static_cast<int> (surface::doubleStopTicks) * 2; ++n)
+        CHECK (rig.step().empty());
 }

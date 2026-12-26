@@ -525,6 +525,22 @@ namespace wfg::process::editor
     {
         const auto file = fileOf (fileFor (cueId));
         file.getParentDirectory().createDirectory();
+
+        //  Work saved there and not taken yet is not written over (B59): `saved` hands it over.
+        if (const auto known = std::find_if (out.begin(), out.end(), [&cueId] (const Out& one) { return one.cue == cueId; });
+            known != out.end() && file.existsAsFile()
+              && file.getLastModificationTime().toMilliseconds() != known->modified
+              && keepWindow (file.loadFileAsString().toStdString(), known->text) != known->text)
+        {
+            std::unique_ptr<plugin::ChildLaunch> again;
+            const auto problem = hand (program, "open", file.getFullPathName().toStdString(), again);
+
+            if (again != nullptr)
+                known->child = std::move (again);
+
+            return problem;
+        }
+
         if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str()), false, false, "\n"))
             return "the patch could not be written to " + file.getFullPathName().toStdString();
 
@@ -547,7 +563,7 @@ namespace wfg::process::editor
                 return {};
             }
 
-        out.push_back ({ cueId, file.getFullPathName().toStdString(), modified, text, std::move (child) });
+        out.push_back ({ cueId, file.getFullPathName().toStdString(), modified, text, std::move (child), 0 });
         return {};
     }
 
@@ -663,7 +679,7 @@ namespace wfg::process::editor
                  && juce::Time::currentTimeMillis() - pd.started < 15000;
     }
 
-    std::vector<std::pair<std::string, std::string>> Watch::saved()
+    std::vector<std::pair<std::string, std::string>> Watch::saved (bool locked)
     {
         std::vector<std::pair<std::string, std::string>> changed;
         for (auto& one : out)
@@ -677,6 +693,15 @@ namespace wfg::process::editor
             auto text = keepWindow (file.loadFileAsString().toStdString(), one.text);
             if (text.empty())
                 continue;
+
+            if (locked)
+            {
+                if (one.refusedAt != modified && text != one.text)
+                    changed.emplace_back (one.cue, std::move (text));
+
+                one.refusedAt = modified;
+                continue;
+            }
 
             one.modified = modified;
             if (text == one.text)

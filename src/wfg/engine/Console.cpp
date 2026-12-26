@@ -784,6 +784,7 @@ namespace
             heard and a `live.keep` keeps what was kept. */
         wfg::cue::LiveEdits liveEdits;
         runner.setLiveEdits (&liveEdits);
+        runner.setLiveEditsForSeat (&liveEdits);
 
         /*  REGISTERED WHETHER OR NOT A BUNDLE WAS GIVEN, unlike everything
             below. `audio.editBuilt` needs no document - it is the machine
@@ -3831,10 +3832,17 @@ namespace
             return udpProbe.bindToPort (0) ? udpProbe.getBoundPort() : 0;
         };
 
-        const auto httpPort = freeTcpPort();
-        const auto oscPort = freeUdpPort();
+        /*  FROM THE START WINDOW NO PORT IS NAMED (audit 2026-12-26, B49): there
+            is no show of this process holding the usual ones, so the new window
+            asks for itself, as any Go.dot started with one does - 5010 and 8010
+            unless another Go.dot has them. Given free ports it did not need, a
+            new install's first show was on ports nobody had been told, and the
+            web page, the remote and a backup all knocked at 5010. */
+        const auto besideAShow = target != juce::File();
+        const auto httpPort = besideAShow ? freeTcpPort() : 0;
+        const auto oscPort = besideAShow ? freeUdpPort() : 0;
 
-        if (httpPort <= 0 || oscPort <= 0)
+        if (besideAShow && (httpPort <= 0 || oscPort <= 0))
             return std::string ("could not find free ports for another window");
 
         const auto log = sessionLogFor (folder);
@@ -3874,6 +3882,13 @@ namespace
                 port on this machine, which this process holds
                 (proofread 2026-12-02): the new window's broker takes
                 its show's own. */
+            //  A port somebody named for the start window is the show's it opens (B49).
+            if ((text.startsWith ("--http-port") || text.startsWith ("--osc-port")) && ! besideAShow)
+            {
+                command.add (text);
+                continue;
+            }
+
             if (text.startsWith ("--http-port") || text.startsWith ("--osc-port")
                   || text.startsWith ("--log") || text == "--recover"
                   || text == "--show-settings" || text == "--start"
@@ -3889,8 +3904,12 @@ namespace
         if (createNew)
             command.add ("--show-settings");
 
-        command.add ("--http-port=" + juce::String (httpPort));
-        command.add ("--osc-port=" + juce::String (oscPort));
+        if (besideAShow)
+        {
+            command.add ("--http-port=" + juce::String (httpPort));
+            command.add ("--osc-port=" + juce::String (oscPort));
+        }
+
         command.add ("--log=" + log.getFullPathName());
 
         /*  STARTED INHERITING NOTHING (2026-12-01), as a plugin's child
@@ -5283,6 +5302,7 @@ namespace
         wfg::surface::registerSurfaceCommands (engine.commands(), document, surfaceTable, &streamDecks);
         wfg::cue::registerLiveCommands (engine.commands(), document, liveEdits);
         runner.setLiveEdits (&liveEdits);
+        runner.setLiveEditsForSeat (&liveEdits);
         wfg::cue::registerRunCommands (engine.commands(), runs, [&audioState] { wfg::audio::stopOutputTest (audioState); });
         wfg::cue::registerTakeCommands (engine.commands(), takes, runs, document, &runner.runNames());
 
@@ -7083,6 +7103,12 @@ namespace
         const wfg::SampleClock* soundLineSource = nullptr;
         wfg::pair::HostOffset hostOffset;
         wfg::pair::SoundLine leaderLine;
+
+        /*  When the leader last said its line, when this machine's own last
+            broke - a slip, another audio side, a pause - and how often it has
+            started again, said to a follower as it does (audit 2026-12-26, B119). */
+        wfg::pair::LinkClock::time_point leaderLineAt {}, soundLineBrokenAt {};
+        std::int64_t soundLineStarts = 0, clockSaidStarts = 0;
         wfg::pair::OffsetLine leaderMeasured;
         wfg::pair::ClockMap clockMap;
         auto clockTrusted = false;
@@ -7162,6 +7188,13 @@ namespace
             (const std::string& channel, const wfg::osc::Packet& message, wfg::pair::LinkClock::time_point arrival)
         {
             presence.heard (channel, message, arrival);
+
+            /*  A PONG SAYS HOW LATE ITS CONNECTION RUNS, as a ping does (audit
+                2026-12-26, B118): a backup that leads dials and is not pinged,
+                and had nothing to judge a main's relays by. */
+            if (! message.isBundle() && message.address == wfg::pair::wire::pong && message.args.size() == 4
+                  && message.args[3].isInt64())
+                linkStream.notePong (channel, message.args[3].getInt64(), arrival);
 
             switch (wfg::pair::wire::boundFor (message))
             {
@@ -7268,7 +7301,7 @@ namespace
             of the tick it is true of (`Follower::clockSaid`); and every pong's
             four stamps, which a machine that dials measures the other host
             clock by, whichever leads. */
-        linkReceiver.setOnClock ([&follower, &pairing, &leaderLine, &leaderMeasured, &peerOutputLatency]
+        linkReceiver.setOnClock ([&follower, &pairing, &leaderLine, &leaderLineAt, &leaderMeasured, &peerOutputLatency]
                                  (const wfg::pair::wire::ClockSaid& said)
                                  {
                                      peerOutputLatency = said.outputLatency;
@@ -7277,6 +7310,7 @@ namespace
                                          return;
 
                                      leaderLine = said.line;
+                                     leaderLineAt = wfg::pair::LinkClock::now();
                                      leaderMeasured = said.hosts;
                                      follower.clockSaid (said);
                                  });
@@ -8143,12 +8177,23 @@ namespace
                                          {
                                              soundLine.forget();
                                              soundLineSource = &counting;
+                                             soundLineBrokenAt = now;
+                                             ++soundLineStarts;
                                          }
+
+                                         /*  A COUNT THAT STANDS (audit 2026-12-26, B119):
+                                             while the show is held no launch is mapped by a
+                                             line drawn before it. */
+                                         if (runner.showPaused())
+                                             soundLineBrokenAt = now;
 
                                          wfg::BlockStamp::Reading stamp;
 
-                                         if (counting.lastBlock (stamp))
-                                             soundLine.feed (stamp, ticks.sampleRate());
+                                         if (counting.lastBlock (stamp) && soundLine.feed (stamp, ticks.sampleRate()))
+                                         {
+                                             soundLineBrokenAt = now;
+                                             ++soundLineStarts;
+                                         }
 
                                          if (! presence.linked (now, timeout) && hostOffset.line().valid)
                                              hostOffset.forget();
@@ -8164,8 +8209,17 @@ namespace
                                      if (seated.seat == wfg::pair::Seat::following && follower.isFollowing())
                                      {
                                          const auto mine = hostOffset.line().valid;
+
+                                         /*  THE LEADER'S LINE ONLY IF IT WAS SAID SINCE
+                                             THIS ONE BROKE (audit 2026-12-26, B119): a pause
+                                             breaks both, and this machine's was drawn again
+                                             before the leader's next word - so for a few
+                                             tenths of a second after Play a launch read as
+                                             late by the whole pause, and its sound was moved
+                                             that far into its file. */
                                          clockMap = wfg::pair::ClockMap::compose (
-                                             leaderLine, soundLine.line(), mine ? hostOffset.line() : leaderMeasured,
+                                             leaderLineAt > soundLineBrokenAt ? leaderLine : wfg::pair::SoundLine {},
+                                             soundLine.line(), mine ? hostOffset.line() : leaderMeasured,
                                              mine ? wfg::pair::ClockMap::MeasuredBy::follower
                                                   : wfg::pair::ClockMap::MeasuredBy::leader,
                                              clockTrusted);
@@ -8191,10 +8245,41 @@ namespace
                                                                    / static_cast<double> (ticks.sampleRate())
                                                                : 0.0;
 
+                                         /*  AND WHERE THE MAP PUTS THE LEADER'S TICKS (BXU;
+                                             audit 2026-12-26, B28): a sound clock that stood -
+                                             an Apply, an outage, a dropped buffer - moves the
+                                             two tick counts apart for good. */
+                                         if (clockTrusted && ! held)
+                                             if (const auto* said = follower.leaderClock();
+                                                 said != nullptr && said->samplesPerTick > 0 && ticks.samplesPerTick() > 0)
+                                             {
+                                                 const auto theirTick = static_cast<double> (tickIndex - follower.offset());
+                                                 const auto theirs = static_cast<double> (said->tickZero)
+                                                                       + theirTick * static_cast<double> (said->samplesPerTick);
+                                                 const auto zero = static_cast<double> (ticks.sampleForTick (0)
+                                                                                          - sessionClock.sessionOffset());
+                                                 follower.tickOffsetMapped ((clockMap.followerSampleOf (theirs) - zero)
+                                                                              / static_cast<double> (ticks.samplesPerTick())
+                                                                              - theirTick);
+                                             }
+
                                          follower.beforeTick (tickIndex,
                                                               now - std::chrono::duration_cast<wfg::pair::LinkClock::duration> (
                                                                         std::chrono::duration<double> (lateBy)),
                                                               roundTrip, held);
+
+                                         /*  MOVED BY MORE THAN A SOUND IS EVER SAID TO BE OUT
+                                             BY: the leader is asked where it is, as Realign
+                                             asks, so what plays already is put right too. */
+                                         if (const auto movedBy = follower.takeMoved(); movedBy != 0)
+                                         {
+                                             engine.log().note ("pair: the two machines' ticks are "
+                                                                  + std::to_string (movedBy)
+                                                                  + " further apart than they were - followed at the new distance");
+
+                                             if (std::abs (movedBy) >= 3)
+                                                 pairing.realignAsked = true;
+                                         }
 
                                          /*  A cleared ledger: relays the leader never
                                              answered while the link stayed up are no
@@ -8726,7 +8811,7 @@ namespace
                                  if (cadence % 25 == 0)
                                      patchEditing.tend();
                                  if (cadence % 25 == 0)
-                                     for (auto& [cue, text] : patchEditing.saved())
+                                     for (auto& [cue, text] : patchEditing.saved (document.isLocked()))
                                          engine.submit ("pd", "node.set",
                                                         { wfg::osc::Value::string ("/godot/cue/" + cue + "/patch"),
                                                           wfg::osc::Value::string (std::move (text)) });
@@ -8734,7 +8819,7 @@ namespace
                                  /*  AND A SAVE IN THE SYSTEM'S EDITOR (§66, AMU):
                                      the script's source, from `editor`. */
                                  if (cadence % 25 == 0)
-                                     for (auto& [cue, text] : scriptEditing.saved())
+                                     for (auto& [cue, text] : scriptEditing.saved (document.isLocked()))
                                          engine.submit ("editor", "node.set",
                                                         { wfg::osc::Value::string ("/godot/cue/" + cue + "/source"),
                                                           wfg::osc::Value::string (std::move (text)) });
@@ -9589,7 +9674,8 @@ namespace
                                         const auto hostsUsable = hostOffset.line().valid
                                                                    && hostOffset.line().samples >= wfg::pair::ClockMap::fewestExchanges;
                                         const auto moved = said.leadTicks != clockSaidLead || said.onTicks != clockSaidOnTicks
-                                                             || said.delay != clockSaidDelay || hostsUsable != clockSaidHosts;
+                                                             || said.delay != clockSaidDelay || hostsUsable != clockSaidHosts
+                                                             || (soundLineStarts != clockSaidStarts && soundLine.line().valid);
 
                                         if (moved || outcome.tick - clockSaidAt >= 25)
                                         {
@@ -9603,6 +9689,9 @@ namespace
                                             clockSaidOnTicks = said.onTicks;
                                             clockSaidDelay = said.delay;
                                             clockSaidHosts = hostsUsable;
+
+                                            if (said.line.valid)
+                                                clockSaidStarts = soundLineStarts;
 
                                             if (leads)
                                                 linkStream.sayClock (wfg::pair::wire::clockBytes (said));
@@ -9657,7 +9746,27 @@ namespace
 
                                     if (! runner.seatNotes().empty())
                                         inStep.recordDiffered (runner.seatNotes().front());
+
+                                    /*  EVERY NOTE IN THE LOG, and the one about the
+                                        pictures kept until they are gone (audit
+                                        2026-12-26, B120): no summary compares what a
+                                        fade left a picture at, so the first that
+                                        matched cleared it, a third of a second on. */
+                                    std::string standing;
+
+                                    for (const auto& note : runner.seatNotes())
+                                    {
+                                        engine.log().note ("pair: seated, and " + note);
+
+                                        if (note == wfg::cue::Runner::picturesAsWritten)
+                                            standing = note;
+                                    }
+
+                                    inStep.keepSaying (std::move (standing));
                                 }
+
+                                if (! runner.anyPictureUp())
+                                    inStep.keepSaying ({});
 
                                 if (pairing.seated.seat == wfg::pair::Seat::following && follower.isFollowing())
                                 {

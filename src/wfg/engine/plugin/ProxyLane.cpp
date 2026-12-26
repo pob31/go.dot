@@ -444,6 +444,9 @@ namespace wfg::plugin
 
         heldStatePath.clear();
 
+        //  And what it was sent and never gave back is nobody's (audit 2026-12-26, B112).
+        childrenLost.fetch_add (1, std::memory_order_release);
+
         if (auto* bound = lane.load (std::memory_order_acquire))
             bound->stateDoneSeq.store (bound->stateRequestSeq.load (std::memory_order_acquire),
                                        std::memory_order_release);
@@ -600,6 +603,19 @@ namespace wfg::plugin
         {
             silenceFrom (channelData, back, 0, numSamples);
             return;
+        }
+
+        /*  ANOTHER CHILD THAN THE LAST BLOCK WAS SENT TO (audit 2026-12-26, B112).
+            What the cue sent the one that went down still lies in the shared
+            memory untouched, and the new one marks it all answered as it comes
+            up: played, it was up to eight buffers of the cue's dry sound from
+            before the failure, at full level, where a failed insert is silent. */
+        if (const auto lost = childrenLost.load (std::memory_order_acquire); lost != childrenLostSeen)
+        {
+            childrenLostSeen = lost;
+            emptyQueue();
+            primeDry = false;
+            lateNow.store (lateBase.load (std::memory_order_relaxed), std::memory_order_relaxed);
         }
 
         /*  BEING RESET (namespace draft §139, BHC): the same. A reset is not

@@ -8636,7 +8636,7 @@ opens with; in an emergency a row stays where it is.)*
 | `/godot/surface/<id>/channel` | `i`, 0 (0..16) | rw | show | `midiPads`: the channel the pads send on, nought for any |
 | `/godot/surface/<id>/firstNote` | `i`, 36 (0..127) | rw | show | `midiPads`: the first pad's note; the strips follow it upwards, one note each |
 | `/godot/surface/<id>/strips` | `i`, 0 | ro | none | how many strips it has, counted off its `Strip` children |
-| `/godot/surface/<id>/connected` | `T`, false | ro | none | the engine is talking to it tonight: every port it names is bound, with `rx` and `tx` on. A virtual surface always is |
+| `/godot/surface/<id>/connected` | `T`, false | ro | none | the engine is talking to it tonight: at least one of its ports is bound, with `rx` and `tx` on, and `problem` names any that is not (BXQ). A virtual surface always is |
 | `/godot/surface/<id>/problem` | `s` | ro | none | why it is not, in one sentence — a port with no device behind it, a port whose `rx` or `tx` is off, a profile that names no port |
 | `/godot/surface/<id>/serial` | `s` | ro | none | the serial the hardware reported in the Mackie handshake, when it made one. Nothing depends on it; it is the one identifier that survives the operating system renumbering the ports |
 | `/godot/surface/aim` | `s` | ro | none | *(2026-09-25)* the media cue every surface's rotaries edit on their EQ and Send pages, set by `surface.aim` — a SELECT on a sample strip, or a click on a running cue's name in the window. Not the window's pick and not the list GO acts on; empty when the cue it named is gone |
@@ -23011,7 +23011,9 @@ that could not be read - a version neither 4 nor 5 among them - or a folder that
   this list never named, and which the walk made memos as "a kind Go.dot has not got" - are MIDI cues.
 - **Light cues** are a memo: Go.dot drives a desk over OSC or MIDI and has no lighting model.
 - **Script cues are never run** (PRD §3.20): a memo holding the source.
-- **Audio effects on a cue and QLab 5's audio maps** are reported.
+- **Audio effects on a cue** are reported, and since 2026-12-26 (§198, audit B68) so are *fade and stop
+  others*, *duck others*, a second trigger's action and a sound's own fade envelope: each is a line on its
+  cue, which is flagged. QLab 5's audio maps are not read.
 - **MIDI file and timecode cues** are memos.
 - **A playlist's crossfade** is the sequence's Crossfade join at its length, Go.dot's equal-power shape, two seconds where the workspace says no length (§69, AOI; *amended 2026-10-16* - it was reported and dropped).
 - **Colours are not imported** (PRD §4.8).
@@ -41410,3 +41412,177 @@ follower behind. A sound within 128 samples of the leader's and a timecode withi
 alike, and nothing moved by a realign. With the mend taken off, red in the five where the lateness is more than a tick
 or the disk slow. The process stopped and resumed as in 197.1, with the mend: in step at every setting once seated,
 and unmoved by Realign; the bed reads 0.01 to 0.1 s behind, which includes the reading's own delay on a stopped process.
+
+## 198. The audit of 2026-12-26, mended
+
+*Decided 2026-12-26. The author, on the audit's report (`docs/godot-audit-2026-12-26.md`, findings B1 to B182): "You can
+get to work on the fixes in the order you suggested. Keep going until you either need me or there's nothing left on the
+list. The Linux specific items that need the NUC for testing can be put aside". The mends and the decisions BXP to BXY
+are the implementer's, each the author's to change.*
+
+### 198.1 An agent, two ways round its rules
+
+Held back from the public report until mended. Both need the AI Agent turned on.
+
+- **BXP** *(proposed)* **A value that runs the show waits for the run switch, as its command does.** `standby.set`,
+  `list.focus` and a DCA's fader were refused while the switch is shut, and `node.set` of the same values was not. Behind
+  the switch now: a list's `standby`, `finished` and `aim`, the focus, and whatever is tonight's and not the show's - a
+  run's or a DCA's trim, a flipped fader's or knob's ride, a take's loop points, a title's field. What the show keeps,
+  how a list is drawn, and a flag on a cue stay an edit. A test walks the parameter table, so that a row added later is
+  decided and not let through by silence.
+- An address with a slash too many (`/godot/document//locked`) names the same row to the document's reader, which passes
+  over an empty part, and named nothing to the rules, which read the text. The agent's is refused, `bad-address`. The
+  pair's own question - is this row this machine's - reads through it: such a write went on to the other machine.
+
+Under the lock an agent may still ride a cue's EQ, sends and plugin values, which are heard and not saved (AJ-AP). BOC
+says the lock holds against it. Not changed; the author's to decide.
+
+### 198.2 What ends Go.dot (B2, B56, B69)
+
+- A cue starting as a client comes or goes read freed memory: the tick thread walked juce_simpleweb's list of
+  connections without its lock. The connections are copied under the lock and written to outside it.
+- A script sending an object, or a list holding itself, is told so on its own line, a `TypeError` naming the call; the
+  walk out to the engine had no end. Numbers, words, yes and no, and one level of list go out as before.
+- The warp editor lets its picked point go with the warp it was on.
+
+### 198.3 A GO or a stop that does nothing (B3, B44, B70, B79 to B82)
+
+- The autosave asks the disk nothing on the tick thread. A folder that has gone is said by the writer, at `writeError`
+  and in the log, every thirty seconds; the record is applied where it was refused `write-failed`. The renders an edit
+  lets go of are deleted by the renderer's own thread.
+- **BXQ** *(proposed; §16.2, §172)* **Each line of a surface is judged on its own.** One whose port has no device, or has
+  rx or tx off, keeps its place and its faders', and is sent nothing; the surface stays `connected` while any line is,
+  and its `problem` names the one missing. It counted as connected only when every port was there, so an extension's
+  cable took the master's GO and Esc with it.
+- F8 and F9 use Space's latch, which asks the keyboard.
+- **BXT** *(proposed)* **The page's transport acts on the finger, not on the browser's click**, which is made only of a
+  one-finger tap: as it lifts, or as it comes down for PANIC. A tap swallowed after a drag is one on the thing dragged.
+  A sheet's ground begins under the transport, and names and the revert question are asked in the page's own sheet.
+  After two seconds with no answer from the engine the page sends nothing but what stops, holds or lets go, and says
+  NOT SENT on the link line. A GO pressed in the first two seconds of silence can still arrive late.
+- And on the page: one gesture at a time (B83), the arrows, triggers and name follow the show (B84), rows with a digit
+  in their name are shown (B85), "+ radio" (B169).
+
+### 198.4 Shows that saved and did not open (B13 to B19)
+
+- A paste is asked what a reopen would ask, whole, before anything is added, and refused with the reason in words
+  (`EditResult::detail`, said at `lastError`).
+- A device answering at several roots is one device to a verified cue, a trigger, a slot and the reader.
+- **BXR** *(proposed; reverses part of §55)* **A cue that is no longer a movie keeps its cuts, asleep.** The reader
+  refused them. Nothing reads them until the cue is a movie again, and a show already saved so opens.
+- A cut is judged before the whole-file section is made. A folder with several manifests opens by the newest and says
+  so, and a save leaves one. A copy takes `plugins/` with it.
+- A set of values tried and put back (`node.setMany`) puts back slices and cues too, so Undo of several sounds locked to
+  a movie gives each its own back. Undo keeps eight megabytes and never fewer than five hundred steps; the join of two
+  slices and a fade's band or frame are one edit a frame (B20, B108).
+- Words still being typed are part of a save, and of a close (B21). A pasted send to an aux arrives (B22).
+
+### 198.5 Ordinary cues (B4 to B12, B92)
+
+- A scene waits its pre-wait and its bar though the pointer had rested on it, and a member made ready ahead starts on
+  the bar's own sample.
+- A fade that stops when done counts as a stop, in the persistent section and in a load to time.
+- **BXS** *(proposed)* **A picture faded out.** A fade that stops when done and names nothing takes a picture to black
+  over its length, its locked sounds with it, and away; so does a stop cue's fade, and in a scene the pictures go down
+  beside the sounds. The menu's "Fade out and stop" writes the opacity it moves. A picture still in its pre-wait is
+  waited for.
+- A sequence passes by a cue deleted before its turn, and its place is kept by the cue and not by the number, so pruning
+  one that has played skips nobody.
+- A scene that loops all evening costs the tick what its first round did.
+- Doh! lets a picture that was fading out go on to black, and sends a desk what the plan holds: every message, and a
+  finished curve at its end.
+
+### 198.6 Ports, sound, timecode (B23 to B27, B49, B111)
+
+- A show opened from the start window takes 5010 and 8010 unless another Go.dot has them.
+- What is said to a cue waiting for its plugin copy is kept for the copy. The silent file is read before it is trusted.
+- The LTC reader drops its period when the line goes quiet. A whole second heard frame by frame says what a code counts
+  to, downwards too, and a larger number is believed beside its neighbour. An MTC locate never says a code runs.
+
+### 198.7 Main and backup (B28 to B34, B118 to B122)
+
+- **BXU** *(proposed)* **The distance between the two machines' ticks moves with the clocks' map.** An interface's
+  Apply, an outage or a dropped buffer moves the two counts apart for good, and it was fixed at the follow. Moved by
+  more than two ticks, the leader is asked where it is, as Realign asks.
+- **BXV** *(proposed)* **What is ridden under the lock rides the position**, with what fades moved of the auxes, and
+  the beat grid with each run's place on it. The position's text is format 5. A picture's values are still not carried:
+  the sentence that says so now stays until no picture is up, is in the log, and keeps the backup out of step meanwhile.
+- **BXW** *(proposed)* **The same show means the same fonts and the same plugin files too**, compared by content.
+- Commands go down one path while it is alive. One that arrives after a silence longer than the link's timeout is not
+  played, whichever machine leads.
+- After a pause the backup maps nothing by a line of the main's drawn before it.
+- A path given up before it opened - a host name whose server is away - is closed by a thread of its own.
+
+### 198.8 Pictures and sounds (B35 to B42, B112 to B117, B123 to B129)
+
+- A frame late rather than black at a jump back. An insert whose return goes is black, as the PRD says; **whether a lost
+  NDI capture should be too, or keep its last picture, is the author's (B41)**.
+- A WAV past four gigabytes is written as RF64. A disk that fills in the last second of a conversion, a take or a
+  capture is said. The renderer's heart beats only while the thread that draws turns.
+- An insert that comes back plays nothing of what the last process was sent. An RMS detector hears at most a thousand
+  times full scale. A plugin window's change that could not be kept is tried again, and said on its title.
+- The inserts of an aux publish their parameters, so a binding moves them.
+- A file asked for is looked for next. The standby is made ready again when a file not yet found is found.
+- A conversion can be cancelled while its source does not answer. A cue moved to before the part kept stays on the
+  original, said. A still past the card's limit is scaled down. A font file of another family's name goes in beside it.
+- Plain Hap has no transparency, whatever its DXT1 codes say.
+- **BXY** *(proposed)* **Two displays that call themselves the same are told apart** (B36): the first keeps the name, the
+  next is *<name> #2*, in the order of what this machine calls them. An output stays on the display it was last on when a
+  second of the model is plugged in.
+
+### 198.9 Surfaces, bindings, the network, scripts (B43, B45 to B48, B50 to B55, B57 to B59, B130 to B142)
+
+- A dial keeps its place across the declaration its own edit makes. A held pad is let go of when a note is taken under
+  it. A unit that introduces itself unasked has just started and is painted whole. An Esc button whose cable goes is let
+  go. A whole number is ridden by its fractions.
+- A connection with four thousand frames unwritten is sent nothing more but the close (B136). juce_simpleweb keeps the
+  socket itself open until the client goes: shutting it needs a change in the fork.
+- The MQTT broker goes on with what the system did not take. Discovery drops an address a device has left, and joins
+  again on an adapter that came back.
+- What follows an `await` in a JavaScript script runs, and an async handler's mistake is printed
+  (`patches/JUCE-local/0004`). A regular expression that never ends is stopped with its script
+  (`patches/JUCE-local/0005`, B89); a Lua pattern that never ends still is not. **Neither reported to JUCE.**
+- The DiGiCo SD preset numbers its Multis and matrix inputs, sixteen of each, and is at version 2.
+
+### 198.10 Importing (B60 to B68, B143 to B149)
+
+- **BXX** *(proposed; amends BDT)* **An aux never owns outputs it shares.** The first return in Live's order did, and
+  every dry sound on 1/2 crossed its fader, its EQ and its plugins. A mix with nothing of its own on the way out owns
+  them; where there is none, one is made at 0 dB. A fader folded into a send is not on the bus.
+- A bus raised by a clip moves the sends that cross it. A sound that starts under a closed one keeps the way a later
+  scene opens. A bus is a group: every sound through it fades. What a switched-off group, bus or return silences is
+  silent, and said. A loop drawn past its file is said to come round sooner.
+- One input for each of Live's, shared by the mic cues and the keys on it. A channel that is also half of a pair is
+  heard through the pair, said.
+- A QLab sound nobody routed goes to the outputs of its channels' numbers on its own patch. Fade and stop others, duck
+  others, second triggers, a sound's own fade and audio effects are said on the cue, and a mic keeps its level. The
+  numbers a setting may hold are QLab's OSC dictionary's: no workspace with one switched on has been seen.
+- A Live 10 scene's tempo and bar are read from its name. An unwarped clip is transposed by its speed. A bypassed EQ is
+  not the cue's. Follow actions, grooves and the pans past a sound's own track are said.
+- Every `#v#` of a QLab network fade moves. An import that fails takes away the folder it made.
+
+### 198.11 The window and the page (B71 to B78, B150 to B170)
+
+- Esc, Space, F8 and F9 work in the import, template and About windows. A menu's pick is left alone by the pass in every
+  panel. A decimal comma is taken by every number box. A cross stops only the run it was pressed on.
+- A run says what it did without: *not sent: sending is off*, *without its rack channel*. Words mine, owed the author's.
+- The warning for cues counts every cue that needs something, not missing files alone. Words mine, owed the author's.
+- A curve not picked in a picture's grade has its letter at its end (law 8).
+
+### 198.12 The document, stops and the rest (B90 to B110, B171 to B182)
+
+- An Undo leaves a value the agent has written since (BNR), and an identifier worked out from a cue is given once.
+- A device's root retyped takes its inputs with it. A list an object is born with is judged as one written after.
+- A sound fired straight after a double Esc plays, in the voice the cut one gives back. An Esc on the tick after a start
+  cue fired stops its target.
+- An automatic sequence's MIDI fades and OSC curves take their time in a load to time.
+- Two known faults left open until now: a standby deleted before a cue that is switched off goes to the next it may
+  stand on, and a sampler clip whose file is missing is tried every five seconds, where it was twenty-five times a second.
+- Each library's licence text is installed in `licences`. Shows that come with Go.dot are not written over by a new
+  version on Windows. CI runs the optimised unit tests on the release's own Ubuntu, reported and not yet a gate.
+
+### 198.13 Left
+
+- For the NUC: B1, B50's Linux half, B86, B88, B140's clock, B171, B173's Linux half.
+- B89's Lua half: Lua's pattern matcher has nowhere to ask whether it was stopped, and nothing of Lua is modified.
+- Not seen on hardware: every surface, MIDI, radio, card and projector item above.

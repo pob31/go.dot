@@ -3431,6 +3431,76 @@ TEST_CASE ("surface bridge: a line with no port yet keeps its faders' places and
     }
 }
 
+TEST_CASE ("surface bridge: an extension that goes leaves the master working (audit 2026-12-26, B44)")
+{
+    Desk desk;
+    const auto mcu = desk.makeSurface ("mcu", "Desk");
+
+    std::vector<std::string> more;
+    REQUIRE (desk.document.extendSurface (mcu, {}, {}, more).ok);
+    desk.strips[mcu].insert (desk.strips[mcu].end(), more.begin(), more.end());
+
+    const auto spec = desk.spec (mcu, "mcu", { "PORTMCU1", "PORTXT01" });
+    const std::map<std::string, surface::PortState> both { { "PORTMCU1", plugged ("Desk") }, { "PORTXT01", plugged ("XT") } };
+
+    desk.declare ({ spec }, both);
+    desk.ticks (3);
+    REQUIRE (desk.table.statusOf (mcu).connected);
+
+    const auto presses = [&desk] (const std::string& port, int note)
+    {
+        desk.submitted.clear();
+        desk.bridge.arrived (port, { 0x90, static_cast<std::uint8_t> (note), 0x7f });
+        desk.tickOnce();
+        return desk.submitted.empty() ? std::string {} : desk.submitted.front().command;
+    };
+
+    for (const auto& missing : { std::string ("no device"), std::string ("rx off"), std::string ("tx off") })
+    {
+        CAPTURE (missing);
+
+        auto away = plugged ("XT");
+        if (missing == "no device") away.bound = false;
+        if (missing == "rx off")    away.rx = false;
+        if (missing == "tx off")    away.tx = false;
+
+        desk.declare ({ spec }, { { "PORTMCU1", plugged ("Desk") }, { "PORTXT01", away } });
+        desk.sink.sent.clear();
+        desk.ticks (3);
+
+        CHECK (desk.table.statusOf (mcu).connected);
+        CHECK (desk.table.statusOf (mcu).problem.find ("\"XT\"") != std::string::npos);
+        CHECK (sentOn (desk.sink, "PORTXT01").empty());
+
+        for (const auto& message : desk.sink.sent)
+            CHECK_FALSE (message.port.empty());
+
+        CHECK (presses ("PORTMCU1", 0x5e) == "go");
+        CHECK (presses ("PORTMCU1", 0x5d) == "run.stopAll");
+
+        //  The line that is away is owned, and not heard.
+        CHECK (desk.bridge.arrived ("PORTXT01", { 0x90, 0x68, 0x7f }));
+
+        //  Back, it is painted again and nothing is left to say.
+        desk.declare ({ spec }, both);
+        desk.sink.sent.clear();
+        desk.ticks (3);
+        CHECK (desk.table.statusOf (mcu).problem.empty());
+        CHECK_FALSE (sentOn (desk.sink, "PORTXT01").empty());
+        desk.ticks (60);
+    }
+
+    //  And the master away is a surface with a fault said, its extension still driven.
+    auto gone = plugged ("Desk");
+    gone.bound = false;
+    desk.declare ({ spec }, { { "PORTMCU1", gone }, { "PORTXT01", plugged ("XT") } });
+    CHECK (desk.table.statusOf (mcu).connected);
+
+    const std::map<std::string, surface::PortState> none { { "PORTMCU1", gone }, { "PORTXT01", gone } };
+    desk.declare ({ spec }, none);
+    CHECK_FALSE (desk.table.statusOf (mcu).connected);
+}
+
 TEST_CASE ("surface bridge: a port carries one surface, the first that names it")
 {
     Desk desk;
@@ -6022,6 +6092,42 @@ TEST_CASE ("surface bridge: with the faders flipped the arrows move the sends al
     }
 }
 
+TEST_CASE ("surface law: a level above a D700's engraving goes on from where it is, and never against the hand (audit 2026-12-26, B46)")
+{
+    const auto turn = [] (double from, int detents)
+    { return surface::turned (surface::Law::level, from, detents, -120.0, 12.0, surface::FaderLaw::d700); };
+
+    CHECK (turn (10.0, 1) > 10.0);
+    CHECK (turn (10.0, 1) < 11.0);
+    CHECK (turn (10.0, -1) < 10.0);
+    CHECK (turn (10.0, -1) > 9.0);
+    CHECK (turn (12.0, 1) == doctest::Approx (12.0));
+    CHECK (turn (7.2, -3) < 7.0);
+
+    //  From below it stops where the scale does.
+    CHECK (turn (6.9, 5) == doctest::Approx (7.0));
+    CHECK (turn (7.0, 1) == doctest::Approx (7.0));
+}
+
+TEST_CASE ("surface bridge: with the faders flipped the arrows wait for the hand on a fader (audit 2026-12-26, B45)")
+{
+    PageDesk desk ("mcu", 8);
+    desk.fake.text ("/godot/surface/lane", "CUE00001");
+    desk.fake.text ("/godot/slot/STRIP002/target", "/godot/bus/MIX00001/laneRide");
+    desk.settle (2);
+
+    //  A finger resting on the second fader: the arrow does nothing; lifted, it moves the sends.
+    desk.hands ({ { "PORTBNK1", { 0x90, 0x69, 0x7f } } });
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x2f);
+    CHECK (desk.writes().empty());
+
+    desk.hands ({ { "PORTBNK1", { 0x90, 0x69, 0x00 } } });
+    desk.submitted.clear();
+    desk.press ("PORTBNK1", 0x2f);
+    CHECK (desk.writes() == std::vector<std::string> { "lane.page 7.0" });
+}
+
 TEST_CASE ("surface bridge: with the faders flipped Send stays lit on an EQ's or dynamics' page and its press goes back to the pans - on a D700 with the EQ key dark, so each key is read (169)")
 {
     /*  The author, 2026-12-19: "Maybe the Send toggle can stay lit when there
@@ -7248,4 +7354,54 @@ TEST_CASE ("surface bridge: the knob above a DCA strip moves the playing movie's
     desk.turn ({ 0x02 });
     CHECK (desk.writes()
            == std::vector<std::string> { "node.setMany /godot/cue/MOV00001/dcaCurve 24 /godot/canvas/VD000011/dcaCurve -6" });
+}
+
+TEST_CASE ("surface bridge: a pad held while a trigger takes a lower note is let go of (audit 2026-12-26, B132)")
+{
+    Desk desk;
+    const auto pads = desk.makeSurface ("midiPads", "Pads");
+    const auto strips = desk.strips[pads];
+    auto spec = desk.spec (pads, "midiPads", { "PORTPADS" });
+    spec.channel = 10;
+    spec.firstNote = 36;
+    desk.declare ({ spec }, { { "PORTPADS", plugged ("Pads") } });
+    desk.ticks (2);
+    desk.forward = false;
+    desk.clear();
+
+    desk.arrive ("PORTPADS", { 0x99, 40, 90 });
+    desk.tickOnce();
+    REQUIRE (desk.submitted.size() == 1u);
+    REQUIRE (desk.submitted[0].args[0].getString() == strips[4]);
+    desk.clear();
+
+    spec.claims = { { "PORTPADS", 0, 37 } };
+    desk.declare ({ spec }, { { "PORTPADS", plugged ("Pads") } });
+    desk.ticks (2);
+
+    CHECK (std::any_of (desk.submitted.begin(), desk.submitted.end(), [&strips] (const Event& event)
+                        { return event.command == "strip.release" && event.args[0].getString() == strips[4]; }));
+}
+
+TEST_CASE ("surface bridge: a unit that introduces itself unasked has just started, and is painted whole (audit 2026-12-26, B134)")
+{
+    Desk desk;
+    const auto mcu = desk.makeSurface ("mcu", "Desk");
+    desk.declare ({ desk.spec (mcu, "mcu", { "PORTMCU1" }) }, { { "PORTMCU1", plugged ("Desk port") } });
+    desk.tickOnce();
+
+    const midi::Bytes hello { 0xf0, 0x00, 0x00, 0x66, 0x14, 0x01, 'D', '7', '0', '0', 'R', 'T', 'B', 0x01, 0x02, 0x03, 0x04, 0xf7 };
+    desk.arrive ("PORTMCU1", hello);
+    desk.ticks (600);
+    desk.clear();
+
+    desk.arrive ("PORTMCU1", hello);
+    desk.ticks (2);
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::deviceQuery (0x14)));
+
+    //  Its answer to that question is not another start.
+    desk.clear();
+    desk.arrive ("PORTMCU1", hello);
+    desk.ticks (2);
+    CHECK_FALSE (contains (sentOn (desk.sink, "PORTMCU1"), surface::deviceQuery (0x14)));
 }

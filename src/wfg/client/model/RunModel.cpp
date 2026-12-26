@@ -395,6 +395,11 @@ namespace wfg::client::model
 
             if (row.ranges.empty())
             {
+                //  BACKWARDS IT STARTS AT THE END (audit 2026-12-26, B160): elapsed is what is above it, remaining what is below.
+                if (row.rate < 0.0)
+                    return Count { row.playTo > 0.0 ? std::max (0.0, row.playTo - row.seconds) : 0.0,
+                                   std::max (0.0, row.seconds - row.playFrom) };
+
                 Count count { std::max (0.0, row.seconds - row.playFrom), std::nullopt };
 
                 if (row.playTo > 0.0)
@@ -413,7 +418,7 @@ namespace wfg::client::model
             const auto length = std::max (0.0, here.length());
 
             //  A bouncing range goes back on its even passes (§41).
-            const auto back = here.pingPong && pass % 2 == 0;
+            const auto back = (here.pingPong && pass % 2 == 0) != (row.rate < 0.0);
             const auto into = std::clamp (back ? here.out - row.seconds : row.seconds - here.in, 0.0, length);
 
             Count count;
@@ -453,6 +458,15 @@ namespace wfg::client::model
             const auto size = std::abs (row.rate);
             return size > 0.0 ? std::optional<double> (size) : std::nullopt;
         }
+    }
+
+    std::string runWarningWords (const std::string& warning)
+    {
+        if (warning == "not-sent")          return "not sent: sending is off";
+        if (warning == "no-channel")        return "without its rack channel";
+        if (warning == "left-to-operator")  return "not sent: left to its operator after Doh!";
+        if (warning == "sought")            return "moved to where the code is";
+        return {};
     }
 
     std::optional<double> RunRow::elapsedSeconds() const
@@ -620,6 +634,7 @@ namespace wfg::client::model
             row.kind = at (snapshot, id, "kind");
             row.state = at (snapshot, id, "state");
             row.error = at (snapshot, id, "error");
+            row.warning = at (snapshot, id, "warning");
             row.round = at (snapshot, id, "round");
             row.pruned = ! at (snapshot, id, "pruned").empty()
                       && at (snapshot, id, "pruned") != "false";

@@ -145,7 +145,7 @@ namespace wfg::video::ffmpeg
             samples, and 24 bits would clip what the stream held
             (CompressedSound.h says the same of JUCE's). */
         if (! taker.start ({ tools.ffmpeg, "-nostdin", "-v", "error", "-y", "-i", source,
-                             "-map", "0:a:0", "-vn", "-c:a", "pcm_f32le", "-f", "wav",
+                             "-map", "0:a:0", "-vn", "-c:a", "pcm_f32le", "-rf64", "auto", "-f", "wav",
                              part.getFullPathName().toStdString() },
                            errors.getFullPathName().toStdString()))
             return giveUp ("FFmpeg would not start");

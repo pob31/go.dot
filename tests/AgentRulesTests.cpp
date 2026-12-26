@@ -30,9 +30,13 @@
 #include <wfg/engine/cue/Run.h>
 #include <wfg/engine/cue/Runner.h>
 #include <wfg/engine/document/DocumentCommands.h>
+#include <wfg/engine/document/SchemaTable.generated.h>
 #include <wfg/engine/document/ShowDocument.h>
 
+#include <map>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace wfg;
@@ -204,4 +208,116 @@ TEST_CASE ("agent rules: the operator's own, the machine's and the engine's are 
             CHECK (refused->code == "not-for-agents");
         }
     }
+}
+
+TEST_CASE ("agent rules: a value that runs the show waits for the switch, as its command does")
+{
+    /*  Audit 2026-12-26: `standby.set`, `list.focus` and a DCA's trim were
+        refused as commands and taken as `node.set`s of the same values. */
+    Rig rig;
+
+    for (const auto* address : { "/godot/list/7K2QM9X4/standby", "/godot/list/7K2QM9X4/finished",
+                                 "/godot/list/7K2QM9X4/aim", "/godot/list/focus",
+                                 "/godot/dca/7K2QM9X4/trim", "/godot/run/7K2QM9X4/trim",
+                                 "/godot/bus/7K2QM9X4/laneRide", "/godot/surface/laneRide",
+                                 "/godot/slot/7K2QM9X4/loopIn", "/godot/text/title" })
+    {
+        CAPTURE (address);
+
+        const std::vector<osc::Value> one { text (address), text ("0") };
+        const std::vector<osc::Value> beside { text ("/godot/cue/B3N8R5TW/name"), text ("x"),
+                                               text (address), text ("0") };
+
+        for (const auto& given : { std::pair { "node.set", one }, std::pair { "node.setMany", beside } })
+        {
+            const auto* name = given.first;
+            const auto& args = given.second;
+            CAPTURE (name);
+
+            const auto shut = rig.ask (name, args);
+            REQUIRE (shut.has_value());
+            CHECK (shut->code == "run-shut");
+            CHECK (shut->sentence.find (address) != std::string::npos);
+
+            CHECK_FALSE (rig.ask (name, args, true).has_value());
+        }
+    }
+
+    //  What the show keeps, how it is drawn and a mark on a cue stay an edit.
+    for (const auto* address : { "/godot/cue/B3N8R5TW/level", "/godot/bus/7K2QM9X4/trim", "/godot/dca/7K2QM9X4/name",
+                                 "/godot/list/7K2QM9X4/name", "/godot/list/goDebounce",
+                                 "/godot/cue/B3N8R5TW/folded", "/godot/cue/B3N8R5TW/flagged" })
+    {
+        CAPTURE (address);
+        CHECK_FALSE (rig.ask ("node.set", { text (address), text ("0") }).has_value());
+    }
+}
+
+TEST_CASE ("agent rules: every writable value the show does not keep is behind the switch, or is named here")
+{
+    /*  SO THAT A ROW ADDED LATER IS DECIDED and not let through by silence:
+        a row nobody named here fails, and the remedy is `runsTheShow` in
+        AgentRules, or a line in `drawn` where it runs nothing. */
+    Rig rig;
+
+    const std::map<std::string, std::string> prefixOf {
+        { "lists", "/godot/list/" }, { "list", "/godot/list/7K2QM9X4/" }, { "run", "/godot/run/7K2QM9X4/" },
+        { "bus", "/godot/bus/7K2QM9X4/" }, { "rackChannel", "/godot/slot/7K2QM9X4/" },
+        { "surfaces", "/godot/surface/" }, { "dca", "/godot/dca/7K2QM9X4/" } };
+
+    const std::set<std::string> drawn { "list.persistentFolded", "group.folded", "group.headerFolded",
+                                        "group.footerFolded", "cue.flagged" };
+
+    int asked = 0;
+
+    for (const auto& row : doc::generated::attributes)
+    {
+        if (row.access == doc::Access::read || row.persist == doc::Persist::show || row.scope == doc::Scope::machine)
+            continue;
+
+        const auto key = std::string (row.owner) + "." + std::string (row.name);
+        CAPTURE (key);
+
+        if (key == "document.locked" || drawn.count (key) > 0)
+            continue;
+
+        const auto prefix = prefixOf.find (std::string (row.owner));
+        REQUIRE (prefix != prefixOf.end());
+
+        const auto refused = rig.ask ("node.set", { text (prefix->second + std::string (row.name)), text ("0") });
+        REQUIRE (refused.has_value());
+        CHECK (refused->code == "run-shut");
+        ++asked;
+    }
+
+    CHECK (asked > 30);
+}
+
+TEST_CASE ("agent rules: an address with a slash too many is refused, whatever it names")
+{
+    /*  Audit 2026-12-26: the document's reader passes over an empty part, so
+        these name the lock and this computer's rows, and the rules, which
+        read the text, knew neither. */
+    Rig rig;
+
+    for (const auto* address : { "/godot/document/locked/", "/godot/document//locked", "/godot//document/locked",
+                                 "/godot/audio//bufferSize", "/godot/audio/bufferSize/", "/godot/list//focus",
+                                 "/godot/list/7K2QM9X4/standby//", "/godot/dca//7K2QM9X4/trim",
+                                 "/godot/cue/B3N8R5TW//name" })
+        for (const bool open : { false, true })
+        {
+            CAPTURE (address);
+            CAPTURE (open);
+
+            CHECK (rig.ask ("node.set", { text (address), text ("0") }, open).has_value());
+            CHECK (rig.ask ("node.setMany", { text ("/godot/cue/B3N8R5TW/name"), text ("x"),
+                                              text (address), text ("0") }, open).has_value());
+        }
+
+    const auto plain = rig.ask ("node.set", { text ("/godot/cue/B3N8R5TW//name"), text ("x") });
+    REQUIRE (plain.has_value());
+    CHECK (plain->code == "bad-address");
+
+    //  And before the root: never the show's to an agent.
+    CHECK (rig.ask ("node.set", { text ("//godot/document/locked"), text ("false") }, true).has_value());
 }

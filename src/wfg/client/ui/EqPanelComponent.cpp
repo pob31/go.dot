@@ -874,6 +874,17 @@ namespace wfg::client::ui
                                    { reading.rowAt (model::eqBandRow (dragged, "Gain")),
                                      numberText (gain, 1) } });
             }
+            //  A fade's the same, through its own door, which takes a set too (audit 2026-12-26, B20).
+            else if (actions.setMany && onFade() && ! reading.eq.fadeId.empty())
+            {
+                const auto freq = std::clamp (static_cast<double> (band.freq), lowestHz, highestHz);
+                const auto gain = std::clamp (static_cast<double> (band.gain), -rangeDb, rangeDb);
+
+                actions.setMany ({ { model::fadeMoveAddress (reading.eq.fadeId, "eq/" + model::eqBandRow (dragged, "Freq")),
+                                     numberText (freq, 0) },
+                                   { model::fadeMoveAddress (reading.eq.fadeId, "eq/" + model::eqBandRow (dragged, "Gain")),
+                                     numberText (gain, 1) } });
+            }
             else
             {
                 writeNumber (model::eqBandRow (dragged, "Freq"), band.freq, 0);

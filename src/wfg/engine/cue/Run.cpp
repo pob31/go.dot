@@ -223,6 +223,25 @@ namespace wfg::cue
         open.insert (std::lower_bound (open.begin(), open.end(), place), place);
     }
 
+    std::vector<const Run*> RunTable::openChildrenOf (const std::string& parentRun) const
+    {
+        std::vector<std::size_t> places;
+
+        for (const auto place : open)
+            if (runs[place].parent == parentRun)
+                places.push_back (place);
+
+        std::sort (places.begin(), places.end());
+
+        std::vector<const Run*> out;
+        out.reserve (places.size());
+
+        for (const auto place : places)
+            out.push_back (&runs[place]);
+
+        return out;
+    }
+
     std::vector<const Run*> RunTable::childrenOf (const std::string& parentRun) const
     {
         /*  THE ONES THE TICK STILL READS, by looking - a parent can be moved

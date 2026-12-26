@@ -179,10 +179,20 @@ namespace wfg::net
                 heard.push_back ({ wanted.id, std::move (kind), std::move (path), std::move (text) });
         }
 
-        void waitFor (std::chrono::milliseconds pause)
+        /*  `forWork`: a command waiting ends it. NOT THE PAUSE BETWEEN TRIES
+            (audit 2026-12-26, B53): with one waiting, a station restarting got
+            hundreds of attempts a second. */
+        void waitFor (std::chrono::milliseconds pause, bool forWork = true)
         {
             std::unique_lock<std::mutex> held (lock);
-            woken.wait_for (held, pause, [this] { return stopping.load() || ! outgoing.empty(); });
+            woken.wait_for (held, pause, [this, forWork] { return stopping.load() || (forWork && ! outgoing.empty()); });
+        }
+
+        //  What was asked of a device that is not there is not asked of it later.
+        void forgetOutgoing()
+        {
+            const std::lock_guard<std::mutex> held (lock);
+            outgoing.clear();
         }
 
         /*  A CONNECTION, TRUSTED OR NOT AT ALL: the handshake, then the
@@ -384,12 +394,14 @@ namespace wfg::net
                     if (! openStream (problem))
                     {
                         setState ("retrying", problem);
-                        waitFor (pause);
+                        forgetOutgoing();
+                        waitFor (pause, false);
                         pause = std::min (pause * 2, longestPause);
                         continue;
                     }
 
                     pause = firstPause;
+                    forgetOutgoing();
                     setState ("open", {});
                 }
                 else if (! wanted.rx)
@@ -411,7 +423,8 @@ namespace wfg::net
                                                              : std::string ("the device went silent"));
                         stream.reset();
                         requests.reset();
-                        waitFor (pause);
+                        forgetOutgoing();
+                        waitFor (pause, false);
                         continue;
                     }
 
@@ -543,6 +556,13 @@ namespace wfg::net
         auto& worker = *found->second;
         {
             const std::lock_guard<std::mutex> workerHeld (worker.lock);
+
+            /*  REFUSED WHILE IT IS AWAY, as every other link refuses (B53): kept,
+                five hundred of them went out when it came back, a mute from
+                minutes ago over what a hand had set since. */
+            if (worker.wanted.rx && worker.state.state != "open")
+                return false;
+
             if (worker.outgoing.size() >= maxWaiting)
                 return false;
             worker.outgoing.push_back (rendered);

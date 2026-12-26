@@ -210,7 +210,7 @@ TEST_CASE ("als import: the session fixture becomes a show - GOs, sounds, the fa
     const auto fade = idFor ("fade:39:28");
     CHECK (elementOf (document, fade) == "Fade");
     CHECK (at (document, "/godot/cue/" + fade + "/target") == wind);
-    CHECK (at (document, "/godot/cue/" + fade + "/stopWhenDone") == "true");
+    CHECK (at (document, "/godot/cue/" + fade + "/stopWhenDone") == "false");    // Loin is sent to before the fader (B61)
     CHECK (at (document, "/godot/cue/" + fade + "/duration") == "5");
 
     const auto stop = idFor ("stop:39:14");
@@ -715,7 +715,7 @@ TEST_CASE ("als import: a live input is a mic cue on a named input and a rack ch
     CHECK (shown.lives == 1);
 
     const auto mic = idFor ("live:28");
-    const auto input = idFor ("in:live:28");
+    const auto input = idFor ("livein:M3");
     const auto channel = idFor ("chan:live:28");
     REQUIRE (elementOf (document, mic) == "Mic");
     CHECK (parentOf (document, mic) == idFor ("go:37"));
@@ -1079,4 +1079,46 @@ TEST_CASE ("als import: a set's files are counted once each, and one not where t
     CHECK (findMedia (track.slots[1].clip->file, project, also) == elsewhere.getChildFile ("Court Circuit.wav"));
 
     root.deleteRecursively();
+}
+
+TEST_CASE ("als import: two tracks on one input of the interface share one input, and the others keep their channels (audit 2026-12-26, B64)")
+{
+    auto set = sessionFixture();
+    auto seen = 0;
+
+    //  Tracks 28 and 14 both live on input 51, and 27 on 52.
+    for (auto& track : set.tracks)
+        if (track.id == "28" || track.id == "14" || track.id == "27")
+        {
+            track.input.kind = Routing::Kind::external;
+            track.input.stereo = false;
+            track.input.channel = track.id == "27" ? 51 : 50;
+            track.monitoring = Track::Monitoring::in;
+            track.sends[0] = 1.0;
+            ++seen;
+        }
+
+    REQUIRE (seen == 3);
+    WalkOptions options;
+    options.scenes = { 0, 1, 2 };
+    const auto walked = walk (set, options);
+    auto lives = 0;
+
+    for (const auto& step : walked.steps)
+        for (const auto& sound : step.sounds)
+            lives += sound.live ? 1 : 0;
+
+    REQUIRE (lives == 3);
+    doc::ShowDocument document;
+    const auto shown = build (set, walked, "Session", {}, document);
+    CHECK (document.validate().empty());
+    CHECK (at (document, "/godot/cue/" + idFor ("live:28") + "/input") == idFor ("livein:M50"));
+    CHECK (at (document, "/godot/cue/" + idFor ("live:14") + "/input") == idFor ("livein:M50"));
+    CHECK (at (document, "/godot/cue/" + idFor ("live:27") + "/input") == idFor ("livein:M51"));
+
+    const auto patch = at (document, "/godot/audio/inputPatch");
+    CHECK ((patch == "50 51" || patch == "51 50"));
+
+    for (const auto& note : shown.notes)
+        CHECK (note.text.find ("could not be patched") == std::string::npos);
 }

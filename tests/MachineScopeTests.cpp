@@ -403,6 +403,26 @@ TEST_CASE ("machine scope: every machine row is reached at the address its own o
                                  std::string ("/godot/engine/clock"),
                                  std::string ("") })
         CHECK_MESSAGE (! doc::Schema::isMachineAddress (address), address);
+
+    /*  A SLASH TOO MANY NAMES THE SAME ROW (audit 2026-12-26): the document's
+        reader passes over an empty part and writes the machine's value, so
+        this must know it for the machine's - it is what keeps the write off
+        the other machine of a pair. */
+    for (const auto& address : { std::string ("/godot/audio//bufferSize"), std::string ("/godot/audio/bufferSize/"),
+                                 std::string ("//godot/audio/bufferSize"),
+                                 "/godot/port//" + thePort + "/outputDevice",
+                                 "/godot/port/" + thePort + "/outputDevice//" })
+    {
+        CAPTURE (address);
+        const auto resolved = rig.document.resolve (address);
+        REQUIRE (resolved.attribute != nullptr);
+        CHECK (resolved.attribute->isMachine());
+        CHECK (doc::Schema::isMachineAddress (address));
+    }
+
+    for (const auto& address : { std::string ("/godot/port//outputDevice"), std::string ("/godot//audio"),
+                                 std::string ("/godot/audio//tracks/"), std::string ("//"), std::string ("/") })
+        CHECK_MESSAGE (! doc::Schema::isMachineAddress (address), address);
 }
 
 TEST_CASE ("machine scope: the commands that act on this machine alone are marked, and only those")

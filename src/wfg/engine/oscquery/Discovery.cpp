@@ -317,6 +317,17 @@ namespace wfg::oscquery
         const auto handle = socket->getRawSocketHandle();
         multicast::setHops (handle, 255);
 
+        /*  ONE THAT WENT IS FORGOTTEN (audit 2026-12-26, B138): the system lets
+            go of the group with the adapter, and one that came back with the
+            same address was passed over as joined. And each is asked again: a
+            join of one still joined is refused and costs nothing. */
+        interfaces.erase (std::remove_if (interfaces.begin(), interfaces.end(), [&now] (const std::string& address)
+                                          { return std::find (now.begin(), now.end(), address) == now.end(); }),
+                          interfaces.end());
+
+        for (const auto& address : interfaces)
+            multicast::join (handle, mdns::group, address);
+
         auto joinedAny = ! interfaces.empty();
 
         for (const auto& address : now)
@@ -737,6 +748,18 @@ namespace wfg::oscquery
 
                 auto& host = hosts[key];
                 const auto address = record.addressText();
+
+                /*  AN ANSWER THAT SAYS IT IS THE WHOLE OF THEM (the cache-flush
+                    bit, RFC 6762 §10.2; audit 2026-12-26, B137): one heard more
+                    than a second ago and not in it is an address the device has
+                    left. It stayed first in the list, and was offered. */
+                host.heardAt[address] = now;
+
+                if (record.cacheFlush)
+                    host.addresses.erase (std::remove_if (host.addresses.begin(), host.addresses.end(),
+                                                          [&host, now] (const std::string& one)
+                                                          { return now - host.heardAt[one] > std::chrono::seconds (1); }),
+                                          host.addresses.end());
 
                 if (std::find (host.addresses.begin(), host.addresses.end(), address) == host.addresses.end())
                     host.addresses.push_back (address);

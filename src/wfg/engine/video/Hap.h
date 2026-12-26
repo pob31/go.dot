@@ -291,9 +291,7 @@ namespace wfg::video::hap
                     else                        c[n] = 0.0;
                 }
 
-                if (texture == Texture::dxt1 && ! fourColours && code == 3)
-                    a = 0.0;
-
+                //  DXT1's fourth code is black, never clear: plain Hap has no transparency (audit 2026-12-26, B129).
                 if (texture == Texture::ycocgDxt5)
                 {
                     /*  SCALED YCoCg: Co in red, Cg in green, the scale in blue, Y in

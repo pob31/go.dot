@@ -653,14 +653,27 @@ namespace wfg::pair
         known.at = arrival;
     }
 
-    bool Stream::runningLate (const std::string& origin)
+    void Stream::notePong (const std::string& origin, std::int64_t leftNanos, LinkClock::time_point arrival)
+    {
+        notePing (origin, leftNanos, arrival);
+    }
+
+    bool Stream::runningLate (const std::string& origin, LinkClock::time_point arrival)
     {
         const std::lock_guard<std::mutex> held { latenessLock };
         const auto found = lateness.find (origin);
 
         //  Never pinged: nothing to judge it by, and it is taken as it always was.
-        return found != lateness.end() && found->second.any
-            && found->second.late > relayPatienceNanos.load (std::memory_order_relaxed);
+        if (found == lateness.end() || ! found->second.any)
+            return false;
+
+        /*  OR NO PING FOR AS LONG AS THE LINK'S TIMEOUT (audit 2026-12-26,
+            B118): they come ten times a second, so a command that arrives after
+            a silence is one the link held - the first out of the queue as it
+            comes back, ahead of the late ping that would have said so. */
+        const auto patience = relayPatienceNanos.load (std::memory_order_relaxed);
+        const auto silent = std::chrono::duration_cast<std::chrono::nanoseconds> (arrival - found->second.at).count();
+        return found->second.late > patience || silent > patience;
     }
 
     const std::vector<std::uint8_t>* Stream::ringed (std::uint64_t counter) const
@@ -733,7 +746,7 @@ namespace wfg::pair
                     PeerLink.h's `relaysLate`): its connection is delivering
                     later than the link's timeout, so the backup has given this
                     command up, or is about to. */
-                if (runningLate (origin))
+                if (runningLate (origin, arrival))
                 {
                     lateRelayCount.fetch_add (1, std::memory_order_relaxed);
                     ignoredCount.fetch_add (1, std::memory_order_relaxed);
@@ -1609,6 +1622,10 @@ namespace wfg::pair
                 long as nothing makes its socket notice. */
             std::atomic<std::int64_t> heardAt { 0 };
 
+            /*  GIVEN UP BEFORE IT OPENED: closed by a thread of its own, and
+                another path put in its place (`run`). */
+            bool abandoned = false;
+
             int failures = 0;
             LinkClock::time_point notBefore {};
             LinkClock::time_point openedAt {};
@@ -1717,6 +1734,15 @@ namespace wfg::pair
 
         //  The manager thread's own.
         std::map<std::string, std::unique_ptr<Path>> paths;
+        std::string relayPath;      // the path relays go down while it is alive (B30)
+
+        struct Closer
+        {
+            std::thread thread;
+            std::shared_ptr<std::atomic<bool>> over;
+        };
+
+        std::vector<Closer> closers;    // each closing a path given up before it opened (B122)
 
         std::vector<std::uint8_t> helloNow() const
         {
@@ -1764,6 +1790,18 @@ namespace wfg::pair
                 at = paths.erase (at);
             }
 
+            for (auto closer = closers.begin(); closer != closers.end();)
+            {
+                if (! closer->over->load())
+                {
+                    ++closer;
+                    continue;
+                }
+
+                closer->thread.join();
+                closer = closers.erase (closer);
+            }
+
             const auto moment = LinkClock::now();
             std::size_t openNow = 0;
 
@@ -1778,6 +1816,25 @@ namespace wfg::pair
                 }
 
                 tend (*path, moment);
+
+                /*  A LOOK-UP THAT DOES NOT ANSWER HOLDS THE CLOSING OF ITS PATH
+                    AND NOTHING ELSE (audit 2026-12-26, B122). Closed here, a
+                    host name whose server was away held this thread for as long
+                    as the system looked, at every redial, and the good path
+                    beside it sent no ping and no command meanwhile. */
+                if (path->abandoned)
+                {
+                    auto fresh = std::make_unique<Path>();
+                    fresh->peer = peer;
+                    fresh->failures = path->failures;
+                    fresh->notBefore = path->notBefore;
+
+                    std::shared_ptr<Path> old { std::move (path) };
+                    path = std::move (fresh);
+
+                    auto over = std::make_shared<std::atomic<bool>> (false);
+                    closers.push_back ({ std::thread ([old, over] { old->shut(); over->store (true); }), over });
+                }
 
                 if (path->open.load())
                     ++openNow;
@@ -1832,6 +1889,7 @@ namespace wfg::pair
             {
                 Path* first = nullptr;
                 std::int64_t heardLast = -1;
+                auto freshest = now.empty() ? relayPath : now.front();
 
                 for (const auto& peer : now)
                     if (const auto found = paths.find (peer);
@@ -1843,8 +1901,25 @@ namespace wfg::pair
                         {
                             first = found->second.get();
                             heardLast = heard;
+                            freshest = peer;
                         }
                     }
+
+                /*  AND KEPT WHILE IT IS ALIVE (audit 2026-12-26, B30): with two
+                    healthy paths the last heard from changes several times a
+                    second, and commands a few milliseconds apart went by both
+                    and arrived in another order - a fader left on an older
+                    value, a GO before the standby it followed. Another path
+                    only when this one closes, or has said nothing for a third
+                    of a second while the other has. */
+                constexpr std::int64_t aliveMs = 333;
+
+                if (const auto kept = paths.find (relayPath);
+                    freshest != relayPath && kept != paths.end() && kept->second != nullptr && kept->second->open.load()
+                      && kept->second->heardAt.load() >= 0 && heardLast - kept->second->heardAt.load() <= aliveMs)
+                    first = kept->second.get();
+                else
+                    relayPath = freshest;
 
                 for (const auto& out : sending)
                 {
@@ -1879,6 +1954,11 @@ namespace wfg::pair
         paths.clear();
         opened.store (0);
 
+        for (auto& closer : closers)
+            closer.thread.join();
+
+        closers.clear();
+
         const std::lock_guard<std::mutex> held { guard };
         openNames.clear();
     }
@@ -1910,7 +1990,11 @@ namespace wfg::pair
         if (! path.open.load())
         {
             if (now - path.openedAt > openTimeout)
-                failed (path, now);
+            {
+                path.abandoned = true;
+                ++path.failures;
+                path.notBefore = now + redials[static_cast<std::size_t> (std::min (path.failures, 4) - 1)];
+            }
 
             return;
         }

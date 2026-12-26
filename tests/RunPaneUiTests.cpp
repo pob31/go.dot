@@ -9804,13 +9804,26 @@ TEST_CASE ("transport: F9 held sends one Doh!, through the Shell as the window d
 
     ui::Shell shell (model::Theme {}, actions, {}, {}, {}, {}, {}, {}, {});
 
+    //  The keyboard's stand-in: the latch asks it, as it asks the real one (KeyOnce).
+    juce::SharedResourcePointer<ui::KeyOnce> latch;
+    auto down = true;
+    latch->isDown = [&down] (int) { return down; };
+
+    struct PutBack
+    {
+        ui::KeyOnce& once;
+        ~PutBack() { once.isDown = nullptr; once.look(); }
+    } putBack { *latch };
+
     //  Held: the key repeats, and one Doh! goes.
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F9Key)));
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F9Key)));
     CHECK (dohs == 1);
 
     //  Let go, and pressed again: a second.
+    down = false;
     shell.keyStateChanged (false);
+    down = true;
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F9Key)));
     CHECK (dohs == 2);
 
@@ -9818,8 +9831,10 @@ TEST_CASE ("transport: F9 held sends one Doh!, through the Shell as the window d
         dialog, another application - and never reached the Shell. The latch is
         looked at again when the focus comes back, F9 up by then, so the next
         press is not swallowed (the review, 2026-10-01). */
+    down = false;
     shell.focusLost (juce::Component::focusChangedDirectly);
     shell.focusGained (juce::Component::focusChangedDirectly);
+    down = true;
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F9Key)));
     CHECK (dohs == 3);
 }
@@ -9885,6 +9900,46 @@ TEST_CASE ("transport: Space held is one GO whichever of the list and the strip 
     CHECK (shell.keyPressed (space));
     CHECK (shell.keyPressed (space));
     CHECK (fromStrip + fromList == 5);
+}
+
+TEST_CASE ("transport: F8 and F9 pressed from another window work every time, their release seen by nobody here (audit 2026-12-26, B70)")
+{
+    std::vector<bool> paused;
+    auto dohs = 0;
+
+    ui::TransportComponent::Actions strip;
+    strip.pause = [&paused] (bool hold) { paused.push_back (hold); };
+    strip.doh = [&dohs] { ++dohs; };
+
+    ui::Shell shell (model::Theme {}, strip, {}, {}, {}, {}, {}, {}, {});
+
+    juce::SharedResourcePointer<ui::KeyOnce> latch;
+    auto down = 0;
+    latch->isDown = [&down] (int code) { return down != 0 && code == down; };
+
+    struct PutBack
+    {
+        ui::KeyOnce& once;
+        ~PutBack() { once.isDown = nullptr; once.look(); }
+    } putBack { *latch };
+
+    for (int press = 1; press <= 3; ++press)
+    {
+        for (const auto key : { juce::KeyPress::F8Key, juce::KeyPress::F9Key })
+        {
+            //  Down, and repeating while it is held: one each.
+            down = key;
+            CHECK (shell.keyPressed (juce::KeyPress (key)));
+            CHECK (shell.keyPressed (juce::KeyPress (key)));
+
+            //  Up over the window in front: no `keyStateChanged` comes; the latch's own timer looks.
+            down = 0;
+            latch->look();
+        }
+
+        CHECK (paused.size() == static_cast<std::size_t> (press));
+        CHECK (dohs == press);
+    }
 }
 
 /*  PAUSE / PLAY ON THE TRANSPORT (PRD §3.34; the author, 2026-10-25: "Next to
@@ -9965,11 +10020,24 @@ TEST_CASE ("transport: F8 held sends one Pause, through the Shell as the window 
 
     ui::Shell shell (model::Theme {}, actions, {}, {}, {}, {}, {}, {}, {});
 
+    //  The keyboard's stand-in: the latch asks it, as it asks the real one (KeyOnce).
+    juce::SharedResourcePointer<ui::KeyOnce> latch;
+    auto down = true;
+    latch->isDown = [&down] (int) { return down; };
+
+    struct PutBack
+    {
+        ui::KeyOnce& once;
+        ~PutBack() { once.isDown = nullptr; once.look(); }
+    } putBack { *latch };
+
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F8Key)));
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F8Key)));
     CHECK (pressed == std::vector<bool> { true });
 
+    down = false;
     shell.keyStateChanged (false);
+    down = true;
     CHECK (shell.keyPressed (juce::KeyPress (juce::KeyPress::F8Key)));
     CHECK (pressed.size() == 2u);
 }
@@ -11403,6 +11471,65 @@ TEST_CASE ("warps: the editor over Show settings goes from output to output on i
     toVideo->onClick();
     CHECK (backPressed);
     CHECK (sent.empty());       // looking and moving between outputs edits nothing
+}
+
+TEST_CASE ("warps: a picked point goes with its zone, and an arrow key writes nothing past the warp that is left (audit 2026-12-26, B69)")
+{
+    wfg::Engine engine;
+    wfg::doc::ShowDocument document;
+    wfg::tree::MountTable mounts;
+    wfg::cue::RunTable runs;
+    wfg::tree::ParameterTree parameters { document, engine.commands(), mounts, runs };
+    wfg::tree::EngineState state;
+
+    const auto canvas = document.createCanvas ("Stage");
+    REQUIRE (canvas.ok);
+    const auto front = document.createVideoOutput ("Front", canvas.id);
+    REQUIRE (front.ok);
+    const auto base = "/godot/videoOutput/" + front.id + "/";
+    const auto fine = model::regridded (model::readWarp (*parameters.publish (1, state), base), 4, 4);
+    REQUIRE (document.setAttribute (base + "meshColumns", "4").ok);
+    REQUIRE (document.setAttribute (base + "meshRows", "4").ok);
+    REQUIRE (document.setAttribute (base + "mesh", model::warpText (fine)).ok);
+    parameters.markStale();
+
+    std::vector<wfg::Event> sent;
+    ui::WarpEditorPanel panel (model::Theme {}, [&sent] (wfg::Event event) { sent.push_back (std::move (event)); }, [] {});
+    panel.setSize (1100, 700);
+    panel.open (front.id, *parameters.publish (2, state));
+
+    juce::Component* editor = nullptr;
+
+    for (auto* child : panel.getChildren())
+        if (dynamic_cast<juce::Label*> (child) == nullptr && dynamic_cast<juce::ComboBox*> (child) == nullptr
+              && dynamic_cast<juce::Button*> (child) == nullptr)
+            editor = child;
+
+    REQUIRE (editor != nullptr);
+
+    auto area = editor->getLocalBounds().reduced (10);
+    area.removeFromLeft (310);
+    area = area.reduced (40);
+    const auto picture = (area.getWidth() > area.getHeight() * 16 / 9
+                              ? area.withSizeKeepingCentre (area.getHeight() * 16 / 9, area.getHeight())
+                              : area.withSizeKeepingCentre (area.getWidth(), area.getWidth() * 9 / 16)).toFloat();
+
+    //  The last of sixteen points, which an arrow moves.
+    ScrubHand hand { *editor };
+    hand.press (picture.getRight() - 6.0f, picture.getBottom() - 6.0f);
+    hand.release (picture.getRight() - 6.0f, picture.getBottom() - 6.0f);
+    CHECK (editor->keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+    REQUIRE (sent.size() == 1);
+
+    //  The grid undone from the main window: four points, and the one picked is none of them.
+    REQUIRE (document.setAttribute (base + "meshColumns", "2").ok);
+    REQUIRE (document.setAttribute (base + "meshRows", "2").ok);
+    REQUIRE (document.setAttribute (base + "mesh", "").ok);
+    parameters.markStale();
+    panel.refresh (*parameters.publish (3, state));
+
+    CHECK_FALSE (editor->keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+    CHECK (sent.size() == 1);
 }
 
 TEST_CASE ("warps: a click picks a point and moves nothing, a press on the picked point drags it from where it was held")
@@ -14812,4 +14939,41 @@ TEST_CASE ("cue list: the right-click's lines as a menu - a title is a submenu, 
                                                     { first + 7, "Delete" } });
     CHECK (ticked == juce::StringArray { "Sequential group, on GO", "Loop for ever" });
     CHECK (greyed == juce::StringArray { "It plays 3 slices" });
+}
+
+TEST_CASE ("run pane: a cross pressed stops the run it was pressed on, or none (audit 2026-12-26, B159)")
+{
+    ShownInSeconds shown;
+    std::vector<std::string> killed;
+    ui::RunPaneComponent::Actions actions;
+    actions.kill = [&killed] (const std::string& runId) { killed.push_back (runId); };
+    actions.seek = [] (const std::string&, double) {};
+
+    const auto a = soundAt ("RUN00001", 1.0, 45.0);
+    const auto b = soundAt ("RUN00002", 2.0, 45.0);
+    const auto c = soundAt ("RUN00003", 3.0, 45.0);
+
+    ui::RunPaneComponent pane (model::Theme {}, actions);
+    pane.setSize (450, 300);
+    pane.show ({ a, b, c }, {});
+    ScrubHand hand { pane.rowsSurface() };
+    const auto second = static_cast<float> (pane.heightOfRow (0)) + static_cast<float> (pane.heightOfRow (1)) / 2.0f;
+    const auto cross = static_cast<float> (pane.rowsSurface().getWidth()) - 4.0f;
+
+    //  Pressed on B's cross; A leaves, and C's cross comes under the hand.
+    hand.press (cross, second);
+    pane.show ({ b, c }, {});
+    hand.release (cross, second);
+    CHECK (killed.empty());
+
+    //  Pressed and let go on one: that one.
+    hand.press (cross, second);
+    hand.release (cross, second);
+    CHECK (killed == std::vector<std::string> { "RUN00003" });
+
+    //  Pressed elsewhere and slid onto a cross: nothing.
+    killed.clear();
+    hand.press (60.0f, second);
+    hand.release (cross, second);
+    CHECK (killed.empty());
 }

@@ -31,6 +31,11 @@
         whatever its class: never - a value set on the audio interface's row
         is the machine's (BNV);
       * a value written outside `/godot` - a mounted device's - never (BNV);
+      * a value that runs the show - the standby, the list GO acts on, a DCA's
+        or a run's trim, what is tonight's and not the show's - as a run
+        command: only while the switch is open (BXP);
+      * an address with a slash too many, never: the document reads through it,
+        and these rules read the text;
       * `/godot/document/locked`, never (BOC): the lock is the operator's, and
         a show locked against edits must stay locked against an agent.
 
@@ -48,7 +53,7 @@ namespace wfg
 {
     struct AgentRefusal
     {
-        std::string code;       // not-for-agents, run-shut, outside-show, lock
+        std::string code;       // not-for-agents, run-shut, outside-show, bad-address, lock
         std::string sentence;
     };
 

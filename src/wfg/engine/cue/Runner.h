@@ -1079,6 +1079,9 @@ namespace wfg::cue
             replay. */
         void setLiveEdits (const LiveEdits* layer) noexcept { liveLayer = layer; }
 
+        /** The same layer to be written, by a seat alone: the leader's in place of this machine's (BXV). */
+        void setLiveEditsForSeat (LiveEdits* layer) noexcept { liveLayerToSeat = layer; }
+
         /*  WHICH SET ENTRY IS WHICH SLOT OF THE GRAPH (2026-09-26): a cue's
             inserts are sent by slot, and the slots are the graph's, fixed when
             it was built - never counted off the set as it stands now. Null, or
@@ -2256,6 +2259,18 @@ namespace wfg::cue
             Read by serve after the seat, for `pair/differs`. Handler state. */
         const std::vector<std::string>& seatNotes() const noexcept { return seatSaid; }
 
+        /** What a seat says of its pictures, whose fades it does not carry (AG4), and whether any is up. */
+        static constexpr const char* picturesAsWritten
+            = "pictures are up as their cues write them: where a fade left one on the leader is not carried here";
+        bool anyPictureUp() const
+        {
+            for (const auto& run : runs.current())
+                if (run.kind == "video" && ! run.isFinished())
+                    return true;
+
+            return false;
+        }
+
         /*  WHAT AN OPERATOR WOULD LOOK AT, every five ticks on a leader and on
             a follower to compare (pair/Summary.h): each list's standby and each
             live run's state and playhead.
@@ -2480,6 +2495,7 @@ namespace wfg::cue
             double startLevel = 0.0;
             double resetLevel = 0.0;
             std::uint32_t serial = 0;
+            std::uint32_t since = 0;    ///< the first serial this trigger had here (audit 2026-12-26, B99)
         };
 
         /*  THE HOOK (ST.3), once a tick with a player: the slots brought up to
@@ -2857,6 +2873,11 @@ namespace wfg::cue
             walking `parent` upwards. What "held under a run in the spawning
             run's own ancestry" means, written down. */
         bool inAncestryOf (const std::string& runId, const std::string& ofRun) const;
+
+        /*  A group's phase brought into line with its round and with the show:
+            what was pruned or deleted before its turn is out, and the place in
+            it stays on the same cue. */
+        void keepPhaseCurrent (GroupJob& job, const Run& run, const juce::ValueTree& group);
 
         /** Whether any group job has taken charge of this run. */
         bool claimedByAJob (const std::string& runId) const;
@@ -3657,6 +3678,7 @@ namespace wfg::cue
             under the pool's run while it holds its strip, and again the tick
             after its run ends. Their voices are handed out with the bank's. */
         void poolTick (Engine& engine, const Run& pool);
+        bool waitsForItsFile (const std::string& parentRun, const std::string& cueId) const;
 
         /*  A POOL'S RUN THAT IS STOPPING ends its members the way it is
             ending, and itself once they have: it has no job to do that for it,
@@ -3723,6 +3745,9 @@ namespace wfg::cue
         double playheadsBehind = 0.0;
         std::string mediaFolder;
         audio::MediaLocator* mediaLocator = nullptr;
+
+        /** The standby's file, asked for before the disk had answered (audit 2026-12-26, B115). */
+        std::string notFoundYet;
         std::string pluginsFolder;
 
         std::vector<FadeJob> running;
@@ -4212,6 +4237,9 @@ namespace wfg::cue
                 §94): it has no run of its own, so it neither waits on one nor
                 reports one ended. */
             bool putBack = false;
+
+            //  Whether its end is its cue's: not one of several under one stop (B8).
+            bool reports = true;
         };
 
         std::vector<VideoFade> videoFades;
@@ -4243,6 +4271,15 @@ namespace wfg::cue
 
         /*  A fade cue aimed at a video cue: true when it was one, and handled. */
         bool fireVideoFade (const juce::ValueTree& fade, const std::string& runId, std::int64_t tick);
+
+        /*  A picture taken down to black by `job`'s cue over `job`'s time - and
+            gone at the end of it, its locked sounds faded beside it, when it
+            `stops` (BXS). */
+        void takeDownPicture (VideoFade job, const std::string& targetRun, std::int64_t tick, bool stops);
+
+        /*  A fade of a video run begun: noted for a Doh!, what it moves taken
+            from the fades before it. */
+        void startVideoFade (VideoFade job, const std::string& targetRun, std::int64_t tick);
 
         void advanceVideoFades (Engine& engine, std::int64_t tick);
 
@@ -4299,6 +4336,7 @@ namespace wfg::cue
         std::function<bool()> outage;
         DcaTable* dcas = nullptr;
         const LiveEdits* liveLayer = nullptr;
+        LiveEdits* liveLayerToSeat = nullptr;
         const plugin::PluginTable* pluginTable = nullptr;
         const tree::TouchTable* touches = nullptr;
 
@@ -5178,6 +5216,20 @@ namespace wfg::cue
                 `rotation`, `blur` or `rate` - in the picture side's own units,
                 the opacity 0..1. `heldRun` is the video run. */
             std::string picture;
+
+            /*  And the fade that was moving that value when the GO took it over
+                (audit 2026-12-26, B11): where it was going, when it would have
+                been there, its shape, and whether it stops the picture - that
+                stop still comes by itself (BVG). */
+            struct PictureMove
+            {
+                double to = 0.0;
+                std::int64_t endsAt = 0;
+                FadeShapes shape;
+                bool stops = false;
+            };
+
+            std::optional<PictureMove> pictureBefore;
             double from = 0.0, goTo = 0.0;
             std::int64_t atTick = 0;
             std::optional<FadeJob> superseded;

@@ -44,6 +44,7 @@
 
 #include <juce_data_structures/juce_data_structures.h>
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -745,4 +746,61 @@ TEST_CASE ("cue templates: a cue born from a template is one step of undo, and r
 
     REQUIRE (rig.document.redo (doc::UndoDomain::document).has_value());
     CHECK (rig.document.findById (cueId).isValid());
+}
+
+TEST_CASE ("cue parts: a send to an aux is pasted as a send to a mix is, and an aux into itself is refused whole (audit 2026-12-26, B22)")
+{
+    doc::ShowDocument document;
+    open (document);
+
+    const auto reverb = document.createRackChannel ("stereo", {}, "shared", "Reverb");
+    REQUIRE (reverb.ok);
+    const auto made = document.createSend ("CP000002", reverb.id);
+    REQUIRE (made.ok);
+    REQUIRE (document.setAttribute ("/godot/send/" + made.id + "/level", "-9").ok);
+
+    const auto fragment = document.partFragmentOf ("sends", "CP000002");
+
+    const auto into = [&document, &reverb] (const std::string& cue)
+    {
+        std::string level = "none";
+
+        for (const auto& send : childrenOf (document, cue, "Send"))
+            if (send["bus"].toString().toStdString() == reverb.id)
+                level = at (document, "/godot/send/" + idOf (send) + "/level");
+
+        return level;
+    };
+
+    REQUIRE (document.pastePart (fragment, { "CP000004" }, {}).ok);
+    CHECK (into ("CP000004") == "-9");
+    CHECK (childrenOf (document, "CP000004", "Send").size() == childrenOf (document, "CP000002", "Send").size());
+
+    //  And over one that is there: its level follows.
+    REQUIRE (document.setAttribute ("/godot/send/" + made.id + "/level", "-3").ok);
+    REQUIRE (document.pastePart (document.partFragmentOf ("sends", "CP000002"), { "CP000004" }, {}).ok);
+    CHECK (into ("CP000004") == "-3");
+    CHECK (document.validate().empty());
+}
+
+TEST_CASE ("cue parts: sends and curves copied together are one clip a paste takes (audit 2026-12-26, B107)")
+{
+    doc::ShowDocument document;
+    open (document);
+
+    const auto both = document.partFragmentOf ("sends curves", "CP000003");
+    REQUIRE_FALSE (both.empty());
+
+    //  Each send once, however many parts keep something on it.
+    std::set<std::string> ids;
+    auto sends = 0;
+
+    for (auto at = both.find ("<Send id=\""); at != std::string::npos; at = both.find ("<Send id=\"", at + 1))
+    {
+        ++sends;
+        ids.insert (both.substr (at, 19));
+    }
+
+    CHECK (sends > 0);
+    CHECK (ids.size() == static_cast<std::size_t> (sends));
 }

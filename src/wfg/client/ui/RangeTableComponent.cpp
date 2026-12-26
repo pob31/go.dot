@@ -291,6 +291,12 @@ namespace wfg::client::ui
 
                 pending.reset();
             }
+
+            /*  REFUSED, or a second gone with no range (audit 2026-12-26, B152):
+                dropped, so the row says what the sound does, and the value is
+                not put on a range made some other way later. */
+            else if (reading.locked || juce::Time::getMillisecondCounter() - pending->askedAt > 1000)
+                pending.reset();
         }
 
         const auto shape = shapeOf();
@@ -336,7 +342,13 @@ namespace wfg::client::ui
             {
                 if (raw->standing)
                 {
-                    pending = Pending { reading.subject.objectId, attribute, value };
+                    if (reading.locked)
+                    {
+                        refresh();
+                        return;
+                    }
+
+                    pending = Pending { reading.subject.objectId, attribute, value, juce::Time::getMillisecondCounter() };
 
                     if (actions.createRange)
                         actions.createRange (reading.subject.objectId, raw->range.in, raw->range.out);

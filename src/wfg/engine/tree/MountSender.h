@@ -464,6 +464,7 @@ namespace wfg::tree
             that ever matters the fix is to forget an address the queue has not
             seen for a while rather than to cap the map. */
         std::map<std::string, std::uint64_t> lastSentAt;
+        std::map<std::string, std::uint64_t> lineSentAt;    ///< and each line of an address several share (audit 2026-12-26, B96)
         std::uint64_t flushes = 0;
 
         static constexpr std::size_t outcomesKept = 512;

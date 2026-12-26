@@ -204,6 +204,7 @@ def check_on(device: str, locale: "str | None", report: Report, device_type: str
 
             if not ticking:
                 if refusal_from(server) is not None:
+                    server.ends_here()
                     return False
 
                 """STILL ALIVE IS THE WHOLE ASSERTION. The banner had already

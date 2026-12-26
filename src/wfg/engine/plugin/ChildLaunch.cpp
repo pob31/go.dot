@@ -19,7 +19,13 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <cwchar>
+
+#if ! JUCE_WINDOWS
+ #include <fcntl.h>
+ #include <unistd.h>
+#endif
 
 namespace wfg::plugin
 {
@@ -142,6 +148,7 @@ namespace wfg::plugin
             words.add (juce::String::fromUTF8 (text.c_str()));
 
         impl->process = std::make_unique<juce::ChildProcess>();
+        inheritNothing();
 
         if (! impl->process->start (words, 0))
         {
@@ -150,6 +157,17 @@ namespace wfg::plugin
         }
 
         return true;
+       #endif
+    }
+
+    void inheritNothing() noexcept
+    {
+       #if ! JUCE_WINDOWS
+        const auto most = std::min<long> (::sysconf (_SC_OPEN_MAX), 65536);
+
+        for (long file = 3; file < most; ++file)
+            if (const auto flags = ::fcntl (static_cast<int> (file), F_GETFD); flags >= 0 && (flags & FD_CLOEXEC) == 0)
+                ::fcntl (static_cast<int> (file), F_SETFD, flags | FD_CLOEXEC);
        #endif
     }
 

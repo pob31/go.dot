@@ -115,6 +115,8 @@ namespace wfg::client::ui
             asked for it to go - drawn from the hand so the bar does not wait
             for the document to agree, exactly as a send fader does. */
         std::size_t dragging = static_cast<std::size_t> (-1);
+        std::string draggedId;
+        bool findDragged();
         double grabbedAt = 0.0;
         double heldStart = 0.0;
         double shownStart = 0.0;

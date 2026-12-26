@@ -172,10 +172,13 @@ namespace wfg::audio
         partial.deleteFile();
 
         {
-            std::unique_ptr<juce::OutputStream> stream { partial.createOutputStream() };
+            auto out32 = partial.createOutputStream();
 
-            if (stream == nullptr)
+            if (out32 == nullptr)
                 return fail ("media/takes could not be written to");
+
+            const auto* const onDisk = out32.get();
+            std::unique_ptr<juce::OutputStream> stream { std::move (out32) };
 
             juce::WavAudioFormat wav;
             auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
@@ -205,6 +208,14 @@ namespace wfg::audio
                     partial.deleteFile();
                     return fail ("the disk would not take the whole take");
                 }
+            }
+
+            //  Its last buffer is refused here or nowhere (audit 2026-12-26, B113).
+            if (! writer->flush() || onDisk->getStatus().failed())
+            {
+                writer.reset();
+                partial.deleteFile();
+                return fail ("the disk would not take the whole take");
             }
 
             writer.reset();

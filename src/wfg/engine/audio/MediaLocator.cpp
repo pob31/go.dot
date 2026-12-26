@@ -18,6 +18,7 @@
 
 #include <wfg/engine/audio/MediaInfo.h>
 
+#include <algorithm>
 #include <utility>
 
 #include <juce_core/juce_core.h>
@@ -104,7 +105,19 @@ namespace wfg::audio
             const auto fresh = entry.known && now - entry.looked < settings.staleAfter;
 
             if (! fresh)
+            {
                 queue (named, entry, now);
+
+                /*  ASKED FOR NOW, so looked for next (audit 2026-12-26, B115):
+                    behind the three hundred names of an open, on a share that
+                    takes two milliseconds each, the standby's own file was not
+                    reached in the time it waits, and read as missing. */
+                if (const auto at = std::find (waiting.begin(), waiting.end(), named); at != waiting.end() && at != waiting.begin())
+                {
+                    waiting.erase (at);
+                    waiting.push_front (named);
+                }
+            }
 
             /*  WAITED FOR only where what is known cannot be gone on with: no
                 answer yet, or "not there" from a second or more ago - a file
@@ -115,7 +128,7 @@ namespace wfg::audio
             const auto held = looking && now - lookingSince >= settings.patience;
 
             serialBefore = entry.serial;
-            deadline = entry.queuedAt + settings.patience;
+            deadline = now + settings.patience;
             wait = wanted && ! held && now < deadline;
         }
 
@@ -138,6 +151,13 @@ namespace wfg::audio
             return { found->second.path, true, found->second.there };
 
         return { ownMediaPath (folder, named), false, false };
+    }
+
+    bool MediaLocator::isThere (const std::string& named)
+    {
+        const std::lock_guard<std::mutex> l (lock);
+        const auto found = entries.find (named);
+        return found != entries.end() && found->second.known && found->second.there;
     }
 
     void MediaLocator::warm (const std::vector<std::string>& names)

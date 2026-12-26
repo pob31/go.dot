@@ -16,6 +16,8 @@
 
 #include <wfg/client/ui/FxPanelComponent.h>
 
+#include <wfg/client/model/TimeText.h>
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/Eq.h>
 #include <wfg/client/model/Fx.h>
 #include <wfg/client/ui/Look.h>
@@ -322,7 +324,7 @@ namespace wfg::client::ui
         {
             keyMenu.setVisible (showsKey());
 
-            if (! showsKey())
+            if (! showsKey() || keyHold.holds (keyMenu, strip.fxId))
                 return;
 
             const auto& fx = owner.reading.fx;
@@ -543,6 +545,7 @@ namespace wfg::client::ui
         juce::TextButton remove;    // a plugin's, on a media cue: off this cue (§133)
         juce::TextButton earlier, later;    // and its place in the cue's own chain (stage 4)
         juce::ComboBox keyMenu;             // what a plugin with a sidechain listens to (§141)
+        MenuHold keyHold;                   // a pick is left alone by the pass (audit 2026-12-26, B151)
         std::vector<std::string> keyValues; // the menu's items, as the document writes them
         std::vector<std::string> keyLabels; // and as the menu says them
     };

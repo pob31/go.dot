@@ -30,6 +30,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -246,7 +247,14 @@ namespace wfg::video
 
                 {
                     std::unique_lock<std::mutex> held (handLock);
-                    handMoved.wait (held, [&] { return decoderEnded || ! decoded.empty(); });
+
+                    /*  A FIFTH OF A SECOND AT A TIME (audit 2026-12-26, B123): an
+                        FFmpeg whose source has stopped answering sends nothing
+                        and does not end, and a cancel - or a quit, which waits
+                        for this - was never looked at again. */
+                    if (! handMoved.wait_for (held, std::chrono::milliseconds (200),
+                                              [&] { return decoderEnded || ! decoded.empty(); }))
+                        continue;
 
                     if (decoded.empty())
                         break;
@@ -346,7 +354,7 @@ namespace wfg::video
                 take.push_back (osc::formatDouble (length));
             }
 
-            for (const auto* word : { "-map", "0:a:0", "-vn", "-c:a", "pcm_s24le", "-f", "wav" })
+            for (const auto* word : { "-map", "0:a:0", "-vn", "-c:a", "pcm_s24le", "-rf64", "auto", "-f", "wav" })
                 take.push_back (word);
 
             take.push_back (soundPart.getFullPathName().toStdString());
@@ -567,6 +575,18 @@ namespace wfg::video
             cancelCurrent = true;
     }
 
+    void Converter::alsoSay (const std::string& sourceName, const std::string& sentence)
+    {
+        const std::lock_guard<std::mutex> held (lock);
+
+        for (auto status = known.rbegin(); status != known.rend(); ++status)
+            if (status->sourceName == sourceName)
+            {
+                status->problem = sentence;
+                return;
+            }
+    }
+
     std::vector<ConversionStatus> Converter::statuses() const
     {
         const std::lock_guard<std::mutex> held (lock);
@@ -755,7 +775,7 @@ namespace wfg::video
                         { { "source", 's', false }, { "target", 's', false }, { "cut", 'd', false },
                           { "sound", 's', true }, { "channels", 'i', true }, { "made", 's', true } },
                         true,
-                        [&document, names] (CommandContext&, const std::vector<osc::Value>& args)
+                        [&document, names, converter] (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             const auto source = args[0].getString();
                             const auto target = args[1].getString();
@@ -782,6 +802,42 @@ namespace wfg::video
                             };
 
                             visit (document.root());
+
+                            /*  A CUE MOVED TO BEFORE WHAT WAS KEPT while it was being
+                                made (audit 2026-12-26, B128) stays on the whole
+                                file, and that is said: on the shorter one it
+                                started at another picture. The part to keep was
+                                worked out when the conversion was asked for. */
+                            if (cut > 0.0 && ! target.empty())
+                            {
+                                const auto reachesBefore = [&document, cut] (const std::string& id)
+                                {
+                                    const auto node = document.findById (id);
+                                    auto from = -1.0;
+
+                                    /*  An edited movie's cuts are moved with it, below: what it plays is
+                                        said on its own timeline, not the file's. */
+                                    if (! document.sectionsOf (node).empty())
+                                        return false;
+
+                                    for (const auto& child : node)
+                                        if (child.hasType ("Range"))
+                                            if (const auto in = secondsOf (child, "in", 0.0); from < 0.0 || in < from)
+                                                from = in;
+
+                                    if (from < 0.0)
+                                        from = secondsOf (node, "startOffset", 0.0);
+
+                                    return from < cut - 0.001;
+                                };
+
+                                const auto before = cues.size();
+                                cues.erase (std::remove_if (cues.begin(), cues.end(), reachesBefore), cues.end());
+
+                                if (const auto left = before - cues.size(); left > 0 && converter != nullptr)
+                                    converter->alsoSay (source, std::to_string (left) + (left == 1 ? " cue starts" : " cues start")
+                                                                  + " before the part that was kept, and still plays the original");
+                            }
 
                             for (const auto& id : cues)
                             {

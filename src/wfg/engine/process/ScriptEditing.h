@@ -63,7 +63,9 @@ namespace wfg::process::scriptedit
         /*  What was saved since the last call: each cue and its new text - a
             file whose time moved and whose text is not what Go.dot last wrote
             or took. The caller paces it. */
-        std::vector<std::pair<std::string, std::string>> saved();
+        /*  With the show `locked` a save is offered, and refused as any edit is,
+            and offered again once it is unlocked (audit 2026-12-26, B59). */
+        std::vector<std::pair<std::string, std::string>> saved (bool locked = false);
 
         /*  The file a cue's source is written to, in its language. */
         std::string fileFor (const std::string& cueId, const std::string& language) const;
@@ -76,6 +78,8 @@ namespace wfg::process::scriptedit
             std::string file;
             std::int64_t modified = 0;
             std::string text;
+            std::int64_t refusedAt = 0;     // the save offered while the show was locked
+            std::int64_t emptyAt = 0;       // the save read back empty once already
         };
 
         std::string files;

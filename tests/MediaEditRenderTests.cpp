@@ -449,7 +449,7 @@ TEST_CASE ("edit renderer: a job offered is rendered on its thread, published wi
     /*  Discarded, a render is gone; anything outside .edits is not this
         object's to remove. */
     renderer.discard (second);
-    CHECK_FALSE (scratch.media.getChildFile (juce::String (second)).exists());
+    CHECK (soon ([&] { return ! scratch.media.getChildFile (juce::String (second)).exists(); }));
     renderer.discard ("ramp.wav");
     CHECK (scratch.source.existsAsFile());
 
@@ -949,7 +949,7 @@ TEST_CASE ("edit renderer: a render two cues share is kept while either names it
     renderer.forget ("THECOPY1");
     letGo();
     CHECK (onDisk (shared));
-    CHECK_FALSE (onDisk (copys));
+    CHECK (soon ([&] { return ! onDisk (copys); }));
 
     //  A copy again, and this time the ORIGINAL is the one deleted: the copy keeps it.
     renderer.offer (jobFor ("THECOPY2", cut));
@@ -962,7 +962,7 @@ TEST_CASE ("edit renderer: a render two cues share is kept while either names it
     renderer.offer (jobFor ("THECOPY2", trimmedAgain));
     REQUIRE (soon ([&] { return doneWith ("THECOPY2", trimmedAgain); }));
     letGo();
-    CHECK_FALSE (onDisk (shared));
+    CHECK (soon ([&] { return ! onDisk (shared); }));
 
     renderer.stop();
 }

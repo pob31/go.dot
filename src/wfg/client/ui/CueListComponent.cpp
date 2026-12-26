@@ -595,6 +595,7 @@ namespace wfg::client::ui
         editor.setJustification (cell == model::EditCell::name || cell == model::EditCell::number
                                    ? juce::Justification::centredLeft : juce::Justification::centredRight);
         editor.setText (juce::String (text), juce::dontSendNotification);
+        editOpenedWith = editor.getText().toStdString();
 
         /*  AN UNNAMED CUE'S BOX STARTS EMPTY and shows, greyed, what the cue
             is called while it stays so (namespace draft §53): typing names it,
@@ -657,7 +658,9 @@ namespace wfg::client::ui
             if (const auto seconds = model::typedTime (text))
                 written = model::writtenNumber (*seconds, "s");
 
-        if (text != was && actions.setValue)
+        /*  NOR A BOX NOBODY TYPED IN, whatever the cue says by now (audit
+            2026-12-26, B164): it put back what another hand had just changed. */
+        if (text != was && text != editOpenedWith && actions.setValue)
             actions.setValue ("/godot/cue/" + id + "/" + attribute, written);
 
         grabKeyboardFocus();   // the arrows and Space are the shell's again

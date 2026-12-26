@@ -2351,3 +2351,114 @@ TEST_CASE ("seat: where a pool is rides the position as a pool line after its ru
     const auto head = "position i:" + std::to_string (pair::Position::format) + " h:1 h:1\n";
     CHECK_FALSE (pair::readPosition (head + "pool h:1 s:\"\" s:\"\"\nend\n").has_value());
 }
+
+TEST_CASE ("in step: a leader's word that keeps coming late is no longer an answer (audit 2026-12-26, B29)")
+{
+    pair::Labels labels;
+    labels.leader = "MAIN";
+    pair::InStep inStep;
+    pair::Summary same;
+    same.runs = { { "R8M2K4Q1", "C1D2E3F4", "playing", 100, -1, 0 } };
+
+    auto say = [&] (std::int64_t leaderTick, std::int64_t localTick)
+    {
+        auto summary = same;
+        summary.tick = leaderTick;
+        inStep.heard (summary);
+        inStep.afterTick (localTick, 2, true, [&same] { return same; }, labels);
+    };
+
+    say (1000, 1002);
+    REQUIRE (inStep.inStep());
+
+    //  Late by a few: a hiccup. By a second of them: not known, and why.
+    for (int n = 1; n <= 9; ++n)
+        say (1000 + 5 * n, 1002 + 5 * n + 4);
+
+    CHECK (inStep.inStep());
+    say (1050, 1056);
+    CHECK_FALSE (inStep.inStep());
+    CHECK (inStep.differs().find ("MAIN") != std::string::npos);
+
+    //  And in time again, compared again.
+    say (1060, 1062);
+    CHECK (inStep.inStep());
+    CHECK (inStep.differs().empty());
+}
+
+TEST_CASE ("seat: what is ridden under the lock and what fades moved of an aux ride the position, and a seat hands them over (audit 2026-12-26, B31)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    const Show show;
+    Machine leader { show.text }, follower { show.text };
+    cue::LiveEdits leaderLive, followerLive;
+    leader.runner.setLiveEdits (&leaderLive);
+    follower.runner.setLiveEdits (&followerLive);
+    follower.runner.setLiveEditsForSeat (&followerLive);
+
+    leaderLive.setRow (show.bed, "eqB3Gain", "-12");
+    leaderLive.createSend ("SEND0001", show.bed, "BUS00001", "-6");
+    leaderLive.setSendValue ("SEND0001", show.bed, "BUS00001", "pan", "-0.5");
+    leaderLive.setFxValue ("FX000001", 3, 0.25);
+    followerLive.setRow (show.bed, "eqB1Gain", "6");
+
+    auto at = leader.runner.positionNow (100, 3);
+    at.auxMoved["AUX00001"]["level"] = -7.5;
+
+    std::string why;
+    const auto text = pair::toText (at);
+    const auto read = pair::readPosition (text, &why);
+    INFO (why << text);
+    REQUIRE (read.has_value());
+    CHECK (pair::toText (*read) == text);
+    CHECK (read->live.allRows() == leaderLive.allRows());
+    CHECK (read->auxMoved == at.auxMoved);
+    CHECK (text.find ("d:-7.5") != std::string::npos);
+
+    follower.tickOnce (2999);
+    auto rebased = at;
+    rebased.rebase (2900);
+    REQUIRE (follower.engine.submit (std::string (origin::engine), "pair.seat", { s (pair::toText (rebased)) }));
+    follower.tickOnce (3000, false);
+
+    CHECK (followerLive.allRows() == leaderLive.allRows());
+    CHECK (followerLive.allFx() == leaderLive.allFx());
+    REQUIRE (followerLive.sendOf ("SEND0001") != nullptr);
+    CHECK (followerLive.sendOf ("SEND0001")->created);
+    CHECK (followerLive.sendOf ("SEND0001")->placement == leaderLive.sendOf ("SEND0001")->placement);
+    CHECK (follower.runner.positionNow (3001, 4).auxMoved == at.auxMoved);
+}
+
+TEST_CASE ("seat: the beat grid rides the position, its anchor moved with the ticks, and each run's place on it (audit 2026-12-26, B121)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    pair::Position at;
+    at.tick = 500;
+    at.grid.anchored = true;
+    at.grid.anchorTick = 400;
+    at.grid.anchorSample = 384000;
+    at.grid.sampleRate = 48000;
+    at.grid.anchorRun = "RUN00001";
+    at.grid.clock.bpmFrom = 96.5;
+    at.grid.clock.bpmTo = 104.25;
+    at.grid.clock.rampLength = 2.5;
+    at.grid.clock.beatsPerBar = 3;
+    at.onGrid["RUN00001"] = { "bar", -1.0, true, true };
+    at.onGrid["RUN00002"] = { "2bars", 12.0, false, false };
+
+    std::string why;
+    const auto text = pair::toText (at);
+    auto read = pair::readPosition (text, &why);
+    INFO (why << text);
+    REQUIRE (read.has_value());
+    CHECK (pair::toText (*read) == text);
+    CHECK (read->grid.clock.bpmTo == doctest::Approx (104.25));
+    CHECK (read->grid.clock.beatsPerBar == 3);
+    CHECK (read->onGrid.at ("RUN00002").quantise == "2bars");
+
+    read->rebase (50);
+    CHECK (read->grid.anchorTick == 450);
+    CHECK (read->grid.anchorSample == 384000 + 50 * 960);
+}

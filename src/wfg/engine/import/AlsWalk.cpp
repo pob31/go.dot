@@ -22,6 +22,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <string>
@@ -327,6 +328,9 @@ namespace wfg::import::als
 
                         mix.aux = true;
 
+                        if (device.kind == "Eq8" && ! device.on)
+                            continue;       //  bypassed: not the one that was heard (B145)
+
                         if (device.kind == "Eq8")
                             mix.eqs.push_back (&device);
                         else if (isLiveCompressor (device.kind) && mix.dyn.compressor == nullptr && device.on)
@@ -439,9 +443,14 @@ namespace wfg::import::als
                 }
             }
 
-            /*  TWO ON ONE PAIR (namespace draft §121, BDT). The owner of a set
-                of channels is the widest mix on them, then the first in Live's
-                order; another whose channels all lie inside one owner's gives
+            /*  TWO ON ONE PAIR (namespace draft §121, BDT; §198, BXX). The owner
+                of a set of channels is the widest mix on them, then one with
+                nothing of its own on the way out - a mix whose fader is folded
+                into what is sent to it - then the first in Live's order. An aux
+                never owns channels it shares: everything else on them would
+                cross its fader, its EQ and its plugins. Where only auxes and
+                direct outs are there, a mix at 0 dB is made for the channels
+                and all go into it. Another whose channels all lie inside one owner's gives
                 up its output and goes into the owner at 0 dB - a return as an
                 aux with a send, a direct out by its track's path - a mono one
                 panned to the side it landed on. One straddling two owners
@@ -469,17 +478,22 @@ namespace wfg::import::als
                     if (mixes[at].pair >= 0)
                         order.push_back (at);
 
-                std::stable_sort (order.begin(), order.end(), [this] (std::size_t a, std::size_t b)
+                const auto rank = [this] (std::size_t at)
                 {
-                    return ! mixes[a].mono && mixes[b].mono;
+                    const auto& one = mixes[at];
+                    return std::make_pair (one.mono, one.direct ? 2 : one.aux ? 1 : 0);
+                };
+
+                std::stable_sort (order.begin(), order.end(), [&rank] (std::size_t a, std::size_t b)
+                {
+                    return rank (a) < rank (b);
                 });
 
                 std::map<int, std::size_t> ownerOf;
 
                 for (const auto at : order)
                 {
-                    auto& one = mixes[at];
-                    const auto channels = channelsOf (one);
+                    const auto channels = channelsOf (mixes[at]);
                     std::set<std::size_t> owners;
 
                     for (const auto channel : channels)
@@ -497,6 +511,37 @@ namespace wfg::import::als
                     const auto whole = owners.size() == 1
                                          && std::all_of (channels.begin(), channels.end(),
                                                          [&ownerOf] (int channel) { return ownerOf.count (channel) != 0; });
+
+                    //  AN AUX GIVES THE CHANNELS UP to a mix of their own (B60).
+                    if (whole && mixes[*owners.begin()].aux)
+                    {
+                        const auto held = *owners.begin();
+
+                        Mix plain;
+                        plain.mono = mixes[held].mono;
+                        plain.pair = mixes[held].pair;
+                        plain.key = std::string ("out:") + (plain.mono ? "M" : "S") + std::to_string (plain.pair);
+                        plain.name = plain.mono ? "Output " + std::to_string (plain.pair + 1)
+                                                : "Outputs " + std::to_string (2 * plain.pair + 1) + "/"
+                                                    + std::to_string (2 * plain.pair + 2);
+
+                        for (const auto channel : channelsOf (mixes[held]))
+                            ownerOf[channel] = mixes.size();
+
+                        owners = { mixes.size() };
+                        mixes[held].pair = -1;
+
+                        SendOut into;
+                        into.mix = plain.key;
+                        mixes[held].sends.push_back (std::move (into));
+
+                        notes.push_back ({ Note::Kind::info, -1, mixes[held].name, "shares its outputs: it goes into \""
+                                           + plain.name + "\", a mix made for them at 0 dB, so that nothing else on them"
+                                             " crosses its level, its EQ or its plugins (namespace draft §198, BXX)" });
+                        mixes.push_back (std::move (plain));
+                    }
+
+                    auto& one = mixes[at];
 
                     if (! whole)
                     {
@@ -535,7 +580,7 @@ namespace wfg::import::als
 
                     SendOut send;
                     send.mix = owner.key;
-                    send.levelDb = std::clamp (owner.aux ? 0.0 : owner.levelDb, laws.silenceDb, 12.0);
+                    send.levelDb = 0.0;     //  the owner's fader is on what is sent to it, not on its outputs (B60)
                     send.pan = pan;
                     one.sends.push_back (std::move (send));
 
@@ -1114,6 +1159,128 @@ namespace wfg::import::als
                          || (into.input.kind == Routing::Kind::track && into.input.trackId == source.id);
             }
 
+            /*  WHETHER A PATH THAT IS SILENT NOW IS SHUT ONLY BY FADERS SOME CLIP OF
+                THE SET MOVES (B62): every term of it that is at the bottom is a
+                track's volume, and there is a clip whose curve drives it. */
+            template <typename Sources>
+            bool opensLater (const Path& path, const Sources& sources, const std::string& ownTrack) const
+            {
+                auto any = false;
+
+                for (std::size_t at = 0; at < path.terms.size() && at < sources.size(); ++at)
+                {
+                    const auto& term = path.terms[at];
+
+                    if (sources[at].heldDb > laws.floorDb + 0.01 && sources[at].envelope == nullptr)
+                        continue;
+
+                    if (term.what != Parameter::volume || term.trackId == ownTrack)
+                    {
+                        if (sources[at].heldDb <= laws.floorDb + 0.01)
+                            return false;
+
+                        continue;
+                    }
+
+                    const auto driven = std::any_of (set.tracks.begin(), set.tracks.end(), [&] (const Track& mover)
+                    {
+                        return std::any_of (mover.slots.begin(), mover.slots.end(), [&] (const auto& slot)
+                        {
+                            return slot.clip.has_value() && envelopeOn (*slot.clip, term.trackId, Parameter::volume) != nullptr;
+                        });
+                    });
+
+                    if (! driven)
+                        return false;
+
+                    any = true;
+                }
+
+                return any;
+            }
+
+            /*  WHICH OF A SOUND'S WAYS OUT CROSS A FADER (B61): the mixes reached
+                only through it, whether one is reached both ways, and whether
+                there is any way that does not cross it. Ways shut by something
+                else do not count. */
+            struct Crossing
+            {
+                std::map<std::string, double> through;   ///< mix, and what its other faders make
+                bool bothWays = false;
+                bool around = false;
+            };
+
+            Crossing crossingOf (const Sound& sound, const std::string& moverId) const
+            {
+                Crossing found;
+                std::string trackId;
+
+                for (const auto& [id, key] : state.playing)
+                    if (key == sound.key)
+                        trackId = id;
+
+                std::vector<Path> every;
+                graph.paths (trackId, {}, every, 0);
+
+                const auto stood = state.standing.find (sound.key);
+                std::set<std::string> around;
+
+                for (const auto& path : every)
+                {
+                    auto crosses = false;
+                    auto shut = false;
+                    double sum = 0.0;
+
+                    for (const auto& term : path.terms)
+                    {
+                        if (term.trackId == moverId && term.what == Parameter::volume)
+                        {
+                            crosses = true;
+                            continue;
+                        }
+
+                        const auto held = state.held.find (term.trackId);
+
+                        if (held == state.held.end())
+                            continue;
+
+                        const auto db = term.what == Parameter::volume ? decibels (held->second.volume, laws)
+                                      : term.send >= 0 && static_cast<std::size_t> (term.send) < held->second.sends.size()
+                                          ? decibels (held->second.sends[static_cast<std::size_t> (term.send)], laws) : 0.0;
+
+                        shut = shut || db <= laws.floorDb + 0.01;
+
+                        const auto onTheLevel = stood != state.standing.end()
+                                                  && std::find (stood->second.common.begin(), stood->second.common.end(), term)
+                                                       != stood->second.common.end();
+                        sum += onTheLevel ? 0.0 : db;
+                    }
+
+                    if (shut)
+                        continue;
+
+                    //  A mix's own fader is folded into a send, as `soundFor` folds it.
+                    for (const auto& mix : graph.mixes)
+                        if (mix.key == path.mix && ! mix.aux && ! path.straight)
+                            sum += mix.levelDb;
+
+                    if (! crosses)
+                        around.insert (path.mix);
+                    else if (const auto known = found.through.find (path.mix); known != found.through.end())
+                        known->second = std::max (known->second, sum);
+                    else
+                        found.through[path.mix] = sum;
+                }
+
+                found.around = ! around.empty();
+
+                for (const auto& mix : around)
+                    if (found.through.erase (mix) > 0)
+                        found.bothWays = true;
+
+                return found;
+            }
+
             /** The sounding track a carrier shapes, or none. */
             const Track* sourceFor (const Track& carrier) const
             {
@@ -1407,7 +1574,21 @@ namespace wfg::import::als
                                                    "than the volume's, or a parameter the set does not name");
                 }
 
-                if (clip.pitchCoarse != 0 || std::abs (clip.pitchFine) > 0.01)
+                const auto transposed = clip.pitchCoarse != 0 || std::abs (clip.pitchFine) > 0.01;
+
+                /*  NOT WARPED, LIVE TRANSPOSES BY SPEED (audit 2026-12-26, B144),
+                    which is what varispeed does here. */
+                if (transposed && ! clip.warped)
+                {
+                    sound.rate = std::pow (2.0, (clip.pitchCoarse + clip.pitchFine / 100.0) / 12.0);
+                    sound.timestretch = false;
+                    note (Note::Kind::info, "transposed " + osc::formatDouble (std::round ((clip.pitchCoarse + clip.pitchFine / 100.0)
+                                                                                              * 100.0) / 100.0)
+                                              + " semitones in Live without warping: played at "
+                                              + osc::formatDouble (std::round (sound.rate * 1000.0) / 1000.0)
+                                              + " of its speed, pitch moved (varispeed)");
+                }
+                else if (transposed)
                     note (Note::Kind::dropped, "transposed " + std::to_string (clip.pitchCoarse) + " semitones in Live; "
                                                "Go.dot moves pitch only with speed, so it plays untransposed");
 
@@ -1454,6 +1635,19 @@ namespace wfg::import::als
                     sound.loops = true;
                     sound.loopIn = std::max (0.0, sampleSecondsAt (clip, clipBeats (clip, clip.loopStart), set.tempo));
                     sound.loopOut = sound.out;
+
+                    /*  A LOOP DRAWN PAST ITS FILE plays silence to its end in Live
+                        (audit 2026-12-26, B66), and there is no looping silence
+                        here: it comes round sooner, and is said to. */
+                    if (fileSeconds > 0.0 && fileEnd > fileSeconds + 0.005)
+                    {
+                        const auto seconds = [] (double value) { return osc::formatDouble (std::round (value * 1000.0) / 1000.0); };
+                        note (Note::Kind::approximated, "its loop goes on " + seconds (fileEnd - fileSeconds)
+                                                        + " s past the end of its file, silent in Live: here it is "
+                                                        + seconds (sound.loopOut - sound.loopIn) + " s long and not "
+                                                        + seconds (fileEnd - std::max (0.0, sound.loopIn))
+                                                        + ", so it comes round sooner - add the silence to the file for the same rhythm");
+                    }
                 }
 
                 if (sound.preWait > 0.0)
@@ -1475,8 +1669,52 @@ namespace wfg::import::als
                     points, so the points are where it is asked. */
                 std::vector<Path> routes;
 
+                /*  AND NOT THROUGH WHAT IS SWITCHED OFF (audit 2026-12-26, B65): a
+                    group, a bus or a return whose activator is off, unless a clip
+                    of this very scene switches it on. Only the sound's own
+                    track's was looked at, and what Live kept silent played. */
+                std::string switchedOff;
+
+                const auto isOff = [&] (const std::string& id)
+                {
+                    const auto held = state.held.find (id);
+
+                    if (held == state.held.end() || held->second.active)
+                        return false;
+
+                    if (const auto found = launchedHere.find (id); found != launchedHere.end())
+                        if (const auto* turned = envelopeOn (*found->second.first, id, Parameter::active);
+                              turned != nullptr && ! turned->points.empty() && lastValue (*turned) >= 0.5)
+                            return false;
+
+                    return true;
+                };
+
+                const auto offOn = [&] (const Path& path) -> std::string
+                {
+                    for (const auto& term : path.terms)
+                        if (term.trackId != track.id && isOff (term.trackId))
+                            return term.trackId;
+
+                    if (path.mix.rfind ("return:", 0) == 0)
+                        if (const auto at = static_cast<std::size_t> (std::atoi (path.mix.c_str() + 7));
+                              at < set.returns.size() && isOff (set.returns[at].id))
+                            return set.returns[at].id;
+
+                    return {};
+                };
+
+                std::vector<const Path*> closed;    // silent now, by faders a later clip moves
+
                 for (const auto& path : every)
                 {
+                    if (const auto off = offOn (path); ! off.empty())
+                    {
+                        switchedOff = nameOf (off);
+                        continue;
+                    }
+
+                    auto heard = false;
                     std::vector<Source> sources;
 
                     for (const auto& term : path.terms)
@@ -1487,10 +1725,31 @@ namespace wfg::import::als
                         if (sumDb (sources, beat) > laws.floorDb + 0.01)
                         {
                             routes.push_back (path);
+                            heard = true;
                             break;
                         }
                     }
+
+                    /*  SHUT NOW BY A FADER A CLIP OPENS SOMEWHERE IN THE SET
+                        (audit 2026-12-26, B61, B62): kept, its way there silent,
+                        for the scene that brings it up to have something to
+                        bring up. A send at the bottom is no such way. */
+                    if (! heard && opensLater (path, sources, track.id))
+                        closed.push_back (&path);
                 }
+
+                if (routes.empty() && ! switchedOff.empty() && closed.empty())
+                    note (Note::Kind::dropped, "its way out goes through \"" + switchedOff + "\", which is switched off in Live: "
+                                               "imported with no send, silent");
+
+                std::set<std::string> silentWays;
+
+                for (const auto* path : closed)
+                    if (std::none_of (routes.begin(), routes.end(), [path] (const Path& heard) { return heard.mix == path->mix; }))
+                    {
+                        silentWays.insert (path->mix);
+                        routes.push_back (*path);
+                    }
 
                 /*  WHAT EVERY HEARD PATH SHARES goes on the level; the rest on the
                     sends. */
@@ -1734,7 +1993,19 @@ namespace wfg::import::als
                     auto lane = onFile (clip, sendByBeat);
 
                     if (silentThroughout (lane, laws))
+                    {
+                        //  Shut until a later scene opens it (B62): there, and silent.
+                        if (silentWays.count (mixKey) != 0 && ! mix->direct)
+                        {
+                            SendOut waits;
+                            waits.mix = mixKey;
+                            waits.on = true;
+                            waits.levelDb = laws.silenceDb;
+                            sound.sends.push_back (std::move (waits));
+                        }
+
                         continue;
+                    }
 
                     /*  ITS DIRECT OUT (BDS): named on the cue, at the cue's
                         level - a path's own terms beyond the shared faders have
@@ -1838,9 +2109,14 @@ namespace wfg::import::als
                     {
                         const auto& device = crossed->devices[at];
 
+                        /*  ONE SWITCHED OFF IS NOT THE EQ THAT WAS HEARD (audit
+                            2026-12-26, B145): the first was taken whatever it
+                            said, and the one playing behind it left out. */
                         if (device.kind == "Eq8")
                         {
-                            sound.eqs.push_back (&device);
+                            if (device.on || deviceSwitchedOn (clip, launchedHere, *crossed, static_cast<int> (at)))
+                                sound.eqs.push_back (&device);
+
                             continue;
                         }
 
@@ -1990,6 +2266,45 @@ namespace wfg::import::als
                         sound.deviceCurves.push_back ({ device, envelope.target.path, std::move (points) });
                 }
 
+                /*  WHAT IS LEFT OUT AND WAS PROMISED TO BE SAID (audit 2026-12-26,
+                    B146): a clip's follow action and groove, and a pan on
+                    anything the sound goes through after its own track. */
+                if (clip.followAction)
+                    note (Note::Kind::dropped, "the clip has a follow action, which is not imported: what followed it in Live "
+                                               "waits for a GO here");
+
+                if (clip.groove)
+                    note (Note::Kind::dropped, "the clip has a groove, which is not imported: it plays straight");
+
+                {
+                    std::set<std::string> leaning;
+                    const auto leans = [&leaning] (const Track* one)
+                    {
+                        if (one != nullptr && std::abs (one->pan) > 0.01)
+                            leaning.insert ("\"" + one->name + "\" (" + osc::formatDouble (std::round (one->pan * 100.0) / 100.0) + ")");
+                    };
+
+                    for (const auto& path : routes)
+                    {
+                        for (const auto& term : path.terms)
+                            if (term.trackId != track.id)
+                                leans (graph.track (term.trackId));
+
+                        if (path.mix.rfind ("return:", 0) == 0)
+                        {
+                            if (const auto at = static_cast<std::size_t> (std::atoi (path.mix.c_str() + 7)); at < set.returns.size())
+                                leans (&set.returns[at]);
+                        }
+                        else if (path.mix == "master" && set.master.has_value())
+                        {
+                            leans (&*set.master);
+                        }
+                    }
+
+                    for (const auto& one : leaning)
+                        note (Note::Kind::dropped, "it goes through " + one + ", panned in Live: that pan is not imported");
+                }
+
                 if (std::abs (track.pan) > 0.01)
                     note (Note::Kind::approximated, "panned " + osc::formatDouble (std::round (track.pan * 100.0) / 100.0)
                                                     + " in Live: its sends carry it as a pan (a mono file) or a balance "
@@ -2105,7 +2420,27 @@ namespace wfg::import::als
 
                 std::vector<Sound*> targets;
 
-                if (mover.kind == Track::Kind::group)
+                /*  A BUS AS A GROUP (audit 2026-12-26, B63): every sound whose way
+                    crosses its fader, buses in a chain included. The first track
+                    in the set's order that fed it was the only one moved, and the
+                    others played on. */
+                if (isCarrier (mover))
+                    for (const auto& [trackId, key] : state.playing)
+                    {
+                        std::vector<Path> every;
+                        graph.paths (trackId, {}, every, 0);
+
+                        if (std::any_of (every.begin(), every.end(), [&mover] (const Path& path)
+                                         { return std::any_of (path.terms.begin(), path.terms.end(),
+                                                               [&mover] (const Term& term) { return term.trackId == mover.id; }); }))
+                            targets.push_back (state.sounds.at (key));
+                    }
+
+                if (! targets.empty())
+                {
+                    //  Found above.
+                }
+                else if (mover.kind == Track::Kind::group)
                 {
                     for (const auto& [trackId, key] : state.playing)
                     {
@@ -2148,7 +2483,8 @@ namespace wfg::import::als
                 std::vector<FadeOut> fades;
 
                 for (auto* sound : targets)
-                    fades.push_back (fadeOnto (sceneIndex, scene, mover, clip, *sound, mover.kind == Track::Kind::group));
+                    fades.push_back (fadeOnto (sceneIndex, scene, mover, clip, *sound,
+                                               mover.kind == Track::Kind::group || targets.size() > 1));
 
                 //  --- And where the clip leaves the mover's mixer ----------------
                 hold (mover.id, clip);
@@ -2204,10 +2540,19 @@ namespace wfg::import::als
                                                       [&carrier] (const Term& term)
                                                       { return term.trackId == carrier.id && term.what == Parameter::volume; });
 
+                /*  A SOUND THAT ALSO GOES ANOTHER WAY (B61): its level is not this
+                    fader's to move - it took a bed heard dry up with its reverb,
+                    by as much as the reverb's bus rose, from the bottom as far as
+                    a level goes. The sends that cross the fader move instead. */
+                const auto crossing = volume != nullptr && ! stands ? crossingOf (*sound, carrier.id) : Crossing {};
+                const auto partly = volume != nullptr && ! stands && crossing.around;
+
                 const auto levelAt = [&] (double carrierDb)
                 {
+                    //  Never a difference taken from a fader at the bottom.
                     if (! stands)
-                        return carrierDb <= laws.floorDb + 0.01 ? laws.floorDb : nowDb + (carrierDb - heldDb);
+                        return carrierDb <= laws.floorDb + 0.01 ? laws.floorDb
+                             : nowDb + (heldDb <= laws.floorDb + 0.01 ? carrierDb : carrierDb - heldDb);
 
                     double sum = 0.0;
 
@@ -2225,7 +2570,22 @@ namespace wfg::import::als
                     return stood->second.baseDb + (sum - stood->second.sumDb);
                 };
 
-                if (volume != nullptr)
+                if (partly)
+                {
+                    const auto to = decibels (lastValue (*volume), laws);
+                    fade.levelDb = nowDb;
+
+                    for (const auto& [mix, others] : crossing.through)
+                    {
+                        fade.sends[mix] = clampDb (to <= laws.floorDb + 0.01 ? laws.silenceDb : to + others, laws.silenceDb);
+                        state.fadedSends[sound->key][mix] = fade.sends[mix];
+                    }
+
+                    if (crossing.bothWays || crossing.through.empty())
+                        note (Note::Kind::approximated, "\"" + sound->name + "\" reaches a mix both through this fader and "
+                                                        "around it: one send carries the two here, and it is left where it is");
+                }
+                else if (volume != nullptr)
                 {
                     std::vector<CurvePoint> points;
                     const Source source { volume, startBeat, heldDb };
@@ -2272,7 +2632,7 @@ namespace wfg::import::als
 
                 bool muted = false;
 
-                if (endDb <= laws.floorDb + 0.01)
+                if (! partly && endDb <= laws.floorDb + 0.01)
                 {
                     fade.stopWhenDone = true;
                     fade.levelDb = laws.silenceDb;

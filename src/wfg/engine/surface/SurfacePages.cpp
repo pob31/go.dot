@@ -324,6 +324,20 @@ namespace wfg::surface
                     one near the bottom a coarse one, as a fader's is. Back at
                     the bottom of the travel is silence, spelled as the table
                     spells it. */
+                /*  A LEVEL ABOVE THE ENGRAVING'S TOP - +7 dB on a D700, set
+                    higher in the window - goes on by the slope the scale ends
+                    with (audit 2026-12-26, B46): read as the top, the first
+                    detent took it to +7, turned up too. One turned up from below
+                    still stops where the engraving does. */
+                if (const auto top = dbForFraction (1.0, fader); value > top)
+                {
+                    const auto slope = (top - dbForFraction (0.99, fader)) / 0.01;
+                    const auto to = value + detents * pageLevelTravelPerDetent * slope;
+
+                    if (to >= top)
+                        return std::clamp (roundedTo (to, 0.1), minimum, maximum);
+                }
+
                 const auto at = std::clamp (fractionForDb (value, fader) + detents * pageLevelTravelPerDetent,
                                             0.0, 1.0);
 

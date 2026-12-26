@@ -374,6 +374,10 @@ namespace wfg::import
                 say ("copying " + name);
 
             placed.copyFailed = ! source.copyFileTo (destination);
+
+            //  Cut short, on a full disk say: no sound to leave there (audit 2026-12-26, B148).
+            if (placed.copyFailed)
+                destination.deleteFile();
         }
 
         placed.name = name;

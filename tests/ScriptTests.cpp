@@ -1018,3 +1018,28 @@ TEST_CASE ("script: the relay hears a sensor on a broker, fires a cue past a lin
         drive (*script);
     }
 }
+
+TEST_CASE ("script: what follows an await runs, and a mistake in an async handler is printed (audit 2026-12-26, B141)")
+{
+    auto js = javascript();
+    makeAndOpen (*js, "godot.hear('/a', async (x) => { await null; godot.send('/b', x + 1); });\n"
+                      "godot.hear('/c', async () => { await null; nobody.home(); });\n"
+                      "Promise.resolve(3).then((x) => godot.send('/d', x));\n");
+
+    const auto outbox = tickOnce (*js, { { "/a", { Atom::of (1.0) } } });
+    CHECK (numbersSentTo (outbox, "/b") == std::vector<double> { 2.0 });
+
+    const auto mistaken = tickOnce (*js, { { "/c", { Atom::of (1.0) } } });
+    REQUIRE_FALSE (mistaken.printed.empty());
+    CHECK (mistaken.printed.front().find ("nobody") != std::string::npos);
+}
+
+TEST_CASE ("script: a regular expression that would run for hours ends when its script is stopped (audit 2026-12-26, B89)")
+{
+    auto js = javascript();
+    makeAndOpen (*js, "godot.hear('/a', () => { /^(\\w+\\s?)*$/.test('front of house left main fader level xyzzy abcdefghijkl!'); });\n");
+    REQUIRE (js->tick ({ { "/a", { Atom::of (1.0) } } }));
+    CHECK_FALSE (js->finished (300ms));
+    js->interrupt();
+    CHECK (js->finished (5s));
+}

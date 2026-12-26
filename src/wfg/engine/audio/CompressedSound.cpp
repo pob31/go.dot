@@ -118,6 +118,10 @@ namespace wfg::audio
             if (out->failedToOpen())
                 return failed (tail (out->getStatus().getErrorMessage()));
 
+            /*  WHETHER THE DISK TOOK IT, asked of the file itself: a write it
+                refuses looks to the writer as a source that ended does (audit
+                2026-12-26, B113). */
+            const auto* const onDisk = out.get();
             std::unique_ptr<juce::OutputStream> stream { std::move (out) };
             juce::WavAudioFormat wav;
             auto writer = wav.createWriterFor (stream,
@@ -159,6 +163,9 @@ namespace wfg::audio
 
                 reached = std::min (reached, at + count);
 
+                if (onDisk->getStatus().failed())
+                    return failed ("the disk would not take the whole of it - it may be full");
+
                 const auto short_ = reader->lengthInSamples - reached;
                 const auto allowed = std::max (static_cast<juce::int64> (reader->sampleRate * 2.0), reader->lengthInSamples / 50);
 
@@ -171,8 +178,8 @@ namespace wfg::audio
                                + " s");
             }
 
-            if (! writer->flush())
-                return failed ("writing it stopped part of the way");
+            if (! writer->flush() || onDisk->getStatus().failed())
+                return failed ("writing it stopped part of the way - the disk may be full");
         }
 
         /*  ON WINDOWS A FILE A CUE HAS OPEN CANNOT BE WRITTEN OVER, which is

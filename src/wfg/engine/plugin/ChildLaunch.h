@@ -47,6 +47,15 @@
 
 namespace wfg::plugin
 {
+    /*  NOTHING THIS PROCESS HAS OPEN IS THE NEXT ONE'S (audit 2026-12-26, B50): on
+        macOS and Linux a program started inherits every open file, sockets
+        with them, and a second show's window, Pd or a text editor went on
+        holding the first Go.dot's ports after it had quit - connections were
+        accepted and nobody answered. Marked here, just before a start, so that
+        each is shut as the new program begins; this process keeps them. Windows
+        children inherit nothing already (`ChildLaunch`). */
+    void inheritNothing() noexcept;
+
     class ChildLaunch
     {
     public:

@@ -134,6 +134,9 @@ namespace wfg::cue
             when nothing was, nothing moves. */
         void putBack (const LiveEdits& kept);
 
+        /** The layer another machine rides, in place of this one's (BXV). */
+        void replaceBy (const LiveEdits& theirs);
+
         const std::map<std::string, std::map<std::string, std::string>>& allRows() const noexcept { return rows; }
         const std::map<std::string, Send>& allSends() const noexcept { return sends; }
         const std::map<std::string, std::map<int, double>>& allFx() const noexcept { return fx; }

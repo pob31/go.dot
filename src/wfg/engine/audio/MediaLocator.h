@@ -109,6 +109,9 @@ namespace wfg::audio
             about each finds an answer: a show's files as it opens. */
         void warm (const std::vector<std::string>& names);
 
+        /** Whether the last answer about it was that it is there; asks nothing and waits for nothing. */
+        bool isThere (const std::string& named);
+
         /*  Moves when a name is answered for the first time or its answer
             changes: what was read ahead on an answer not yet known is made
             again when this has moved. */

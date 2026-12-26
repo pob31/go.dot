@@ -505,6 +505,11 @@ namespace wfg::doc
             pair. Empty when the folder cannot be read. */
         std::string contentHash (const juce::File& folder);
 
+        /*  A FILE A SYSTEM LEFT IN THE FOLDER and nobody put there - macOS's
+            `.DS_Store` and `._` twins, Windows's thumbnails: no part of the show
+            (audit 2026-12-26, B110). */
+        bool leftByASystem (const juce::String& fileName);
+
         /** The `# ` header lines an event log should carry for this bundle. */
         std::vector<std::string> logHeaderLines (const juce::File& folder);
 

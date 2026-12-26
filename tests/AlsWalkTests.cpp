@@ -1584,7 +1584,14 @@ TEST_CASE ("walk: the session fixture, end to end")
     CHECK (walked.steps[0].sounds.size() == 2u);
     REQUIRE (walked.steps[1].fades.size() == 1u);
     CHECK (walked.steps[1].fades[0].target == "sound:37:27");
-    CHECK (walked.steps[1].fades[0].stopWhenDone);
+
+    /*  ITS SEND TO FACE GOES DOWN AND IT PLAYS ON: the carrier's other send is
+        before its fader in this set, and Live goes on sending the wind to
+        Loin (audit 2026-12-26, B61). */
+    CHECK_FALSE (walked.steps[1].fades[0].stopWhenDone);
+    REQUIRE (walked.steps[1].fades[0].sends.count ("return:0") == 1u);
+    CHECK (walked.steps[1].fades[0].sends.at ("return:0") < -69.0);
+    CHECK (walked.steps[1].fades[0].sends.count ("return:1") == 0u);
     REQUIRE (walked.steps[1].stops.size() == 1u);
     CHECK (walked.steps[1].stops[0].target == "sound:37:14");
     REQUIRE (walked.steps[2].stops.size() == 1u);
@@ -1891,4 +1898,258 @@ TEST_CASE ("walk: a key taken before the fader comes off the cue's level, so it 
     const auto* keySend = sendTo (*voiceSound, "key:2");
     REQUIRE (keySend != nullptr);
     CHECK (keySend->levelDb == doctest::Approx (6.0).epsilon (0.01));
+}
+
+namespace
+{
+    Track masterOn (int pair, double volume)
+    {
+        Track master;
+        master.id = "99";
+        master.name = "Master";
+        master.kind = Track::Kind::master;
+        master.output.kind = Routing::Kind::external;
+        master.output.stereo = true;
+        master.output.channel = pair;
+        master.volume = volume;
+        return master;
+    }
+
+    const Mix* mixOf (const Walk& walked, const std::string& key)
+    {
+        for (const auto& mix : walked.mixes)
+            if (mix.key == key)
+                return &mix;
+
+        return nullptr;
+    }
+
+    bool saidOf (const Walk& walked, const std::string& words)
+    {
+        return std::any_of (walked.notes.begin(), walked.notes.end(),
+                            [&words] (const Note& note) { return note.text.find (words) != std::string::npos; });
+    }
+}
+
+TEST_CASE ("walk: what shares outputs with a return that has devices does not cross that return (audit 2026-12-26, B60)")
+{
+    /*  LIVE'S OWN DEFAULT: the returns and the master all on 1/2, a reverb on
+        the first, its fader at -12 and the master's at -6. */
+    auto set = setOf (1);
+    Device reverb;
+    reverb.kind = "Reverb";
+    set.returns[0].devices.push_back (reverb);
+    set.returns[0].volume = minus12;
+
+    auto source = trackOf ("1", "1", 1, 2);
+    source.output.kind = Routing::Kind::master;
+    source.slots[0].clip = clipOf ("rain", 0.0, 8.0);
+    set.tracks.push_back (source);
+
+    SUBCASE ("a master there owns them, and its fader is counted once")
+    {
+        set.master = masterOn (0, minus6);
+        const auto walked = walk (set);
+
+        const auto* master = mixOf (walked, "master");
+        REQUIRE (master != nullptr);
+        CHECK (master->pair == 0);
+        CHECK_FALSE (master->aux);
+
+        const auto* face = mixOf (walked, "return:0");
+        REQUIRE (face != nullptr);
+        CHECK (face->aux);
+        CHECK (face->pair < 0);
+        REQUIRE (face->sends.size() == 1u);
+        CHECK (face->sends[0].mix == "master");
+        CHECK (face->sends[0].levelDb == doctest::Approx (0.0));
+
+        const auto& sound = walked.steps.at (0).sounds.at (0);
+        const auto* dry = sendTo (sound, "master");
+        REQUIRE (dry != nullptr);
+        CHECK (sound.levelDb + dry->levelDb == doctest::Approx (-6.0).epsilon (0.01));
+    }
+
+    SUBCASE ("with nothing but returns that have devices there, a mix is made for the outputs")
+    {
+        set.master = masterOn (2, 1.0);
+        set.returns[1].devices.push_back (reverb);
+        set.returns[1].output.channel = 0;
+        const auto walked = walk (set);
+
+        const auto* made = mixOf (walked, "out:S0");
+        REQUIRE (made != nullptr);
+        CHECK (made->pair == 0);
+        CHECK_FALSE (made->aux);
+        CHECK (made->name == "Outputs 1/2");
+
+        for (const auto* key : { "return:0", "return:1" })
+        {
+            const auto* mix = mixOf (walked, key);
+            REQUIRE (mix != nullptr);
+            CHECK (mix->pair < 0);
+            REQUIRE (mix->sends.size() == 1u);
+            CHECK (mix->sends[0].mix == "out:S0");
+            CHECK (mix->sends[0].levelDb == doctest::Approx (0.0));
+        }
+    }
+}
+
+TEST_CASE ("walk: a bus raised by a clip moves the sends that cross it, not a sound already heard another way (audit 2026-12-26, B61)")
+{
+    auto set = setOf (2);
+    auto [source, bus] = pairOf (2);
+    source.sends[0] = 1.0;                  // heard on Face by itself
+    source.slots[0].clip = clipOf ("bed", 0.0, 20.0);
+    bus.sends = { floorGain, 1.0 };         // and into Loin through the bus
+    bus.volume = floorGain;
+
+    auto up = clipOf ("up", 0.0, 20.0);
+    up.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, floorGain }, { 10.0, minus6 } }));
+    bus.slots[1].clip = up;
+    set.tracks = { source, bus };
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+    const auto& sound = walked.steps[0].sounds.at (0);
+    CHECK (sound.levelDb == doctest::Approx (0.0));
+
+    const auto* shut = sendTo (sound, "return:1");
+    REQUIRE (shut != nullptr);
+    CHECK (shut->levelDb < -69.0);
+
+    REQUIRE (walked.steps[1].fades.size() == 1u);
+    const auto& fade = walked.steps[1].fades[0];
+    CHECK (fade.levelDb == doctest::Approx (0.0));
+    REQUIRE (fade.sends.count ("return:1") == 1u);
+    CHECK (fade.sends.at ("return:1") == doctest::Approx (-6.0).epsilon (0.01));
+    CHECK (fade.sends.count ("return:0") == 0u);
+}
+
+TEST_CASE ("walk: a sound launched under a closed bus keeps the way a later scene opens, and starts silent (audit 2026-12-26, B62)")
+{
+    auto set = setOf (2);
+    auto [source, bus] = pairOf (2);
+    source.slots[0].clip = clipOf ("bed", 0.0, 20.0);
+
+    auto held = clipOf ("held", 0.0, 20.0);
+    held.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, floorGain } }));
+    bus.slots[0].clip = held;
+
+    auto up = clipOf ("up", 0.0, 20.0);
+    up.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, floorGain }, { 10.0, 1.0 } }));
+    bus.slots[1].clip = up;
+    set.tracks = { source, bus };
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+    const auto& sound = walked.steps[0].sounds.at (0);
+    const auto* way = sendTo (sound, "return:0");
+    REQUIRE (way != nullptr);
+    CHECK (way->levelDb == doctest::Approx (0.0));
+    CHECK (sound.levelDb < -69.0);
+
+    REQUIRE (walked.steps[1].fades.size() == 1u);
+    CHECK (walked.steps[1].fades[0].levelDb == doctest::Approx (0.0));
+    CHECK_FALSE (walked.steps[1].fades[0].stopWhenDone);
+}
+
+TEST_CASE ("walk: a bus several tracks go into fades and stops every sound in it (audit 2026-12-26, B63)")
+{
+    auto set = setOf (2);
+    auto [rain, bus] = pairOf (2);
+    auto wind = rain;
+    wind.id = "7";
+    wind.name = "7";
+    rain.slots[0].clip = clipOf ("rain", 0.0, 20.0);
+    wind.slots[0].clip = clipOf ("wind", 0.0, 20.0);
+
+    auto down = clipOf ("down", 0.0, 20.0);
+    down.envelopes.push_back (envelope ("6", Parameter::volume, { { 0.0, 1.0 }, { 10.0, floorGain } }));
+    bus.slots[1].clip = down;
+    set.tracks = { rain, wind, bus };
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+    REQUIRE (walked.steps[0].sounds.size() == 2u);
+    REQUIRE (walked.steps[1].fades.size() == 2u);
+
+    std::set<std::string> aimed, keys;
+
+    for (const auto& fade : walked.steps[1].fades)
+    {
+        CHECK (fade.stopWhenDone);
+        aimed.insert (fade.target);
+        keys.insert (fade.key);
+    }
+
+    CHECK (aimed.size() == 2u);
+    CHECK (keys.size() == 2u);
+}
+
+TEST_CASE ("walk: a bus or a return switched off silences what goes through it, and it is said (audit 2026-12-26, B65)")
+{
+    auto set = setOf (1);
+    auto [source, bus] = pairOf (1);
+    source.slots[0].clip = clipOf ("bed", 0.0, 16.0);
+
+    SUBCASE ("the bus")    { bus.active = false; }
+    SUBCASE ("the return") { set.returns[0].active = false; }
+
+    set.tracks = { source, bus };
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 1u);
+    const auto& sound = walked.steps[0].sounds.at (0);
+    const auto* send = sendTo (sound, "return:0");
+    CHECK ((send == nullptr || sound.levelDb + send->levelDb < -69.0));
+    CHECK (saidOf (walked, "switched off in Live"));
+}
+
+TEST_CASE ("walk: a loop drawn past the end of its file is said to come round sooner (audit 2026-12-26, B66)")
+{
+    auto set = setOf (1);
+    auto source = trackOf ("1", "1", 1, 2);
+    source.sends[0] = 1.0;
+    auto drip = clipOf ("drip", 0.0, 4.0);      // two seconds
+    drip.file.frames = 48000;                   // of a file of one
+    drip.loopOn = true;
+    source.slots[0].clip = drip;
+    set.tracks.push_back (source);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 1u);
+    CHECK (walked.steps[0].sounds.at (0).loopOut == doctest::Approx (1.0));
+    CHECK (saidOf (walked, "past the end of its file"));
+}
+
+TEST_CASE ("walk: an unwarped clip transposed is played at that speed, and what is left out is said (audit 2026-12-26, B144, B145, B146)")
+{
+    auto set = setOf (1);
+    auto source = trackOf ("1", "1", 1, 2);
+    source.sends[0] = 1.0;
+    auto drone = clipOf ("drone", 0.0, 8.0);
+    drone.warped = false;
+    drone.pitchCoarse = -12;
+    drone.followAction = true;
+    drone.groove = true;
+    source.slots[0].clip = drone;
+
+    Device off, on;
+    off.kind = on.kind = "Eq8";
+    off.on = false;
+    on.on = true;
+    source.devices = { off, on };
+    set.returns[0].pan = -1.0;
+    set.tracks.push_back (source);
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 1u);
+    const auto& sound = walked.steps[0].sounds.at (0);
+    CHECK (sound.rate == doctest::Approx (0.5));
+    CHECK_FALSE (sound.timestretch);
+    REQUIRE (sound.eqs.size() == 1u);
+    CHECK (sound.eqs.front()->on);
+    CHECK (saidOf (walked, "follow action"));
+    CHECK (saidOf (walked, "groove"));
+    CHECK (saidOf (walked, "panned in Live: that pan is not imported"));
 }

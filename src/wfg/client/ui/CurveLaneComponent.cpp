@@ -16,6 +16,8 @@
 
 #include <wfg/client/ui/CurveLaneComponent.h>
 
+#include <wfg/client/model/TimeText.h>
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/Surfaces.h>
 #include <wfg/client/ui/Look.h>
 #include <wfg/engine/osc/OscValue.h>
@@ -99,8 +101,9 @@ namespace wfg::client::ui
             if (pickedPoint >= points.size())
                 return;
 
-            const auto at = osc::parseDouble (pointAt.getText().toStdString());
-            const auto value = osc::parseDouble (pointValue.getText().toStdString());
+            //  A time as any time box takes one (BKM), and a comma for the point (audit 2026-12-26, B154).
+            const auto at = model::typedTime (pointAt.getText().toStdString());
+            const auto value = model::typedNumber (pointValue.getText().toStdString());
 
             if (! at.has_value() || ! value.has_value() || *at < 0.0)
             {
@@ -208,7 +211,7 @@ namespace wfg::client::ui
         puckSpeed.onTextChange = [this]
         {
             const auto* drawn = curve();
-            const auto speed = osc::parseDouble (puckSpeed.getText().toStdString());
+            const auto speed = model::typedNumber (puckSpeed.getText().toStdString());
 
             if (drawn == nullptr)
                 return;
@@ -292,7 +295,9 @@ namespace wfg::client::ui
             if (drawn != nullptr && drawn->puckAxis == puckAxes[at])
                 axisAt = at;
 
-        puckAxis.setSelectedId (axisAt + 1, juce::dontSendNotification);
+        if (! axisHold.holds (puckAxis, reading.cueId))
+            puckAxis.setSelectedId (axisAt + 1, juce::dontSendNotification);
+
         puckAxis.setEnabled (puckEditable);
         puckSpeed.setEditable (puckEditable, puckEditable, false);
 
@@ -345,7 +350,8 @@ namespace wfg::client::ui
         /*  A WRITE LANDED when the curve has moved off what it was before the
             drag - or after half a second regardless, so a refusal does not
             leave a drawing the show does not hold. */
-        if (held.has_value())
+        //  Not while the point is in hand (audit 2026-12-26, B73): the drag is written as it ends.
+        if (held.has_value() && grabbed == none)
         {
             const auto landed = std::find_if (reading.curves.begin(), reading.curves.end(),
                                               [this] (const model::CurveView& view) { return view.id == heldCurve; });
@@ -364,7 +370,9 @@ namespace wfg::client::ui
         for (int n = 0; n < curveMenu.getNumItems(); ++n)
             shown.add (curveMenu.getItemText (n));
 
-        if (labels != shown)
+        const auto curveHeld = curveHold.holds (curveMenu, reading.cueId);
+
+        if (labels != shown && ! curveHeld)
         {
             curveMenu.clear (juce::dontSendNotification);
 
@@ -372,7 +380,8 @@ namespace wfg::client::ui
                 curveMenu.addItem (labels[n], n + 1);
         }
 
-        curveMenu.setSelectedId (static_cast<int> (picked) + 1, juce::dontSendNotification);
+        if (! curveHeld)
+            curveMenu.setSelectedId (static_cast<int> (picked) + 1, juce::dontSendNotification);
 
         /*  THE TRAILS: begun again when a pass begins, a sample a pass while it
             runs - broken where the clock goes back, a loop's wrap. */

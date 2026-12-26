@@ -173,11 +173,12 @@ TEST_CASE ("section: a cue with no sections lists none, and a memo lists nothing
     CHECK (rig.published ("/godot/cue/" + memo + "/sections") == "(absent)");
 }
 
-TEST_CASE ("section: a section under a movie reads; under a still it is refused")
+TEST_CASE ("section: a section under a movie reads; under a still it is kept, and asleep")
 {
-    /*  A child of Media and of a movie's Video (namespace draft §55.5): a
-        still has no time to cut, and a Section under one is a show somebody
-        edited by hand, refused as any misplaced piece is. */
+    /*  A child of Media and of a movie's Video (namespace draft §55.5). A still
+        has no time to cut, but a cut movie whose Source was changed is one with
+        sections, and a show that did not open again until 2026-12-26 (BXR):
+        kept, and no cut of the picture's. */
     SectionRig rig;
 
     const auto movie = rig.document.createCue (rig.listId, 1, "video", "Clip").id;
@@ -195,10 +196,11 @@ TEST_CASE ("section: a section under a movie reads; under a still it is refused"
     rig.add (0.0, 2.0, "SEC00004", still);
     xml = doc::CanonicalXml::write (rig.document);
 
-    doc::ShowDocument refused;
-    const auto result = doc::CanonicalXml::read (xml, refused);
-    CHECK_FALSE (result.ok);
-    CHECK (SectionRig::saying (result.problems, "still has no time") >= 1);
+    doc::ShowDocument kept;
+    CHECK (doc::CanonicalXml::read (xml, kept).ok);
+    CHECK (kept.sectionsOf (kept.findById (still)).empty());
+    CHECK (kept.sectionsOf (kept.findById (movie)).size() == 1);
+    CHECK (doc::CanonicalXml::write (kept) == xml);
 }
 
 TEST_CASE ("validate: a section that ends before it begins is a problem; a lock to a movie takes the sound's own away")

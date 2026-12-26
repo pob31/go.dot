@@ -330,6 +330,24 @@ namespace wfg::cue
         if (dcas != nullptr)
             at.dcas = dcas->all();
 
+        //  What is ridden over the show, and the auxes' moved values (BXV).
+        if (liveLayer != nullptr)
+            at.live = *liveLayer;
+
+        /*  THE BEAT GRID, and which runs are on it (audit 2026-12-26, B121): a
+            backup seated without it took the next quantised clip for the first,
+            and started it at once on a grid of its own. */
+        at.grid = { grid.anchored, grid.tempoSet, grid.anchorTick, grid.clock, grid.anchorRun, grid.anchorSample,
+                    audio != nullptr ? audio->sampleRate() : 0 };
+
+        for (const auto& run : runs.current())
+            if (carriedIds.count (run.id) > 0 && (run.onGrid || run.gridBeat >= 0.0 || run.anchorsGrid || ! run.quantise.empty()))
+                at.onGrid[run.id] = { run.quantise, run.gridBeat, run.onGrid, run.anchorsGrid };
+
+        for (const auto& [auxId, state] : auxes)
+            if (! state.moved.empty())
+                at.auxMoved[auxId] = state.moved;
+
         /*  EACH INCOMING CODE'S MAP (namespace draft §60, TG.5; AIP), as this
             machine's `code.heard` records left it: a follower seated while a
             code runs is locked to it from the seat, as if it had applied every
@@ -857,7 +875,7 @@ namespace wfg::cue
                         the position carries a picture's values, the seat's
                         summary says what it did not do; once, however many
                         pictures. */
-                    note ("pictures are up as their cues write them: where a fade left one on the leader is not carried here");
+                    note (picturesAsWritten);
                 }
                 else if (their->kind == "osc")
                     seekCurves (their->id, their->position + secondsOf (since), tick);
@@ -914,7 +932,16 @@ namespace wfg::cue
 
             const auto sound = run->kind == "media" || run->kind == "mic";
 
-            if (! sound && ! refiredKind (their))
+            /*  AND ONE FIRED AGAIN WHICH HAS NO PLACE IN A FILE - a still, a
+                title, a colour, a live input, a patch, a script (audit
+                2026-12-26, B33): its age is counted from its launch, and from
+                the seat's it stayed younger than the leader's for as long as it
+                was up, both machines saying "not in step" and Realign changing
+                nothing. A movie and curves are sought to theirs. */
+            const auto noPlayhead = isProcessLike (run->kind)
+                                      || (run->kind == "video" && textOf (document.findById (run->cue), "source") != "movie");
+
+            if (! sound && (! refiredKind (their) || noPlayhead) && their.launchTick != 0)
                 run->launchRequestedAtTick = their.launchTick;
 
             if (run->isWaiting())
@@ -1069,6 +1096,35 @@ namespace wfg::cue
             for (const auto& [dca, trim] : at.dcas)
                 dcas->set (dca, trim);
         }
+
+        if (liveLayerToSeat != nullptr)
+            liveLayerToSeat->replaceBy (at.live);
+
+        //  The beat grid, the leader's, on this machine's clock already (B121).
+        grid.anchored = at.grid.anchored;
+        grid.tempoSet = at.grid.tempoSet;
+        grid.anchorTick = at.grid.anchorTick;
+        grid.clock = at.grid.clock;
+        grid.anchorRun = at.grid.anchorRun;
+        grid.anchorSample = at.grid.anchorSample;
+
+        for (const auto& [runId, place] : at.onGrid)
+            if (auto* run = runs.find (runId))
+            {
+                run->quantise = place.quantise;
+                run->gridBeat = place.beat;
+                run->onGrid = place.onGrid;
+                run->anchorsGrid = place.anchors;
+            }
+
+        for (auto& [auxId, state] : auxes)
+            if (at.auxMoved.count (auxId) == 0)
+                state.moved.clear();
+
+        for (const auto& [auxId, moved] : at.auxMoved)
+            auxes[auxId].moved = moved;
+
+        ++auxMovedRevision;
 
         /*  THE CODES' MAPS, THE LEADER'S (TG.5), their samples on this
             machine's clock already - the follower moved them with the ticks -

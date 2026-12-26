@@ -362,7 +362,15 @@ namespace wfg::process
             s.work.sends = names.sends;
             s.work.receives = names.receives;
 
-            const std::filesystem::path file (s.settings.patchFile);
+            /*  THE PATH IS UTF-8 AND SAID SO (audit 2026-12-26, B58): read as the
+                system's own code page on Windows, a user's folder with an
+                accent was another folder, which is not there. */
+            const std::filesystem::path file (std::u8string (s.settings.patchFile.begin(), s.settings.patchFile.end()));
+            const auto utf8 = [] (const std::filesystem::path& path)
+            {
+                const auto bytes = path.u8string();
+                return std::string (bytes.begin(), bytes.end());
+            };
             std::error_code ignored;
             std::filesystem::create_directories (file.parent_path(), ignored);
             {
@@ -370,7 +378,7 @@ namespace wfg::process
                 out << text;
                 if (! out)
                 {
-                    s.work.problem = "the patch could not be written to " + file.string();
+                    s.work.problem = "the patch could not be written to " + s.settings.patchFile;
                     return;
                 }
             }
@@ -380,7 +388,7 @@ namespace wfg::process
                 if (auto* binding = libpd_bind (name.c_str()))
                     s.bindings.push_back (binding);
 
-            s.file = libpd_openfile (file.filename().string().c_str(), file.parent_path().string().c_str());
+            s.file = libpd_openfile (utf8 (file.filename()).c_str(), utf8 (file.parent_path()).c_str());
             if (s.file == nullptr)
             {
                 s.work.problem = patch.problem.empty() ? std::string ("Pure Data could not open the patch") : patch.problem;

@@ -740,7 +740,11 @@ namespace wfg::doc
             {
                 for (const auto& attribute : element->attributes)
                 {
-                    if (attribute.refers() != "cue")
+                    /*  WHATEVER THE ROW NAMES THAT CAME WITH THE COPY (audit
+                        2026-12-26, B105): a slice as well as a cue. An
+                        `advance` told to jump to the outro went on naming the
+                        original's, found none, and took the next slice. */
+                    if (attribute.refers().empty())
                         continue;
 
                     const juce::Identifier property { juce::String (std::string (attribute.name())) };

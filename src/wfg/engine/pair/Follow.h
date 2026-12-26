@@ -81,8 +81,10 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace wfg
@@ -348,6 +350,22 @@ namespace wfg::pair
         double clockOffset() const noexcept { return clocks; }
         double spread() const noexcept { return latestSeen - earliestSeen; }
 
+        /*  WHERE THE CLOCKS' MAP PUTS THE LEADER'S TICKS NOW (BXU; audit
+            2026-12-26, B28), told once a tick while the map is trusted: the
+            local tick at the moment the leader's tick 0 began. A tick is counted
+            off the sound clock, which stands during an Apply, an outage or a
+            dropped buffer while the other machine's goes on, and the offset was
+            measured once: every GO after that went in late by the gap for the
+            rest of the link. Where this moves by more than a tick and a half
+            from what it was when the offset was fixed, and stays there half a
+            second, the offset moves with it, by whole ticks. NOT the beats'
+            own arrivals, which come late from a leader behind in its ticks
+            whose clock is where it always was. */
+        void tickOffsetMapped (double clocksNow) noexcept;
+
+        /** How many ticks the offset has moved by since this was last asked. */
+        std::int64_t takeMoved() noexcept { return std::exchange (moved, 0); }
+
         /** Records applied after their slot, this link. */
         std::int64_t late() const noexcept { return lateCount; }
 
@@ -388,6 +406,18 @@ namespace wfg::pair
         std::vector<Arrival> beats;          // since the last tick, reused
         int beatsMeasured = 0;
         double earliestSeen = 0.0, latestSeen = 0.0, clocks = 0.0;
+
+        /*  FIXED FOR NOW, against a tick that stands (audit 2026-12-26, B32): a
+            leader paused, or with its interface away, beats one tick over and
+            over, and a backup that joined then waited for ten new ones - with
+            nothing of the leader's show if the leader died meanwhile. Seated on
+            the standing tick, and measured properly once it moves. */
+        bool provisional = false;
+        int standingPasses = 0;
+
+        std::optional<double> mappedAt;     // what `tickOffsetMapped` said first
+        int mappedOffPasses = 0;
+        std::int64_t moved = 0;
 
         /*  The main's records waiting for their slot, a position among them
             (`seat`, its text the record's one argument and its tick the

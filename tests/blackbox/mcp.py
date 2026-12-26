@@ -200,6 +200,16 @@ def run(locale: "str | None") -> int:
             failed, refused = agent.tool("godot_run", {"command": "run.stopAll"})
             report.check(failed and "run-shut" in str(refused), "and so is Esc")
 
+            # Nor by writing the value the refused command writes, nor by an
+            # address spelled past the rules (audit 2026-12-26, namespace draft 198.1).
+            failed, refused = agent.tool("godot_run", {"command": "node.set", "args": [f"/godot/list/{list_id}/standby", ""]})
+            report.check(failed and "run-shut" in str(refused), "the standby is not moved by writing it", str(refused))
+            failed, refused = agent.tool("godot_run", {"command": "node.set", "args": ["/godot/document/locked/", True]})
+            report.check(failed and "bad-address" in str(refused), "the lock is not reached by a slash more", str(refused))
+            failed, refused = agent.tool("godot_run", {"command": "node.set", "args": ["/godot/audio//bufferSize", 64]})
+            report.check(failed and ("bad-address" in str(refused) or "not-for-agents" in str(refused)),
+                         "nor this computer's audio", str(refused))
+
             operator(server, "agent.allowRun", [True])
             opened = reached(server, "/godot/engine/agentRun", True)
             report.check(opened, "the operator opens the switch")

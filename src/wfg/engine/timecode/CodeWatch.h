@@ -340,6 +340,9 @@ namespace wfg::timecode
         int largestField = -1;
         int previousField = -1;
         int knownNominal = 0;
+
+        //  Frames heard one after another since a second's wrap; nought while that second is not whole.
+        int framesSinceWrap = 0;
         bool generationSeen = false;
         std::uint64_t generation = 0;
 

@@ -1679,8 +1679,10 @@ namespace wfg::video
                 glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
                 glClear (GL_COLOR_BUFFER_BIT);
 
-                region::ConfigReading config;
-                region::readConfig (r, config);
+                if (region::ConfigReading fresh; region::readConfig (r, fresh))
+                    goodConfig = std::move (fresh);
+
+                const auto& config = goodConfig;
 
                 std::string canvasId;
                 bool testPattern = false;
@@ -2484,6 +2486,7 @@ namespace wfg::video
             double periodNanos = 1.0e9 / 60.0;
             DisplayInfo covering;
             Overhang overhang;
+            region::ConfigReading goodConfig;       ///< the last read whole (B124)
 
             juce::OpenGLContext context;
             std::unique_ptr<juce::OpenGLShaderProgram> fillProgram, pictureProgram;
@@ -2709,6 +2712,52 @@ namespace wfg::video
             for them all - commits, shows them and counts their frames. Never on
             the message thread, so a window being made or moved never holds a
             frame up. */
+        /*  WHAT CARDS AND CAMERAS THERE ARE, LOOKED FOR ON A THREAD OF ITS OWN
+            (audit 2026-12-26, B42), once a second: how long a driver takes to
+            answer is the driver's, and asked on the thread that draws, every
+            output waited for it. */
+        class DeviceLook final : private juce::Thread
+        {
+        public:
+            DeviceLook() : juce::Thread ("video devices")  { startThread (juce::Thread::Priority::low); }
+            ~DeviceLook() override                         { stopThread (4000); }
+
+            //  What was found last; false until the first look has ended.
+            bool latest (std::string& cardsNow, std::string& devicesNow) const
+            {
+                const std::lock_guard<std::mutex> hold (lock);
+                cardsNow = cards;
+                devicesNow = devices;
+                return looked;
+            }
+
+        private:
+            void run() override
+            {
+                const card::ThreadScope apartment;
+
+                while (! threadShouldExit())
+                {
+                    const auto found = card::system().find();
+                    auto cardsFound = card::describe (found);
+                    auto devicesFound = render::discoverDevices (found);
+
+                    {
+                        const std::lock_guard<std::mutex> hold (lock);
+                        cards = std::move (cardsFound);
+                        devices = std::move (devicesFound);
+                        looked = true;
+                    }
+
+                    wait (1000);
+                }
+            }
+
+            mutable std::mutex lock;
+            std::string cards, devices;
+            bool looked = false;
+        };
+
         class RenderLoop final : private juce::Thread
         {
         public:
@@ -2746,6 +2795,9 @@ namespace wfg::video
                 to read ahead it holds settled on the device (namespace draft
                 §48, AAT): a still is ready only once there while frames are
                 drawn. Any thread. */
+            /** How many times round this thread has been: one that stands is one stuck (B40). Any thread. */
+            std::uint64_t turnsTaken() const noexcept { return turns.load (std::memory_order_relaxed); }
+
             bool drawing() const
             {
                 const std::lock_guard<std::mutex> hold (aheadLock);
@@ -2759,6 +2811,8 @@ namespace wfg::video
             }
 
         private:
+            std::atomic<std::uint64_t> turns { 0 };
+            DeviceLook deviceLook;
             /*  What the read-ahead may hold on the device at once (AAT). */
             static constexpr std::size_t keepBudget = std::size_t { 512 } * 1024 * 1024;
 
@@ -2877,6 +2931,7 @@ namespace wfg::video
                 std::map<std::string, Taking> taking;
                 std::map<std::string, Inserting> inserting;
                 bool insertsDeclared = false;
+                region::ConfigReading goodConfig;       ///< the last read whole (B124)
                 bool insertDeviceTried = false;
                 std::int64_t nextInsertLook = 0;
                 std::int64_t nextInsertBeat = 0;
@@ -3020,10 +3075,14 @@ namespace wfg::video
                         nextDiscovery = now + 1'000'000'000;
                         region::writeAvailable (r, render::discoverSenders());
 
-                        //  And the video cards (§71) and what brings a picture in (§72): a moment's work, as the senders are.
-                        const auto cardsFound = card::system().find();
-                        region::writeCards (r, card::describe (cardsFound));
-                        region::writeDevices (r, render::discoverDevices (cardsFound));
+                        //  And the video cards (§71) and what brings a picture in (§72), as the thread that looks last found them.
+                        std::string cardsNow, devicesNow;
+
+                        if (deviceLook.latest (cardsNow, devicesNow))
+                        {
+                            region::writeCards (r, cardsNow);
+                            region::writeDevices (r, devicesNow);
+                        }
                     }
 
                     /*  THE INSERTS (§44, YE): a sender for the cue's picture and a
@@ -3077,9 +3136,14 @@ namespace wfg::video
                         {
                             held.receiver->update();
 
+                            /*  A RETURN LOST DRAWS BLACK (PRD §3.x's inserts; audit
+                                2026-12-26, B41): NDI's kept its last picture, and
+                                the renderer went on drawing it under a warning. */
+                            const auto back = held.receiver->connected();
+
                             if (painter != nullptr)
-                                painter->setInsertReturn (insert.id, held.receiver->picture(),
-                                                          held.receiver->width(), held.receiver->height());
+                                painter->setInsertReturn (insert.id, back ? held.receiver->picture() : sg_view {},
+                                                          back ? held.receiver->width() : 0, back ? held.receiver->height() : 0);
                         }
                         else if (painter != nullptr)
                         {
@@ -3136,6 +3200,7 @@ namespace wfg::video
 
                 while (! threadShouldExit())
                 {
+                    turns.fetch_add (1, std::memory_order_relaxed);
                     render::FramePool pool;
 
                     /*  WHETHER ANY INSERT IS DECLARED (§47, AAK), looked at twice a
@@ -3203,8 +3268,10 @@ namespace wfg::video
                         programs offer still looked for, a few times a second. */
                     if (idle)
                     {
-                        region::ConfigReading config;
-                        region::readConfig (r, config);
+                        if (region::ConfigReading fresh; region::readConfig (r, fresh))
+                            goodConfig = std::move (fresh);
+
+                        const auto& config = goodConfig;
 
                         if (std::any_of (config.inputs.begin(), config.inputs.end(),
                                          [] (const region::InputReading& input) { return input.enabled; }))
@@ -3396,8 +3463,14 @@ namespace wfg::video
                     if (! refreshed && ! revived && sendNow.empty() && ! insertBeat && cardNow.empty())
                         continue;
 
-                    region::ConfigReading config;
-                    region::readConfig (r, config);
+                    /*  THE LAST ONE READ WELL where this read fell inside a write
+                        (audit 2026-12-26, B124): what a failed read left was an
+                        empty one, and every camera, receiver and insert was
+                        closed for it and opened again a frame later. */
+                    if (region::ConfigReading fresh; region::readConfig (r, fresh))
+                        goodConfig = std::move (fresh);
+
+                    const auto& config = goodConfig;
                     takeIn (config);
                     painter->beginFrame (config, readLayers (r),
                                          [this] (const std::string& id) { return region::canvasLevelOf (r, id); });
@@ -3818,7 +3891,11 @@ namespace wfg::video
                 held.line.feed (streamNanos / 1000, nanos, 1'000'000);
 
                 const auto& format = held.output->mode().format;
-                const auto showing = streamNanos * format.timeScale / (format.frameDuration * 1'000'000'000);
+
+                //  Whole seconds first: in one product it ran out of 64 bits after 43 hours (audit 2026-12-26, B125).
+                constexpr std::int64_t second = 1'000'000'000;
+                const auto showing = (streamNanos / second * format.timeScale + streamNanos % second * format.timeScale / second)
+                                       / format.frameDuration;
 
                 if (held.next <= showing)
                     held.next = showing + 1;
@@ -4054,7 +4131,22 @@ namespace wfg::video
             void timerCallback() override
             {
                 ++ticks;
-                r.heartbeat.fetch_add (1, std::memory_order_release);
+
+                /*  THE THREAD THAT DRAWS HAS TO BE ALIVE FOR THE HEART TO BEAT
+                    (audit 2026-12-26, B40): stuck in a driver, it froze every
+                    output while this one, the message thread, beat on and the
+                    engine saw nothing to restart. Eight seconds of it, longer
+                    than opening a device or a card takes. */
+                const auto beatAt = steadyNanos();
+
+                if (const auto turned = loop != nullptr ? loop->turnsTaken() : 0; loop == nullptr || turned != turnsSeen)
+                {
+                    turnsSeen = turned;
+                    turnedAt = beatAt;
+                }
+
+                if (beatAt - turnedAt < 8'000'000'000)
+                    r.heartbeat.fetch_add (1, std::memory_order_release);
 
                 const auto orphaned = parentPid > 0 && ticks % 100 == 0 && ! plugin::process::isAlive (parentPid);
 
@@ -4080,12 +4172,25 @@ namespace wfg::video
                         black for a moment, each step of the drag. */
                     std::string key;
 
+                    /*  WHICH SOUND CHANNELS, and not how many (audit 2026-12-26,
+                        B38): another pair on the cable was the same key, and the
+                        card went on looking for the channels it had. */
+                    const auto soundKeyOf = [] (const auto& channels)
+                    {
+                        std::string said;
+
+                        for (const auto channel : channels)
+                            said += std::to_string (channel) + ",";
+
+                        return said;
+                    };
+
                     for (const auto& output : config.outputs)
                         key += output.id + "|" + (output.enabled ? "1" : "0") + (output.hidden ? "h" : "") + "|"
                              + output.display + "|" + output.displayId + "|" + std::to_string (static_cast<int> (output.kind))
                              + "|" + output.sendName + "|" + osc::formatDouble (output.frameRate)
                              + "|" + output.card + "|" + output.videoMode + "|" + std::to_string (static_cast<int> (output.key))
-                             + "|" + std::to_string (output.sound.size()) + ";";
+                             + "|" + soundKeyOf (output.sound) + ";";
 
                     if (displaysMoved || key != boundKey)
                     {
@@ -4548,6 +4653,9 @@ namespace wfg::video
                 return true;
             }
 
+            /** Each output's display as last bound: the name it was asked for by, and what this machine calls it (B36). */
+            std::map<std::string, std::pair<std::string, std::string>> lastOn;
+
             /*  EVERY OUTPUT TO ITS DISPLAY, or a sentence why not - and its
                 window made again. Rare: the show's outputs changed, or a
                 display came or went. */
@@ -4633,7 +4741,18 @@ namespace wfg::video
                     else if (! windowed)
                         why = "the renderer has no window (--no-window)";
                     else
-                        display = findDisplay (displays, output.display, output.displayId, why);
+                    {
+                        /*  THE ONE IT WAS ON, before its name is read again (audit
+                            2026-12-26, B36): a second projector of the model
+                            plugged in took the picture off the first. */
+                        auto& last = lastOn[output.id];
+                        const auto known = ! output.displayId.empty() ? output.displayId
+                                         : last.first == output.display ? last.second : std::string {};
+                        display = findDisplay (displays, output.display, known, why);
+
+                        if (display >= 0)
+                            last = { output.display, displays[static_cast<std::size_t> (display)].id };
+                    }
 
                     region::beginWrite (state.seq);
                     region::writeText (state.outputId, output.id);
@@ -4798,6 +4917,8 @@ namespace wfg::video
             std::vector<std::string> lastWanted;
             std::vector<std::unique_ptr<OutputWindow>> windows;
             std::unique_ptr<RenderLoop> loop;
+            std::uint64_t turnsSeen = 0;            // the loop's, at the last beat, and when they last moved (B40)
+            std::int64_t turnedAt = 0;
             std::vector<std::unique_ptr<ProjectorWindow>> projectors;
             ClockReader clock;
 

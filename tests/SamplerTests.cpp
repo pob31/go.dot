@@ -5117,3 +5117,22 @@ TEST_CASE ("sound trigger: its meter moves whether or not its bank is armed (§1
     rig.tickOnce();
     CHECK (meter() == doctest::Approx (-20.0).epsilon (1e-3));
 }
+
+TEST_CASE ("sampler: a clip whose file is missing is tried again every five seconds, not on every tick (audit 2026-12-26)")
+{
+    Rig rig;
+    const juce::File media = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wfg-no-such-media");
+    media.createDirectory();
+    rig.runner.setMediaFolder (media.getFullPathName().toStdString());
+
+    REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), rig.bankA).ok);
+    rig.tickOnce();
+    rig.send ("go");
+
+    for (int n = 0; n < 100; ++n)
+        rig.tickOnce();
+
+    //  Two seconds in: one try each, or two at the most, where there were fifty.
+    CHECK (rig.runsOf (rig.membersOf[rig.bankA][0]) <= 2u);
+    media.deleteRecursively();
+}

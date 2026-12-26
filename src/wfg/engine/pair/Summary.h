@@ -173,8 +173,12 @@ namespace wfg::pair
         /** A follow that starts or stops: nothing known, not in step. */
         void reset();
 
-        bool inStep() const noexcept                { return matched; }
-        const std::string& differs() const noexcept { return sentence; }
+        bool inStep() const noexcept                { return matched && standing.empty(); }
+        const std::string& differs() const noexcept { return sentence.empty() ? standing : sentence; }
+
+        /*  WHAT NO SUMMARY COMPARES, said of a seat until somebody says it is
+            over (audit 2026-12-26, B120): empty for nothing. */
+        void keepSaying (std::string said)          { standing = std::move (said); }
 
         /** Summaries compared since the last reset, and of them, those that did not match. */
         std::int64_t compared() const noexcept      { return comparedCount; }
@@ -188,7 +192,8 @@ namespace wfg::pair
         std::int64_t settleFrom = 0;
         bool matched = false;
         int missesInRow = 0;
-        std::string sentence;
+        int lateInRow = 0;          // summaries that came after their slot, one after another
+        std::string sentence, standing;
         std::int64_t comparedCount = 0, mismatchCount = 0;
     };
 }

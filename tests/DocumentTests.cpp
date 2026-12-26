@@ -4381,6 +4381,144 @@ TEST_CASE ("door: a cue waits to be verified only by a device that can be asked,
     CHECK (reopenSays (document) == "");
 }
 
+TEST_CASE ("door: a device that answers at several roots is one device to a verified cue and to a trigger (audit 2026-12-26, B14)")
+{
+    ShowDocument document;
+    REQUIRE (document.startNewShow (4).ok);
+
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+
+    //  The shipped Yamaha preset's row.
+    const auto desk = document.createMount ("/MIXER:Current /MIXER:Lib /scene_a /scene_b", "");
+    REQUIRE (desk.ok);
+    const auto mount = "/godot/mount/" + desk.id + "/";
+    REQUIRE (document.setAttribute (mount + "namespace", "namespaces/desk.json").ok);
+    REQUIRE (document.setAttribute (mount + "readback", "notify").ok);
+
+    const auto cue = document.createCue (list.id, 0, "osc", "Fader", {},
+                                         { { "address", "/MIXER:Current/InCh/Fader/Level/0/0" }, { "wait", "verified" } });
+    REQUIRE (cue.ok);
+    CHECK (document.setAttribute ("/godot/cue/" + cue.id + "/address", "/scene_b/ssrecall_ex").ok);
+    CHECK_FALSE (document.setAttribute ("/godot/cue/" + cue.id + "/address", "/scene_c/x").ok);
+    CHECK (reopenSays (document) == "");
+
+    //  And a trigger is refused under each of them.
+    const auto trigger = document.createTrigger (cue.id, "osc");
+    REQUIRE (trigger.ok);
+    const auto listens = "/godot/trigger/" + trigger.id + "/address";
+    CHECK_FALSE (document.setAttribute (listens, "/MIXER:Lib/go").ok);
+    CHECK_FALSE (document.setAttribute (listens, "/scene_b/go").ok);
+    CHECK (document.setAttribute (listens, "/scene_c/go").ok);
+    CHECK_FALSE (document.setAttribute (mount + "prefix", "/desk /scene_c").ok);
+    CHECK (reopenSays (document) == "");
+}
+
+TEST_CASE ("door: a paste is asked what a reopen would ask, whole, before anything is added (audit 2026-12-26, B13)")
+{
+    ShowDocument from;
+    REQUIRE (from.startNewShow (4).ok);
+    const auto there = from.createList ("Main");
+    REQUIRE (there.ok);
+    const auto desk = from.createMount ("/desk", "");
+    REQUIRE (desk.ok);
+    REQUIRE (from.setAttribute ("/godot/mount/" + desk.id + "/namespace", "namespaces/desk.json").ok);
+    REQUIRE (from.setAttribute ("/godot/mount/" + desk.id + "/readback", "get").ok);
+
+    const auto scene = from.createCue (there.id, 0, "group", "Scene");
+    REQUIRE (scene.ok);
+    const auto verified = from.createCue (scene.id, 0, "osc", "Snapshot", {}, { { "address", "/desk/scene" }, { "wait", "verified" } });
+    REQUIRE (verified.ok);
+    const auto memo = from.createCue (there.id, 1, "memo", "Curtain");
+    REQUIRE (memo.ok);
+    REQUIRE (from.createTrigger (memo.id, "osc", {}, { { "address", "/stage/go" } }).ok);
+
+    ShowDocument into;
+    REQUIRE (into.startNewShow (4).ok);
+    const auto here = into.createList ("Main");
+    REQUIRE (here.ok);
+    REQUIRE (into.createMount ("/stage", "").ok);
+    const auto before = CanonicalXml::write (into);
+
+    const auto cue = into.paste (here.id, 0, from.fragmentOf ({ scene.id }), {});
+    CHECK_FALSE (cue.ok);
+    CHECK (cue.reason == reason::badValue);
+    CHECK (cue.detail.find ("/desk/scene") != std::string::npos);
+
+    const auto trigger = into.paste (here.id, 0, from.fragmentOf ({ memo.id }), {});
+    CHECK_FALSE (trigger.ok);
+    CHECK (trigger.detail.find ("/stage/go") != std::string::npos);
+    CHECK (CanonicalXml::write (into) == before);
+
+    //  With the device there, and the wait gone, both go in - and every one opens again.
+    CHECK (from.paste (there.id, 0, from.fragmentOf ({ scene.id, memo.id }), {}).ok);
+    CHECK (reopenSays (from) == "");
+    REQUIRE (from.setAttribute ("/godot/cue/" + verified.id + "/wait", "sent").ok);
+    CHECK (into.paste (here.id, 0, from.fragmentOf ({ scene.id }), {}).ok);
+    CHECK (reopenSays (into) == "");
+
+    //  A route copied, then its output made wider.
+    const auto sound = into.createCue (here.id, 0, "media", "Thunder");
+    REQUIRE (sound.ok);
+    const auto pair = into.createBus ("direct", 2);
+    REQUIRE (pair.ok);
+    const auto route = into.createRoute (sound.id, pair.id);
+    REQUIRE (route.ok);
+    REQUIRE (into.setAttribute ("/godot/route/" + route.id + "/gains", "1 0 0 1").ok);
+    const auto copied = into.fragmentOf ({ sound.id });
+    CHECK (into.paste (here.id, 0, copied, {}).ok);
+    REQUIRE (into.resizeBus (pair.id, 3).ok);
+    const auto wide = into.paste (here.id, 0, copied, {});
+    CHECK_FALSE (wide.ok);
+    CHECK (wide.detail.find ("width") != std::string::npos);
+    CHECK (reopenSays (into) == "");
+}
+
+TEST_CASE ("door: a cut movie made a picture opens again, its cuts asleep, and a cut refused leaves no section (audit 2026-12-26, B15, B16)")
+{
+    ShowDocument document;
+    REQUIRE (document.startNewShow (4).ok);
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto movie = document.createCue (list.id, 0, "video", "Clip", {}, { { "source", "movie" }, { "file", "clip.mov" } });
+    REQUIRE (movie.ok);
+    const auto sound = document.createCue (list.id, 1, "media", "Clip sound", {}, { { "file", "clip.wav" } });
+    REQUIRE (sound.ok);
+    REQUIRE (document.setAttribute ("/godot/cue/" + sound.id + "/lockedTo", movie.id).ok);
+
+    const auto cuts = [&document] (const std::string& id) { return document.sectionsOf (document.findById (id)).size(); };
+
+    //  At the very top, at the very end and past it: refused, and nothing left behind.
+    for (const auto at : { 0.0, 0.0005, 19.9995, 20.0, 21.0 })
+    {
+        CAPTURE (at);
+        CHECK_FALSE (document.splitSection (movie.id, at, 20.0, {}).ok);
+        CHECK (cuts (movie.id) == 0);
+        CHECK (cuts (sound.id) == 0);
+        CHECK (reopenSays (document) == "");
+    }
+
+    REQUIRE (document.splitSection (movie.id, 5.0, 20.0, {}).ok);
+    REQUIRE (cuts (movie.id) == 2);
+    REQUIRE (cuts (sound.id) == 2);
+
+    for (const char* source : { "picture", "text", "fill", "capture" })
+    {
+        CAPTURE (std::string (source));
+
+        if (! document.setAttribute ("/godot/cue/" + movie.id + "/source", source).ok)
+            continue;
+
+        CHECK (cuts (movie.id) == 0);
+        CHECK (reopenSays (document) == "");
+        CHECK_FALSE (document.splitSection (movie.id, 7.0, 20.0, {}).ok);
+    }
+
+    REQUIRE (document.setAttribute ("/godot/cue/" + movie.id + "/source", "movie").ok);
+    CHECK (cuts (movie.id) == 2);
+    CHECK (reopenSays (document) == "");
+}
+
 TEST_CASE ("door: an OSC trigger listens nowhere the engine or a device answers, and no device is made over one")
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));

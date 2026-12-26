@@ -851,8 +851,9 @@ namespace wfg::client::model
 
         for (const auto& surface : index.surfaces)
             if (const auto why = text (snapshot, "/godot/surface/" + surface.id + "/problem");
-                  surface.enabled && ! why.empty() && ! yes (snapshot, "/godot/surface/" + surface.id + "/connected"))
-                add (out, pageName::surfaces, "surface:" + surface.id, "no surface", "Surface " + surface.name + ": " + why);
+                  surface.enabled && ! why.empty())
+                add (out, pageName::surfaces, "surface:" + surface.id,
+                     yes (snapshot, "/godot/surface/" + surface.id + "/connected") ? "part missing" : "no surface", "Surface " + surface.name + ": " + why);
 
         for (const auto& port : index.serials)
             if (const auto why = text (snapshot, "/godot/serial/" + port.id + "/problem");
@@ -1035,6 +1036,12 @@ namespace wfg::client::model
                 }
         }
 
+        //  The cue each is on, where its key names something on the cue instead (B158).
+        for (auto& problem : out)
+            for (const auto& [cue, keys] : needs.keysOf)
+                if (problem.cue.empty() && std::find (keys.begin(), keys.end(), problem.key) != keys.end())
+                    problem.cue = cue;
+
         return out;
     }
 
@@ -1126,13 +1133,23 @@ namespace wfg::client::model
             pageName::audioInterface, pageName::outputs, pageName::outputPatch, pageName::inputs, pageName::inputPatch,
             pageName::rack, pageName::plugins,
             pageName::video,
-            pageName::network, pageName::midi, pageName::surfaces, pageName::timecode, pageName::serial,
-            ""
+            pageName::network, pageName::midi, pageName::surfaces, pageName::timecode, pageName::serial, pageName::agent
         };
+
+        /*  AND ANY PAGE THE ORDER DOES NOT NAME, before the files (audit
+            2026-12-26, B77): the AI Agent's was missing, and its warning - that a
+            program may run the show - was made and never shown. */
+        std::vector<std::string> pages { std::begin (order), std::end (order) };
+
+        for (const auto& problem : problems)
+            if (! problem.page.empty() && std::find (pages.begin(), pages.end(), problem.page) == pages.end())
+                pages.push_back (std::string (problem.page));
+
+        pages.emplace_back();
 
         std::vector<PageProblems> out;
 
-        for (const auto* page : order)
+        for (const auto& page : pages)
         {
             PageProblems entry;
             entry.page = page;
@@ -1146,8 +1163,18 @@ namespace wfg::client::model
                 if (std::find (entry.sentences.begin(), entry.sentences.end(), problem.sentence) == entry.sentences.end())
                     entry.sentences.push_back (problem.sentence);
 
-                if (problem.key.rfind ("file:", 0) == 0)
-                    entry.cues.push_back (problem.key.substr (5));
+                /*  EVERY CUE THAT NEEDS SOMETHING, not a missing file alone
+                    (audit 2026-12-26, B158): a range outside its file, a
+                    layout nobody picked, a lost key and a deaf trigger were
+                    numbered 0, and a press went nowhere. */
+                auto cue = problem.cue;
+
+                for (const auto* kind : { "file:", "range:", "layout:" })
+                    if (cue.empty() && page.empty() && problem.key.rfind (kind, 0) == 0)
+                        cue = problem.key.substr (std::string (kind).size());
+
+                if (! cue.empty() && std::find (entry.cues.begin(), entry.cues.end(), cue) == entry.cues.end())
+                    entry.cues.push_back (cue);
             }
 
             if (! entry.sentences.empty())
@@ -1167,7 +1194,7 @@ namespace wfg::client::model
             { pageName::network, Icon::osc }, { pageName::midi, Icon::midi },
             { pageName::surfaces, Icon::surface }, { pageName::timecode, Icon::timecode },
             { pageName::serial, Icon::serial }, { pageName::redundancy, Icon::warning },
-            { pageName::thisComputer, Icon::warning },
+            { pageName::thisComputer, Icon::warning }, { pageName::agent, Icon::warning },
             { "", Icon::missing }
         };
 

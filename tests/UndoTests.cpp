@@ -1962,3 +1962,17 @@ TEST_CASE ("undo: a cue made, deleted or moved is taken back by being that cue, 
     CHECK (names() == "ZABC");
     CHECK (rig.document.findById (c).isValid());
 }
+
+TEST_CASE ("a deleted standby goes to a cue it may stand on when the next one is switched off (audit 2026-12-26)")
+{
+    doc::ShowDocument document;
+    const auto list = document.createList ("Main").id;
+    const auto one = document.createCue (list, 0, "memo", "One").id;
+    const auto two = document.createCue (list, 1, "memo", "Two").id;
+    const auto three = document.createCue (list, 2, "memo", "Three").id;
+    REQUIRE (document.setAttribute ("/godot/cue/" + two + "/enabled", "false").ok);
+    REQUIRE (document.setAttribute ("/godot/list/" + list + "/standby", one).ok);
+
+    REQUIRE (document.remove (one).ok);
+    CHECK (document.getAttribute ("/godot/list/" + list + "/standby") == three);
+}

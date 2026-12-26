@@ -16,6 +16,7 @@
 
 #include <wfg/engine/document/ShowFingerprint.h>
 
+#include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -212,6 +213,9 @@ namespace wfg::doc
 
         for (const auto& file : folder.findChildFiles (juce::File::findFiles, false))
         {
+            if (Bundle::leftByASystem (file.getFileName()))
+                continue;
+
             juce::MemoryBlock bytes;
 
             /*  A FILE THAT WILL NOT READ is kept, empty: it is still a file the
@@ -281,12 +285,38 @@ namespace wfg::doc
                                         : video::movie::isMovieName (file) ? "movie" : "picture");
             }
 
+            /*  AND WHAT ITS PLUGINS ARE PUT INTO (BXW; audit 2026-12-26, B34):
+                the state an insert keeps, the preset the set names - files under
+                `plugins/`, which a backup had only the names of. */
+            const auto pluginFile = [&named, &node] (const char* row, const char* kind)
+            {
+                const auto file = node[juce::Identifier (row)].toString().toStdString();
+
+                if (! file.empty())
+                    named.emplace ("plugins/" + file, kind);
+            };
+
+            if (element == "Fx")
+                pluginFile ("stateFile", "plugin state");
+            else if (element == "Plugin")
+                pluginFile ("preset", "plugin preset");
+
             for (const auto& child : node)
                 visit (child);
         };
 
         if (show.isValid())
             visit (show);
+
+        /*  AND THE FONTS IT CARRIES (ALC), which nothing in the show names by
+            file: whatever is in `fonts/`. */
+        const auto besideMedia = juce::File::isAbsolutePath (juce::String (mediaFolder))
+                                   ? juce::File (juce::String (mediaFolder)).getParentDirectory() : juce::File();
+
+        if (const auto fonts = besideMedia.getChildFile ("fonts"); besideMedia != juce::File() && fonts.isDirectory())
+            for (const auto& font : fonts.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false,
+                                                          "*.ttf;*.otf;*.ttc"))
+                named.emplace ("fonts/" + font.getFileName().toStdString(), "font");
 
         std::vector<MediaEntry> entries;
         entries.reserve (named.size());
@@ -301,7 +331,10 @@ namespace wfg::doc
                 media/, then the one around it - and nothing when that is not a
                 full path: a show that is not a bundle finds no file, and a
                 relative File is an assertion in a JUCE debug build. */
-            const auto resolved = audio::resolveMediaPath (mediaFolder, path);
+            const auto ofTheBundle = kind == "font" || kind == "plugin state" || kind == "plugin preset";
+            const auto resolved = ofTheBundle && besideMedia != juce::File()
+                                    ? besideMedia.getChildFile (juce::String::fromUTF8 (path.c_str())).getFullPathName().toStdString()
+                                    : audio::resolveMediaPath (mediaFolder, path);
 
             if (juce::File::isAbsolutePath (juce::String (resolved)))
             {
@@ -312,6 +345,12 @@ namespace wfg::doc
                     entry.present = true;
                     entry.size = file.getSize();
                     entry.modified = file.getLastModificationTime().toMilliseconds();
+
+                    //  Small, and copied by hand with whatever date the copy gives them: known by their bytes.
+                    juce::MemoryBlock bytes;
+
+                    if (ofTheBundle && entry.size <= 64 * 1024 * 1024 && file.loadFileAsData (bytes))
+                        entry.hash = hexOf (bytes.getData(), bytes.getSize());
                 }
             }
 

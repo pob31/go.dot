@@ -14,11 +14,14 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/client/model/Text.h>
 #include <wfg/client/model/Reorder.h>
 #include <wfg/engine/cue/GroupMode.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
+#include <sstream>
 
 namespace wfg::client::model
 {
@@ -633,6 +636,42 @@ namespace wfg::client::model
         drop.parent = container;
         drop.words = "at the end of " + nameOf (container);
         return drop;
+    }
+
+    std::vector<Row> namesOfList (const tree::TreeSnapshot& snapshot, const std::string& listId)
+    {
+        std::vector<Row> out;
+
+        //  The list's own order, its groups' and their headers' and footers', as `ShowModel::walk` reads them.
+        const std::function<void (const std::string&, int)> walk = [&] (const std::string& address, int depth)
+        {
+            if (depth > 64)
+                return;
+
+            for (const auto* name : { "persistentOrder", "headerOrder", "order", "footerOrder" })
+            {
+                std::istringstream ids (text (snapshot, address + name));
+
+                for (std::string id; ids >> id;)
+                {
+                    const auto cue = "/godot/cue/" + id + "/";
+
+                    Row row;
+                    row.id = id;
+                    row.number = text (snapshot, cue + "number");
+                    row.name = text (snapshot, cue + "name");
+
+                    if (row.name.empty())
+                        row.name = text (snapshot, cue + "autoName");
+
+                    out.push_back (std::move (row));
+                    walk (cue, depth + 1);
+                }
+            }
+        };
+
+        walk ("/godot/list/" + listId + "/", 0);
+        return out;
     }
 
     std::string resolveCueRef (const std::string& text, const std::vector<Row>& rows)

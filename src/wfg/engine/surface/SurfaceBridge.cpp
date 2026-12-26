@@ -771,6 +771,9 @@ namespace wfg::surface
             std::string problem;
             std::string serial;
 
+            /** The tick its units were last asked who they are. */
+            std::int64_t askedAt = std::numeric_limits<std::int64_t>::min() / 2;
+
             std::optional<std::int64_t> lastStop;
             int padCounter = 0;
 
@@ -852,6 +855,7 @@ namespace wfg::surface
             std::size_t surface = 0;
             std::size_t bank = 0;
             bool hears = false;
+            bool works = false;             // its port has a device, with rx and tx on
             bool pads = false;              // a midiPads surface's: Learn hears its raw notes (§162)
             std::vector<PadClaim> claims;   // midiPads: what is not the surface's on this port (§162)
         };
@@ -2115,7 +2119,10 @@ namespace wfg::surface
             if ((event.id.button == Button::bankLeft || event.id.button == Button::bankRight)
                   && laneState().flipped)
             {
-                if (event.down)
+                /*  NEVER UNDER A HAND, as a bank is not (BFN; audit 2026-12-26,
+                    B45): a finger resting on a fader went on to the send that
+                    came under it, at the level of the one that left. */
+                if (event.down && ! handOnView (box))
                 {
                     const auto onView = std::min (box.strips.size() - box.firstShown(), box.faders());
                     const auto step = static_cast<std::int32_t> (std::max<std::size_t> (onView, 2) - 1);
@@ -2348,6 +2355,17 @@ namespace wfg::surface
             same page when it has as many rotaries as before and its first when
             the bank is a short one. Nothing is a command: the bank is what the
             surface shows, as a page is. */
+        static bool handOnView (const Surface& box)
+        {
+            const auto first = box.firstShown();
+
+            for (std::size_t index = first; index < std::min (first + box.faders(), box.strips.size()); ++index)
+                if (const auto& strip = box.strips[index]; strip.handDown || strip.gateDown || ! strip.touched.empty())
+                    return true;
+
+            return false;
+        }
+
         void moveBank (Surface& box, bool up)
         {
             const auto count = box.bankCount();
@@ -2355,15 +2373,8 @@ namespace wfg::surface
             if (count <= 1 || (up && box.view + 1 >= count) || (! up && box.view == 0))
                 return;
 
-            const auto first = box.firstShown();
-
-            for (std::size_t index = first; index < std::min (first + box.faders(), box.strips.size()); ++index)
-            {
-                const auto& strip = box.strips[index];
-
-                if (strip.handDown || strip.gateDown || ! strip.touched.empty())
-                    return;
-            }
+            if (handOnView (box))
+                return;
 
             const auto rotariesBefore = box.rotaries();
 
@@ -2514,12 +2525,25 @@ namespace wfg::surface
             box.repaint = true;
         }
 
+        //  The tick last painted, for what arrives between two.
+        std::int64_t tickNow = 0;
+
         /*  THE SERIAL THE HANDSHAKE CARRIES (plan decision 6: read, never
             answered). The first bank's is the surface's; another bank's is
             kept only until the first bank has spoken. */
         void identify (Surface& box, std::size_t bank, const std::string& raw)
         {
             auto said = printable (raw);
+
+            /*  A UNIT THAT INTRODUCES ITSELF WITHOUT HAVING BEEN ASKED HAS JUST
+                STARTED (audit 2026-12-26, B134): behind an interface of its own
+                its port never went, so nothing else says it came back blank,
+                its faders where they fell. Painted whole - which asks it, so
+                its answer to that is not another. Once in ten seconds at the
+                most, whatever a unit says. */
+            if (box.profile != Profile::virtualPanel && bank < box.banks.size() && ! said.empty() && said == box.serial
+                  && tickNow - box.askedAt >= 500)
+                box.repaint = true;
 
             if (said.empty() || said == box.serial || (bank != 0 && ! box.serial.empty()))
                 return;
@@ -3432,6 +3456,8 @@ namespace wfg::surface
 
         void paint (Surface& box, const tree::TouchTable& touches, std::int64_t tick)
         {
+            tickNow = tick;
+
             if (box.repaint)
             {
                 box.repaint = false;
@@ -3442,12 +3468,14 @@ namespace wfg::surface
                 for (auto& bank : box.banks)
                 {
                     send (bank.port, deviceQuery (bank.sysexId));
+                    box.askedAt = tick;
                     bank.numbersKnown = false;
                     bank.eqLed = -1;
                     bank.sendLed = -1;
                     bank.fxLed = -1;
                     bank.loopLed = -1;
                     bank.recLed = -1;
+                    bank.panLed = -1;       // §113's, missing until the audit of 2026-12-26 (B135)
 
                     for (auto& spot : bank.vacant)
                         forgetShown (spot);
@@ -5136,6 +5164,8 @@ namespace wfg::surface
             }
             else
             {
+                auto works = 0;
+
                 for (std::size_t bank = 0; bank < spec.ports.size(); ++bank)
                 {
                     /*  A LINE WITH NO PORT YET (§172, BTC) keeps its place and
@@ -5188,21 +5218,32 @@ namespace wfg::surface
                                 if (taken.port.empty() || taken.port == port)
                                     claim.claims.push_back (taken);
 
-                        claimed.push_back (std::move (claim));
-
                         if (! found.bound)
                             trouble = name + " has no device behind it";
                         else if (! found.rx)
                             trouble = name + " has rx turned off";
                         else if (! found.tx)
                             trouble = name + " has tx turned off";
+
+                        claim.works = trouble.empty();
+                        claimed.push_back (std::move (claim));
                     }
+
+                    /*  EACH LINE FOR ITSELF (BXQ; audit 2026-12-26, B44): one
+                        that cannot be reached keeps its place and its faders',
+                        as one with no port yet does, and is sent nothing - and
+                        the others go on. An extension on its own cable going
+                        missing had taken the master's GO and Esc with it. */
+                    if (trouble.empty())
+                        ++works;
+                    else
+                        box.banks.back().port.clear();
 
                     if (box.problem.empty())
                         box.problem = std::move (trouble);
                 }
 
-                box.connected = box.problem.empty();
+                box.connected = works > 0;
             }
 
             //------------------------------------------------------------------
@@ -5235,8 +5276,35 @@ namespace wfg::surface
                     box.view = previous->view;
                     box.rebank = previous->rebank;
                     box.digits = std::move (previous->digits);
+                    box.askedAt = previous->askedAt;
                     box.bankLeftLed = previous->bankLeftLed;
                     box.bankRightLed = previous->bankRightLed;
+
+                    /*  AND ITS DIAL (audit 2026-12-26, B130): where it was, what
+                        was left of a detent, and its colour. Each number a dial
+                        writes is an edit that declares again, and the next
+                        position then said only where it was: half the turn lost. */
+                    box.dialSteps = previous->dialSteps;
+                    box.dialRest = previous->dialRest;
+                    box.dialAt = previous->dialAt;
+                    box.dialPart = previous->dialPart;
+                    box.dialRecentre = previous->dialRecentre;
+                    box.dialColourKnown = previous->dialColourKnown;
+                    box.dialColourLevel = previous->dialColourLevel;
+                    box.dialColourTick = previous->dialColourTick;
+
+                    /*  A PAD HELD WHILE THE NOTES MOVED UNDER IT (audit 2026-12-26,
+                        B132) - a binding or a trigger took one - is let go of now:
+                        its own note plays another strip from here, or none, and
+                        its release would be heard on that one, or not at all. */
+                    if (previous->padNotes != box.padNotes)
+                        for (auto& strip : box.strips)
+                            if (strip.padOrder > 0)
+                            {
+                                strip.padOrder = 0;
+                                s.owed.push_back (commandFrom (box.origin, "strip.release",
+                                                                      { osc::Value::string (strip.id) }));
+                            }
                 }
                 else
                 {
@@ -5277,7 +5345,7 @@ namespace wfg::surface
             }
 
         for (auto& claim : claimed)
-            claim.hears = next[claim.surface].connected;
+            claim.hears = claim.works && next[claim.surface].connected;
 
         {
             const std::lock_guard<std::mutex> lock { s.inboxLock };

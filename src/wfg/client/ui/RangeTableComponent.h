@@ -134,6 +134,7 @@ namespace wfg::client::ui
         struct Pending
         {
             std::string cueId, attribute, value;
+            juce::uint32 askedAt = 0;
         };
 
         std::optional<Pending> pending;

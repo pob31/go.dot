@@ -60,6 +60,9 @@ namespace wfg::client::ui
             /** One `node.set` per write the drag implied. */
             std::function<void (const std::string& address, const std::string& text)> set;
 
+            /** Several values as one edit - the two edges of a join dragged (B20). */
+            std::function<void (const std::vector<std::pair<std::string, std::string>>&)> setMany;
+
             /** A sentence under the bar, or nothing to clear it. */
             std::function<void (const juce::String&)> say;
 

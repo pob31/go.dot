@@ -191,6 +191,7 @@ namespace wfg::client::ui
         juce::ToggleButton toggle;          ///< a `T` row is a switch, not a word to type
         juce::ComboBox choice;              ///< a closed set of values is a choice, not typing
         MenuHold menuHold;                  ///< the poll leaves `choice` alone while a hand is in it
+        juce::uint32 loopsTouchedAt = 0;    ///< and the loop's boxes a moment after a click on them (B161)
 
         /*  THE LOOP CONTROL, which is three questions and one integer: does it
             repeat at all, for ever or a set number of times, and how many.
@@ -1107,6 +1108,19 @@ namespace wfg::client::ui
         if (otherCue || shapeOf (inspection) != drawnShape)
             commitTyping();
 
+        /*  AND A MENU OPEN OR JUST PICKED FROM IS THE OTHER CUE'S (audit
+            2026-12-26, B75): held through the change, the row kept the last
+            cue's address under this one's name, and the next pick went to it. */
+        if (otherCue)
+            for (auto& line : lines)
+                if (line != nullptr)
+                {
+                    if (line->choice.isPopupActive())
+                        line->choice.hidePopup();
+
+                    line->menuHold.letGo();
+                }
+
         /*  THE HEAD AND THE PANEL BAR FIRST, whichever way the rows go: both
             are about which cue this is, not about its rows. */
         const auto accentWas = headAccent;
@@ -1265,9 +1279,20 @@ namespace wfg::client::ui
                         differs from what they already say - otherwise a poll
                         twenty-five times a second would fight a hand that had
                         just unticked a box. */
+                    /*  AGAINST WHAT THEY SAY NOW (audit 2026-12-26, B161), not
+                        against the last count read: a click a locked show
+                        refused left the boxes saying what the engine never
+                        took, on this cue and on the next one with the same
+                        count. A click on its way is left alone for a moment. */
                     const auto count = loopsFrom (field.value);
+                    const auto said = ! line.repeats.getToggleState() ? loopsOnce
+                                    : line.forever.getToggleState()   ? loopsForever
+                                                                      : juce::jmax (2, line.box.getText().getIntValue());
+                    const auto another = field.address != line.field.address;
+                    const auto onItsWay = ! another && (line.box.isBeingEdited()
+                                                          || juce::Time::getMillisecondCounter() - line.loopsTouchedAt < 750);
 
-                    if (count != loopsFrom (line.field.value))
+                    if (count != said && ! onItsWay)
                     {
                         line.repeats.setToggleState (count != loopsOnce, juce::dontSendNotification);
                         line.forever.setToggleState (count == loopsForever, juce::dontSendNotification);
@@ -1415,6 +1440,14 @@ namespace wfg::client::ui
         if (field.unit == "s" && model::typedAsClock (typed))
             if (const auto seconds = model::typedTime (typed))
                 text = model::writtenNumber (*seconds, "s");
+
+        /*  AND A COMMA FOR THE POINT IN EVERY NUMBER, not the seconds alone
+            (audit 2026-12-26, B163): 0,5 was taken in Pre-wait and refused in
+            Level, by a word that did not name the comma. */
+        if (field.unit != "s" && field.typeTags.size() == 1
+              && (field.typeTags == "f" || field.typeTags == "d" || field.typeTags == "i" || field.typeTags == "h")
+              && model::typedNumber (typed).has_value())
+            text = model::withPoint (typed);
 
         /*  A CHOICE THAT MOVES MORE THAN ITS OWN ROW (namespace draft 45): the
             cue's address and each further message's, together. */
@@ -1895,6 +1928,7 @@ namespace wfg::client::ui
                     "loop once" is what the unchecked box already says. */
                 const auto commit = [this, raw]
                 {
+                    raw->loopsTouchedAt = juce::Time::getMillisecondCounter();
                     const auto typed = juce::jmax (2, raw->box.getText().getIntValue());
 
                     /*  `wanted` and not `count`, which is the value this row

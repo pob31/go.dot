@@ -27,6 +27,7 @@
 
 #include <wfg/engine/audio/CueDyn.h>
 
+#include <limits>
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -474,4 +475,31 @@ TEST_CASE ("M87: what Go.dot's own dynamics cost one voice's block - off, a comp
              << wideBoth << " us (budget " << 1.0e6 * frames / rate << " us)");
 
     CHECK (stereoBoth > 0.0);
+}
+
+TEST_CASE ("dyn: one absurd sample does not shut an RMS gate for good (audit 2026-12-26, B114)")
+{
+    auto s = audio::DynSettings {};
+    s.on = true;
+    s.compOn = false;
+    s.gateOn = true;
+    s.rms = true;
+    s.gateThresholdDb = -50.0f;
+    s.gateRangeDb = -80.0f;
+    s.gateAttackMs = 1.0f;
+    s.gateHoldMs = 10.0f;
+    s.gateReleaseMs = 20.0f;
+
+    const auto steady = sine (96000, 1000.0f, 0.2f);
+
+    for (const auto wild : { 1.0e20f, std::numeric_limits<float>::infinity() })
+    {
+        audio::CueDyn dyn;
+        dyn.prepare (1, rate, block);
+        dyn.set (s);
+        std::vector<std::vector<float>> heard { steady };
+        heard[0][12000] = wild;
+        run (dyn, heard);
+        CHECK (steadyGain (heard[0], steady) == doctest::Approx (1.0f).epsilon (0.01));
+    }
 }

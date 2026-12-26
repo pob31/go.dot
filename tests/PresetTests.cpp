@@ -23,6 +23,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -167,6 +168,31 @@ TEST_CASE ("preset: every shipped preset loads, is named after its file, and nam
         INFO ("expected: " << expected);
         CHECK (table.find (expected) != nullptr);
     }
+}
+
+TEST_CASE ("preset: no shipped file names a node with a wildcard, which nothing can be sent to (audit 2026-12-26, B142)")
+{
+    const juce::File folder { juce::String (std::string (WFG_REPO_ROOT)) + "/presets/devices" };
+    auto read = 0;
+
+    for (const auto& file : folder.findChildFiles (juce::File::findFiles, false, "*.json"))
+    {
+        std::function<void (const juce::var&, const juce::String&)> walk = [&walk] (const juce::var& node, const juce::String& at)
+        {
+            if (const auto* contents = node.getProperty ("CONTENTS", {}).getDynamicObject())
+                for (const auto& child : contents->getProperties())
+                {
+                    INFO (at.toStdString() << "/" << child.name.toString().toStdString());
+                    CHECK_FALSE (child.name.toString().containsAnyOf ("*?[]{}"));
+                    walk (child.value, at + "/" + child.name.toString());
+                }
+        };
+
+        walk (juce::JSON::parse (file), file.getFileName());
+        ++read;
+    }
+
+    CHECK (read > 10);
 }
 
 TEST_CASE ("preset: a folder that is not there is an empty table, not a failure")

@@ -348,3 +348,24 @@ TEST_CASE ("agent history: clearing the history forgets the agent's steps too")
     rig.document.clearHistory();
     CHECK (rig.document.agentSteps().empty());
 }
+
+TEST_CASE ("agent history: a value the agent wrote after the operator stands when the operator undoes theirs (audit 2026-12-26, B109)")
+{
+    Rig rig;
+    const auto cue = rig.makeCue (person, 0, "Mine");
+    rig.rename (person, cue, "Mine again");
+    rig.rename (agent, cue, "The agent's");
+
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.nameOf (cue) == "The agent's");
+
+    //  And the agent's own step is still its to take back.
+    const auto steps = rig.document.agentSteps();
+    REQUIRE_FALSE (steps.empty());
+    CHECK_FALSE (steps.back().undone);
+
+    //  One written over by the operator since is the operator's.
+    rig.rename (person, cue, "Mine a third time");
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.nameOf (cue) == "The agent's");
+}

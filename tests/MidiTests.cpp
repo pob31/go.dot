@@ -1174,6 +1174,18 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
              == Ids { "PORTWAIT", "PORTGONE" });
     CHECK (PortBinder::portsToRetry (show, bound, padsBack, outs) == Ids { "PORTWAIT", "PORTGONE" });
 
+    /*  TWO INTERFACES OF ONE NAME, each bound by its identifier (audit
+        2026-12-26, B48): the one unplugged is tried again though its twin is
+        there, and the twin is left alone; one name and one device, moved to
+        another socket, is found by the name as ever. */
+    {
+        const std::vector<PortWish> twins { wish ("PORTONE1", "", "Desk", "usb#1"), wish ("PORTTWO2", "", "Desk", "usb#2") };
+        const std::map<std::string, bool> both { { "PORTONE1", true }, { "PORTTWO2", true } };
+        CHECK (PortBinder::portsToRetry (twins, both, {}, { { "Desk", "usb#1" }, { "Desk", "usb#2" } }).empty());
+        CHECK (PortBinder::portsToRetry (twins, both, {}, { { "Desk", "usb#2" } }) == Ids { "PORTONE1" });
+        CHECK (PortBinder::portsToRetry ({ twins.front() }, both, {}, { { "Desk", "usb#9" } }).empty());
+    }
+
     /*  AND THE LOOK ITSELF, WITH NO HARDWARE: a port whose device no machine
         has is tried again and says why again; the lists the look found are
         handed over once. */

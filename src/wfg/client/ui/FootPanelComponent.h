@@ -251,6 +251,11 @@ namespace wfg::client::ui
 
         void applyTheme (const model::Theme&);
 
+        /*  WHAT IS BEING TYPED DOWN HERE - a title's words, a patch's box, a
+            script - written to the show now (audit 2026-12-26, B21): asked by a
+            save, as the inspector's notes are. */
+        void commitTyping();
+
         /*  WHERE THE RIGHT-HAND COLUMN BEGINS AND HOW MUCH AIR IS BEFORE IT,
             told by the window so the panel's own split lines up with the one
             between the panes above it. The panel does not work it out: which

@@ -47,6 +47,7 @@
     What each writes is model/Channels.h's, tested there with no window.
 */
 
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/Foot.h>
 #include <wfg/client/model/Theme.h>
 
@@ -124,6 +125,7 @@ namespace wfg::client::ui
 
         juce::TextButton mixedDown, toMatrix, stereo, mono;
         juce::ComboBox layouts;
+        MenuHold layoutHold;                ///< a pick is left alone by the pass (audit 2026-12-26, B151)
         std::vector<std::string> layoutWords;
         juce::Label layoutLabel, toLabel, startLabel, saying;
         juce::Slider start { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };

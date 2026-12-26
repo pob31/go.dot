@@ -65,6 +65,7 @@
     drawn here.
 */
 
+#include <wfg/client/ui/MenuHold.h>
 #include <wfg/client/model/Foot.h>
 #include <wfg/client/model/Picture.h>
 #include <wfg/client/model/Theme.h>
@@ -107,6 +108,9 @@ namespace wfg::client::ui
         ~PicturePanelComponent() override;
 
         void show (const model::FootReading& reading, std::shared_ptr<const audio::MediaRecords> media);
+
+        /** Words being typed, written to the show now and the box left as it is: a save asks (B21). */
+        void commitTyping();
         void applyTheme (const model::Theme&);
 
         /*  THE PICKED CUE'S PICTURE, as the monitor draws it (§47, AAH): drawn
@@ -159,6 +163,7 @@ namespace wfg::client::ui
         int colourPage = 0;
         juce::ToggleButton useAlpha { "Use its alpha" }, keyInvert { "Turned round" };
         juce::ComboBox keyMode;
+        MenuHold keyModeHold, alignVHold;   ///< a pick is left alone by the pass (audit 2026-12-26, B151)
         NumberSlider keyLevel, keySoftness, keySpill;
         juce::Label keyLevelLabel, keySoftnessLabel, keySpillLabel, keyColourLabel;
         juce::TextButton keyColourSwatch;

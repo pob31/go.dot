@@ -293,6 +293,12 @@ namespace wfg::surface
 
                 open.emplace (serial, std::move (deck));
 
+                /*  THE LIST SAYS IT IS OPEN BEFORE THE EVENT DOES (audit
+                    2026-12-26, B43): said once every deck was done, a second one
+                    slow to open left the bridge an old list to read after the
+                    first one's event, and it marked that one shut for good. */
+                publishListing();
+
                 DeckEvent event;
                 event.kind = DeckEvent::Kind::opened;
                 event.serial = serial;

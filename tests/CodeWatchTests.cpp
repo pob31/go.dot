@@ -1011,6 +1011,99 @@ TEST_CASE ("code watch: a locate is believed once two frames agree; one corrupt 
     CHECK (exactlyOne (locate.said.map.speed));
 }
 
+TEST_CASE ("code watch: a code of 25 heard after one of 30 is numbered at 25 again, and one misread frame changes no count (audit 2026-12-26, B26)")
+{
+    LtcLine thirty;
+    thirty.rate = Rate::fps30;
+    thirty.fps = 30.0;
+    thirty.first = frameNamed ("02:00:00:00", Rate::fps30);
+
+    Watching watching { CodeWatch::Kind::ltc };
+    watching.run (thirty, 1, 300);
+
+    LtcLine line;
+    line.first = frameNamed ("01:00:00:00", Rate::fps25);
+    line.zero = 400.0 * perTick;
+    watching.run (line, 400, 1400);
+
+    INFO (watching.spelled());
+    const auto& last = watching.heard.back().said;
+    CHECK (last.map.unit.rate == std::optional<Rate> (Rate::fps25));
+    CHECK (last.map.speed == doctest::Approx (1.0).epsilon (0.001));
+
+    //  Within two seconds of coming in it is right, and says nothing of a jump after that.
+    CHECK (std::count_if (watching.heard.begin(), watching.heard.end(),
+                          [] (const Said& s) { return s.tick > 510 && s.said.what != CodeTurn::running; }) == 0);
+
+    LtcLine steady;
+    steady.first = frameNamed ("01:00:00:00", Rate::fps25);
+    const auto first = steady.first;
+    Watching one { CodeWatch::Kind::ltc };
+
+    //  A frame called 28 in a code of 25, which has none.
+    for (std::int64_t n = 1; n < 1000; ++n)
+    {
+        while (steady.heardWholeAt (steady.next) <= static_cast<double> (n * perTick))
+        {
+            auto frame = steady.frameAt (steady.next);
+
+            if (steady.next == 140)
+                frame.label.frames = 28;
+
+            one.watch.hear (frame);
+            ++steady.next;
+        }
+
+        one.sayAt (n);
+    }
+
+    INFO (one.spelled());
+    CHECK (one.count (CodeTurn::jumped) == 1);
+    CHECK (one.heard.back().said.map.unit.rate == std::optional<Rate> (Rate::fps25));
+    CHECK (first == steady.first);
+}
+
+TEST_CASE ("code watch: a stopped DAW's locates never run a code, and one that plays after them does (audit 2026-12-26, B27)")
+{
+    const auto located = [] (std::int64_t frame, std::int64_t sample)
+    {
+        MtcObservation seen;
+        seen.frame = frame;
+        seen.label = labelOf (frame, Rate::fps25);
+        seen.rateCode = 1;
+        seen.sample = sample;
+        seen.locate = true;
+        return seen;
+    };
+
+    const auto hour = frameNamed ("01:00:00:00", Rate::fps25);
+    Watching watching { CodeWatch::Kind::mtc };
+
+    //  The report's three clicks, and a playhead dragged slowly along.
+    for (std::int64_t n = 1; n < 1500; ++n)
+    {
+        if (n == 10)   watching.watch.hear (located (hour, n * perTick));
+        if (n == 710)  watching.watch.hear (located (hour, n * perTick));
+        if (n == 910)  watching.watch.hear (located (hour + 75, n * perTick));
+
+        if (n >= 1000 && n < 1200 && n % 5 == 0)
+            watching.watch.hear (located (hour + (n - 1000) / 2, n * perTick));
+
+        watching.sayAt (n);
+    }
+
+    INFO (watching.spelled());
+    CHECK (watching.count (CodeTurn::jumped) == 0);
+
+    //  Then it plays.
+    MtcLine line;
+    line.first = hour + 100;
+    line.zero = 1510.0 * perTick;
+    watching.run (line, 1500, 1700);
+    CHECK (watching.count (CodeTurn::jumped) == 1);
+    CHECK (watching.heard.front().said.map.speed == doctest::Approx (1.0).epsilon (0.01));
+}
+
 TEST_CASE ("code watch: a code played backwards, and one at half speed")
 {
     SUBCASE ("backwards")

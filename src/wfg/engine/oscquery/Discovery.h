@@ -160,6 +160,7 @@ namespace wfg::oscquery
         struct Host
         {
             std::vector<std::string> addresses {};
+            std::map<std::string, Clock::time_point> heardAt {};    ///< each address, when it was last said (audit 2026-12-26, B137)
             Clock::time_point expires {};
             Clock::time_point askedAt {};
         };

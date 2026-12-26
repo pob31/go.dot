@@ -62,6 +62,16 @@ namespace wfg::doc
         constexpr const char* manifestSuffix = ".wfg";
         constexpr const char* manifestRoot  = "Bundle";
 
+        /*  The format a file says it is a manifest of, or -1 for one that is not
+            Go.dot's manifest - a `._` file macOS leaves beside one among them. */
+        int manifestVersion (const juce::File& file)
+        {
+            const auto xml = juce::parseXML (file);
+
+            return xml != nullptr && xml->getTagName() == juce::String (manifestRoot)
+                     ? xml->getIntAttribute ("formatVersion", 0) : -1;
+        }
+
         /*  The keyword of the `# ` header line a `--recover` session writes,
             and the one command whose applied record ends a replay. */
         constexpr const char* recoveredKeyword = "recovered";
@@ -841,18 +851,26 @@ namespace wfg::doc
             juce::Array<juce::File> candidates;
             folder.findChildFiles (candidates, juce::File::findFiles, false,
                                    juce::String ("*") + manifestSuffix);
+            candidates.removeIf ([] (const juce::File& file) { return leftByASystem (file.getFileName()); });
 
             if (candidates.isEmpty())
                 return ReadResult::failed (folder.getFullPathName().toStdString()
                                            + " has no " + manifest.getFileName().toStdString()
                                            + "; it is not a Go.dot bundle");
 
-            if (candidates.size() > 1)
-                return ReadResult::failed (folder.getFullPathName().toStdString()
-                                           + " has more than one manifest; it is not clear"
-                                             " which show this folder is");
+            /*  SEVERAL, AND NONE OF THE FOLDER'S NAME (audit 2026-12-26, B17): a
+                show copied or renamed by hand twice, with a save in between.
+                Refused until then, though each says one number and the show is
+                in show.xml: the one of the newest format answers for all. */
+            manifest = juce::File();
+            auto newest = -1;
 
-            manifest = candidates.getFirst();
+            for (const auto& candidate : candidates)
+                if (const auto version = manifestVersion (candidate); version > newest || manifest == juce::File())
+                {
+                    manifest = candidate;
+                    newest = version;
+                }
 
             result.problems.push_back ("the manifest is " + manifest.getFileName().toStdString()
                                        + " but the folder is " + folder.getFileName().toStdString()
@@ -925,6 +943,11 @@ namespace wfg::doc
     }
 
     //==============================================================================
+    bool Bundle::leftByASystem (const juce::String& fileName)
+    {
+        return fileName.startsWithChar ('.') || fileName.equalsIgnoreCase ("Thumbs.db") || fileName.equalsIgnoreCase ("desktop.ini");
+    }
+
     std::string Bundle::contentHash (const juce::File& folder)
     {
         if (! folder.isDirectory())
@@ -946,7 +969,8 @@ namespace wfg::doc
             namespaces.findChildFiles (found, juce::File::findFiles, false);
 
             for (const auto& file : found)
-                files.push_back (file);
+                if (! leftByASystem (file.getFileName()))
+                    files.push_back (file);
         }
 
         std::sort (files.begin(), files.end(),
@@ -1137,6 +1161,17 @@ namespace wfg::doc
             || ! writeBytesAtomically (stateFile (folder), snapshot.state, error)
             || ! writeBytesAtomically (manifestFile (folder), manifestText(), error))
             return ReadResult::failed (error);
+
+        /*  AND A MANIFEST FROM BEFORE THE FOLDER WAS RENAMED GOES (B17), now
+            that the folder has one of its own name: left, it made two, and the
+            next rename a folder that did not say which it was. Only a file that
+            reads as Go.dot's manifest. */
+        juce::Array<juce::File> manifests;
+        folder.findChildFiles (manifests, juce::File::findFiles, false, juce::String ("*") + manifestSuffix);
+
+        for (const auto& old : manifests)
+            if (old != manifestFile (folder) && manifestVersion (old) >= 0)
+                old.deleteFile();
 
         result.ok = true;
         return result;
@@ -1368,6 +1403,15 @@ namespace wfg::doc
         if (const auto fonts = source.getChildFile ("fonts"); fonts.isDirectory() && source != destination)
             if (! fonts.copyDirectoryTo (destination.getChildFile ("fonts")))
                 copyProblems.push_back ("could not copy " + fonts.getFullPathName().toStdString()
+                                        + " into " + destination.getFullPathName().toStdString());
+
+        /*  AND WHAT ITS PLUGINS KEEP (audit 2026-12-26, B18): the presets the
+            show names and each insert's state - an impulse response, a sample,
+            a mode - which no value in show.xml says. Left behind, the copy
+            played every plugin at its defaults and said nothing. */
+        if (const auto plugins = source.getChildFile ("plugins"); plugins.isDirectory() && source != destination)
+            if (! plugins.copyDirectoryTo (destination.getChildFile ("plugins")))
+                copyProblems.push_back ("could not copy " + plugins.getFullPathName().toStdString()
                                         + " into " + destination.getFullPathName().toStdString());
 
         /*  A SHOW ALREADY IN THAT FOLDER IS KEPT BESIDE THE COPY THAT REPLACES
@@ -1752,20 +1796,17 @@ namespace wfg::doc
                                 never submitted twice. */
                             session.lastAutosaveTick = context.tick;
 
-                            /*  THE ONE CHECK THAT STAYS ON THIS THREAD, AND STILL
-                                REFUSES: a bundle that has gone is `write-failed`
-                                at once, as it was before the bytes moved. It is
-                                one `stat`, which is cheap; and it is the failure
-                                an unattended writer most needs to leave IN THE
-                                LOG, because nobody is watching - a refusal every
-                                thirty seconds, at the tick it happened, is the
-                                trace a person reads afterwards. The writer asks
-                                again when the job runs, because a folder can go
-                                in between, and never invents one. */
-                            if (! session.folder.isDirectory())
-                                return Outcome::rejected (reason::writeFailed);
+                            /*  THE FOLDER IS NOT ASKED ABOUT HERE (audit
+                                2026-12-26, B3). It was, by one `stat`, which is
+                                nothing on a disk that answers; on a share that
+                                has dropped or a disk waking up it holds this
+                                thread as long as the disk takes, and GO, Esc and
+                                every other command wait with it. The writer asks
+                                when the job runs, never invents a folder that
+                                has gone, and says so at `writeError`, every
+                                thirty seconds while it stays so. */
 
-                            /*  THEN THE SNAPSHOT, AND THE BYTES TO THE WRITER.
+                            /*  THE SNAPSHOT, AND THE BYTES TO THE WRITER.
                                 The `A` means "taken, and handed over"; whether
                                 the bytes landed comes back through a
                                 completion, and so does the rename that moves an

@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -384,6 +385,7 @@ namespace wfg::video::render
             int width = 0;
             int height = 0;
             sg_pixel_format format = SG_PIXELFORMAT_NONE;
+            std::chrono::steady_clock::time_point lastUsed {};
         };
 
         Offscreen& offscreen (const std::string& key, int width, int height, sg_pixel_format format)
@@ -472,6 +474,7 @@ namespace wfg::video::render
             int width = 0;
             int height = 0;
             bool used = false;
+            std::chrono::steady_clock::time_point lastUsed {};
         };
 
         HeldPicture* picture (const std::string& path)
@@ -502,9 +505,21 @@ namespace wfg::video::render
                 release (held.view);
                 release (held.image);
 
-                const auto width = image.getWidth();
-                const auto height = image.getHeight();
-                const juce::Image::BitmapData bitmap (image, juce::Image::BitmapData::readOnly);
+                /*  NO LARGER THAN THE CARD TAKES (audit 2026-12-26, B126), 16384 a
+                    side on most: past it the card made no picture, the layer
+                    drew nothing, and the cue read ready. Scaled down to fit,
+                    its place on the canvas unchanged. */
+                const auto most = std::max (1, sg_query_limits().max_image_size_2d);
+                const auto fits = image.getWidth() <= most && image.getHeight() <= most;
+                const auto shrunk = fits ? 1.0 : std::min (static_cast<double> (most) / image.getWidth(),
+                                                           static_cast<double> (most) / image.getHeight());
+                const auto drawable = fits ? image
+                                           : image.rescaled (std::clamp (juce::roundToInt (image.getWidth() * shrunk), 1, most),
+                                                             std::clamp (juce::roundToInt (image.getHeight() * shrunk), 1, most));
+
+                const auto width = drawable.getWidth();
+                const auto height = drawable.getHeight();
+                const juce::Image::BitmapData bitmap (drawable, juce::Image::BitmapData::readOnly);
                 std::vector<std::uint8_t> texels (static_cast<std::size_t> (width) * static_cast<std::size_t> (height) * 4);
 
                 for (int y = 0; y < height; ++y)
@@ -609,7 +624,12 @@ namespace wfg::video::render
             int paddedHeight = 0;
             bool raw = false;
             bool q = false;
+            bool opaque = false;        ///< plain Hap, whose alpha is not read (audit 2026-12-26, B129)
+
+            //  The layer it was last drawn for: what that layer goes on showing while its next frame is read (B35).
+            std::string lastLayer;
             bool used = false;
+            std::chrono::steady_clock::time_point lastUsed {};
         };
 
         HeldMovie* movie (const std::string& path, const MovieFrame& frame)
@@ -651,6 +671,7 @@ namespace wfg::video::render
             held.paddedWidth = paddedWidth;
             held.paddedHeight = paddedHeight;
             held.raw = raw;
+            held.opaque = ! raw && frame.texture == hap::Texture::dxt1;
             held.q = ! raw && frame.texture == hap::Texture::ycocgDxt5;
             return &held;
         }
@@ -664,6 +685,7 @@ namespace wfg::video::render
             sg_view view {};
             std::array<std::uint8_t, 256 * 4> texels {};
             bool used = false;
+            std::chrono::steady_clock::time_point lastUsed {};
         };
 
         sg_view tableFor (const region::LayerReading& layer)
@@ -820,7 +842,24 @@ namespace wfg::video::render
             {
                 const auto frame = sources.movieFrame (layer.file, valueOf (layer, Property::time, sample, 0.0));
                 auto* held = frame != nullptr && frame->drawable() ? movie (layer.file, *frame) : nullptr;
+
+                /*  A FRAME LATE RATHER THAN BLACK (audit 2026-12-26, B35): at the
+                    jump back to a range's in point nothing read is at or before
+                    the new frame, and the layer went black until it was. The
+                    last one it showed stays; a layer that has shown nothing yet
+                    still waits, and never shows another's. */
+                if (held == nullptr)
+                    if (const auto last = movies.find (layer.file);
+                        last != movies.end() && last->second.lastLayer == layer.id && last->second.view.id != SG_INVALID_ID)
+                    {
+                        held = &last->second;
+                        held->used = true;
+                    }
+
                 drawn = held != nullptr;
+
+                if (drawn)
+                    held->lastLayer = layer.id;
 
                 if (drawn)
                 {
@@ -828,7 +867,16 @@ namespace wfg::video::render
                     bindPicture (held->view, layer);
                     apply (UB_video_corners, quadOf (whole, static_cast<double> (held->width) / held->paddedWidth,
                                                   static_cast<double> (held->height) / held->paddedHeight, 0.0));
-                    apply (UB_video_grade, gradeOf (layer, sample, 1.0));
+
+                    /*  PLAIN HAP HAS NO TRANSPARENCY, and DXT1's fourth code reads
+                        as some (audit 2026-12-26, B129): an encoder that writes
+                        black with it showed the layer below through the black. */
+                    auto grade = gradeOf (layer, sample, 1.0);
+
+                    if (held->opaque)
+                        grade.grade_b[3] = 1.0f;
+
+                    apply (UB_video_grade, grade);
                     sg_draw (0, 4, 1);
                 }
             }
@@ -1278,6 +1326,7 @@ namespace wfg::video::render
             sg_buffer buffer {};
             Mesh drawn;
             bool used = false;
+            std::chrono::steady_clock::time_point lastUsed {};
         };
 
         sg_buffer meshFor (const std::string& key, const Mesh& mesh)
@@ -1572,13 +1621,28 @@ namespace wfg::video::render
 
         void endFrame()
         {
-            const auto sweep = [] (auto& held, auto&& letGo)
+            /*  KEPT A QUARTER OF A SECOND PAST ITS LAST USE (audit 2026-12-26,
+                B39), and not to the end of the pass that did not draw it: two
+                displays that do not refresh together are drawn in passes of
+                their own, and each threw away the other's canvas and stills to
+                be uploaded again on the next. */
+            constexpr auto keptFor = std::chrono::milliseconds (250);
+            const auto now = std::chrono::steady_clock::now();
+
+            const auto sweep = [now, keptFor] (auto& held, auto&& letGo)
             {
                 for (auto at = held.begin(); at != held.end();)
                 {
                     if (at->second.used)
                     {
                         at->second.used = false;
+                        at->second.lastUsed = now;
+                        ++at;
+                        continue;
+                    }
+
+                    if (now - at->second.lastUsed < keptFor)
+                    {
                         ++at;
                         continue;
                     }
@@ -1599,7 +1663,10 @@ namespace wfg::video::render
             {
                 const auto ownKey = at->first.rfind ("own:", 0) == 0;
 
-                if (ownKey || usedTargets.count (at->first) > 0)
+                if (usedTargets.count (at->first) > 0)
+                    at->second.lastUsed = now;
+
+                if (ownKey || now - at->second.lastUsed < keptFor)
                 {
                     ++at;
                     continue;
