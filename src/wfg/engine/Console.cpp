@@ -7104,10 +7104,10 @@ namespace
         wfg::pair::HostOffset hostOffset;
         wfg::pair::SoundLine leaderLine;
 
-        /*  When the leader last said its line, when this machine's own last
-            broke - a slip, another audio side, a pause - and how often it has
-            started again, said to a follower as it does (audit 2026-12-26, B119). */
-        wfg::pair::LinkClock::time_point leaderLineAt {}, soundLineBrokenAt {};
+        /*  When the leader last said its line, when both counts last stood - a
+            pause - and how often this machine's own has started again, said to
+            a follower as it does (audit 2026-12-26, B119). */
+        wfg::pair::LinkClock::time_point leaderLineAt {}, countsStoodAt {};
         std::int64_t soundLineStarts = 0, clockSaidStarts = 0;
         wfg::pair::OffsetLine leaderMeasured;
         wfg::pair::ClockMap clockMap;
@@ -8177,7 +8177,6 @@ namespace
                                          {
                                              soundLine.forget();
                                              soundLineSource = &counting;
-                                             soundLineBrokenAt = now;
                                              ++soundLineStarts;
                                          }
 
@@ -8185,15 +8184,12 @@ namespace
                                              while the show is held no launch is mapped by a
                                              line drawn before it. */
                                          if (runner.showPaused())
-                                             soundLineBrokenAt = now;
+                                             countsStoodAt = now;
 
                                          wfg::BlockStamp::Reading stamp;
 
                                          if (counting.lastBlock (stamp) && soundLine.feed (stamp, ticks.sampleRate()))
-                                         {
-                                             soundLineBrokenAt = now;
                                              ++soundLineStarts;
-                                         }
 
                                          if (! presence.linked (now, timeout) && hostOffset.line().valid)
                                              hostOffset.forget();
@@ -8211,14 +8207,18 @@ namespace
                                          const auto mine = hostOffset.line().valid;
 
                                          /*  THE LEADER'S LINE ONLY IF IT WAS SAID SINCE
-                                             THIS ONE BROKE (audit 2026-12-26, B119): a pause
+                                             THE COUNTS STOOD (audit 2026-12-26, B119): a pause
                                              breaks both, and this machine's was drawn again
                                              before the leader's next word - so for a few
                                              tenths of a second after Play a launch read as
                                              late by the whole pause, and its sound was moved
-                                             that far into its file. */
+                                             that far into its file. A PAUSE ALONE: this machine's
+                                             own slip, or its audio side coming up, says nothing of
+                                             the leader's clock, and with its line put aside for one
+                                             a seat was placed a delay behind and stayed there - the
+                                             hosted Windows runner, the same day. */
                                          clockMap = wfg::pair::ClockMap::compose (
-                                             leaderLineAt > soundLineBrokenAt ? leaderLine : wfg::pair::SoundLine {},
+                                             leaderLineAt > countsStoodAt ? leaderLine : wfg::pair::SoundLine {},
                                              soundLine.line(), mine ? hostOffset.line() : leaderMeasured,
                                              mine ? wfg::pair::ClockMap::MeasuredBy::follower
                                                   : wfg::pair::ClockMap::MeasuredBy::leader,

@@ -41514,7 +41514,9 @@ Held back from the public report until mended. Both need the AI Agent turned on.
 - **BXW** *(proposed)* **The same show means the same fonts and the same plugin files too**, compared by content.
 - Commands go down one path while it is alive. One that arrives after a silence longer than the link's timeout is not
   played, whichever machine leads.
-- After a pause the backup maps nothing by a line of the main's drawn before it.
+- After a pause the backup maps nothing by a line of the main's drawn before it. A pause alone: as first pushed, the
+  backup's own slip or its audio side coming up put the main's line aside too, for up to half a second, and a seat
+  placed then stayed a delay behind.
 - A path given up before it opened - a host name whose server is away - is closed by a thread of its own.
 
 ### 198.8 Pictures and sounds (B35 to B42, B112 to B117, B123 to B129)

@@ -159,7 +159,7 @@ def runs_of(read, cue):
 
 
 def state_of(read, cue):
-    """The state of a cue's newest run, "" for none: `armed` once its file has been read and nobody has fired it."""
+    """The state of a cue's newest run, "" for none."""
     runs = runs_of(read, cue)
     return read(f"/godot/run/{runs[-1]}/state") if runs else ""
 
@@ -272,10 +272,14 @@ def run() -> int:
             # READ FROM THE DISK ON BOTH FIRST (namespace draft 197): a GO on a cue whose file is still
             # being read starts, on each machine, when that machine's own disk answers - a tick apart on a
             # hosted runner, a GO half a second after the standby finding the main still reading.
-            report.check(wait_for(lambda: state_of(read_main, CLICK) == "armed"
-                                          and state_of(read_backup, CLICK) == "armed", 20.0),
+            # BY THE CUE'S ROW AND NOT ITS RUN'S: a run reads `armed` the tick the arm is asked, the
+            # cue's `prepare` once the audio side has the file (2026-12-26: armed at tick 218 and
+            # ready at 248 on hosted Windows, the GO at 225).
+            made_ready = lambda read: read(f"/godot/cue/{CLICK}/prepare")
+            report.check(wait_for(lambda: made_ready(read_main) == "armed"
+                                          and made_ready(read_backup) == "armed", 20.0),
                          "the click is made ready on both before the GO",
-                         f"main {state_of(read_main, CLICK)!r}, backup {state_of(read_backup, CLICK)!r}")
+                         f"main {made_ready(read_main)!r}, backup {made_ready(read_backup)!r}")
             send_main("go")
             fired = ("playing", "stopping", "done")
             report.check(wait_for(lambda: state_of(read_main, CLICK) in fired and state_of(read_backup, CLICK) in fired,

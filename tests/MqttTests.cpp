@@ -30,6 +30,7 @@
 
 #include <cstdint>
 #include <string>
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -1137,17 +1138,34 @@ TEST_CASE ("mqtt broker: a client that subscribes to more than the system takes 
     {
         auto message = Packet::publishOf ("house/" + std::to_string (n), payload);
         message.retain = true;
-        REQUIRE (sensor.socket.waitUntilReady (false, 5000) > 0);
-        REQUIRE (sensor.send (message));
 
-        //  At the pace the broker reads: its end has the same buffers as any.
-        if (n % 20 == 19)
-            std::this_thread::sleep_for (std::chrono::milliseconds (20));
+        /*  WHAT THE SYSTEM TAKES OF IT, AND THEN THE REST: a write may take a
+            part - JUCE leaves a socket that has been read without blocking -
+            where the broker is slow to read, as on the hosted Mac (2026-12-26). */
+        const auto bytes = encoded (message);
+        std::size_t at = 0;
+
+        for (int waits = 0; at < bytes.size() && waits < 1000; ++waits)
+        {
+            if (sensor.socket.waitUntilReady (false, 100) <= 0)
+                continue;
+
+            const auto took = sensor.socket.write (bytes.data() + at, static_cast<int> (std::min<std::size_t> (bytes.size() - at, 1024)));
+            REQUIRE (took >= 0);
+            at += static_cast<std::size_t> (took);
+
+            if (took == 0)
+                std::this_thread::sleep_for (std::chrono::milliseconds (5));
+        }
+
+        REQUIRE (at == bytes.size());
     }
 
     //  Every one taken by the broker, before the other asks for them.
     REQUIRE (sensor.send (Packet::plain (Type::pingreq)));
-    std::this_thread::sleep_for (std::chrono::milliseconds (1500));
+    const auto answered = sensor.expect (20000);
+    REQUIRE (answered.has_value());
+    CHECK (answered->type == Type::pingresp);
 
     home.join (port, "home");
     REQUIRE (home.send (Packet::subscribeTo (1, { { "house/#", 0 } })));
