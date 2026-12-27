@@ -30,6 +30,7 @@ namespace wfg::video
     struct MacScreen
     {
         std::string name;
+        std::string unit {};    ///< this very one, where two of a model share `id`
         std::string id;
         int x = 0, y = 0, width = 0, height = 0;
     };

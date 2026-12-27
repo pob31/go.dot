@@ -164,6 +164,9 @@ namespace wfg::client::model
 
         std::vector<Heard> soundTriggers {};
 
+        //  The cues told to wait for an answer nobody can give, and what the engine says of each (§202).
+        std::vector<std::pair<std::string, std::string>> unverified {};
+
         /*  THE FEEDBACK LOOPS THE SHOW ALREADY HAS (namespace draft §176, BUG):
             every send between auxes that makes an aux hear itself - saved before
             they were refused, or brought in from a Live set - one problem each,
@@ -224,6 +227,10 @@ namespace wfg::client::model
             draft §168), the index's problems for the cues read here - each
             once, though a shut group's member is read twice. */
         std::vector<Problem> soundSaid {};
+
+        /*  AND A CUE TOLD TO WAIT FOR AN ANSWER NOBODY CAN GIVE (namespace draft
+            §202), keyed `verify:<cue>`. */
+        std::vector<Problem> unverified {};
 
         bool operator== (const CueNeeds&) const = default;
     };

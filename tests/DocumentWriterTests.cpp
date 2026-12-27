@@ -1799,12 +1799,13 @@ TEST_CASE ("writer: a show its own reader would refuse is written all the same, 
 
     /*  THE NET BEHIND THE DOORS (audit 2026-12-24, A9; namespace draft §183,
         BVF). The doors refuse what the reader refuses of the object written;
-        what an edit to ANOTHER object leaves behind they do not see. Here a
-        cue waits to be verified by a device, and the device is deleted: the
-        cue is now under no device, which `validate()` refuses the file for.
-        Before, the save said nothing and the show did not open again. Now it
-        is written - the work is the bytes - and the writer says the reader's
-        own sentence, beside the Save, until a show that opens is saved. */
+        what gets past them they do not see. The report's own way, a cue left
+        waiting for a device that has gone, opens since 2026-12-27 (§202), so
+        here a MIDI cue is told by hand to wait to be verified, which
+        `validate()` refuses the file for. Before, the save said nothing and the
+        show did not open again. Now it is written - the work is the bytes - and
+        the writer says the reader's own sentence, beside the Save, until a show
+        that opens is saved. */
     TempBundle temp { "minimal" };
     temp.copyFixture();
 
@@ -1814,15 +1815,7 @@ TEST_CASE ("writer: a show its own reader would refuse is written all the same, 
     DocumentSession session { temp.folder, document.showRevision() };
     Wiring wiring { document, session, DocumentWriter::Mode::synchronous };
 
-    const auto desk = document.createMount ("/audit9", "");
-    REQUIRE (desk.ok);
-    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/port", "8000").ok);
-    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/namespace", "namespaces/desk.json").ok);
-    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/readback", "oscquery").ok);
-    REQUIRE (document.setAttribute ("/godot/mount/" + desk.id + "/queryPort", "8001").ok);
-
-    const auto cue = document.createCue ("7K2QM9X4", 0, "osc", "Snapshot", {},
-                                         { { "address", "/audit9/scene" }, { "wait", "verified" } });
+    const auto cue = document.createCue ("7K2QM9X4", 0, "midi", "Snapshot");
     REQUIRE (cue.ok);
 
     //  As it stands the show opens: nothing is said.
@@ -1830,8 +1823,9 @@ TEST_CASE ("writer: a show its own reader would refuse is written all the same, 
     wiring.settleNow();
     CHECK (session.writeError.empty());
 
-    //  The device goes, and the cue with nobody to ask stays.
-    REQUIRE (document.remove (desk.id).ok);
+    //  Past the door, which refuses it.
+    REQUIRE_FALSE (document.setAttribute ("/godot/cue/" + cue.id + "/wait", "verified").ok);
+    document.findById (cue.id).setProperty (juce::Identifier ("wait"), "verified", nullptr);
 
     CHECK (wiring.invoke ("document.save", {}, 7).applied);
     const auto said = wiring.settleNow();

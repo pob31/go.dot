@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -275,6 +276,7 @@ namespace wfg::video
                 {
                     info.name = screen.name;
                     info.id = screen.id;
+                    info.unit = screen.unit;
                 }
            #endif
 
@@ -304,7 +306,8 @@ namespace wfg::video
 
         for (auto& [name, twins] : named)
         {
-            std::sort (twins.begin(), twins.end(), [] (const DisplayInfo* a, const DisplayInfo* b) { return a->id < b->id; });
+            std::sort (twins.begin(), twins.end(), [] (const DisplayInfo* a, const DisplayInfo* b)
+                       { return a->id != b->id ? a->id < b->id : a->unit < b->unit; });
 
             for (std::size_t n = 1; n < twins.size(); ++n)
                 twins[n]->name = name + " #" + std::to_string (n + 1);
@@ -361,5 +364,151 @@ namespace wfg::video
         why = count == 0 ? "no display called " + name + " on this machine"
                          : "two displays are called " + name + ", and neither is the one it was last on";
         return -1;
+    }
+
+    namespace
+    {
+        //  What two of a model are both called, before "#2" here or "(1)" on a Mac told them apart.
+        std::string modelOf (const std::string& name)
+        {
+            auto end = name.size();
+
+            if (end > 0 && name[end - 1] == ')')
+                --end;
+
+            const auto digits = end;
+
+            while (end > 0 && name[end - 1] >= '0' && name[end - 1] <= '9')
+                --end;
+
+            if (end == digits || end < 2 || name[end - 2] != ' ' || name[end - 1] != (digits == name.size() ? '#' : '('))
+                return name;
+
+            return name.substr (0, end - 2);
+        }
+    }
+
+    std::vector<DisplaySeats::Seat> DisplaySeats::seat (const std::vector<Wish>& wishes, const std::vector<DisplayInfo>& displays)
+    {
+        std::vector<Seat> seats (wishes.size());
+
+        const auto at = [&displays] (const std::string& unit)
+        {
+            for (std::size_t n = 0; n < displays.size(); ++n)
+                if (! unit.empty() && displays[n].self() == unit)
+                    return static_cast<int> (n);
+
+            return -1;
+        };
+
+        const auto named = [&displays] (const std::string& name)
+        {
+            return std::any_of (displays.begin(), displays.end(), [&name] (const DisplayInfo& display) { return display.name == name; });
+        };
+
+        //  Whether every name asked for among the displays of a model is there to be found.
+        const auto settled = [&] (const std::string& model)
+        {
+            return std::all_of (wishes.begin(), wishes.end(), [&] (const Wish& wish)
+                                { return wish.name.empty() || modelOf (wish.name) != model || named (wish.name); });
+        };
+
+        const auto take = [&] (Last& last, const std::string& model, int display)
+        {
+            last.unit = displays[static_cast<std::size_t> (display)].self();
+            last.guessed = ! settled (model);
+            last.beside.erase (last.unit);
+
+            //  Once beside it, always another one: it may be away when this one goes.
+
+            for (const auto& other : displays)
+                if (other.self() != last.unit && modelOf (other.name) == model)
+                    last.beside.insert (other.self());
+        };
+
+        //  Those whose own is there, first: nobody else is given one of theirs.
+        std::set<std::string> held;
+        std::vector<bool> done (wishes.size(), false);
+
+        for (std::size_t n = 0; n < wishes.size(); ++n)
+        {
+            const auto& wish = wishes[n];
+            auto& last = known[wish.output];
+
+            if (last.name != wish.name)
+                last = { wish.name, {}, {}, false };
+
+            if (! wish.on || ! wish.id.empty())
+                continue;
+
+            const auto model = modelOf (wish.name);
+
+            if (last.guessed && settled (model))
+                last = { wish.name, {}, {}, false };
+
+            if (const auto display = at (last.unit); display >= 0)
+            {
+                seats[n].display = display;
+                done[n] = true;
+                held.insert (last.unit);
+                take (last, model, display);
+            }
+        }
+
+        for (std::size_t n = 0; n < wishes.size(); ++n)
+        {
+            const auto& wish = wishes[n];
+
+            if (done[n] || ! wish.on)
+                continue;
+
+            auto& last = known[wish.output];
+            auto& seat = seats[n];
+
+            //  Told which by the show, or never on one yet.
+            if (! wish.id.empty() || last.unit.empty())
+            {
+                seat.display = findDisplay (displays, wish.name, wish.id, seat.why);
+
+                if (seat.display >= 0 && wish.id.empty())
+                    take (last, modelOf (wish.name), seat.display);
+
+                continue;
+            }
+
+            /*  ITS OWN HAS GONE. The one of its model that was not there beside it,
+                by its name among several. */
+            const auto model = modelOf (wish.name);
+            std::vector<int> fresh;
+            auto namesake = false;
+
+            for (std::size_t d = 0; d < displays.size(); ++d)
+            {
+                if (modelOf (displays[d].name) != model)
+                    continue;
+
+                namesake = true;
+
+                if (last.beside.count (displays[d].self()) == 0 && held.count (displays[d].self()) == 0)
+                    fresh.push_back (static_cast<int> (d));
+            }
+
+            for (const auto d : fresh)
+                if (fresh.size() == 1 || displays[static_cast<std::size_t> (d)].name == wish.name)
+                    seat.display = d;
+
+            if (seat.display >= 0)
+            {
+                take (last, model, seat.display);
+                held.insert (last.unit);
+            }
+            else
+            {
+                seat.why = namesake ? "its display is gone; the " + model + " that is here is another one"
+                                    : "no display called " + wish.name + " on this machine";
+            }
+        }
+
+        return seats;
     }
 }

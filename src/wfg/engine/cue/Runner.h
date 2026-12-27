@@ -4241,6 +4241,10 @@ namespace wfg::cue
 
             //  Whether its end is its cue's: not one of several under one stop (B8).
             bool reports = true;
+
+            //  A picture that came up during it (audit 2026-12-27, cue-7), and its own fade-in.
+            std::int64_t risesFrom = 0;
+            int risesOver = 0;
         };
 
         std::vector<VideoFade> videoFades;
@@ -4283,6 +4287,19 @@ namespace wfg::cue
             gone at the end of it, its locked sounds faded beside it, when it
             `stops` (BXS). */
         void takeDownPicture (VideoFade job, const std::string& targetRun, std::int64_t tick, bool stops);
+
+        /*  A movie's own sounds down to silence over `job`'s time and stopped, by
+            its cue, which reports once: what every fade that stops the movie
+            does (the author, 2026-12-27). */
+        void takeDownSoundsOf (const std::string& movieRun, const VideoFade& job, std::int64_t tick);
+
+        /*  The rest of the fade taking a scene to its stop, for a picture that
+            comes up during it (audit 2026-12-27, cue-7); nothing when no scene
+            above it is on its way out. */
+        std::optional<VideoFade> goingDownWithItsScene (const VideoJob& picture, std::int64_t tick);
+
+        //  A fade's opacity at a tick, the picture's own fade-in in it.
+        static double opacityOf (const VideoFade& fade, std::int64_t tick);
 
         /*  Every picture up in a scene that is being faded to its stop, over the
             same time, by the cue doing it: the scene's own fade reports. */

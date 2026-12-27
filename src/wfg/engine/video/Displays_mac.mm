@@ -22,6 +22,7 @@
     stays the same while the same projector is plugged in, wherever. */
 
 #import <AppKit/AppKit.h>
+#import <ColorSync/ColorSync.h>
 #import <CoreGraphics/CoreGraphics.h>
 
 #include <wfg/engine/video/MacScreens.h>
@@ -66,6 +67,20 @@ namespace wfg::video
                     entry.id = "CG:" + std::to_string (CGDisplayVendorNumber (display)) + ":"
                                  + std::to_string (CGDisplayModelNumber (display)) + ":"
                                  + std::to_string (CGDisplaySerialNumber (display));
+
+                    /*  AND THE SYSTEM'S OWN NAME FOR THIS ONE (audit 2026-12-27,
+                        gpu-2): two projectors of a model with no serial number have
+                        one identifier above, and a UUID each. */
+                    if (const auto uuid = CGDisplayCreateUUIDFromDisplayID (display); uuid != nullptr)
+                    {
+                        if (const auto words = CFUUIDCreateString (kCFAllocatorDefault, uuid); words != nullptr)
+                        {
+                            entry.unit = std::string ([(__bridge NSString*) words UTF8String]);
+                            CFRelease (words);
+                        }
+
+                        CFRelease (uuid);
+                    }
                 }
 
                 out.push_back (std::move (entry));

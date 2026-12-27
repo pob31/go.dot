@@ -870,11 +870,13 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
         CHECK (document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").reason == reason::badValue);
         byHand ("wait", "verified");
 
-        const auto problems = document.validate();
+        //  Said, and the show opens (namespace draft §202).
+        CHECK (document.validate().empty());
+        const auto problems = document.warnings();
 
         REQUIRE (problems.size() == 1u);
         INFO (problems.front());
-        CHECK (problems.front().find ("readback") != std::string::npos);
+        CHECK (problems.front().find ("the device there cannot be asked") != std::string::npos);
         CHECK (problems.front().find (cueId) != std::string::npos);
     }
 
@@ -883,11 +885,12 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
         byHand ("wait", "verified");
         byHand ("address", "/nowhere/fader");
 
-        const auto problems = document.validate();
+        CHECK (document.validate().empty());
+        const auto problems = document.warnings();
 
         REQUIRE (problems.size() == 1u);
         INFO (problems.front());
-        CHECK (problems.front().find ("no mounted namespace") != std::string::npos);
+        CHECK (problems.front().find ("no device of this show has that address") != std::string::npos);
     }
 
     SUBCASE ("the same cue, not asking to be verified")
@@ -897,6 +900,7 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
             the cue makes, not about the device. */
         document.setAttribute ("/godot/cue/" + cueId + "/wait", "sent");
         CHECK (document.validate().empty());
+        CHECK (document.warnings().empty());
     }
 
     SUBCASE ("a mount that says it can be asked")
@@ -906,6 +910,7 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
 
         CHECK (document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").ok);
         CHECK (document.validate().empty());
+        CHECK (document.warnings().empty());
     }
 
     SUBCASE ("readback declared but no port to ask on")
@@ -916,8 +921,30 @@ TEST_CASE ("question K: a cue that asks for verification a target cannot give is
 
         CHECK (document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").reason == reason::badValue);
         byHand ("wait", "verified");
-        CHECK (document.validate().size() == 1u);
+        CHECK (document.validate().empty());
+        CHECK (document.warnings().size() == 1u);
     }
+}
+
+TEST_CASE ("verified: a cue whose device cannot be asked any more is sent and fails at once, and holds nothing up (namespace draft §202)")
+{
+    VerifiedRig rig;
+    const auto id = rig.makeVerified ("f:0.5");
+
+    //  Told since that it does not answer: the show opens so, and the cue is marked.
+    rig.mountDeclaration.readback = "none";
+    REQUIRE (rig.mounts.load (rig.mountDeclaration, deskJson).ok);
+
+    rig.fire (id);
+
+    for (int n = 0; n < 6; ++n)
+        rig.tickOnce();
+
+    REQUIRE (rig.runOf (id) != nullptr);
+    CHECK (rig.runOf (id)->state == cue::runState::failed);
+    CHECK (rig.runOf (id)->error == cue::oscError::timeout);
+    REQUIRE (rig.mounts.valueOf ("/desk/fader") != nullptr);
+    CHECK (*rig.mounts.valueOf ("/desk/fader") == osc::Values { osc::Value::float32 (0.5f) });
 }
 
 TEST_CASE ("verified: a cue nobody gave a timeout waits five seconds rather than none")

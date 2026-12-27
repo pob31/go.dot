@@ -4656,7 +4656,7 @@ namespace wfg::video
                                     && std::equal (now.begin(), now.end(), displays.begin(),
                                                    [] (const DisplayInfo& a, const DisplayInfo& b)
                                                    {
-                                                       return a.id == b.id && a.name == b.name && a.x == b.x
+                                                       return a.self() == b.self() && a.name == b.name && a.x == b.x
                                                            && a.y == b.y && a.width == b.width && a.height == b.height
                                                            && a.physicalWidth == b.physicalWidth   // a scale changed (§39)
                                                            && a.physicalHeight == b.physicalHeight;
@@ -4687,8 +4687,7 @@ namespace wfg::video
                 return true;
             }
 
-            /** Each output's display as last bound: the name it was asked for by, and what this machine calls it (B36). */
-            std::map<std::string, std::pair<std::string, std::string>> lastOn;
+            DisplaySeats displaySeats;
 
             /*  EVERY OUTPUT TO ITS DISPLAY, or a sentence why not - and its
                 window made again. Rare: the show's outputs changed, or a
@@ -4707,6 +4706,16 @@ namespace wfg::video
                 std::vector<CardSpec> cards;
 
                 const auto count = std::min<std::size_t> (config.outputs.size(), region::maxOutputs);
+
+                /*  EACH ON ITS DISPLAY, asked for them all at once and for those
+                    put away too, so that what is remembered is what was there. */
+                std::vector<DisplaySeats::Wish> wishes;
+
+                for (std::size_t n = 0; n < count; ++n)
+                    if (const auto& output = config.outputs[n]; ! output.sends() && ! output.toCard())
+                        wishes.push_back ({ output.id, output.display, output.displayId, output.enabled });
+
+                const auto seats = windowed ? displaySeats.seat (wishes, displays) : std::vector<DisplaySeats::Seat> (wishes.size());
 
                 for (std::size_t n = 0; n < count; ++n)
                 {
@@ -4776,16 +4785,12 @@ namespace wfg::video
                         why = "the renderer has no window (--no-window)";
                     else
                     {
-                        /*  THE ONE IT WAS ON, before its name is read again (audit
-                            2026-12-26, B36): a second projector of the model
-                            plugged in took the picture off the first. */
-                        auto& last = lastOn[output.id];
-                        const auto known = ! output.displayId.empty() ? output.displayId
-                                         : last.first == output.display ? last.second : std::string {};
-                        display = findDisplay (displays, output.display, known, why);
-
-                        if (display >= 0)
-                            last = { output.display, displays[static_cast<std::size_t> (display)].id };
+                        for (std::size_t w = 0; w < wishes.size(); ++w)
+                            if (wishes[w].output == output.id)
+                            {
+                                display = seats[w].display;
+                                why = seats[w].why;
+                            }
                     }
 
                     region::beginWrite (state.seq);

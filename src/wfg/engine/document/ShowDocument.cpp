@@ -732,7 +732,7 @@ namespace wfg::doc
             return readback == "get" || readback == "notify";
         }
 
-        bool canBeVerified (const juce::ValueTree& show, const std::string& address)
+        juce::ValueTree deviceAt (const juce::ValueTree& show, const std::string& address)
         {
             /*  THE DEVICE WITH THE LONGEST ROOT the address sits below, as the
                 engine sends to and asks (`tree::prefixMatchLength`). */
@@ -751,11 +751,20 @@ namespace wfg::doc
                 }
             });
 
+            return owner;
+        }
+
+        bool canBeVerified (const juce::ValueTree& show, const std::string& address)
+        {
+            const auto owner = deviceAt (show, address);
             return owner.isValid() && mountCanBeAsked (owner);
         }
 
         /*  A whole object asked at once: one about to be born, or one as a
-            write would leave it. Empty when a reopen would take it. */
+            write would leave it. True when a reopen would refuse it - or, for a
+            cue told to wait for an answer nobody can give, when the door does:
+            such a show opens now, with the cue marked (namespace draft §202),
+            and what is being written still has somebody there to say it to. */
         bool reopenRefuses (const juce::ValueTree& show, const juce::ValueTree& node)
         {
             const auto text = [&node] (const char* row)
@@ -9091,19 +9100,6 @@ namespace wfg::doc
             them in document order - mounts are written after the lists. */
         std::vector<std::string> prefixes;
 
-        /*  The same pass also collects what each mount can be ASKED, which the
-            verified-cue check below needs. One traversal, because the two
-            questions are about the same elements and a second walk would be a
-            second thing to keep in step. */
-        struct MountFacts
-        {
-            std::string id;
-            std::string prefix;
-            bool canBeAsked = false;
-        };
-
-        std::vector<MountFacts> mountFacts;
-
         for (const auto& mounts : showNode)
         {
             if (mounts.getType().toString() != "Mounts")
@@ -9116,27 +9112,6 @@ namespace wfg::doc
 
                 const auto prefix = mount[juce::Identifier ("prefix")].toString().toStdString();
                 prefixes.push_back (prefix);
-
-                /*  `canBeAsked`, restated in document terms: readback names the
-                    MECHANISM and a query port says where to use it. The same
-                    rule lives on `tree::MountDeclaration`, which is what the
-                    engine asks at run time; this is the read-time half, and the
-                    two say the same sentence because question K's answer is one
-                    sentence.
-
-                    AND A DEVICE THAT DESCRIBES NOTHING CAN NEVER BE ASKED
-                    (2026-09-22), whatever else it declares. There is no node
-                    to ask about, so a verified cue aimed at an opaque device
-                    would wait for an answer with nowhere to come from - which
-                    is precisely the failure this check was written to move
-                    from half past seven to the moment the file is read. */
-                /*  ONE FUNCTION, the door's too (`mountCanBeAsked`, 2026-12-24),
-                    and three ways to ask since §57: this line knew the first
-                    alone, and refused the file for a cue verified by a `get`
-                    device or a `notify` console that the engine asks. */
-                mountFacts.push_back ({ mount[juce::Identifier ("id")].toString().toStdString(),
-                                        prefix,
-                                        mountCanBeAsked (mount) });
             }
         }
 
@@ -9347,71 +9322,8 @@ namespace wfg::doc
 
         MidiWaits { problems }.visit (showNode);
 
-        /*  A CUE THAT WAITS FOR AN ANSWER NOBODY CAN GIVE - question K, and
-            the refusal decision K actually asked for.
-
-            §3.11's `verified` writes a value and then asks the target what it
-            holds. That needs a target that can be asked, which a mount says by
-            declaring `readback` and a `queryPort` (§9, decision K). Aimed at a
-            mount that declares neither - or at an address under no mount at all
-            - the cue writes, waits its whole timeout, and fails. Every time,
-            and only ever during the show.
-
-            REFUSED WHEN THE SHOW IS READ, which is what decision K settled and
-            what was NOT built: PR 2.6 put the check in the mount loader, where
-            every verb printed it to stderr and opened the show anyway, so the
-            only thing it changed was `wfg validate`'s exit code. It sits here
-            now, beside the MIDI rule it is the twin of, so that the refusal
-            arrives the way the other refusals do - a trigger listening inside
-            /godot, a start offset beside a range, a MIDI cue asking to be
-            verified. The check is on the document alone and needs no mount
-            table, no socket and no device, so it still runs on a laptop with
-            nothing plugged in, which is the machine somebody is sitting at when
-            they have time to fix it. */
-        struct VerifiedCues
-        {
-            std::vector<std::string>& problems;
-            const std::vector<MountFacts>& mounts;
-
-            void visit (const juce::ValueTree& node)
-            {
-                for (const auto& child : node)
-                    visit (child);
-
-                if (node.getType().toString() != "Osc"
-                      || node[juce::Identifier ("wait")].toString() != "verified")
-                    return;
-
-                const auto id = node[juce::Identifier ("id")].toString().toStdString();
-                const auto address = node[juce::Identifier ("address")].toString().toStdString();
-
-                const MountFacts* owner = nullptr;
-                std::size_t longest = 0;
-
-                for (const auto& mount : mounts)
-                    if (const auto length = tree::prefixMatchLength (address, mount.prefix); length > longest)
-                    {
-                        longest = length;
-                        owner = &mount;
-                    }
-
-                if (owner == nullptr)
-                {
-                    problems.push_back ("/Show/.../Osc[" + id + "]: \"" + address
-                                          + "\" is under no mounted namespace, so nothing can be"
-                                            " asked about it");
-                    return;
-                }
-
-                if (! owner->canBeAsked)
-                    problems.push_back ("/Show/.../Osc[" + id + "]: waits for verification from "
-                                          + owner->id + ", which declares no readback. A cue that"
-                                            " cannot succeed is worse than one that fails, because"
-                                            " it holds the list");
-            }
-        };
-
-        VerifiedCues { problems, mountFacts }.visit (showNode);
+        /*  A CUE THAT WAITS TO BE VERIFIED BY NOBODY is no refusal any more: it
+            is said by `warnings()`, on the cue (namespace draft §202). */
 
         //----------------------------------------------------------------------
         /*  PHASE 4'S SLOTS, and the destinations that name them (PRD §3.9b,
@@ -9569,6 +9481,37 @@ namespace wfg::doc
     std::vector<std::string> ShowDocument::warnings() const
     {
         std::vector<std::string> problems;
+
+        /*  A CUE THAT WAITS FOR AN ANSWER NOBODY CAN GIVE (question K). §3.11's
+            `verified` writes a value and asks the target what it holds, which
+            needs a device at that address that can be asked. Until 2026-12-27
+            the reader refused the show: the door refuses such a cue as it is
+            written, but a device retyped, deleted or told not to answer
+            afterwards leaves one behind, and the show saved and did not open
+            again (audit 2026-12-27, document-6; and 2026-12-24, A9). The author,
+            the same day: "preserving the possibility to open and fix is best".
+            The cue is marked, and one fired fails at once instead of holding the
+            list for its timeout. */
+        const std::function<void (const juce::ValueTree&)> verified = [&] (const juce::ValueTree& node)
+        {
+            for (const auto& child : node)
+                verified (child);
+
+            if (! node.hasType ("Osc") || node[juce::Identifier ("wait")].toString() != "verified")
+                return;
+
+            const auto address = node[juce::Identifier ("address")].toString().toStdString();
+
+            if (canBeVerified (showNode, address))
+                return;
+
+            problems.push_back ("/Show/.../Osc[" + node[idProperty].toString().toStdString() + "]: it waits to be verified at "
+                                  + (address.empty() ? std::string ("no address") : address)
+                                  + (deviceAt (showNode, address).isValid() ? ", and the device there cannot be asked"
+                                                                            : ", and no device of this show has that address"));
+        };
+
+        verified (showNode);
 
         /*  EVERY REFERENCE THE TABLE DECLARES, checked in one place.
 

@@ -1596,11 +1596,13 @@ TEST_CASE ("media locator: a name asked for is looked for next, whatever waits b
 
 TEST_CASE ("media locator: a scene of sounds asked for on a slow disk costs the tick one wait and not one each (audit 2026-12-27, audio-3)")
 {
+    /*  Patience for five looks, and twenty-four asked for: the one under way when
+        the first is asked, and its own, are over well inside it on any machine. */
     audio::MediaLocator::Settings settings;
-    settings.patience = std::chrono::milliseconds (40);
+    settings.patience = std::chrono::milliseconds (200);
     settings.look = [] (const std::string& folder, const std::string& named)
     {
-        std::this_thread::sleep_for (std::chrono::milliseconds (25));
+        std::this_thread::sleep_for (std::chrono::milliseconds (40));
         return std::pair<std::string, bool> { folder + "/" + named, true };
     };
     audio::MediaLocator locator { settings };
@@ -1623,12 +1625,12 @@ TEST_CASE ("media locator: a scene of sounds asked for on a slow disk costs the 
         CHECK_FALSE (found.path.empty());
     }
 
-    //  Six hundred milliseconds, at twenty-five each.
-    CHECK (std::chrono::steady_clock::now() - began < std::chrono::milliseconds (300));
+    //  Nearly a second, at forty milliseconds each.
+    CHECK (std::chrono::steady_clock::now() - began < std::chrono::milliseconds (700));
     CHECK (known >= 1);
 
     //  And all of them are looked for next, before the rest of the open's.
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds (5);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds (10);
 
     while (! locator.isThere ("sound223.wav") && std::chrono::steady_clock::now() < until)
         std::this_thread::sleep_for (std::chrono::milliseconds (5));

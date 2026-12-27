@@ -4293,6 +4293,134 @@ TEST_CASE ("video host: a movie stopped and named again, then started as the lis
     folder.deleteRecursively();
 }
 
+TEST_CASE ("video displays: an output whose projector has gone stays dark, whatever the one left is called, and has its own again when it is back (audit 2026-12-27, gpu-2)")
+{
+    using Seats = video::DisplaySeats;
+
+    //  What the machine lists: each by its socket, the twins told apart.
+    const auto with = [] (std::initializer_list<std::pair<const char*, const char*>> plugged)
+    {
+        std::vector<video::DisplayInfo> out;
+
+        for (const auto& [name, id] : plugged)
+        {
+            video::DisplayInfo display;
+            display.name = name;
+            display.id = id;
+            out.push_back (display);
+        }
+
+        video::tellTwinsApart (out);
+        return out;
+    };
+
+    const auto onto = [] (const Seats::Seat& seat, const std::vector<video::DisplayInfo>& displays)
+    { return seat.display < 0 ? std::string ("dark") : displays[static_cast<std::size_t> (seat.display)].id; };
+
+    const std::vector<Seats::Wish> both { { "O1", "EPSON PJ", "" }, { "O2", "EPSON PJ #2", "" } };
+    const auto all = with ({ { "Desk", "s0" }, { "EPSON PJ", "s1" }, { "EPSON PJ", "s2" } });
+    const auto onlyB = with ({ { "Desk", "s0" }, { "EPSON PJ", "s2" } });
+    const auto onlyA = with ({ { "Desk", "s0" }, { "EPSON PJ", "s1" } });
+    const auto none = with ({ { "Desk", "s0" } });
+
+    SUBCASE ("the first goes and comes back, then the second, then both")
+    {
+        Seats seats;
+
+        const auto look = [&] (const std::vector<video::DisplayInfo>& now)
+        { const auto s = seats.seat (both, now); return onto (s[0], now) + " " + onto (s[1], now); };
+
+        CHECK (look (all) == "s1 s2");
+        CHECK (look (onlyB) == "dark s2");
+        CHECK (look (onlyB) == "dark s2");
+        CHECK (seats.seat (both, onlyB)[0].why == "its display is gone; the EPSON PJ that is here is another one");
+        CHECK (look (all) == "s1 s2");
+        CHECK (look (onlyA) == "s1 dark");
+        CHECK (look (none) == "dark dark");
+        CHECK (look (onlyB) == "dark s2");
+        CHECK (look (all) == "s1 s2");
+
+        //  Nor when nobody has the other: its output is switched off, and it was away when this one went.
+        look (onlyB);
+        CHECK (seats.seat ({ { "O1", "EPSON PJ", "", false }, both[1] }, onlyA)[1].display == -1);
+    }
+
+    SUBCASE ("Go.dot started before the first: the names settle it once both are there")
+    {
+        Seats seats;
+        const auto first = seats.seat (both, onlyB);
+        CHECK (first[1].display == -1);
+        const auto then = seats.seat (both, all);
+        CHECK (onto (then[0], all) == "s1");
+        CHECK (onto (then[1], all) == "s2");
+    }
+
+    SUBCASE ("a monitor of the desktop's own model, switched off, does not put the output over the desktop")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "DELL #2", "" } };
+        const auto two = with ({ { "DELL", "d1" }, { "DELL", "d2" } });
+        CHECK (onto (seats.seat (one, two)[0], two) == "d2");
+        CHECK (seats.seat (one, with ({ { "DELL", "d1" } }))[0].display == -1);
+    }
+
+    SUBCASE ("moved to another socket, or replaced by another of the model, it is found")
+    {
+        Seats seats;
+        seats.seat (both, all);
+        const auto moved = with ({ { "Desk", "s0" }, { "EPSON PJ", "s2" }, { "EPSON PJ", "s7" } });
+        const auto now = seats.seat (both, moved);
+        CHECK (onto (now[0], moved) == "s7");
+        CHECK (onto (now[1], moved) == "s2");
+    }
+
+    SUBCASE ("every socket called anew at once: by the names")
+    {
+        Seats seats;
+        seats.seat (both, all);
+        const auto docked = with ({ { "Desk", "t0" }, { "EPSON PJ", "t1" }, { "EPSON PJ", "t2" } });
+        const auto now = seats.seat (both, docked);
+        CHECK (onto (now[0], docked) == "t1");
+        CHECK (onto (now[1], docked) == "t2");
+    }
+
+    SUBCASE ("a second of the model plugged in takes nothing from the first (B36)")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "EPSON PJ", "" } };
+        CHECK (onto (seats.seat (one, onlyB)[0], onlyB) == "s2");
+        CHECK (onto (seats.seat (one, all)[0], all) == "s2");
+    }
+
+    SUBCASE ("given another display, or none and then the same again, it goes by the name")
+    {
+        Seats seats;
+        seats.seat (both, all);
+        CHECK (seats.seat (both, onlyB)[0].display == -1);
+        CHECK (onto (seats.seat ({ { "O1", "Desk", "" } }, onlyB)[0], onlyB) == "s0");
+        CHECK (onto (seats.seat ({ { "O1", "EPSON PJ", "" } }, onlyB)[0], onlyB) == "s2");
+    }
+
+    SUBCASE ("on a Mac, where two of a model have one identifier and a name of the system's own each")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> mac { { "O1", "EPSON PJ (1)", "" }, { "O2", "EPSON PJ (2)", "" } };
+        video::DisplayInfo a, b;
+        a.id = b.id = "CG:4:9:0";
+        a.unit = "UUID-A";
+        b.unit = "UUID-B";
+        a.name = "EPSON PJ (1)";
+        b.name = "EPSON PJ (2)";
+        const auto two = seats.seat (mac, { a, b });
+        CHECK (two[0].display == 0);
+        CHECK (two[1].display == 1);
+        b.name = "EPSON PJ";
+        const auto left = seats.seat (mac, { b });
+        CHECK (left[0].display == -1);
+        CHECK (left[1].display == 0);
+    }
+}
+
 TEST_CASE ("video displays: two with one identifier are found by their names, however often they are looked for (audit 2026-12-27, gpu-3)")
 {
     video::DisplayInfo desk, first, second;

@@ -90,7 +90,9 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 [Files]
 ; The shows that come with Go.dot apart (audit 2026-12-26, B172): somebody may have
 ; opened one there and saved work in it, so a new version writes over none of them
-; and the uninstaller leaves them.
+; and the uninstaller leaves them. The flag says it of this version's own list alone:
+; a version up to 0.2.12 has the files on its list to delete, and the uninstaller
+; reads every list there is ([Code], below).
 Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "\Examples,\Untitled"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\Examples\*"; DestDir: "{app}\Examples"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 Source: "{#Stage}\Untitled\*"; DestDir: "{app}\Untitled"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
@@ -113,3 +115,55 @@ Root: HKA; Subkey: "Software\Classes\Applications\Go.dot.exe\SupportedTypes"; Va
 [Run]
 ; As the person who ran the setup, even when it was raised to install for everybody.
 Filename: "{app}\Go.dot.exe"; Description: "{cm:LaunchProgram,Go.dot}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[Code]
+{ THE EXAMPLE SHOWS STAY, whichever version put them there (audit 2026-12-27,
+  process-10; the author, the same day). Installed first as 0.2.12 or older, they are
+  on that version's list of files to delete, and the uninstaller goes through every
+  version's: an example somebody had saved work in went with the program, without a
+  word. Their two folders are out of its way while it deletes, and back after. One
+  that cannot be moved has a show open in it: nothing is uninstalled, and that is
+  said. }
+
+function ExampleFolder (Which: Integer): String;
+begin
+  if Which = 0 then
+    Result := ExpandConstant ('{app}\Examples')
+  else
+    Result := ExpandConstant ('{app}\Untitled');
+end;
+
+procedure PutExamplesBack;
+var
+  Which: Integer;
+begin
+  for Which := 0 to 1 do
+    if DirExists (ExampleFolder (Which) + '.kept') then
+    begin
+      RemoveDir (ExampleFolder (Which));
+      RenameFile (ExampleFolder (Which) + '.kept', ExampleFolder (Which));
+    end;
+end;
+
+procedure CurUninstallStepChanged (CurUninstallStep: TUninstallStep);
+var
+  Which: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    PutExamplesBack;
+
+    for Which := 0 to 1 do
+      if DirExists (ExampleFolder (Which)) then
+        if not RenameFile (ExampleFolder (Which), ExampleFolder (Which) + '.kept') then
+        begin
+          PutExamplesBack;
+          SuppressibleMsgBox ('Go.dot was not uninstalled: ' + ExampleFolder (Which) + ' is in use. Close the show or the window that has it open, and try again.',
+                              mbError, MB_OK, IDOK);
+          Abort;
+        end;
+  end;
+
+  if CurUninstallStep = usPostUninstall then
+    PutExamplesBack;
+end;

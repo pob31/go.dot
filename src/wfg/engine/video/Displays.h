@@ -33,6 +33,8 @@
     that opens them.
 */
 
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,14 @@ namespace wfg::video
     {
         std::string name;       ///< what the system calls it, or "Display 2"
         std::string id;         ///< what this machine calls it, stable while it stays plugged in
+
+        /*  THIS VERY ONE, where `id` may be two's: a Mac's is made of the model and
+            serial number, and projectors that carry no serial share it. Empty where
+            `id` says enough. */
+        std::string unit {};
+
+        const std::string& self() const noexcept { return unit.empty() ? id : unit; }
+
         int x = 0, y = 0, width = 0, height = 0;    ///< JUCE's logical bounds
         float refreshHz = 60.0f;
         bool isMain = false;
@@ -105,4 +115,49 @@ namespace wfg::video
         guessed. */
     int findDisplay (const std::vector<DisplayInfo>& displays, const std::string& name,
                      const std::string& id, std::string& why);
+
+    /*  WHICH DISPLAY EACH OUTPUT IS ON, from one look to the next (audit
+        2026-12-26, B36, and 2026-12-27, gpu-2; the author, the same day: an
+        output whose projector is gone "stays dark and says so").
+
+        An output stays with the display it was on, whatever that one is called
+        now. When it has gone, the name is no guide: of two projectors of a model
+        the one left takes the plain name, and an output opened on it, over the
+        other's picture - or over the window and its GO button. So none that was
+        there BESIDE its own is ever taken for it. One that was not is: the same
+        projector on another socket, or one plugged in to replace it.
+
+        And one found while another output's twin was missing was a guess: once
+        every name the outputs ask for is there, the names say which is which. */
+    class DisplaySeats
+    {
+    public:
+        struct Wish
+        {
+            std::string output;
+            std::string name;       ///< the display the show asks for
+            std::string id;         ///< and by what this machine calls it, when the show says so
+            bool on = true;         ///< off, its name still counts among those asked for
+        };
+
+        struct Seat
+        {
+            int display = -1;
+            std::string why;        ///< for a person, when there is none
+        };
+
+        //  One for each wish, in their order.
+        std::vector<Seat> seat (const std::vector<Wish>& wishes, const std::vector<DisplayInfo>& displays);
+
+    private:
+        struct Last
+        {
+            std::string name;               ///< what was asked for
+            std::string unit;               ///< the display it got, by `DisplayInfo::self`
+            std::set<std::string> beside;   ///< and the others of its model ever there with it
+            bool guessed = false;
+        };
+
+        std::map<std::string, Last> known;  ///< by output
+    };
 }

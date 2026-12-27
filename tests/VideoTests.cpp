@@ -1768,6 +1768,81 @@ TEST_CASE ("video: a fade cue that stops a scene takes its pictures down with it
                                      && record.args[0].getString() == rig.runOf ("VD000050")->id; }) == 1);
 }
 
+TEST_CASE ("video: a picture due while its scene is fading out comes up as far down as the scene is, and goes to black with it (audit 2026-12-27, cue-7)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+
+    for (const auto* how : { "a stop cue", "a fade cue", "with a fade-in", "taken back" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        VideoRig rig;
+        REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (0), str ("group"), str ("Scene"),
+                                                    str ("VD000070"), str ("mode"), str ("timeline") }).applied >= 1);
+        REQUIRE (rig.submitAndTick ("object.move", { str ("VD000002"), str ("VD000070"), osc::Value::int32 (0) }).applied >= 1);
+        REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000070"), osc::Value::int32 (1), str ("video"), str ("Later"), str ("VD000071"),
+                                                    str ("source"), str ("fill"), str ("canvas"), str ("VD000011"),
+                                                    str ("preWait"), str ("2"),
+                                                    str ("fadeIn"), str (word == "with a fade-in" ? "0.4" : "0") }).applied >= 1);
+
+        if (word == "a fade cue")
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("fade"), str (""), str ("VD000050"),
+                                                        str ("stopWhenDone"), str ("true"), str ("duration"), str ("2"),
+                                                        str ("target"), str ("VD000070") }).applied >= 1);
+        else
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("transport"), str (""), str ("VD000050"),
+                                                        str ("verb"), str ("fade"), str ("duration"), str ("2"),
+                                                        str ("target"), str ("VD000070") }).applied >= 1);
+
+        REQUIRE (rig.submitAndTick ("list.focus", { str ("VD000001") }).applied >= 1);
+        rig.submitAndTick ("cue.fire", { str ("VD000070") });
+        rig.ticks (60);                                     // the first is up, its own fade-in done; the second is due in 0.8 s
+        REQUIRE (rig.runOf ("VD000002") != nullptr);
+        const auto first = rig.runOf ("VD000002")->id;
+        REQUIRE (rig.submitAndTick ("standby.set", { str ("VD000050") }).applied >= 1);
+        rig.submitAndTick ("go");
+
+        for (int n = 0; n < 80 && (rig.runOf ("VD000071") == nullptr || rig.sink.points[rig.runOf ("VD000071")->id].empty()); ++n)
+            rig.ticks (1);
+
+        REQUIRE (rig.runOf ("VD000071") != nullptr);
+        const auto second = rig.runOf ("VD000071")->id;
+        REQUIRE_FALSE (rig.sink.points[second].empty());
+
+        if (word == "with a fade-in")
+        {
+            CHECK (rig.sink.points[second].front().value == doctest::Approx (0.0));
+            rig.ticks (10);
+            CHECK (rig.sink.points[second].back().value == doctest::Approx (rig.sink.points[first].back().value / 2.0).epsilon (0.15));
+            rig.ticks (15);
+        }
+
+        //  Beside the one that was up already, whose fade is the scene's.
+        CHECK (rig.sink.points[second].back().value == doctest::Approx (rig.sink.points[first].back().value).epsilon (0.02));
+        CHECK (rig.sink.points[second].back().value < 0.7);
+
+        for (const auto& point : rig.sink.points[second])
+            CHECK (point.value < 0.7);
+
+        if (word == "taken back")
+        {
+            //  Doh! brings both back to where the scene has them, which for the second is full.
+            rig.submitAndTick ("go.doh");
+            rig.ticks (100);
+            CHECK (rig.sink.points[first].back().value == doctest::Approx (1.0));
+            CHECK (rig.sink.points[second].back().value == doctest::Approx (1.0));
+            CHECK (rig.sink.removed.empty());
+            continue;
+        }
+
+        rig.ticks (100);
+        CHECK (rig.sink.points[second].back().value == doctest::Approx (0.0));
+        CHECK (rig.sink.removed.size() == 2);
+        CHECK (rig.runOf ("VD000070")->isFinished());
+        CHECK (rig.runOf ("VD000050")->isFinished());
+    }
+}
+
 TEST_CASE ("video: a fade-out fired while the picture waits its pre-wait takes it out all the same (audit 2026-12-26, B92)")
 {
     const auto str = [] (const std::string& s) { return osc::Value::string (s); };
@@ -3391,6 +3466,70 @@ namespace
         REQUIRE (rig.document.setAttribute ("/godot/cue/VD000061/lockedTo", "VD000060").ok);
         REQUIRE (rig.document.setAttribute ("/godot/cue/VD000060/delay", delay).ok);
         REQUIRE (rig.document.setAttribute ("/godot/cue/VD000060/delayBy", delayBy).ok);
+    }
+}
+
+/*  A FADE THAT STOPS A MOVIE TAKES ITS SOUND DOWN, whatever it moves of the
+    picture (the author, 2026-12-27, on audit cue-2: "stop should act on the
+    audio at least"). `opacity:0` is what the row menu's "Fade out and stop"
+    writes. One that stops nothing leaves the sound where it is. */
+TEST_CASE ("video: a fade that stops a movie takes the movie's own sound down over its length, whatever it moves of the picture (audit 2026-12-27, cue-2)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+
+    for (const auto& [moves, stops] : { std::pair<const char*, bool> { "opacity:0", true }, { "scale:50", true }, { "rate:0.5", true },
+                                        { "", true }, { "opacity:0", false } })
+    {
+        CAPTURE (std::string (moves));
+        CAPTURE (stops);
+        const std::map<std::string, double> lengths { { "clip.mov", 60.0 }, { "clip (sound).wav", 60.0 } };
+        LaunchingPlayer audio;
+        VideoRig rig;
+        rig.runner.setPlayer (&audio);
+        rig.runner.setMediaDurations (&lengths);
+        makeLockedMovie (rig, "none", "100");
+
+        const auto run = [&] (int ticks)
+        {
+            for (int n = 0; n < ticks; ++n)
+            {
+                audio.completeArms (rig.engine);
+                audio.now = rig.tick * 960;
+                rig.tickOnce();
+            }
+        };
+
+        REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("fade"), str (""), str ("VD000050"),
+                                                    str ("stopWhenDone"), str (stops ? "true" : "false"), str ("duration"), str ("3"),
+                                                    str ("target"), str ("VD000060"), str ("video"), str (moves) }).applied >= 1);
+
+        rig.submitAndTick ("cue.fire", { str ("VD000060") });
+        run (80);
+        REQUIRE (rig.runOf ("VD000061") != nullptr);
+        REQUIRE (rig.runOf ("VD000061")->ownLevel == doctest::Approx (0.0));
+
+        rig.submitAndTick ("cue.fire", { str ("VD000050") });
+        run (75);
+        REQUIRE_FALSE (rig.runOf ("VD000061")->isFinished());
+
+        if (! stops)
+        {
+            CHECK (rig.runOf ("VD000061")->ownLevel == doctest::Approx (0.0));
+            continue;
+        }
+
+        CHECK (rig.runOf ("VD000061")->ownLevel < -5.0);
+        CHECK_FALSE (rig.runOf ("VD000050")->isFinished());
+
+        run (110);
+        CHECK (rig.runOf ("VD000060")->isFinished());
+        CHECK (rig.runOf ("VD000061")->isFinished());
+        CHECK (rig.runOf ("VD000050")->isFinished());
+
+        const auto records = LogFile::parse (rig.engine.log().contents()).records;
+        CHECK (std::count_if (records.begin(), records.end(), [&rig] (const LogRecord& record)
+                              { return record.command == "run.ended" && ! record.args.empty() && record.args[0].isString()
+                                         && record.args[0].getString() == rig.runOf ("VD000050")->id; }) == 1);
     }
 }
 

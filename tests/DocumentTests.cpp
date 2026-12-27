@@ -4381,6 +4381,47 @@ TEST_CASE ("door: a cue waits to be verified only by a device that can be asked,
     CHECK (reopenSays (document) == "");
 }
 
+TEST_CASE ("a show whose cue waits for an answer nobody can give any more opens, says so of the cue, and can be put right (audit 2026-12-27, document-6)")
+{
+    ShowDocument document;
+    REQUIRE (document.startNewShow (4).ok);
+    const auto list = document.createList ("Main");
+    const auto desk = document.createMount ("/desk", "");
+    REQUIRE (desk.ok);
+    const auto mount = "/godot/mount/" + desk.id + "/";
+    REQUIRE (document.setAttribute (mount + "namespace", "namespaces/desk.json").ok);
+    REQUIRE (document.setAttribute (mount + "readback", "oscquery").ok);
+    REQUIRE (document.setAttribute (mount + "queryPort", "8001").ok);
+    const auto cue = document.createCue (list.id, 0, "osc", "Snapshot", {}, { { "address", "/desk/scene" }, { "wait", "verified" } });
+    REQUIRE (cue.ok);
+    const auto quiet = document.warnings().size();
+    std::string says = "no device of this show has that address";
+
+    SUBCASE ("its root retyped")             { REQUIRE (document.setAttribute (mount + "prefix", "/desk2").ok); }
+    SUBCASE ("one of its roots dropped")
+    {
+        REQUIRE (document.setAttribute (mount + "prefix", "/desk /other").ok);
+        REQUIRE (document.setAttribute (mount + "prefix", "/other").ok);
+    }
+    SUBCASE ("deleted")                      { REQUIRE (document.remove (desk.id).ok); }
+    SUBCASE ("told that it does not answer") { REQUIRE (document.setAttribute (mount + "readback", "none").ok); says = "the device there cannot be asked"; }
+    SUBCASE ("its query port taken away")    { REQUIRE (document.setAttribute (mount + "queryPort", "0").ok); says = "the device there cannot be asked"; }
+
+    CHECK (reopenSays (document) == "");
+    ShowDocument again;
+    REQUIRE (CanonicalXml::read (CanonicalXml::write (document), again).ok);
+    CHECK (again.getAttribute ("/godot/cue/" + cue.id + "/wait") == std::optional<std::string> ("verified"));
+
+    const auto warnings = again.warnings();
+    REQUIRE (warnings.size() == quiet + 1u);
+    CHECK (std::count_if (warnings.begin(), warnings.end(), [&] (const std::string& line)
+                          { return line.find ("Osc[" + cue.id + "]") != std::string::npos && line.find (says) != std::string::npos; }) == 1);
+
+    //  Put right from the cue's side.
+    REQUIRE (again.setAttribute ("/godot/cue/" + cue.id + "/wait", "sent").ok);
+    CHECK (again.warnings().size() == quiet);
+}
+
 TEST_CASE ("door: a device that answers at several roots is one device to a verified cue and to a trigger (audit 2026-12-26, B14)")
 {
     ShowDocument document;

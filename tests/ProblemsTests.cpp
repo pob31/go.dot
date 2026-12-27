@@ -831,6 +831,30 @@ TEST_CASE ("problems: an output is a key the show has - an insert's or a stage's
     CHECK (model::fileProblems (snapshot, needs).empty());
 }
 
+TEST_CASE ("problems: a cue that waits for an answer nobody can give is marked, in the engine's words (namespace draft §202)")
+{
+    const auto snapshot = snapshotOf ({
+        { "/godot/cue/OSC1/kind", word ("osc") },
+        { "/godot/cue/OSC1/address", word ("/desk/scene") },
+        { "/godot/cue/OSC2/kind", word ("osc") },
+        { "/godot/cue/OSC2/address", word ("/desk/other") },
+        { "/godot/document/warnings", word ("/Show/.../Fade[FAD1]/@target: names nothing\n"
+                                            "/Show/.../Osc[OSC1]: it waits to be verified at /desk/scene, and no device of this show has that address") },
+    });
+
+    const auto needs = model::needsOf (snapshot, { cueRow ("OSC1", "osc"), cueRow ("OSC2", "osc") }, model::indexObjects (snapshot));
+    const auto problems = model::fileProblems (snapshot, needs);
+    REQUIRE (problems.size() == 1u);
+    CHECK (problems[0].key == "verify:OSC1");
+    CHECK (problems[0].cue == "OSC1");
+    CHECK (problems[0].word == "no answer");
+    CHECK (problems[0].sentence.find ("it waits to be verified at /desk/scene, and no device of this show has that address") != std::string::npos);
+
+    const auto marks = model::cueProblems (needs, problems);
+    CHECK (marks.contains ("OSC1"));
+    CHECK_FALSE (marks.contains ("OSC2"));
+}
+
 TEST_CASE ("problems: a thousand sounds without their files are read in a moment, each problem on its cue (audit 2026-12-27, window-8)")
 {
     std::map<std::string, osc::Value> show { { "/godot/audio/status", word ("running") } };

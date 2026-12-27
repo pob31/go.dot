@@ -1154,9 +1154,12 @@ feature in the product.
 themselves, and a cue aimed at one is an **assertion with read-back**. Most
 third-party targets cannot be asked, and a mount says which it is. Per-cue
 wait: `none` / `sent` / `verified` (**default for own processors**); a
-`verified` cue aimed at a mount that cannot be asked is refused when the show is
-read. Enables relative moves computed from actual state, and failure visible in
-the list rather than discovered by ear.
+`verified` cue aimed at a mount that cannot be asked is refused when it is
+written. *Amended 2026-12-27 (the author: "preserving the possibility to open and
+fix is best"; namespace draft §202, BYS):* it was refused when the show was read
+too; a show that holds one, its device changed since, opens with the cue marked,
+and the cue fails at once if it is fired. Enables relative moves computed from
+actual state, and failure visible in the list rather than discovered by ear.
 
 *Added in 0.8, at the author's direction (2026-09-22).* A device may answer at
 **several roots**, its `prefix` naming each with a space between. A DiGiCo S21
@@ -1179,8 +1182,8 @@ namespace description is **opaque**, and that is the ordinary case rather than a
 degenerate one: what a show knows about a lighting desk is where it is and what
 to send it. Nothing is published under an opaque device's prefix, a cue aimed
 there is sent exactly as it was written with no coercion, and it can never be
-asked — so `verified` against one is refused when the show is read, by the same
-rule and in the same sentence as a device that declares no read-back.
+asked — so `verified` against one is refused as it is written, and marked in a
+show that holds one, by the same rule as a device that declares no read-back.
 
 *Added in 0.8, at the author's direction (2026-10-08).* **An OSC cue sends
 several messages, each with several values** - `/adm/obj/1/xyz` takes three - and

@@ -41746,7 +41746,8 @@ implementer's, each the author's to change. Five findings wait for the author (ย
 - **BYK** *(proposed)* **A script's mistake after an `await` is printed wherever it is**, at the top of the script and in a
   function nobody waits for too. The engine tells the script's own `onunhandledrejection`, which is Go.dot's and cannot be
   written over (`patches/JUCE-local/0004`).
-- On a Mac whose log folder belongs to root, Go.dot starts.
+- On a Mac whose log folder belongs to root, Go.dot starts. It did already on the Mac mini (macOS 15.8.5, tried on
+  2026-12-27): its `sh` goes on past the line the report named, which the standard lets another end at.
 - The licences folder of a download has a text for every library: SoundTouch, QuickJS, Simple-Web-Server, asio, the SHA-1
   code, Signalsmith Linear and PlutoVG were missing, and magic_enum and MPMCQueue were in no notice either.
   `scripts/check-pins.py` sets the notices against the list from now on.
@@ -41786,7 +41787,7 @@ implementer's, each the author's to change. Five findings wait for the author (ย
 
 ### 200.9 Left
 
-**For the author**, each with what the implementer would do:
+**For the author**, each with what the implementer would do. *Answered 2026-12-27, and built: ยง202.*
 
 - `cue-2`: "Fade out and stop" on a movie leaves its own sound up until the picture is gone. Would fade it too, whenever a
   stopping fade takes the picture to black.
@@ -41801,7 +41802,7 @@ implementer's, each the author's to change. Five findings wait for the author (ย
 **Not in Go.dot**: `gpu-4` and `osc-9` are spatcore's, in parts Go.dot does not compile.
 
 **Not seen on hardware**: two projectors or two MIDI interfaces of one model, a Mackie's extension unplugged, a Spectera,
-an MTC locate, the page under two fingers, the Mac's log folder. `audio-5`, `document-9` and `document-10` were unsettled
+an MTC locate, the page under two fingers. `audio-5`, `document-9` and `document-10` were unsettled
 in the report for want of a machine, and are mended by reading alone. `pair-7`, `process-4` and `process-9`'s texts have no
 test that runs the fault.
 
@@ -41816,3 +41817,37 @@ The pin moves from b5172c6 to 46afe81, spatcore's main after PRs #44 and #45. Wh
 - **The sound device's callback** keeps its buffer from one block to the next.
 
 The reverb, the graphics card's part of it, the EQ bank, the Lightpad and the OSC ingest queue are not compiled into Go.dot.
+
+## 202. The five the audit of 2026-12-27 left to the author
+
+*The author, 2026-12-27, on ยง200.9's five in their order: "I'd say the problem arises when the audio level is not part of
+the fade's scope, but yes, stop should act on the audio at least"; "yes"; "yes"; "I'm not sure I follow, but preserving the
+possibility to open and fix is best"; "yes".*
+
+- **BYP** **A fade that stops a movie takes the movie's own sound down with it** (`cue-2`; goes on from BXS), over its
+  length, whatever it moves of the picture: its opacity, its size, its speed. The row menu's "Fade out and stop" writes the
+  opacity it moves, and that alone had made it a fade that left the sound at full until the picture was gone. A fade that
+  stops nothing leaves the sound where it is.
+- **BYQ** **A picture due while its scene is fading to its stop comes up as far down as the scene already is**, and goes to
+  black with it (`cue-7`), by a stop cue's fade or a fade cue that stops. Its own fade-in is still seen, inside the
+  scene's fade. Doh! brings it back to full with the rest.
+- **BYR** **An output whose projector is gone stays dark and says so** (`gpu-2`). The rest is the implementer's
+  *(proposed)*, and is BYI's rule for a MIDI port: what is never taken is a display that was there beside its own. One that
+  was not is taken, so a projector moved to another socket, or one plugged in to replace it, has its picture without a word
+  in the settings. An output found while the other's twin was missing, as when Go.dot starts before one projector is on, was
+  a guess, and the names settle it once both are there. On a Mac two of a model with no serial number are told apart by the
+  system's own name for each. New on the screen, *mine*: "its display is gone; the EPSON PJ that is here is another one".
+- **BYS** **A show opens though a cue waits for an answer nobody can give** (`document-6`; reverses part of decision K, ยง9,
+  and answers ยง183.3). A cue told to wait until the desk confirms (*Wait: verified*) needs a device at its address that can
+  be asked. The door still refuses to set one that has none; but a device's root retyped, a device deleted or told not to
+  answer leaves such a cue behind, and the show saved and was refused at its next opening. It opens now, and the cue is
+  marked in the list, *mine*: "No answer: it waits to be verified at /desk/scene, and no device of this show has that
+  address - GO fails it until its wait, its address or the device is changed". Fired as it is, it fails at once *(proposed)*:
+  its message leaves if there is a device to send it to, and the list is not held for its timeout.
+- **BYT** **The uninstaller leaves the example shows** (`process-10`), whichever version put them there: their two folders
+  are out of its way while it deletes, and back after. *(proposed)* If a show in one of them is open, nothing is
+  uninstalled and that is said. Seen on Windows with a small installer of the same two scripts: an old version, the new one
+  over it, work saved in an example, uninstalled.
+
+**Not seen on hardware**: two projectors of one model, on Windows or on a Mac. The Mac's own name for a display was read
+on the Mac mini, with one screen.

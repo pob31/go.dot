@@ -766,6 +766,8 @@ if(APPLE)
         wfg/engine/app/WindowApplication_mac.mm
         wfg/engine/plugin/WorkgroupShare_mac.mm
         wfg/engine/video/Displays_mac.mm)
+    # What the system calls each display (namespace draft §202).
+    target_link_libraries(wfg_engine PRIVATE "-framework ColorSync")
 endif()
 
 # The files behind the installed fonts, each system's own way of saying

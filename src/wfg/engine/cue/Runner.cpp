@@ -17307,6 +17307,13 @@ namespace wfg::cue
         if (job.wait == OscWait::verified && deviceAnswer() == pair::Hold::Answer::none)
             job.wait = OscWait::sent;
 
+        /*  AND ONE AIMED AT A DEVICE THAT CANNOT BE ASKED waits for nothing
+            (namespace draft §202): it is sent, and fails on the next tick, where
+            it held the list for its whole timeout and failed then. Such a show
+            was refused as it was read, and opens now. */
+        if (job.wait == OscWait::verified && declaration != nullptr && ! declaration->canBeAsked())
+            job.ticksAllowed = 0;
+
         /*  Queued in the run's name, which is how a double Esc knows a
             pre-send of the standby it spares from what it drops (§23.10). */
         if (sender_ != nullptr && declaration != nullptr)
@@ -23610,7 +23617,18 @@ namespace wfg::cue
 
                 job.points.clear();
 
-                if (rise > 0 && at >= 0)
+                /*  DUE WHILE ITS SCENE IS FADING TO ITS STOP (audit 2026-12-27,
+                    cue-7; the author, the same day): up as far down as the scene
+                    already is, and to black with it. It came up at full over the
+                    fading scene and was cut. One a seat brings up has the fade
+                    the leader's has. */
+                const auto withScene = job.seated.empty() ? goingDownWithItsScene (job, tick) : std::nullopt;
+
+                if (withScene.has_value())
+                {
+                    job.points.push_back ({ at, opacityOf (*withScene, tick) });
+                }
+                else if (rise > 0 && at >= 0)
                 {
                     job.points.push_back ({ at, 0.0 });
                     job.points.push_back ({ at + rise, job.opacity });
@@ -23674,6 +23692,23 @@ namespace wfg::cue
                 }
 
                 job.placed = true;
+
+                if (withScene.has_value())
+                {
+                    //  Noted for a Doh! as the scene's other pictures are, from what it would have come up at.
+                    if (ofTheOpenGo (withScene->self) && goOfRun (job.self) != goRecord.serial)
+                    {
+                        const auto key = "video:" + job.self + ":" + pictureName (video::Property::opacity);
+                        noteLevelTouch (key, job.self, {}, false, job.opacity, 0.0, tick, std::nullopt);
+
+                        for (auto& touch : goChanges.levels)
+                            if (touch.key == key)
+                                touch.picture = pictureName (video::Property::opacity);
+                    }
+
+                    videoFades.push_back (*withScene);
+                }
+
                 engine.submit (origin::engine, "run.started", one (job.self));
             }
 
@@ -23961,8 +23996,36 @@ namespace wfg::cue
             return true;
         }
 
+        /*  A STOP IS HEARD AS WELL AS SEEN (the author, 2026-12-27, on audit
+            cue-2: "stop should act on the audio at least"): whatever the fade
+            says it moves of the picture, one that stops the movie takes its own
+            sounds down over its length. They stood at full until the cut. */
+        if (job.stopWhenDone)
+            takeDownSoundsOf (live->id, job, tick);
+
         startVideoFade (std::move (job), live->id, tick);
         return true;
+    }
+
+    void Runner::takeDownSoundsOf (const std::string& movieRun, const VideoFade& job, std::int64_t tick)
+    {
+        std::vector<std::string> sounds;
+
+        for (const auto* child : runs.childrenOf (movieRun))
+            if (! child->isFinished() && child->kind == "media")
+                sounds.push_back (child->cue);
+
+        //  Each a fade under the cue's one report, noted for a Doh! as any fade of the GO's is.
+        for (const auto& sound : sounds)
+            beginFade (tick, sound, job.self, silenceDb,
+                       static_cast<double> (job.ticks) / static_cast<double> (TickClock::rateHz), job.shape, true, {});
+
+        /*  Told by whose they are, and not by the list having grown (audit
+            2026-12-27, cue-1): a sound already fading gives its place in the
+            list to the new fade, which then ended the cue as the sound landed. */
+        for (auto& sound : running)
+            if (sound.self == job.self)
+                sound.reportsSelf = false;
     }
 
     void Runner::takeDownPicture (VideoFade job, const std::string& targetRun, std::int64_t tick, bool stops)
@@ -23970,31 +24033,67 @@ namespace wfg::cue
         job.to = { { video::Property::opacity, 0.0 } };
         job.stopWhenDone = stops;
 
-        /*  ITS LOCKED SOUNDS WITH IT, over the same time: each a fade under the
-            cue's one report, noted for a Doh! as any fade of the GO's is. Only
-            where the picture goes; under a scene being faded, the scene's own
-            fade is over its sounds already. */
+        /*  ITS LOCKED SOUNDS WITH IT, over the same time. Only where the picture
+            goes; under a scene being faded, the scene's own fade is over its
+            sounds already. */
         if (stops)
-        {
-            std::vector<std::string> sounds;
-
-            for (const auto* child : runs.childrenOf (targetRun))
-                if (! child->isFinished() && child->kind == "media")
-                    sounds.push_back (child->cue);
-
-            for (const auto& sound : sounds)
-                beginFade (tick, sound, job.self, silenceDb,
-                           static_cast<double> (job.ticks) / static_cast<double> (TickClock::rateHz), job.shape, true, {});
-
-            /*  Told by whose they are, and not by the list having grown (audit
-                2026-12-27, cue-1): a sound already fading gives its place in the
-                list to the new fade, which then ended the cue as the sound landed. */
-            for (auto& sound : running)
-                if (sound.self == job.self)
-                    sound.reportsSelf = false;
-        }
+            takeDownSoundsOf (targetRun, job, tick);
 
         startVideoFade (std::move (job), targetRun, tick);
+    }
+
+    std::optional<Runner::VideoFade> Runner::goingDownWithItsScene (const VideoJob& picture, std::int64_t tick)
+    {
+        const FadeJob* sooner = nullptr;
+
+        for (const auto& fade : running)
+        {
+            const auto scene = fade.heldRun();
+
+            //  A scene brought up again under a stop still to land is not going down.
+            if (fade.retired || ! fade.stopWhenDone || fade.ticksTotal <= 0 || fade.isFinished() || fade.toDb > fade.fromDb
+                  || scene.empty() || scene == picture.self || ! inAncestryOf (scene, picture.self))
+                continue;
+
+            if (const auto* self = runs.find (fade.self); self == nullptr || self->isFinished())
+                continue;
+
+            if (sooner == nullptr || fade.ticksTotal - fade.ticksDone < sooner->ticksTotal - sooner->ticksDone)
+                sooner = &fade;
+        }
+
+        if (sooner == nullptr)
+            return std::nullopt;
+
+        VideoFade job;
+        job.self = sooner->self;
+        job.target = picture.self;
+        job.startTick = tick - sooner->ticksDone;
+        job.ticks = sooner->ticksTotal;
+        job.shape = sooner->curve;
+        job.reports = false;
+        job.to = { { video::Property::opacity, 0.0 } };
+        job.from[static_cast<std::size_t> (video::Property::opacity)] = picture.opacity;
+        job.rateFrom = picture.rate;
+        job.begun = true;
+        job.risesFrom = tick;
+        job.risesOver = ticksFor (picture.fadeInSeconds);
+        return job;
+    }
+
+    double Runner::opacityOf (const VideoFade& fade, std::int64_t tick)
+    {
+        const auto from = fade.from[static_cast<std::size_t> (video::Property::opacity)];
+        const auto progress = fade.ticks <= 0 ? 1.0
+                                              : std::clamp (static_cast<double> (tick - fade.startTick) / static_cast<double> (fade.ticks), 0.0, 1.0);
+        const auto risen = fade.risesOver <= 0 ? 1.0
+                                               : std::clamp (static_cast<double> (tick - fade.risesFrom) / static_cast<double> (fade.risesOver), 0.0, 1.0);
+
+        for (const auto& [property, value] : fade.to)
+            if (property == video::Property::opacity)
+                return risen * moveValueAt (from, value, progress, fade.shape.toward (from, value), MoveDomain::linear);
+
+        return from;
     }
 
     void Runner::startVideoFade (VideoFade job, const std::string& targetRun, std::int64_t tick)
@@ -24602,7 +24701,10 @@ namespace wfg::cue
                 as long brightening as darkening (§155, PA's rule); the rest
                 straight. */
             for (const auto& [property, value] : fade.to)
-                placeVideoPoint (*job, property, { at, moveValueAt (fade.from[static_cast<std::size_t> (property)],
+                if (property == video::Property::opacity)
+                    placeVideoPoint (*job, property, { at, opacityOf (fade, tick) });
+                else
+                    placeVideoPoint (*job, property, { at, moveValueAt (fade.from[static_cast<std::size_t> (property)],
                                                                    value, progress,
                                                                    fade.shape.toward (fade.from[static_cast<std::size_t> (property)], value),
                                                                    property == video::Property::gamma ? MoveDomain::logarithm

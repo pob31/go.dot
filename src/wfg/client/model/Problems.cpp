@@ -216,6 +216,18 @@ namespace wfg::client::model
             {
                 if (const auto device = deviceOf (text (snapshot, base + "address"), devices); ! device.empty())
                     addOnce (keys, "device:" + device);
+
+                for (const auto& [cue, clause] : index.unverified)
+                    if (cue == id)
+                    {
+                        addOnce (keys, "verify:" + id);
+
+                        if (std::none_of (needs.unverified.begin(), needs.unverified.end(),
+                                          [&id] (const Problem& said) { return said.key == "verify:" + id; }))
+                            needs.unverified.push_back ({ {}, "verify:" + id, "no answer",
+                                                          "No answer: " + clause + " - GO fails it until its wait, its address"
+                                                          " or the device is changed" });
+                    }
             }
             else if (kind == "timecode")
             {
@@ -308,6 +320,33 @@ namespace wfg::client::model
 
             //  The only other line the engine says of one: past the thirty-two it hears (BRJ).
             return { {}, key + "past", "not heard", "Not heard: " + after (rest.substr (0, 2) == ": " ? ": " : "") };
+        }
+
+        /*  THE CUES TOLD TO WAIT FOR AN ANSWER NOBODY CAN GIVE (namespace draft
+            §202), from the engine's own lines about them:
+            "/Show/.../Osc[<id>]: it waits to be verified at ...". */
+        void indexUnverified (const tree::TreeSnapshot& snapshot, ObjectIndex& out)
+        {
+            constexpr std::string_view place = "/Show/.../Osc[";
+            constexpr std::string_view head = "]: it waits to be verified at ";
+            const auto warnings = text (snapshot, "/godot/document/warnings");
+            std::string_view all = warnings;
+
+            while (! all.empty())
+            {
+                const auto end = all.find ('\n');
+                const auto line = all.substr (0, end);
+                all = end == std::string_view::npos ? std::string_view {} : all.substr (end + 1);
+
+                if (line.substr (0, place.size()) != place)
+                    continue;
+
+                const auto close = line.find (head, place.size());
+
+                if (close != std::string_view::npos)
+                    out.unverified.emplace_back (std::string (line.substr (place.size(), close - place.size())),
+                                                 std::string (line.substr (close + 3)));
+            }
         }
 
         /*  THE SHOW'S SOUND TRIGGERS AND WHAT THE ENGINE SAYS OF EACH
@@ -587,6 +626,7 @@ namespace wfg::client::model
         }
 
         indexSoundTriggers (snapshot, out);
+        indexUnverified (snapshot, out);
         return out;
     }
 
@@ -998,6 +1038,9 @@ namespace wfg::client::model
 
         //  A SOUND TRIGGER THAT CANNOT DO WHAT IT SAYS (§168), as the engine says it.
         out.insert (out.end(), needs.soundSaid.begin(), needs.soundSaid.end());
+
+        //  A CUE THAT WAITS FOR AN ANSWER NOBODY CAN GIVE (§202). Words mine, owed the author's.
+        out.insert (out.end(), needs.unverified.begin(), needs.unverified.end());
 
         for (const auto& [cue, file] : needs.files)
         {
