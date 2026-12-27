@@ -976,7 +976,7 @@ namespace wfg::surface
                 return;
             }
 
-            for (int element = 0; element < stripsPerBank; ++element)
+            for (int element = 0; element < static_cast<int> (stripsPerBank); ++element)
             {
                 auto* strip = stripAt (box, bank, element);
 
@@ -3524,7 +3524,7 @@ namespace wfg::surface
                     for (auto& spot : bank.vacant)
                         forgetShown (spot);
 
-                    for (int element = 0; element < stripsPerBank; ++element)
+                    for (int element = 0; element < static_cast<int> (stripsPerBank); ++element)
                         if (auto* strip = stripAt (box, line, element))
                             forgetShown (*strip);
 
