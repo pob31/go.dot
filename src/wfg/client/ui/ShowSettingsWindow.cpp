@@ -26,6 +26,7 @@
 #include <wfg/client/model/SettingsPages.h>
 #include <wfg/client/model/Surfaces.h>
 #include <wfg/client/model/Text.h>
+#include <wfg/client/model/TimeText.h>
 #include <wfg/client/model/Timecode.h>
 #include <wfg/client/model/Video.h>
 #include <wfg/engine/surface/DeckPainter.h>
@@ -9145,7 +9146,13 @@ namespace wfg::client::ui
                 editingAddress.clear();
                 cellEditor.setVisible (false);
 
-                const auto typed = cellEditor.getText().trim().toStdString();
+                auto typed = cellEditor.getText().trim().toStdString();
+
+                /*  A DECIMAL COMMA, in the cells that hold a number (audit 2026-12-27,
+                    window-7): a level of 87,5 was refused without a word of why. */
+                if (const auto row = address.substr (address.rfind ('/') + 1);
+                      row == "level" || row == "width" || row == "height" || row == "frameRate" || row == "dcaCurve")
+                    typed = model::withPoint (typed);
 
                 if (address.empty() || typed.empty() || typed == editingWas || ! send)
                     return;

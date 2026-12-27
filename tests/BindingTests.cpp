@@ -1251,3 +1251,26 @@ TEST_CASE ("binding bridge: an Esc button whose cable goes while it is down is l
     for (auto n = 0; n < static_cast<int> (surface::doubleStopTicks) * 2; ++n)
         CHECK (rig.step().empty());
 }
+
+TEST_CASE ("binding bridge: a footswitch of controller messages whose cable goes while it is down starts from up when it is back (audit 2026-12-27, osc-2)")
+{
+    BridgeRig rig;
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDESC02"), s ("type"), s ("controlChange"), s ("number"), s ("10"),
+                                            s ("control"), s ("command"), s ("command"), s ("esc") }).rejected == 0);
+    rig.settle();
+    rig.cc (10, 127);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    rig.bridge.inputClosed ("PORT0001");
+
+    for (auto n = 0; n < static_cast<int> (surface::doubleStopTicks) * 2; ++n)
+        CHECK (rig.step().empty());
+
+    //  Back in, and pressed: one Esc, its first level.
+    rig.cc (10, 127);
+    CHECK (commandsOf (rig.step()) == Commands { "run.stopAll" });
+    CHECK (rig.step().empty());
+    rig.cc (10, 0);
+
+    for (auto n = 0; n < static_cast<int> (surface::doubleStopTicks) * 2; ++n)
+        CHECK (rig.step().empty());
+}

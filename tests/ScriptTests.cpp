@@ -1034,6 +1034,37 @@ TEST_CASE ("script: what follows an await runs, and a mistake in an async handle
     CHECK (mistaken.printed.front().find ("nobody") != std::string::npos);
 }
 
+TEST_CASE ("script: a mistake after an await is printed wherever it is, and one the script handles is not (audit 2026-12-27, process-8)")
+{
+    auto js = javascript();
+    makeAndOpen (*js, "async function main() {\n"
+                      "    await null;\n"
+                      "    nobody.home(); }\n"
+                      "godot.hear('/called', () => { main(); });\n"
+                      "godot.hear('/then', () => { Promise.resolve(1).then(() => nothing.there()); });\n"
+                      "godot.hear('/said', () => { Promise.reject(new Error('said by hand')); });\n"
+                      "godot.hear('/heard', async () => { try { await main(); } catch (e) { godot.send('/ok', 1); } });\n"
+                      "godot.hear('/late', () => { main().catch(() => godot.send('/ok', 2)); });\n");
+
+    const auto printedBy = [&js] (const char* address)
+    {
+        const auto outbox = tickOnce (*js, { { address, { Atom::of (1.0) } } });
+        return outbox.printed.empty() ? std::string {} : outbox.printed.front();
+    };
+
+    CHECK (printedBy ("/called") == "'nobody' is not defined (line 3)");
+    CHECK (printedBy ("/then").find ("nothing") != std::string::npos);
+    CHECK (printedBy ("/said").find ("said by hand") != std::string::npos);
+    CHECK (printedBy ("/heard").empty());
+    CHECK (printedBy ("/late").empty());
+
+    //  And one at the top of the script, which runs as it is loaded.
+    auto top = javascript();
+    const auto outbox = makeAndOpen (*top, "async function main() { await null; nobody.home(); }\nmain();\n");
+    REQUIRE_FALSE (outbox.printed.empty());
+    CHECK (outbox.printed.front().find ("nobody") != std::string::npos);
+}
+
 TEST_CASE ("script: a regular expression that would run for hours ends when its script is stopped (audit 2026-12-26, B89)")
 {
     auto js = javascript();

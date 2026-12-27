@@ -24,12 +24,14 @@
 
 #include <wfg/engine/json/JsonValue.h>
 #include <wfg/engine/net/Http.h>
+#include <wfg/engine/net/SscV2.h>
 #include <wfg/engine/tree/Wires.h>
 #include <wfg/engine/tree/MountSender.h>
 
 #include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace wfg;
@@ -870,6 +872,36 @@ TEST_CASE ("wire: an SSCV2 request is a PUT of the resource with the one field, 
                           { "name", osc::Value::string ("old") } })
              == "PUT /api/mts/paired/all/1234\n{\"mtUid\":1234,\"type\":\"SKM\",\"name\":\"Lead\"}");
     CHECK (renderSscV2 ("/name", { osc::Value::int32 (1) }, false).empty());
+}
+
+TEST_CASE ("wire: an SSCV2 station that is away takes no command, whether it is listened to or not, and says so (audit 2026-12-27, osc-3)")
+{
+    for (const auto rx : { false, true })
+    {
+        CAPTURE (rx);
+        net::SscV2Table table;
+        net::SscV2Wanted wish;
+        wish.id = "SPECTERA";
+        wish.host = "127.0.0.1";
+        wish.port = 9;              // nobody listens there
+        wish.pin = "00";
+        wish.rx = rx;
+        table.reconcile ({ wish });
+
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds (10);
+        auto taken = 0;
+
+        while (table.stateOf (wish.id).state != "retrying" && std::chrono::steady_clock::now() < until)
+        {
+            taken += table.request (wish.id, "GET /api/mts") ? 1 : 0;
+            std::this_thread::sleep_for (std::chrono::milliseconds (5));
+        }
+
+        CHECK (taken == 0);
+        CHECK (table.stateOf (wish.id).state == "retrying");
+        CHECK_FALSE (table.stateOf (wish.id).problem.empty());
+        CHECK_FALSE (table.request (wish.id, "GET /api/mts"));
+    }
 }
 
 TEST_CASE ("wire: what an SSCV2 resource holds, field by field, a collection's elements under their identifiers")

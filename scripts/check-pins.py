@@ -35,7 +35,7 @@ Nothing in git enforces that. This script does — as the first CI job, so a
 skewed pair costs fifteen seconds instead of three platforms' worth of compile
 minutes on a repo that is private, and therefore billed, until alpha.
 
-THE SEVEN CHECKS
+THE CHECKS
 
  (a) every submodule is checked out at the SHA its gitlink names
  (b) TE's own modules/juce gitlink == our ThirdParty/JUCE gitlink
@@ -51,6 +51,9 @@ THE SEVEN CHECKS
      Go.dot compiles is the one this libpd was released with (namespace draft
      §51). libpd's nested pure-data stays EMPTY, as TE's JUCE does - Go.dot
      builds Pd from ThirdParty/pure-data and libpd's wrapper from ThirdParty/libpd
+ (i) README.md and THIRD_PARTY_NOTICES.md name every pin's commit
+ (j) each entry of THIRD_PARTY_NOTICES.md has its licence text in the list
+     cmake/WfgInstall.cmake puts in a download, or a reason it needs none
 
 (c) and (f) are the same question with opposite answers, and the pair is the
 whole submodule policy in two lines. There are two nested submodules in this
@@ -491,6 +494,94 @@ def check_i(failures):
         print(f"  ok  (i) README.md and THIRD_PARTY_NOTICES.md name all {len(pins)} pins")
 
 
+#  WHAT EACH ENTRY OF THE NOTICES HAS IN A DOWNLOAD'S licences/ FOLDER, by the
+#  names cmake/WfgInstall.cmake gives them; and the ones that need none, and why.
+LICENCE_TEXTS = {
+    "JUCE Framework": ["JUCE", "FLAC", "Ogg", "Vorbis", "zlib", "libpng", "libjpeg", "libwebp",
+                       "LunaSVG", "PlutoVG", "VST3 SDK", "ASIO SDK"],
+    "Tracktion Engine": ["Tracktion Engine"],
+    "libsamplerate": ["libsamplerate"],
+    "SoundTouch": ["SoundTouch"],
+    "Signalsmith Stretch, and Signalsmith Linear": ["Signalsmith Stretch", "Signalsmith Linear"],
+    "magic_enum, MPMCQueue, expected, crill and farbot": ["magic_enum", "MPMCQueue", "crill", "farbot"],
+    "choc": ["choc"],
+    "QuickJS (in JUCE's juce_javascript)": ["QuickJS"],
+    "Lua": ["Lua"],
+    "HarfBuzz": ["HarfBuzz"],
+    "SheenBidi": ["SheenBidi"],
+    "juce_simpleweb": ["juce_simpleweb"],
+    "Simple-Web-Server": ["Simple-Web-Server"],
+    "asio (standalone)": ["asio"],
+    "SHA-1 implementation (in juce_simpleweb's WSCrypto)": ["SHA-1"],
+    "spatcore": ["spatcore"],
+    "sokol_gfx": ["sokol"],
+    "Spout (SpoutDX)": ["Spout"],
+    "Syphon": ["Syphon"],
+    "hidapi": ["hidapi"],
+    "Mbed TLS": ["Mbed TLS"],
+    "Pure Data": ["Pure Data"],
+    "libpd": ["libpd"],
+    "libajantv2 (AJA's NTV2 SDK)": ["libajantv2"],
+    "The LV2 SDK: lilv, serd, sord, sratom, zix and the LV2 headers": ["lilv", "serd", "sord", "sratom", "LV2"],
+}
+NO_LICENCE_TEXT = {
+    "doctest": "in the test programs, which no download carries",
+    "rpmalloc": "public domain",
+    "NDI's headers": "each header's own notice; nothing of NDI's is in the program",
+    "The DeckLink SDK's headers": "each header's own notice; nothing of Blackmagic's library is in the program",
+    "Not present, and why it is worth saying": "no library",
+}
+
+
+def check_j(failures):
+    """Each entry of the notices has its licence text in a download, or a reason.
+
+    THIRD_PARTY_NOTICES.md says the texts are in the licences folder beside it,
+    and SoundTouch's, QuickJS's and five others were not (audit
+    2026-12-27, process-9): the list in cmake/WfgInstall.cmake was kept by hand
+    and set against nothing.
+    """
+    notices = (REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    recipe = (REPO_ROOT / "cmake" / "WfgInstall.cmake").read_text(encoding="utf-8")
+    headings = re.findall(r"^## (.+?)\s*$", notices, re.MULTILINE)
+    folders = dict(re.findall(r'^set\((_wfg_\w+) "([^"]+)"\)', recipe, re.MULTILINE))
+    installed = {}
+
+    for name, path in re.findall(r'^        "([^"=]+)=([^"]+)"', recipe, re.MULTILINE):
+        while "${" in path:
+            before = path
+            for folder, value in folders.items():
+                path = path.replace("${" + folder + "}", value)
+            if path == before:
+                break
+        installed[name] = path
+
+    wrong = []
+
+    for heading in headings:
+        if heading not in LICENCE_TEXTS and heading not in NO_LICENCE_TEXT:
+            wrong.append(f'"{heading}" is in the notices and check-pins.py does not know which text it has')
+
+    for heading, names in LICENCE_TEXTS.items():
+        if heading not in headings:
+            wrong.append(f'"{heading}" is in check-pins.py and in no heading of the notices')
+        wrong += [f'"{heading}" has no text "{name}" in cmake/WfgInstall.cmake' for name in names if name not in installed]
+
+    known = {name for names in LICENCE_TEXTS.values() for name in names}
+    wrong += [f'the text "{name}" answers to no entry of the notices' for name in installed if name not in known]
+
+    #  A submodule not checked out is check (c)'s to say.
+    for name, path in installed.items():
+        root = REPO_ROOT.joinpath(*path.split("/")[:2])
+        if root.is_dir() and any(root.iterdir()) and not (REPO_ROOT / path).is_file():
+            wrong.append(f'the text "{name}" is not at {path}')
+
+    if wrong:
+        failures.append("the licence texts a download carries are not those the notices name.\n    " + "\n    ".join(wrong))
+    else:
+        print(f"  ok  (j) {len(headings)} entries of the notices, {len(installed)} licence texts in a download")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
@@ -515,6 +606,7 @@ def main() -> int:
     check_g(failures)
     check_h(failures)
     check_i(failures)
+    check_j(failures)
 
     if failures:
         print("\ncheck-pins: FAILED\n")

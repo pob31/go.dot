@@ -104,6 +104,11 @@ TEST_CASE ("ffmpeg sound: a sound that did not come out whole is said, by the le
     CHECK (parseSoundProbe ("codec_name=ac3\nchannels=6\nduration=N/A\nTAG:DURATION=01:30:00.032000000\n").seconds
              == doctest::Approx (5400.032));
 
+    //  A stream with no container says no length: what ffprobe gives is a guess (audit 2026-12-27, audio-2).
+    CHECK (parseSoundProbe ("codec_name=aac\nchannels=2\nduration=9131.9\nformat_name=aac\n").seconds == doctest::Approx (0.0));
+    CHECK (parseSoundProbe ("codec_name=aac\nchannels=2\nduration=64.0\nformat_name=mov,mp4,m4a,3gp,3g2,mj2\n").seconds
+             == doctest::Approx (64.0));
+
     //  A file of three seconds, opened as the show opens it.
     const auto file = juce::File::createTempFile (".wav");
 
@@ -125,6 +130,38 @@ TEST_CASE ("ffmpeg sound: a sound that did not come out whole is said, by the le
     CHECK (soundShortBy (path, 95.0) == "only 0 min 3 s of its sound's 1 min 35 s came out");
     file.deleteFile();
     CHECK (soundShortBy (path, 95.0) == "only 0 min 0 s of its sound's 1 min 35 s came out");
+}
+
+TEST_CASE ("ffmpeg sound: where FFmpeg is found, a bare .aac that opens in silence comes in whole (audit 2026-12-27, audio-2)")
+{
+    const auto tools = video::ffmpeg::find();
+
+    if (! tools.found())
+        return;
+
+    const auto folder = juce::File::createTempFile ("ffmpeg-aac");
+    REQUIRE (folder.createDirectory());
+
+    struct Tidy
+    {
+        juce::File folder;
+        ~Tidy() { folder.deleteRecursively(); }
+    } tidy { folder };
+
+    //  Four seconds of nothing, then twenty of a sound.
+    const auto stream = folder.getChildFile ("scene.aac");
+    video::PipedChild maker;
+    REQUIRE (maker.start ({ tools.ffmpeg, "-nostdin", "-v", "error", "-y",
+                            "-f", "lavfi", "-i", "aevalsrc=if(lt(t\\,4)\\,0\\,0.5*random(0)):s=48000:d=24",
+                            "-c:a", "aac", "-b:a", "192k", stream.getFullPathName().toStdString() }));
+    maker.readAll();
+    REQUIRE (maker.wait (60000) == 0);
+
+    const auto target = folder.getChildFile ("scene.wav");
+    const auto taken = video::ffmpeg::takeSound (tools, stream.getFullPathName().toStdString(), target.getFullPathName().toStdString());
+    INFO (taken.why);
+    REQUIRE (taken.ok);
+    CHECK (video::ffmpeg::soundShortBy (target.getFullPathName().toStdString(), 24.0).empty());
 }
 
 TEST_CASE ("ffmpeg sound: where FFmpeg is found, a six-channel Dolby Digital Plus stream comes in as a WAV of six")

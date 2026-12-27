@@ -35,6 +35,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <thread>
 
@@ -468,8 +469,20 @@ namespace wfg::video
             {
                 auto from = -1.0;
 
+                /*  AN EDITED MOVIE'S SECTIONS ARE WHAT IT PLAYS OF THE FILE (audit
+                    2026-12-27, beside gpu-8): its ranges and its offset are seconds
+                    of the edit, and a part kept by those was another one. */
+                const auto sections = document.sectionsOf (node);
+
+                for (const auto& section : sections)
+                {
+                    const auto in = std::max (0.0, section.in - section.under);
+                    from = from < 0.0 ? in : std::min (from, in);
+                    furthest = std::max (furthest, section.out);
+                }
+
                 for (const auto& child : node)
-                    if (child.hasType ("Range"))
+                    if (sections.empty() && child.hasType ("Range"))
                     {
                         const auto in = std::max (0.0, secondsOf (child, "in", 0.0));
                         from = from < 0.0 ? in : std::min (from, in);
@@ -781,9 +794,10 @@ namespace wfg::video
                         "A conversion is done (namespace draft 37.5, WH): every video cue naming the movie names"
                         " its HAP file instead, its start offset and its Ranges' in and out points moved back by"
                         " what was cut from the front. Submitted by the converter, one undoable edit; the original"
-                        " stays in media/.",
+                        " stays in media/. The seconds kept, absent for to the end: a cue that by now plays"
+                        " outside them stays on the original.",
                         { { "source", 's', false }, { "target", 's', false }, { "cut", 'd', false },
-                          { "sound", 's', true }, { "channels", 'i', true }, { "made", 's', true } },
+                          { "sound", 's', true }, { "channels", 'i', true }, { "made", 's', true }, { "kept", 'd', true } },
                         true,
                         [&document, names, converter] (CommandContext&, const std::vector<osc::Value>& args)
                         {
@@ -796,6 +810,10 @@ namespace wfg::video
                             const auto supplied = args.size() > 5 && args[5].isString()
                                                     ? juce::StringArray::fromTokens (juce::String (args[5].getString()), " ", "")
                                                     : juce::StringArray();
+
+                            //  Up to where, in the original's seconds.
+                            const auto end = args.size() > 6 && args[6].isNumber() && args[6].asDouble() >= 0.0
+                                               ? cut + args[6].asDouble() : std::numeric_limits<double>::infinity();
 
                             if (source.empty() || ! std::isfinite (cut) || cut < 0.0 || (target.empty() && soundFile.empty()))
                                 return Outcome::rejected (reason::badValue);
@@ -813,40 +831,51 @@ namespace wfg::video
 
                             visit (document.root());
 
-                            /*  A CUE MOVED TO BEFORE WHAT WAS KEPT while it was being
+                            /*  A CUE MOVED TO OUTSIDE WHAT WAS KEPT while it was being
                                 made (audit 2026-12-26, B128) stays on the whole
                                 file, and that is said: on the shorter one it
-                                started at another picture. The part to keep was
-                                worked out when the conversion was asked for. */
-                            if (cut > 0.0 && ! target.empty())
+                                started at another picture, or ran out of it (audit
+                                2026-12-27, gpu-8). The part to keep was worked out
+                                when the conversion was asked for. */
+                            if (! target.empty() && (cut > 0.0 || std::isfinite (end)))
                             {
-                                const auto reachesBefore = [&document, cut] (const std::string& id)
+                                const auto reachesOutside = [&document, cut, end] (const std::string& id)
                                 {
                                     const auto node = document.findById (id);
-                                    auto from = -1.0;
+                                    auto from = -1.0, to = -1.0;
 
-                                    /*  An edited movie's cuts are moved with it, below: what it plays is
-                                        said on its own timeline, not the file's. */
-                                    if (! document.sectionsOf (node).empty())
-                                        return false;
+                                    const auto plays = [&from, &to] (double in, double out)
+                                    {
+                                        from = from < 0.0 ? in : std::min (from, in);
+                                        to = std::max (to, out);
+                                    };
 
-                                    for (const auto& child : node)
-                                        if (child.hasType ("Range"))
-                                            if (const auto in = secondsOf (child, "in", 0.0); from < 0.0 || in < from)
-                                                from = in;
+                                    //  An edited movie's cuts are the file's seconds, and its ranges are not.
+                                    const auto sections = document.sectionsOf (node);
+
+                                    for (const auto& section : sections)
+                                        plays (section.in, section.out);
+
+                                    if (sections.empty())
+                                        for (const auto& child : node)
+                                            if (child.hasType ("Range"))
+                                                plays (secondsOf (child, "in", 0.0),
+                                                       static_cast<bool> (child.getProperty ("toEnd", false))
+                                                         ? std::numeric_limits<double>::infinity() : secondsOf (child, "out", 0.0));
 
                                     if (from < 0.0)
-                                        from = secondsOf (node, "startOffset", 0.0);
+                                        plays (secondsOf (node, "startOffset", 0.0), std::numeric_limits<double>::infinity());
 
-                                    return from < cut - 0.001;
+                                    return from < cut - 0.001 || to > end + 0.001;
                                 };
 
                                 const auto before = cues.size();
-                                cues.erase (std::remove_if (cues.begin(), cues.end(), reachesBefore), cues.end());
+                                cues.erase (std::remove_if (cues.begin(), cues.end(), reachesOutside), cues.end());
 
                                 if (const auto left = before - cues.size(); left > 0 && converter != nullptr)
-                                    converter->alsoSay (source, std::to_string (left) + (left == 1 ? " cue starts" : " cues start")
-                                                                  + " before the part that was kept, and still plays the original");
+                                    converter->alsoSay (source, std::to_string (left) + (left == 1 ? " cue plays" : " cues play")
+                                                                  + " outside the part that was kept, and still "
+                                                                  + (left == 1 ? "plays" : "play") + " the original");
                             }
 
                             for (const auto& id : cues)

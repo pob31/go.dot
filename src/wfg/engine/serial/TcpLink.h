@@ -42,6 +42,14 @@ namespace wfg::serial
         an `Opener` and a `SerialTable` can run it. */
     std::unique_ptr<Link> openTcpLink (const std::string& hostPort, int baud, std::string& problem);
 
+    /*  WHETHER THE FAR END IS STILL THERE, asked by the system of a connected
+        socket (audits 2026-12-26, B52, and 2026-12-27, osc-3, osc-4): a device
+        that loses its power says no goodbye. Quiet, it is asked after five
+        seconds, a second apart, three times; written to, what it has not
+        acknowledged is waited for eight seconds and no longer. Either way eight
+        seconds on the connection reads as gone. `rawHandle` is JUCE's. */
+    void watchFarEnd (int rawHandle) noexcept;
+
     /*  `host:port` from a host and a port, and back: the one spelling both
         ends of the table use. */
     std::string hostPortOf (const std::string& host, int port);

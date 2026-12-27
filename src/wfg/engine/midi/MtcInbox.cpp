@@ -138,7 +138,11 @@ namespace wfg::midi
             }
 
             ++readSoFar;
-            lastHeardNanos = std::max (lastHeardNanos, entry.arrivalNanos);
+
+            //  A quarter frame alone: a full frame says where a code stands, not that it runs (audit 2026-12-27, audio-4).
+            if (entry.size > 0 && static_cast<std::uint8_t> (entry.bytes[0]) == 0xf1)
+                lastHeardNanos = std::max (lastHeardNanos, entry.arrivalNanos);
+
             reading.read (entry.bytes.data(), entry.size, entry.arrivalNanos, heard);
         }
     }

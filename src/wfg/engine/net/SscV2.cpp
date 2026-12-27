@@ -165,6 +165,11 @@ namespace wfg::net
         std::deque<std::string> internal;
         bool closed = false;
 
+        /*  WITH RX OFF, WHETHER IT IS THERE (audit 2026-12-27, osc-3): there is no
+            stream to say, so the requests' own connection does. Made before
+            anything is asked of it, and again after any that could not be. */
+        bool reachable = false;
+
         void setState (const char* now, std::string problem)
         {
             const std::lock_guard<std::mutex> held (lock);
@@ -334,6 +339,7 @@ namespace wfg::net
 
                     if (requests == nullptr)
                     {
+                        reachable = false;
                         keep ("error", path, problem);
                         return;
                     }
@@ -356,6 +362,7 @@ namespace wfg::net
                     if (attempt == 0 && ! head.has_value())
                         continue;
 
+                    reachable = false;
                     keep ("error", path, problem);
                     return;
                 }
@@ -377,6 +384,7 @@ namespace wfg::net
                 return;
             }
 
+            reachable = false;
             keep ("error", path, "the device's connection went away");
         }
 
@@ -404,11 +412,29 @@ namespace wfg::net
                     forgetOutgoing();
                     setState ("open", {});
                 }
-                else if (! wanted.rx)
+                else if (! wanted.rx && wanted.tx && ! reachable)
                 {
-                    const std::lock_guard<std::mutex> held (lock);
-                    if (state.state == "closed")
-                        state.state = "open";
+                    std::string problem;
+
+                    if (requests == nullptr)
+                    {
+                        requests = openTrusted (problem);
+                        requestBuffer.clear();
+                    }
+
+                    forgetOutgoing();
+
+                    if (requests == nullptr)
+                    {
+                        setState ("retrying", problem);
+                        waitFor (pause, false);
+                        pause = std::min (pause * 2, longestPause);
+                        continue;
+                    }
+
+                    reachable = true;
+                    pause = firstPause;
+                    setState ("open", {});
                 }
 
                 if (stream != nullptr)
@@ -560,7 +586,7 @@ namespace wfg::net
             /*  REFUSED WHILE IT IS AWAY, as every other link refuses (B53): kept,
                 five hundred of them went out when it came back, a mute from
                 minutes ago over what a hand had set since. */
-            if (worker.wanted.rx && worker.state.state != "open")
+            if (worker.state.state != "open")
                 return false;
 
             if (worker.outgoing.size() >= maxWaiting)

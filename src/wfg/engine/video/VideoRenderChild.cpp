@@ -155,6 +155,9 @@ namespace wfg::video
             is remembered as such, and its layer stays black. */
         class PictureStore final : private juce::Thread
         {
+            //  What Direct3D 11 and Metal take a side, and most cards under OpenGL.
+            static constexpr int mostTexels = 16384;
+
         public:
             PictureStore() : juce::Thread ("video pictures")  { startThread(); }
             ~PictureStore() override                            { stopThread (4000); }
@@ -250,6 +253,17 @@ namespace wfg::video
                         thread, at its peril. */
                     if (image.isValid())
                         image = juce::SoftwareImageType().convert (image.convertedToFormat (juce::Image::ARGB));
+
+                    /*  AND NO LARGER THAN A CARD TAKES (audits 2026-12-26, B126,
+                        and 2026-12-27, gpu-6), scaled down here: on the thread
+                        that draws, it held every output for the better part of a
+                        second. */
+                    if (image.isValid() && std::max (image.getWidth(), image.getHeight()) > mostTexels)
+                    {
+                        const auto by = static_cast<double> (mostTexels) / std::max (image.getWidth(), image.getHeight());
+                        image = image.rescaled (std::clamp (juce::roundToInt (image.getWidth() * by), 1, mostTexels),
+                                                std::clamp (juce::roundToInt (image.getHeight() * by), 1, mostTexels));
+                    }
 
                     //  Why not, in words the cue's row can carry (§48).
                     const auto problem = image.isValid() ? std::string {}
@@ -4162,11 +4176,23 @@ namespace wfg::video
                     return;
                 }
 
-                const auto displaysMoved = ticks % 100 == 0 && followDisplays (false);
+                /*  THE LAST READ WHOLE GOES ON BEING READ (audit 2026-12-27, gpu-7),
+                    as in the two threads that draw: a read that fell inside a write
+                    left no canvases, and a title was drawn for a canvas of another
+                    size. And displays that moved are told once, so that is kept
+                    until a read has used it. */
+                if (ticks % 100 == 0 && followDisplays (false))
+                    displaysMoved = true;
 
-                region::ConfigReading config;
+                region::ConfigReading fresh;
+                const auto readWhole = region::readConfig (r, fresh);
 
-                if (region::readConfig (r, config) && (config.seq != boundSeq || displaysMoved))
+                if (readWhole)
+                    goodConfig = std::move (fresh);
+
+                const auto& config = goodConfig;
+
+                if (readWhole && (config.seq != boundSeq || displaysMoved))
                 {
                     boundSeq = config.seq;
 
@@ -4203,6 +4229,8 @@ namespace wfg::video
                         boundKey = key;
                         bind (config);
                     }
+
+                    displaysMoved = false;
                 }
 
                 //  Each window over its display's pixels, half a second after the display check (§39).
@@ -4904,6 +4932,8 @@ namespace wfg::video
             std::string boundKey;
             int tintTicks = 0;
             std::uint32_t boundSeq = 0xffffffffu;
+            region::ConfigReading goodConfig;       ///< the last read whole (B124)
+            bool displaysMoved = false;             ///< and no pass has bound since
 
             //  What the engine named to read ahead, and the answer last written (§48).
             std::vector<Preload> preparedNow;

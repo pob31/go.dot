@@ -145,6 +145,13 @@ namespace wfg::client::ui
         write (model::patchTyped (drawnText, box, editor.getText().toStdString()));
     }
 
+    void PatchCanvasComponent::writeTyping()
+    {
+        //  A box with no words yet is one Return would take away: left as it is.
+        if (typing.has_value() && editor.getText().trim().isNotEmpty())
+            write (model::patchTyped (drawnText, *typing, editor.getText().toStdString()));
+    }
+
     void PatchCanvasComponent::place (model::Placed what)
     {
         if (! editable())

@@ -400,6 +400,32 @@ TEST_CASE ("editor helper: the whole state is kept a moment after the hand stops
         CHECK (kept->fxId == "FX000001");
     }
 
+    SUBCASE ("what the disk would not take is owed to its cue still when another is picked, and kept once it can be (audit 2026-12-27, audio-7)")
+    {
+        //  A file stands where the show's folder of states would go.
+        const auto states = folder.path.getChildFile ("plugins").getChildFile ("state");
+        REQUIRE (states.getParentDirectory().createDirectory());
+        states.deleteRecursively();
+        REQUIRE (states.replaceWithText ("in the way"));
+
+        host.poke (-1, 0.0f);
+        quietly (100);
+        host.setSubject (subjectOf ("CUE00003", "FX000003", { 0.5f, 0.0f }));
+        REQUIRE (waitFor (host, [&] { return host.subjectTaken() == 2u; }));
+        quietly (500);
+        CHECK_FALSE (host.takeCapture().has_value());
+
+        REQUIRE (states.deleteFile());
+        const auto kept = capture (8000);
+        REQUIRE (kept.has_value());
+        CHECK (kept->fxId == "FX000001");
+        CHECK (stateFile (kept->stateFile).loadFileAsString().contains ("pad=1"));
+
+        //  Once, and the cue it is on now has nothing to keep.
+        quietly (2500);
+        CHECK_FALSE (host.takeCapture().has_value());
+    }
+
     SUBCASE ("values the cue sends are not a hand, and are never kept")
     {
         host.setLive ({ 0.9f, 0.0f });

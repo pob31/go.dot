@@ -140,13 +140,13 @@ namespace wfg::serial
             return nullptr;
         }
 
-        /*  AND ASKED WHETHER IT IS STILL THERE (audit 2026-12-26, B52): a desk
-            that loses its power says no goodbye, the line read `open`, and the
-            first message after it came back went into the old connection and was
-            reported sent. Asked after five quiet seconds, a second apart, three
-            times: eight seconds on it reads as gone and is dialled again. */
-        const auto handle = socket->getRawSocketHandle();
-        const auto option = [handle] (int level, int name, int value)
+        watchFarEnd (socket->getRawSocketHandle());
+        return std::make_unique<TcpLink> (std::move (socket));
+    }
+
+    void watchFarEnd (int rawHandle) noexcept
+    {
+        const auto option = [handle = rawHandle] (int level, int name, int value)
         {
             ::setsockopt (static_cast<SocketHandle> (handle), level, name, reinterpret_cast<const char*> (&value), sizeof (value));
         };
@@ -160,6 +160,17 @@ namespace wfg::serial
         option (IPPROTO_TCP, TCP_KEEPINTVL, 1);
         option (IPPROTO_TCP, TCP_KEEPCNT, 3);
 
-        return std::make_unique<TcpLink> (std::move (socket));
+        /*  AND WHAT IT HAS BEEN WRITTEN (audit 2026-12-27, osc-4). The system asks
+            nothing of a connection with a write unanswered: it sends that again,
+            each time after twice as long, for a quarter of an hour - so one
+            message in those eight seconds, Go.dot's own subscription to a
+            console among them, put the question off for as long. */
+       #if defined (__linux__)
+        option (IPPROTO_TCP, TCP_USER_TIMEOUT, 8000);
+       #elif defined (__APPLE__)
+        option (IPPROTO_TCP, TCP_RXT_CONNDROPTIME, 8);
+       #elif defined (_WIN32) && defined (TCP_MAXRT)
+        option (IPPROTO_TCP, TCP_MAXRT, 8);
+       #endif
     }
 }

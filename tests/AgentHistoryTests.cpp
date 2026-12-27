@@ -34,11 +34,13 @@
 #include <wfg/engine/cue/CueList.h>
 #include <wfg/engine/cue/Run.h>
 #include <wfg/engine/cue/Runner.h>
+#include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/Ids.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/log/EventLog.h>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -368,4 +370,211 @@ TEST_CASE ("agent history: a value the agent wrote after the operator stands whe
     rig.rename (person, cue, "Mine a third time");
     REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
     CHECK (rig.nameOf (cue) == "The agent's");
+}
+
+TEST_CASE ("agent history: an undo or a redo of what the operator wrote over the agent's value is the operator's (audit 2026-12-27, document-1)")
+{
+    Rig rig;
+    const auto cue = rig.makeCue (person, 0, "First");
+    auto& document = rig.document;
+    const auto undo = [&] { REQUIRE (document.undo (doc::UndoDomain::document).has_value()); return rig.nameOf (cue); };
+    const auto redo = [&] { REQUIRE (document.redo (doc::UndoDomain::document).has_value()); return rig.nameOf (cue); };
+
+    SUBCASE ("a redo gives the operator's value back")
+    {
+        rig.rename (agent, cue, "Agent's");
+        rig.rename (person, cue, "Mine");
+        CHECK (undo() == "Agent's");
+        CHECK (redo() == "Mine");
+        CHECK (undo() == "Agent's");
+        CHECK (redo() == "Mine");
+    }
+
+    SUBCASE ("a value changed away and back: each step is one step")
+    {
+        rig.rename (agent, cue, "Off");
+        rig.rename (person, cue, "On");
+        rig.rename (person, "", "");                // a refusal in between, so the two are two steps
+        for (int n = 0; n < 200; ++n)
+            rig.engine.processTick (++rig.tick);
+        rig.rename (person, cue, "Off");
+        CHECK (undo() == "On");
+        CHECK (undo() == "Off");
+        CHECK (redo() == "On");
+        CHECK (redo() == "Off");
+    }
+
+    SUBCASE ("and one from before the agent's still never takes it back, whichever way it is moved")
+    {
+        rig.rename (person, cue, "Mine");
+        rig.rename (agent, cue, "Agent's");
+        CHECK (undo() == "Agent's");
+        CHECK (redo() == "Agent's");
+
+        for (int n = 0; n < 200; ++n)
+            rig.engine.processTick (++rig.tick);
+
+        rig.rename (person, cue, "Over it");
+        CHECK (undo() == "Agent's");
+        CHECK (undo() == "Agent's");
+        CHECK (redo() == "Agent's");
+        CHECK (redo() == "Over it");
+    }
+
+    //  And the agent's own step can be taken back by itself, or says what has changed.
+    CHECK_FALSE (document.agentSteps().empty());
+}
+
+TEST_CASE ("agent history: an undo leaves a show that opens, whatever the agent wrote against what it unmakes (audit 2026-12-27, document-2)")
+{
+    Rig rig;
+    auto& document = rig.document;
+    const auto set = [&] (const std::string& from, const std::string& address, const std::string& value)
+    {
+        const auto done = rig.apply (from, "node.set", { Rig::text (address), Rig::text (value) });
+        INFO (address << " = " << value << ": " << rig.engine.lastError());
+        REQUIRE (done.applied == 1);
+    };
+    const auto opens = [&]
+    {
+        doc::ShowDocument again;
+        const auto read = doc::CanonicalXml::read (doc::CanonicalXml::write (document), again);
+        INFO ((read.problems.empty() ? std::string() : read.problems.front()));
+        CHECK (read.ok);
+    };
+
+    SUBCASE ("an output's width, under the gains of a cue on it")
+    {
+        const auto bus = document.createBus ("direct", 2);
+        REQUIRE (bus.ok);
+        const auto sound = document.createCue (mainList, 0, "media", "Rain").id;
+        const auto route = document.createRoute (sound, bus.id);
+        REQUIRE (route.ok);
+        document.clearHistory();
+        opens();
+
+        REQUIRE (rig.apply (person, "bus.width", { Rig::text (bus.id), osc::Value::int32 (3) }).applied == 1);
+        set (agent, "/godot/route/" + route.id + "/gains", "1 1 1");
+        opens();
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (document.getAttribute ("/godot/bus/" + bus.id + "/width") == "2");
+        opens();
+        REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+        CHECK (document.getAttribute ("/godot/bus/" + bus.id + "/width") == "3");
+        opens();
+    }
+
+    SUBCASE ("an output the agent made wider, under the operator's gains: its step says what needs it, and stands")
+    {
+        const auto bus = document.createBus ("direct", 2);
+        REQUIRE (bus.ok);
+        const auto sound = document.createCue (mainList, 0, "media", "Rain").id;
+        const auto route = document.createRoute (sound, bus.id);
+        REQUIRE (route.ok);
+        document.clearHistory();
+
+        REQUIRE (rig.apply (agent, "bus.width", { Rig::text (bus.id), osc::Value::int32 (3) }).applied == 1);
+        const auto step = rig.lastAgentStep();
+        set (person, "/godot/route/" + route.id + "/gains", "1 1 1");
+        const auto taken = document.undoAgentStep (step);
+        CHECK_FALSE (taken.ok);
+        CHECK (taken.reason == "changed-since");
+        CHECK (document.getAttribute ("/godot/bus/" + bus.id + "/width") == "3");
+        opens();
+
+        //  With the gains gone, it can be.
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (document.undoAgentStep (step).ok);
+        CHECK (document.getAttribute ("/godot/bus/" + bus.id + "/width") == "2");
+        opens();
+    }
+
+    SUBCASE ("a device's root, over the input the agent has aimed below the new one")
+    {
+        const auto desk = document.createMount ("/wfs", "");
+        REQUIRE (desk.ok);
+        const auto slot = document.createSlot (desk.id, "/wfs/input/1");
+        REQUIRE (slot.ok);
+        document.clearHistory();
+        opens();
+
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        set (agent, "/godot/slot/" + slot.id + "/address", "/wfs2/input/5");
+        opens();
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (document.getAttribute ("/godot/mount/" + desk.id + "/prefix") == "/wfs");
+        opens();
+    }
+
+    SUBCASE ("and what the show opens with is put back as it was")
+    {
+        const auto cue = rig.makeCue (person, 0, "First");
+        rig.rename (person, cue, "Mine");
+        rig.rename (agent, cue, "Agent's");
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (rig.nameOf (cue) == "Agent's");
+        opens();
+    }
+}
+
+TEST_CASE ("agent history: a slice made again under the name of one waiting in the other history, and brought back beside it, is two slices and a show that opens (audits 2026-12-26, B103, and 2026-12-27, document-7)")
+{
+    Rig rig;
+    auto& document = rig.document;
+    const auto opens = [&]
+    {
+        doc::ShowDocument again;
+        const auto read = doc::CanonicalXml::read (doc::CanonicalXml::write (document), again);
+        INFO ((read.problems.empty() ? std::string() : read.problems.front()));
+        CHECK (read.ok);
+    };
+    const auto set = [&] (const std::string& from, const std::string& address, const std::string& value)
+    {
+        REQUIRE (rig.apply (from, "node.set", { Rig::text (address), Rig::text (value) }).applied == 1);
+    };
+    const auto split = [&] (const std::string& from, const std::string& cue, double at)
+    {
+        document.beginTransaction ("section.split", rig.tick += 100, from, {});
+        REQUIRE (document.splitSection (cue, at, 30.0, {}).ok);
+        document.endCommand();
+    };
+
+    const auto sound = document.createCue (mainList, 0, "media", "Rain").id;
+    REQUIRE (document.setAttribute ("/godot/cue/" + sound + "/file", "rain.wav").ok);
+
+    SUBCASE ("the operator cuts, the agent clears, the operator cuts again, and the agent's step is taken back")
+    {
+        document.clearHistory();
+        split (person, sound, 10.0);
+        document.beginTransaction ("section.clear", rig.tick += 100, agent, {});
+        REQUIRE (document.clearSections (sound).ok);
+        document.endCommand();
+        const auto step = rig.lastAgentStep();
+        split (person, sound, 12.0);
+        const auto before = document.sectionsOf (document.findById (sound)).size();
+        rig.agentUndo (person, step);
+        CHECK (document.sectionsOf (document.findById (sound)).size() > before);
+        opens();
+    }
+
+    SUBCASE ("a sound locked to a movie: unlocked, its slice deleted, locked again by the agent, and undone")
+    {
+        const auto movie = document.createCue (mainList, 1, "video", "Clip").id;
+        REQUIRE (document.setAttribute ("/godot/cue/" + movie + "/source", "movie").ok);
+        REQUIRE (document.createRange (movie, 1.0, 3.0).ok);
+        REQUIRE (document.setAttribute ("/godot/cue/" + sound + "/lockedTo", movie).ok);
+        document.clearHistory();
+
+        set (person, "/godot/cue/" + sound + "/lockedTo", "");
+        const auto slice = document.findById (sound).getChildWithName ("Range")["id"].toString().toStdString();
+        REQUIRE_FALSE (slice.empty());
+        REQUIRE (rig.apply (person, "object.delete", { Rig::text (slice) }).applied == 1);
+        set (agent, "/godot/cue/" + sound + "/lockedTo", movie);
+        opens();
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+        REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+        opens();
+    }
 }

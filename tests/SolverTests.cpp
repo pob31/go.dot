@@ -1517,3 +1517,165 @@ TEST_CASE ("solve: a fade inside the chain trims by the part of it that had happ
     CHECK (trimOf (4.0).value_or (0.0) == doctest::Approx (-6.0));  // half way
     CHECK (trimOf (8.0).value_or (0.0) == doctest::Approx (-12.0)); // whole
 }
+
+/*  A STOP INSIDE THE SCENE AIMED AT IS READ BY ITS SECOND (audit 2026-12-27,
+    cue-4), as its messages and its trims are: the rows of a timeline are not in
+    the order they happen. */
+TEST_CASE ("solve: a stop or a fade-out inside the scene aimed at has happened once its second has come, whichever row it is on (audit 2026-12-27, cue-4)")
+{
+    for (const auto* kind : { "fade", "stop", "stop that fades" })
+    {
+        CAPTURE (std::string (kind));
+        const auto word = std::string (kind);
+        SolverRig rig;
+        const auto bed = rig.media (rig.listId, 0, "Bed");
+        const auto range = rig.document.createRange (bed, 0.0, 4.0);
+        REQUIRE (range.ok);
+        REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+
+        const auto scene = rig.document.createCue (rig.listId, 1, "group", "Scene").id;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/mode", "timeline").ok);
+
+        const auto end = rig.document.createCue (scene, 0, word == "fade" ? "fade" : "transport", "Bed out").id;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + end + "/target", bed).ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + end + "/preWait", "20").ok);
+
+        if (word == "fade")
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + end + "/stopWhenDone", "true").ok);
+
+        if (word == "stop that fades")
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + end + "/verb", "fade").ok);
+
+        if (word != "stop")
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + end + "/duration", "5").ok);
+
+        const auto member = rig.media (scene, 1, "Thunder");
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + member + "/preWait", "2").ok);
+        rig.durations["tone.wav"] = 60.0;
+
+        const auto bedPlays = [&] (const std::string& aimedAt, double offset)
+        {
+            const auto plan = rig.solve (aimedAt, offset);
+            REQUIRE (plan.ok);
+            return std::any_of (plan.runs.begin(), plan.runs.end(), [&bed] (const cue::PlannedRun& run) { return run.cue == bed; });
+        };
+
+        //  Three seconds into the scene, and just before it lands; and once it has.
+        const auto lands = word == "stop" ? 20.0 : 25.0;
+
+        for (const auto second : { 3.0, lands - 0.5 })
+        {
+            CAPTURE (second);
+            CHECK (bedPlays (member, second - 2.0));
+            CHECK (bedPlays (scene, second));
+        }
+
+        CHECK_FALSE (bedPlays (member, lands + 1.0 - 2.0));
+        CHECK_FALSE (bedPlays (scene, lands + 1.0));
+
+        //  And a scene that is over by the place: what it stopped is stopped.
+        const auto later = rig.document.createCue (rig.listId, 2, "memo", "Later").id;
+        CHECK_FALSE (bedPlays (later, -1.0));
+    }
+}
+
+/*  A SCENE INSIDE THE SCENE WITH SOMETHING ENDLESS IN IT (audit 2026-12-27,
+    cue-5) starts at a known second and ends at none, as the curve that makes it
+    so does; it was left out of the place with everything in it. */
+TEST_CASE ("solve: a scene inside the scene, holding a curve or a sound that goes round for ever, is placed with its members (audit 2026-12-27, cue-5)")
+{
+    for (const auto* endless : { "curve", "sound", "rounds" })
+    {
+        CAPTURE (std::string (endless));
+        const auto word = std::string (endless);
+        SolverRig rig;
+        rig.durations["tone.wav"] = 60.0;
+
+        const auto outer = rig.document.createCue (rig.listId, 0, "group", "Outer").id;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + outer + "/mode", "timeline").ok);
+        const auto bed = rig.media (outer, 0, "Long");
+        const auto inner = rig.document.createCue (outer, 1, "group", "Inner").id;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + inner + "/mode", "timeline").ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + inner + "/preWait", "1").ok);
+        const auto rain = rig.media (inner, 0, "Rain");
+        std::string sea;
+
+        if (word == "curve")
+        {
+            sea = rig.document.createCue (inner, 1, "osc", "Sea").id;
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + sea + "/address", "/desk/pan").ok);
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + sea + "/value", "f:0").ok);
+            const auto curve = rig.document.createCurve (sea, 0);
+            REQUIRE (curve.ok);
+            REQUIRE (rig.document.setAttribute ("/godot/curve/" + curve.id + "/points", "0 -1 2 1").ok);
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + sea + "/loop", "true").ok);
+        }
+        else if (word == "sound")
+        {
+            sea = rig.media (inner, 1, "Sea");
+            const auto range = rig.document.createRange (sea, 0.0, 4.0);
+            REQUIRE (range.ok);
+            REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+        }
+        else
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + inner + "/loops", "0").ok);
+
+        const auto after = rig.document.createCue (outer, 2, "memo", "Far").id;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + after + "/preWait", "40").ok);
+
+        const auto runOf = [] (const std::vector<cue::PlannedRun>& runs, const std::string& id) -> const cue::PlannedRun*
+        {
+            const cue::PlannedRun* found = nullptr;
+
+            for (const auto& run : runs)
+                if (run.cue == id)
+                {
+                    CHECK (found == nullptr);       // and once
+                    found = &run;
+                }
+
+            return found;
+        };
+
+        const auto check = [&] (const std::vector<cue::PlannedRun>& runs)
+        {
+            const auto* scene = runOf (runs, inner);
+            REQUIRE (scene != nullptr);
+            CHECK (scene->when == cue::planned::sounding);
+            const auto* sounding = runOf (runs, rain);
+            REQUIRE (sounding != nullptr);
+            CHECK (sounding->when == cue::planned::sounding);
+            CHECK (sounding->offset == doctest::Approx (5.0));
+            REQUIRE_FALSE (sounding->ancestors.empty());
+            CHECK (sounding->ancestors.back() == inner);
+            CHECK (runOf (runs, bed)->offset == doctest::Approx (6.0));
+
+            if (! sea.empty())
+            {
+                REQUIRE (runOf (runs, sea) != nullptr);
+                CHECK (runOf (runs, sea)->when == cue::planned::sounding);
+            }
+        };
+
+        //  A scrub of the running scene to its sixth second.
+        const auto group = rig.document.findById (outer);
+        check (cue::solveRound (rig.document, &rig.durations, group, { bed, inner, after }, 6.0).runs);
+
+        //  And a load to time there: aimed at the scene, and at its long sound.
+        for (const auto& aimed : { outer, bed })
+        {
+            CAPTURE (aimed);
+            const auto plan = rig.solve (aimed, 6.0);
+            REQUIRE (plan.ok);
+            check (plan.runs);
+        }
+
+        //  Before it is due it waits, whole.
+        const auto early = rig.solve (outer, 0.4);
+        const auto* waits = runOf (early.runs, inner);
+        REQUIRE (waits != nullptr);
+        CHECK (waits->when == cue::planned::due);
+        CHECK (waits->startsIn == doctest::Approx (0.6));
+        CHECK (runOf (early.runs, rain) == nullptr);
+    }
+}

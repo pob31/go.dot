@@ -1277,6 +1277,38 @@ TEST_CASE ("document.autosave: a bundle that has gone is said by the writer, and
     CHECK_FALSE (Bundle::namespacesFolder (temp.folder).exists());
 }
 
+TEST_CASE ("document.autosave: a show back to its saved bytes, in a folder that has gone, makes no folder and is not said to be saved (audit 2026-12-27, document-8)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    TempBundle temp { "minimal" };
+    temp.copyFixture();
+
+    ShowDocument document;
+    REQUIRE (Bundle::open (temp.folder, document).ok);
+
+    DocumentSession session { temp.folder, document.showRevision() };
+    session.lastChangeTick = 600;
+    REQUIRE (invokeSave (document, session).applied);
+
+    //  An edit and its Undo: the bytes the save wrote, and a dot that is lit.
+    document.beginTransaction ("node.set", 610, "window", {});
+    REQUIRE (document.setAttribute (houseToHalfName, "Renamed on a stick").ok);
+    REQUIRE (document.undo (UndoDomain::document).has_value());
+
+    REQUIRE (temp.folder.moveFileTo (temp.parent.getChildFile ("moved")));
+    REQUIRE_FALSE (temp.folder.exists());
+
+    CHECK (invokeBundleCommand (document, session, "document.autosave", {}, 777).applied);
+    CHECK_FALSE (temp.folder.exists());
+    CHECK (session.writeError.find ("is no longer a folder") != std::string::npos);
+    CHECK (isDirty (document, session));
+
+    //  Asked for by hand, it is made: somebody can see it.
+    CHECK (invokeSave (document, session).applied);
+    CHECK (temp.folder.getChildFile ("show.xml").existsAsFile());
+}
+
 TEST_CASE ("an unanswered recovery still in recovery/ survives this session's save, until somebody answers it")
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));

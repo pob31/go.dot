@@ -950,6 +950,40 @@ namespace wfg::cue
                                 job.firedAtTick = sound->launchRequestedAtTick;
                     }
 
+        //  The second of the leader's film as a step placed now is shown, a horizon ahead.
+        const auto filmSecondOf = [&] (const pair::SeatedRun& film)
+        {
+            const auto behind = audio != nullptr && audio->sampleRate() > 0
+                                  ? static_cast<double> (samplesBehind (tick)) / static_cast<double> (audio->sampleRate())
+                                  : 0.0;
+
+            return film.position + (secondsOf (since + std::max (0, latencyTicks())) + behind) * std::abs (film.rate);
+        };
+
+        /*  A FILM'S OWN SOUNDS ARE PLACED AS EVERY SOUND IS (audit 2026-12-27,
+            pair-2), each on the sample its offset is for, below: sought with the
+            film, the picture stood until they answered and both were that much
+            behind the leader. With it all the same while the leader's are still
+            to start. */
+        std::set<std::string> filmSounds;
+
+        const auto soundsPlacedApart = [&at, &filmSounds] (const std::string& film)
+        {
+            std::vector<std::string> own;
+
+            for (const auto& run : at.runs)
+                if (run.parent == film && run.kind == "media" && ! run.isFinished())
+                {
+                    if (! run.launched)
+                        return false;
+
+                    own.push_back (run.id);
+                }
+
+            filmSounds.insert (own.begin(), own.end());
+            return true;
+        };
+
         for (const auto* their : after)
         {
             if (runs.find (their->id) != nullptr)
@@ -995,13 +1029,7 @@ namespace wfg::cue
                     in its ticks that is as much further on (§197, BXN). */
                 if (their->kind == "video")
                 {
-                    const auto behind = audio != nullptr && audio->sampleRate() > 0
-                                          ? static_cast<double> (samplesBehind (tick)) / static_cast<double> (audio->sampleRate())
-                                          : 0.0;
-
-                    seekMovie (engine, tick, their->id,
-                               their->position + (secondsOf (since + std::max (0, latencyTicks())) + behind) * std::abs (their->rate),
-                               true);
+                    seekMovie (engine, tick, their->id, filmSecondOf (*their), true, ! soundsPlacedApart (their->id));
 
                     /*  AND WHERE A FADE HAS LEFT IT (BYB; audits 2026-12-24, AG4,
                         and 2026-12-26, B120): put up from its cue alone, a
@@ -1072,8 +1100,38 @@ namespace wfg::cue
         //----------------------------------------------------------------------
         /*  WHAT EACH RUN CARRIES THAT ITS CUE DOES NOT SAY, on every run the
             seat made or kept: its clocks, its rounds, its level, the hand on
-            it, a held clip, a stop asked of it - and a sound kept, sought to
-            the leader's playhead when it is more than two ticks out. */
+            it, a held clip, a stop asked of it - and a sound, a film or curves
+            kept, sought to the leader's playhead when more than two ticks out.
+            Round the loop, inside a slice or curves that go round: a playhead
+            read either side of the point where they do is not out. */
+        const auto isOut = [&] (const Run& run, const pair::SeatedRun& their, double wantedAt)
+        {
+            auto out = std::abs (atItsTick (run, run.position, playheadsBehind) - wantedAt);
+            auto length = 0.0;
+
+            if (run.kind == "osc")
+            {
+                for (const auto& job : curving)
+                    if (job.self == run.id && job.loop)
+                        length = job.duration;
+            }
+            else if (run.range >= 0 && run.range == their.range)
+            {
+                const auto ranges = rangesOf (document.findById (run.cue));
+
+                if (static_cast<std::size_t> (run.range) < ranges.size() && ranges[static_cast<std::size_t> (run.range)].loops != 1)
+                    length = ranges[static_cast<std::size_t> (run.range)].out - ranges[static_cast<std::size_t> (run.range)].in;
+            }
+
+            if (length > 0.0)
+            {
+                out = std::fmod (out, length);
+                out = std::min (out, length - out);
+            }
+
+            return out > secondsOf (pair::playheadToleranceTicks);
+        };
+
         for (const auto& their : at.runs)
         {
             auto* run = runs.find (their.id);
@@ -1155,13 +1213,19 @@ namespace wfg::cue
 
             /*  A SOUND THAT STOOD, more than two ticks from where the leader's
                 will be once the seat is applied: sought there, its voice
-                stopped and asked for again on the same track. */
-            if (kept.count (their.id) > 0 && run->kind == "media" && their.launched && run->launchedAtSample > 0)
-            {
-                const auto wantedAt = their.position + secondsOf (since) * std::abs (their.rate);
+                stopped and asked for again on the same track. And one a film just
+                made here started with it. Launched its own delay after the sample
+                it is placed on (§70), it is sought that much further on. */
+            const auto ofAFilm = filmSounds.count (their.id) > 0;
 
-                if (std::abs (atItsTick (*run, run->position, playheadsBehind) - wantedAt) > secondsOf (pair::playheadToleranceTicks)
-                      && seekMedia (engine, tick, run->id, their.position + secondsOf (lead) * std::abs (their.rate), true))
+            if (run->kind == "media" && their.launched && (ofAFilm || (kept.count (their.id) > 0 && run->launchedAtSample > 0)))
+            {
+                const auto speed = std::abs (their.rate);
+                const auto delay = audio != nullptr && audio->sampleRate() > 0
+                                     ? static_cast<double> (run->soundDelay) / static_cast<double> (audio->sampleRate()) : 0.0;
+
+                if ((ofAFilm || isOut (*run, their, their.position + secondsOf (since) * speed))
+                      && seekMedia (engine, tick, run->id, their.position + (secondsOf (lead) + delay) * speed, true))
                 {
                     run->launchNotBefore = launchSample;
                     run->launchRequestedAtTick = tick + seatLeadTicks;
@@ -1173,6 +1237,33 @@ namespace wfg::cue
                 }
             }
 
+            /*  A FILM THAT STOOD (audit 2026-12-27, pair-2), to the second the
+                leader's will be at as its step is placed, as one fired again is
+                (above); its own sounds stood too, and are judged as sounds. Not
+                one at its end, nor one waiting for its sounds since a seek. */
+            if (kept.count (their.id) > 0 && run->kind == "video")
+            {
+                const auto film = std::find_if (showing.begin(), showing.end(), [&their] (const VideoJob& job)
+                                                { return job.self == their.id && job.movie; });
+
+                if (film != showing.end() && film->placed && ! film->removed && ! film->movieEnded && film->soundsSought.empty()
+                      && isOut (*run, their, their.position + secondsOf (since) * std::abs (their.rate)))
+                    seekMovie (engine, tick, run->id, filmSecondOf (their), true, false);
+            }
+
+            //  And curves, on the pass the leader's are on.
+            if (kept.count (their.id) > 0 && run->kind == "osc" && isCurving (run->id))
+                if (const auto wantedAt = their.position + secondsOf (since); isOut (*run, their, wantedAt))
+                {
+                    auto passes = 0.0;
+
+                    for (const auto& job : curving)
+                        if (job.self == run->id && job.loop && their.iteration > 1)
+                            passes = static_cast<double> (their.iteration - 1) * job.duration;
+
+                    seekCurves (run->id, passes + wantedAt, tick);
+                }
+
             /*  A CODE THAT STOOD (TC.7), out by as much: moved to the frame the
                 leader's will have reached when this one is placed again, on the
                 same sample a sound sought here launches on. */
@@ -1180,8 +1271,7 @@ namespace wfg::cue
             {
                 const auto wantedAt = their.position + secondsOf (since);
 
-                if (std::abs (atItsTick (*run, run->position, playheadsBehind) - wantedAt) > secondsOf (pair::playheadToleranceTicks)
-                      && seekTimecode (run->id, their.position + secondsOf (lead)))
+                if (isOut (*run, their, wantedAt) && seekTimecode (run->id, their.position + secondsOf (lead)))
                 {
                     run->launchNotBefore = launchSample;
                     run->seatSample = true;

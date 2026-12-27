@@ -9,6 +9,12 @@ The queue is now run at the end of every evaluate, execute and callFunction,
 within the engine's own time limit and `stop()`. The hunk carries a notice that
 Go.dot modified the file (AGPL-3 and GPL-3, section 5(a)).
 
+And a promise rejected with nobody to hear it by the time the queue is empty is
+told to the script's global `onunhandledrejection`, if it has one, with the
+rejection as `reason` - by QuickJS's own rejection tracker, which JUCE leaves
+unset. A mistake in an async function went nowhere (audit 2026-12-27, process-8;
+namespace draft §200).
+
 Not JUCE's own fix, which is why it is not in patches/JUCE. Reported as
 juce-framework/JUCE issue 1858. Applied on every platform so every build tree has one state.
 
@@ -21,19 +27,35 @@ scripts/patches.py JUCE-local refresh, which keeps this header. Against JUCE (Go
 Drop it when JUCE runs the queue itself.
 
 diff --git a/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp b/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp
-index b64fb5f2ae..27ba542200 100644
+index b64fb5f2ae..1b5c4d6942 100644
 --- a/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp
 +++ b/modules/juce_javascript/javascript/juce_JavascriptEngine.cpp
-@@ -113,9 +113,32 @@ public:
+@@ -46,6 +46,7 @@ public:
+         : engine (std::make_unique<detail::QuickJSWrapper> (maximumExecutionTimeIn))
+     {
+         detail::DynamicObjectWrapper::createClass (engine->getQuickJSRuntime());
++        detail::qjs::JS_SetHostPromiseRejectionTracker (engine->getQuickJSRuntime(), promiseRejected, this);
+     }
+ 
+     void registerNativeObject (const Identifier& name,
+@@ -113,9 +114,109 @@ public:
          wrapper.release();
      }
  
-+    /*  Go.dot modified this file 2026-12-26 (patches/JUCE-local/0004): the jobs
-+        a promise leaves - what follows an `await`, a `.then` - run once the
-+        call that left them is over, as a browser runs them. Nothing ran them,
-+        so they waited for ever. The engine's time limit and `stop()` reach
-+        them; a job that throws has nobody to tell. */
++    /*  Go.dot modified this file 2026-12-26 and 2026-12-27
++        (patches/JUCE-local/0004): the jobs a promise leaves - what follows an
++        `await`, a `.then` - run once the call that left them is over, as a
++        browser runs them. Nothing ran them, so they waited for ever. The
++        engine's time limit and `stop()` reach them. A promise rejected with
++        nobody to hear it by the time they have run is told to the script's
++        global `onunhandledrejection`, if it has one, as a browser tells it. */
 +    void runPendingJobs()
++    {
++        runJobs();
++        tellUnhandledRejections();
++    }
++
++    void runJobs()
 +    {
 +        auto* runtime = detail::qjs::JS_GetRuntime (engine->getQuickJSContext());
 +
@@ -50,6 +72,75 @@ index b64fb5f2ae..27ba542200 100644
 +        }
 +    }
 +
++    struct Rejection
++    {
++        detail::qjs::JSValue promise, reason;
++    };
++
++    //  Both values held until told; at most a hundred, whatever a loop leaves.
++    std::vector<Rejection> rejections;
++
++    static void promiseRejected (detail::qjs::JSContext* ctx, detail::qjs::JSValueConst promise,
++                                 detail::qjs::JSValueConst reason, detail::qjs::JS_BOOL isHandled, void* opaque)
++    {
++        auto& waiting = static_cast<Impl*> (opaque)->rejections;
++
++        if (! isHandled)
++        {
++            if (waiting.size() < 100)
++                waiting.push_back ({ detail::qjs::JS_DupValue (ctx, promise), detail::qjs::JS_DupValue (ctx, reason) });
++
++            return;
++        }
++
++        //  Heard after all: one promise is one set of bits.
++        for (auto at = waiting.begin(); at != waiting.end(); ++at)
++        {
++            if (std::memcmp (&at->promise, &promise, sizeof (promise)) != 0)
++                continue;
++
++            detail::qjs::JS_FreeValue (ctx, at->promise);
++            detail::qjs::JS_FreeValue (ctx, at->reason);
++            waiting.erase (at);
++            return;
++        }
++    }
++
++    void tellUnhandledRejections()
++    {
++        if (rejections.empty())
++            return;
++
++        auto* ctx = engine->getQuickJSContext();
++        const auto name = detail::qjs::JS_NewAtom (ctx, "onunhandledrejection");
++        ValuePtr global { detail::qjs::JS_GetGlobalObject (ctx), ctx };
++        const auto toTell = std::exchange (rejections, {});
++
++        for (const auto& one : toTell)
++        {
++            auto event = detail::qjs::JS_NewObject (ctx);
++            detail::qjs::JS_SetPropertyStr (ctx, event, "reason", one.reason);     // which it now owns
++            const auto answer = detail::qjs::JS_Invoke (ctx, global.get(), name, 1, &event);
++
++            //  No such function, or a mistake in it: nobody is left to tell.
++            if (detail::qjs::JS_IsException (answer))
++                detail::qjs::JS_FreeValue (ctx, detail::qjs::JS_GetException (ctx));
++
++            detail::qjs::JS_FreeValue (ctx, answer);
++            detail::qjs::JS_FreeValue (ctx, event);
++            detail::qjs::JS_FreeValue (ctx, one.promise);
++        }
++
++        detail::qjs::JS_FreeAtom (ctx, name);
++
++        //  And what telling left behind.
++        for (const auto& one : std::exchange (rejections, {}))
++        {
++            detail::qjs::JS_FreeValue (ctx, one.promise);
++            detail::qjs::JS_FreeValue (ctx, one.reason);
++        }
++    }
++
      var evaluate (const String& code, Result* errorMessage)
      {
          engine->resetTimeout();
@@ -57,7 +148,7 @@ index b64fb5f2ae..27ba542200 100644
  
          if (errorMessage != nullptr)
              *errorMessage = Result::ok();
-@@ -149,6 +172,7 @@ public:
+@@ -149,6 +250,7 @@ public:
                        Result* errorMessage)
      {
          engine->resetTimeout();

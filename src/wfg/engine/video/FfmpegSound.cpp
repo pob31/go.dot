@@ -53,6 +53,7 @@ namespace wfg::video::ffmpeg
     SoundTaken parseSoundProbe (const std::string& text)
     {
         SoundTaken out;
+        auto bare = false;
 
         for (const auto& line : juce::StringArray::fromLines (juce::String::fromUTF8 (text.c_str())))
         {
@@ -65,7 +66,19 @@ namespace wfg::video::ffmpeg
             else if (key == "duration")   out.seconds = osc::parseDouble (value.toStdString()).value_or (0.0);
             else if (key == "TAG:DURATION" && ! (out.seconds > 0.0))
                 out.seconds = secondsOfClock (value.toStdString());
+
+            /*  A BARE STREAM HAS NO LENGTH TO GIVE (audit 2026-12-27, audio-2).
+                With no container around it ffprobe divides the file's size by the
+                rate of its first moments, and a sound that opens in silence was
+                said to be ten times as long as it is - and refused, whole, for
+                coming out short. */
+            else if (key == "format_name")
+                bare = juce::StringArray { "aac", "ac3", "eac3", "dts", "dtshd", "truehd", "mlp", "mp3", "loas", "latm" }
+                         .contains (value);
         }
+
+        if (bare)
+            out.seconds = 0.0;
 
         /*  FFmpeg names the profile "Dolby Digital Plus + Dolby Atmos" and
             "Dolby TrueHD + Dolby Atmos": the word is asked for, not the
@@ -116,7 +129,8 @@ namespace wfg::video::ffmpeg
             PipedChild asker;
 
             if (! asker.start ({ tools.ffprobe, "-v", "error", "-select_streams", "a:0",
-                                 "-show_entries", "stream=codec_name,profile,channels,duration:stream_tags=DURATION",
+                                 "-show_entries",
+                                 "stream=codec_name,profile,channels,duration:stream_tags=DURATION:format=format_name",
                                  "-of", "default=noprint_wrappers=1", source }))
                 return failed ("FFmpeg's ffprobe would not start");
 
@@ -164,11 +178,15 @@ namespace wfg::video::ffmpeg
         const auto part = wanted.getSiblingFile (wanted.getFileName() + ".part");
         const auto errors = wanted.getSiblingFile (wanted.getFileName() + ".err");
 
-        const auto giveUp = [&part, &errors] (std::string why)
+        const auto giveUp = [&part, &errors, &taken] (std::string why)
         {
             part.deleteFile();
             errors.deleteFile();
-            return failed (std::move (why));
+
+            //  A sound FFmpeg reads, and why it is not here: without its name the window says only that nothing reads it.
+            auto out = failed (std::move (why));
+            out.codec = taken.codec;
+            return out;
         };
 
         PipedChild taker;

@@ -182,6 +182,7 @@ namespace wfg::timecode
         haveCounting = false;
         largestField = -1;
         previousField = -1;
+        previousStart.reset();
         knownNominal = 0;
         framesSinceWrap = 0;
 
@@ -218,7 +219,7 @@ namespace wfg::timecode
         live = {};
     }
 
-    void CodeWatch::noteField (int field) noexcept
+    void CodeWatch::noteField (int field, bool rightAfter) noexcept
     {
         /*  A NUMBER LARGER THAN ANY YET IS BELIEVED BESIDE ITS NEIGHBOUR (audit
             2026-12-26, B26): one frame misread as 28 in a code of 25 made it
@@ -239,7 +240,13 @@ namespace wfg::timecode
         {
             const auto top = std::max (field, previousField);
 
-            if (framesSinceWrap == top + 1)
+            /*  WITH NOTHING MISSING AT THE WRAP ITSELF (audit 2026-12-27, audio-1):
+                a code of 25 whose frame 24 could not be read went from 23 to
+                nought, which is a whole second of 24 - two false locates, a
+                second apart, each stopping what chases it. The frame after the
+                wrap begins one frame after the one before it, and there it began
+                two. */
+            if (framesSinceWrap == top + 1 && rightAfter)
             {
                 knownNominal = top + 1;
                 largestField = top;
@@ -262,7 +269,8 @@ namespace wfg::timecode
             if (previousField == 0)
                 largestField = std::max (largestField, field);
 
-            knownNominal = std::max (knownNominal, std::min (std::max (field, previousField), std::max (largestField, 23)) + 1);
+            if (rightAfter || knownNominal > 0)
+                knownNominal = std::max (knownNominal, std::min (std::max (field, previousField), std::max (largestField, 23)) + 1);
         }
 
         if (knownNominal > 0)
@@ -303,7 +311,13 @@ namespace wfg::timecode
             generation = frame.generation;
         }
 
-        noteField (frame.label.frames);
+        //  Half as far again as a frame lasts: a frame that could not be read leaves twice that.
+        const auto begins = static_cast<double> (frame.startSample) + static_cast<double> (frame.startFraction);
+        const auto rightAfter = previousStart.has_value() && frame.bitPeriod > 0.0
+                                  && std::abs (begins - *previousStart) < 1.5 * 80.0 * frame.bitPeriod;
+
+        noteField (frame.label.frames, rightAfter);
+        previousStart = begins;
 
         if (const auto counting = ltcCounting (frame.drop); ! haveCounting || counting != countingRate)
             restartCounting (counting);
@@ -325,7 +339,12 @@ namespace wfg::timecode
         if (const auto counting = rateOfMtcCode (observation.rateCode); ! haveCounting || counting != countingRate)
             restartCounting (counting);
 
-        heardAt (observation.sample);
+        /*  NOR THAT IT STILL RUNS (audit 2026-12-27, audio-4): a DAW that says
+            where it is parked ten times a second kept the code it had stopped
+            going, and what was due two seconds on was started. Only a quarter
+            frame counts as the code heard. */
+        if (! observation.locate)
+            heardAt (observation.sample);
 
         /*  A LOCATE SAYS WHERE A CODE STANDS, AND NEVER THAT IT RUNS (audit
             2026-12-26, B27): two clicks along a stopped DAW's timeline, far

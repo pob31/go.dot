@@ -48,10 +48,12 @@
 */
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -124,6 +126,11 @@ namespace wfg::tree
             for all but the first tick of a wait and is not a failure. */
         bool ask (const Question&);
 
+        /*  Whether this question was last put to a device that did not answer it,
+            and has not been asked since: for who asks once and must not ask
+            again while an answer is on its way. Tick thread. */
+        bool wentUnanswered (const Question&) const;
+
         /** How many questions are waiting or in flight. Diagnostics. */
         std::size_t outstanding() const;
 
@@ -151,6 +158,11 @@ namespace wfg::tree
         /*  By KIND and address, so a verify and an observation of one node
             are two questions rather than one dropped as a duplicate. */
         std::set<std::string> inFlight;
+
+        std::set<std::string> unanswered;       ///< by `keyOf`, until asked again
+
+        //  Devices that said nothing when last asked, and until when they are passed over for another.
+        std::map<std::string, std::chrono::steady_clock::time_point> silentUntil;
 
         static std::string keyOf (const Question&);
 

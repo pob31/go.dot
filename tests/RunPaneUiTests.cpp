@@ -11960,6 +11960,23 @@ TEST_CASE ("patch canvas: Ctrl+1 places a box to type into, a drag from an outle
     REQUIRE (written.size() == 2u);
     CHECK (written[1].second.find ("#X obj 200 30;\n") != std::string::npos);
     REQUIRE (canvas.typingBox().has_value());
+    /*  A SAVE IN THE MIDDLE OF IT (audit 2026-12-27, window-1): the words so far
+        are written and the box stays open, or the space typed next is GO. With
+        none typed yet nothing is written, and the new box is not taken away. */
+    canvas.writeTyping();
+    CHECK (written.size() == 2u);
+    canvas.typingEditor().setText ("*", juce::dontSendNotification);
+    canvas.writeTyping();
+    REQUIRE (written.size() == 3u);
+    CHECK (written[2].second.find ("#X obj 200 30 *;\n") != std::string::npos);
+    CHECK (canvas.typingBox().has_value());
+    CHECK (canvas.typingEditor().isVisible());
+    reading.text = written[2].second;
+    canvas.show (reading);
+    CHECK (canvas.typingBox().has_value());
+    CHECK (canvas.typingEditor().getText() == "*");
+    written.pop_back();
+
     canvas.typingEditor().setText ("* 2", juce::dontSendNotification);
     canvas.commitTyping();
     REQUIRE (written.size() == 3u);

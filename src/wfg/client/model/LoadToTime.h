@@ -44,6 +44,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -140,6 +141,12 @@ namespace wfg::client::model
 
     /** `+m:ss.t` for a second into the cue, `before` for -1. */
     std::string offsetText (double offset);
+
+    /*  WHERE SOMEBODY TYPED TO AIM: seconds into the cue, in any way a time is
+        typed; -1 for before it, which is "before", nothing at all or a number
+        below nought; nothing for what does not read (audits 2026-12-26, B71, and
+        2026-12-27, window-6). */
+    std::optional<double> typedAim (const std::string& typed);
 
     /** "12 s ago" / "3 min ago" from two ticks at fifty a second. */
     std::string agoText (std::int64_t at, std::int64_t now);

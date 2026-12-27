@@ -1055,6 +1055,11 @@ namespace wfg::audio
             the plugin's child. */
         void setTrackFxKey (int trackIndex, int slot, const KeySource& key) noexcept;
 
+        /*  The whole state an insert's plugin is to hold, as a file: the cue's,
+            moved while it is armed or sounding. Said to its claim while it waits
+            for its copy (audit 2026-12-27, audio-8). Message thread. */
+        void setTrackFxState (int trackIndex, int slot, const std::string& statePath);
+
         /*  An arm: the cue's switch and every value for one entry, and the
             instance reset before its next block. Message thread, beside
             snapTrackEq. */

@@ -70,6 +70,7 @@
 #include <wfg/engine/pair/Position.h>
 #include <wfg/engine/pair/ShowCheck.h>
 #include <wfg/engine/pair/Summary.h>
+#include <wfg/engine/tree/Mount.h>
 
 #include "FakeVideoSink.h"
 
@@ -2639,4 +2640,155 @@ TEST_CASE ("seat: the beat grid rides the position, its anchor moved with the ti
     read->rebase (50);
     CHECK (read->grid.anchorTick == 450);
     CHECK (read->grid.anchorSample == 384000 + 50 * 960);
+}
+
+TEST_CASE ("seat: a film that plays on both and is out is taken to where the leader's is, its own sound with it, and so are curves (audit 2026-12-27, pair-2)")
+{
+    /*  THE LEADER'S SOUND CLOCK STOOD for half a second - an interface dropped -
+        so the backup's film was that far ahead, picture and sound together. The
+        seat put the sound right and left the picture: a film out of step with
+        its own sound for the rest of it. */
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    using video::Property;
+
+    doc::ShowDocument show;
+    const auto list = show.createList ("Film").id;
+    const auto canvas = show.createCanvas ("Wall").id;
+    const auto movie = show.createCue (list, 0, "video", "Film").id;
+    const auto sound = show.createCue (list, 1, "media", "Film sound").id;
+    const auto lights = show.createCue (list, 2, "osc", "Sea").id;
+    REQUIRE (! show.createCue (list, 3, "memo", "After").id.empty());
+
+    const auto set = [&show] (const std::string& cue, const char* row, const std::string& value)
+    {
+        const auto done = show.setAttribute ("/godot/cue/" + cue + "/" + row, value);
+        INFO (row << " " << value << " " << done.reason);
+        REQUIRE (done.ok);
+    };
+
+    set (movie, "source", "movie");
+    set (movie, "canvas", canvas);
+    set (movie, "file", "film.mov");
+    set (sound, "file", "film (sound).wav");
+
+    auto looping = false;
+
+    SUBCASE ("the whole file")                  {}
+    SUBCASE ("inside a Range that goes round")
+    {
+        looping = true;
+        const auto range = show.createRange (movie, 1.0, 4.0);
+        REQUIRE (range.ok);
+        REQUIRE (show.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+    }
+
+    set (sound, "lockedTo", movie);
+
+    REQUIRE (show.createMount ("/lx", "", "QX7DESK0").ok);
+    REQUIRE (show.setAttribute ("/godot/mount/QX7DESK0/port", "9").ok);
+    set (lights, "address", "/lx/sea");
+    set (lights, "value", "f:0");
+    set (lights, "loop", "true");
+    set (lights, "duration", "3");
+    const auto curve = show.createCurve (lights, 0);
+    REQUIRE (curve.ok);
+    REQUIRE (show.setAttribute ("/godot/curve/" + curve.id + "/points", "0 0 3 1").ok);
+    REQUIRE (show.setAttribute ("/godot/list/goDebounce", "0").ok);
+    const auto text = doc::CanonicalXml::write (show);
+
+    Machine leader { text }, follower { text };
+    testing::FakeVideoSink leaderSink, followerSink;
+    leader.runner.setVideo (&leaderSink);
+    follower.runner.setVideo (&followerSink);
+    const std::map<std::string, double> lengths { { "film.mov", 60.0 }, { "film (sound).wav", 60.0 } };
+    leader.runner.setMediaDurations (&lengths);
+    follower.runner.setMediaDurations (&lengths);
+
+    tree::MountDeclaration desk;
+    desk.id = "QX7DESK0";
+    desk.prefix = "/lx";
+    desk.host = "127.0.0.1";
+    desk.port = 9;
+    tree::MountTable leaderMounts, followerMounts;
+    REQUIRE (leaderMounts.declare (desk).ok);
+    REQUIRE (followerMounts.declare (desk).ok);
+    leader.runner.setMounts (&leaderMounts, nullptr);
+    follower.runner.setMounts (&followerMounts, nullptr);
+
+    std::int64_t apart = 5000;
+    std::int64_t tick = 10;
+
+    const auto step = [&] (int ticks)
+    {
+        for (int n = 0; n < ticks; ++n)
+        {
+            leader.tickOnce (++tick);
+            follower.tickOnce (tick + apart);
+        }
+    };
+
+    const auto seat = [&]
+    {
+        auto at = leader.runner.positionNow (tick, 100);
+        at.rebase (apart);
+        REQUIRE (follower.engine.submit (std::string (origin::engine), "pair.seat", { s (pair::toText (at)) }));
+        ++tick;
+        leader.tickOnce (tick);
+        follower.tickOnce (tick + apart, false);
+    };
+
+    for (const auto& cue : { movie, lights })
+    {
+        leader.go (tick + 1, list, cue);
+        tick += 2;
+    }
+
+    step (1);
+    seat();
+    step (100);
+
+    const auto run = leader.runOf (movie);
+    REQUIRE (! run.empty());
+    REQUIRE (follower.runOf (movie) == run);
+    REQUIRE (follower.runOf (sound) == leader.runOf (sound));
+    REQUIRE (follower.runOf (lights) == leader.runOf (lights));
+    REQUIRE (differenceAt (leader, tick, follower, tick + apart) == "");
+    const auto shownBefore = followerSink.shown.size();
+
+    //  THE FOLLOWER GOES ON for twenty-four ticks while the leader's count stands, and the offset moves by as many.
+    for (int n = 1; n <= 24; ++n)
+        follower.tickOnce (tick + apart + n);
+
+    apart += 24;
+    step (30);
+    CHECK (differenceAt (leader, tick, follower, tick + apart) != "");
+
+    seat();
+    step (30);
+
+    CHECK (follower.runOf (movie) == run);
+    CHECK (differenceAt (leader, tick, follower, tick + apart) == "");
+    CHECK (follower.runner.seatNotes().empty());
+    CHECK (followerSink.shown.size() == shownBefore);       // moved, and never taken down
+
+    const auto secondOf = [] (Machine& machine, const std::string& id)
+    {
+        const auto* found = machine.runs.find (id);
+        REQUIRE (found != nullptr);
+        return found->position;
+    };
+
+    //  The picture and its own sound at one second of the film, and the leader's.
+    const auto round = [looping] (double by) { return looping ? std::min (std::abs (by), std::abs (3.0 - std::abs (by))) : std::abs (by); };
+    CHECK (round (secondOf (follower, run) - secondOf (follower, follower.runOf (sound))) <= 0.045);
+    CHECK (round (secondOf (follower, run) - secondOf (leader, run)) <= 0.045);
+    CHECK (std::abs (secondOf (follower, follower.runOf (lights)) - secondOf (leader, leader.runOf (lights))) <= 0.045);
+
+    //  A REALIGN with nothing out moves nothing.
+    const auto points = followerSink.geometry[run][Property::time].size();
+    const auto launched = follower.runs.find (follower.runOf (sound))->launchedAtSample;
+    seat();
+    CHECK (followerSink.geometry[run][Property::time].size() <= points + 1);
+    CHECK (follower.runs.find (follower.runOf (sound))->launchedAtSample == launched);
 }

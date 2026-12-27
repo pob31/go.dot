@@ -21,7 +21,10 @@
 
     SILENCE IS AN UNANSWERED QUESTION, counted from when the first poll with no
     answer was asked, and never from the last answer: a page put in the
-    background asks nothing for a minute and nothing is wrong.
+    background asks nothing for a minute and nothing is wrong. An answer still
+    arriving is counted from its last byte (audit 2026-12-27, window-2): the
+    tree is most of a poll, and a network that stops in the middle of one is
+    as silent as one that never answered.
 
     WHAT STOPS, HOLDS OR LETS GO IS SENT ALL THE SAME. Late, it is still what
     the hand meant, and a page that would not even try to stop the show is the
@@ -41,6 +44,7 @@ class Silence {
   }
 
   asked(now) { if (this.since === null) this.since = now; }
+  heard(now) { this.since = now; }
   answered() { this.since = null; }
   lasting(now) { return this.since === null ? 0 : now - this.since; }
 

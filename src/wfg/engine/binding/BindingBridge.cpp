@@ -1026,6 +1026,30 @@ namespace wfg::binding
         if (portId.empty())
             return;
 
+        /*  AND WHERE A SWITCH STOOD, WITH WHAT IT SAID LAST (audit 2026-12-27,
+            osc-2): kept as pressed, the next press after the cable was back rose
+            from nowhere, was no press, and was held from before it went - Esc Esc
+            at the first touch. */
+        {
+            const std::lock_guard<std::mutex> lock { impl->inboxGuard };
+
+            for (const auto& entry : impl->held)
+                if (entry.second.pressedFrom == portId)
+                    impl->gateDown.erase (entry.first);
+
+            for (auto at = impl->inbox.begin(); at != impl->inbox.end();)
+            {
+                if (at->second.port != portId)
+                {
+                    ++at;
+                    continue;
+                }
+
+                impl->gateDown.erase (at->first);
+                at = impl->inbox.erase (at);
+            }
+        }
+
         for (auto& entry : impl->held)
         {
             auto& state = entry.second;

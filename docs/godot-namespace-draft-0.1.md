@@ -41649,3 +41649,170 @@ What reaches Go.dot of the 21 files it changes:
 
 The reverb, the sends' glide, the OSC ingest queue, the EQ display and spatcore's Stream Deck are not compiled into
 Go.dot.
+
+## 200. The audit of 2026-12-27, mended
+
+*The author, 2026-12-27: "Pull the latest from GH. There should be a new audit report. There's a new spatcore update too.
+You can start on the findings of the report." The report is `docs/godot-audit-2026-12-27.md`: what changed since 0.2.12,
+34 medium and 43 low, 3 it could not settle and 3 low ones older than §198. The mends and the decisions BYC to BYO are the
+implementer's, each the author's to change. Five findings wait for the author (§200.9), and two are spatcore's.*
+
+### 200.1 Stops, scenes and sequences (cue-1, -3 to -6, -8 to -11)
+
+- A second fade-out on a movie whose sound was already going down no longer leaves it half lit. The cue taking a picture
+  down lives until the picture is gone.
+- "Fade out and stop" on a scene takes its pictures down over the same time as its sounds, and pictures of scenes inside it.
+- Load to time reads a stop inside a scene in that scene's own time. A fade-out not due yet has stopped nothing, so the
+  ambience bed stays.
+- A scene inside a scene that goes round for ever is played on by the load, from its own start. It used to be left out.
+- After Doh! on a scene that starts on the bar, the corrected GO waits for its bar and the beat grid stops with the scene.
+- The next cue of a sequence, deleted once it was made ready, gives its voice back, and the one after it is played.
+- Deleting the last cue of a looping act in its second round ends the act, its footer run.
+- A scene on standby is made ready again when a sound it lacked turns up.
+- A script or process cue, or a sampler, fired straight after a double Esc starts.
+
+### 200.2 Main and backup (pair-1 to pair-7, pair-drift)
+
+- A main that has been started again and follows the backup says its commands by a path the other end takes as new. All of
+  them were refused as late, with "in step" on both screens.
+- **Records stay in their slot under drift.** The line between the two clocks is moved with the count when the count is,
+  and a slot is moved from three quarters of a tick on, where a drift between one tick and one and a half was neither
+  mended nor said.
+- **BYC** *(proposed; adds to BXU)* **The leader is asked where it is when the moves add up**, to more than two ticks, or
+  when the check says out of step and any move is owing. Each correction was judged alone, and four of one tick never
+  asked.
+- The realign the backup does by itself moves a film as it moves a sound: a film that stood is sought to the second the
+  leader's will be at, and its own sounds are each placed on their sample.
+- A backup that takes over in a pause and leads again leaves the pause with its main. It takes the new leader's position
+  while its own tick stands.
+- Commands keep to the path they were last on while that one was heard within a third of a second, and a path that is
+  taken out of the addresses is closed aside, however long its name takes to be looked up.
+
+### 200.3 Pictures (gpu-1, -3, -5 to -9)
+
+- The frame before is held at a loop point of a movie on the projector, as it was for one through an insert, and at the
+  size it had. A HAP file's black that is a colour of its own is black on the projector too.
+- **BYD** *(proposed)* **A still larger than 16384 pixels a side is made smaller as it is read**, on the thread that reads
+  it, and not on the one that draws.
+- Two displays with one identifier - a Mac's, for projectors that carry no serial number - are told apart by name.
+- A read of the settings that falls inside a write goes on with the last whole one, on the renderer's third thread too,
+  and a display that moved is remembered until it has been used.
+- **BYE** *(proposed)* **A cue that plays outside the part kept stays on the original**, at either end: `media.converted`
+  carries the seconds kept (`kept`, absent for to the end). Beside "converted" it reads, *mine*, "1 cue plays outside the
+  part that was kept, and still plays the original". And the used part of an **edited** movie is what its sections play of
+  the file. It was worked out from its ranges, which are seconds of the edit: another part was kept.
+
+### 200.4 Sound and timecode (audio-1 to -8)
+
+- One lost LTC frame no longer names another frame rate. A number is weighed with the one right after it only when the two
+  frames did follow each other. An MTC full frame says where a code stands and never that it runs: quarter frames alone do.
+- A bare AAC stream has no length to be believed. It is brought in whole.
+- **BYF** *(proposed)* **Waiting for files has one patience**: forty milliseconds of any second, for every name asked for
+  together. A scene of twenty-four sounds waited in turn for each.
+- A disk that fills in the last seconds is found out: the file is opened again and its frames counted, for a compressed
+  sound, a take and a recording alike.
+- A plugin window's change that could not be kept is kept trying while another cue is picked, under its own cue's name. The
+  window's title says so, *mine*: "Not kept for Rain: the show folder could not be written - ...".
+- A whole state written on a cue waiting for its plugin copy reaches the copy.
+
+### 200.5 The network and MIDI (osc-1 to -8, process-1 to -3)
+
+- **BYG** *(proposed)* **A client is given up when it takes nothing**, not when much is waiting for it: four thousand
+  messages unsent and none of them gone for three seconds, or sixty-four megabytes. Sixty cues deleted at once are eight
+  thousand.
+- A footswitch of controller messages whose cable goes while it is down starts from up when it is back.
+- With *Rx* off, a Spectera is reached before a command is said to be sent, and refused while it is away. A desk that goes
+  without a word is found out by the system within some ten seconds on every platform, though something was written to it.
+- A network whose cable was out for half a minute is asked and told again.
+- Under a rate cap, turns are taken among one cue's own messages. Another cue's go in the order they were written, the
+  newest last. What is remembered of each goes ten seconds after its last.
+- **BYH** *(proposed)* **A device that has just said nothing is passed over**, for ten seconds, while a question for another
+  waits.
+- A scene made ready asks a desk again for the value it holds when the answer was lost. It asked once, and one answer lost
+  was the whole pre-send: it waited out its timeout and the scene read `partial`. Not the report's: a test that went red
+  now and then on CI, traced (`editor-helper`, 2026-12-27; one run in eight hundred here).
+- **BYI** *(proposed)* **A MIDI port keeps to its own device**: by its identifier, and by its name when that is gone - but
+  never a device another port has, nor one that was there beside its own. It says why it is dead after a rescan as well, and
+  the problem list says so of a port half of which works. New on the screen, *mine*: `"USB MIDI" is not here: the one this
+  machine has is another of the same name`.
+
+### 200.6 Surfaces, scripts, the Mac and the notices (process-4 to -9)
+
+- **BYJ** *(proposed; goes on from BXQ)* **A line of a surface goes and comes back, and the others do not notice.** The
+  master keeps its fader bank, its page and what a hand holds; what was held on the line that went is let go of by name;
+  the line is painted whole when it is back. A pad held on a surface of two ports is let go of when either goes. A unit that introduces itself unasked is painted, whatever its serial, and
+  alone - a D700's two ports are one unit.
+- A pad held while a trigger takes another's note plays on.
+- **BYK** *(proposed)* **A script's mistake after an `await` is printed wherever it is**, at the top of the script and in a
+  function nobody waits for too. The engine tells the script's own `onunhandledrejection`, which is Go.dot's and cannot be
+  written over (`patches/JUCE-local/0004`).
+- On a Mac whose log folder belongs to root, Go.dot starts.
+- The licences folder of a download has a text for every library: SoundTouch, QuickJS, Simple-Web-Server, asio, the SHA-1
+  code, Signalsmith Linear and PlutoVG were missing, and magic_enum and MPMCQueue were in no notice either.
+  `scripts/check-pins.py` sets the notices against the list from now on.
+
+### 200.7 The document and Undo (document-1 to -5, -7 to -11)
+
+- **BYL** *(proposed; completes B109's mend)* **Undo and Redo of the operator's own step on a value is the operator's**, and
+  one of an older step still never takes the agent's. It is counted for each value, so a value changed away and back is two
+  steps.
+- **BYM** *(proposed)* **An Undo leaves a show that opens.** An agent's value that would not fit what comes back is not put
+  back; an agent's step that no longer fits it, though the undone step wrote something else, is taken back with it, and its
+  line in the agent's history says so. The other way round, taking back an agent's step that what was written since needs is
+  refused, `changed-since`, with the reason.
+- **BYN** *(proposed; replaces part of B103's mend)* **A slice's or a pool's name is worked out from the show alone**, so
+  that main and backup make the same one. One that Undo brings back beside another of its name takes a new one.
+- A sound pasted or made locked to a movie takes the movie's cuts as they are now.
+- A template takes the plugins' files and the fonts, on the way in and out.
+- A save nobody asked for never makes a folder. A save never deletes a manifest that differs from the new one by its
+  capitals. The twin a Mac leaves beside a font is no font of the show's.
+
+### 200.8 Importing, the window and the page (import-1 to -9, window-1 to -8)
+
+- A Live bus with its own speakers is a mix for a sound that has another send, and its fades move that mix.
+- A microphone on one side of a pair another track uses opens. Its level counts its own fader once.
+- A sound takes the EQ and compressor of the ways it is heard by. A way still shut counts only where there is no other.
+- A curve on a bus becomes one fade for each stretch it moves, each at its second. A fade with a new clip in the same scene
+  moves the bus's other sounds too, a group opened by a later MIDI clip is kept silent until then, and what a switched-off
+  return or bus leaves out is said once.
+- Ctrl+S while typing in a Pure Data box writes the words and leaves the box open.
+- **BYO** *(proposed; the page's Esc Esc, PRD §4)* **Two fingers on PANIC are one press.** Another finger that lands
+  within the time of a double press, while the first is still down, is the same hand; one finger twice is a double press,
+  however quick. The report's own suggestion, a least time between two presses, would have refused a fast one.
+- A page whose tree stops arriving in the middle is silent: after two seconds nothing but stops is sent, and the link line
+  says for how long. A mouse that slid off GO has let go of it. A greyed button does nothing.
+- In *Load to time*, a number below nought is before the cue. A canvas's level takes a comma. A thousand missing files cost
+  a pass a look-up each.
+
+### 200.9 Left
+
+**For the author**, each with what the implementer would do:
+
+- `cue-2`: "Fade out and stop" on a movie leaves its own sound up until the picture is gone. Would fade it too, whenever a
+  stopping fade takes the picture to black.
+- `cue-7`: a picture due while its scene is fading out comes up at full. Would bring it up as far down as the scene already
+  is, to go to black with it.
+- `gpu-2`: with two projectors of one model, the output whose projector is off takes the other one's. Would leave it dark
+  and say so.
+- `document-6`: retyping a device's root while a cue waits to be verified under the old one saves a show that is refused.
+  Would open it, and mark the cue as a problem.
+- `process-10`: uninstalling a Go.dot first installed as 0.2.12 or older deletes the example shows. Would leave them.
+
+**Not in Go.dot**: `gpu-4` and `osc-9` are spatcore's, in parts Go.dot does not compile.
+
+**Not seen on hardware**: two projectors or two MIDI interfaces of one model, a Mackie's extension unplugged, a Spectera,
+an MTC locate, the page under two fingers, the Mac's log folder. `audio-5`, `document-9` and `document-10` were unsettled
+in the report for want of a machine, and are mended by reading alone. `pair-7`, `process-4` and `process-9`'s texts have no
+test that runs the fault.
+
+## 201. spatcore after its PRs #44 and #45
+
+The pin moves from b5172c6 to 46afe81, spatcore's main after PRs #44 and #45. What reaches Go.dot:
+
+- **The AI Agent's server**: it answers `ping`; a notification gets no answer; a tool that timed out before it began never
+  runs; and on macOS and Linux its port can be taken again at once.
+- **The patch matrix**: the patches past the old width are read again when the number of columns changes, and the arrow keys
+  follow the rules the mouse has.
+- **The sound device's callback** keeps its buffer from one block to the next.
+
+The reverb, the graphics card's part of it, the EQ bank, the Lightpad and the OSC ingest queue are not compiled into Go.dot.

@@ -836,8 +836,16 @@ namespace wfg::pair
         ignoredCount.fetch_add (1, std::memory_order_relaxed);
     }
 
+    void Stream::opened (const std::string& path)
+    {
+        const std::lock_guard<std::mutex> held { latenessLock };
+        lateness.erase (path);
+    }
+
     void Stream::closed (const std::string& origin)
     {
+        opened (origin);        // what was known of how late it ran goes with it
+
         Arrival gone;
         gone.kind = Arrival::Kind::closed;
         gone.origin = origin;
@@ -1699,6 +1707,7 @@ namespace wfg::pair
             set before `start`, read on the paths' threads. */
         Route route;
         HelloMaker makeHello;
+        OnOpened onOpened;
 
         //  This machine's tick, for the pings (RD.7); -1 until the tick thread says.
         std::atomic<std::int64_t> tick { -1 };
@@ -1777,7 +1786,21 @@ namespace wfg::pair
                 announcing = false;
             }
 
-            //  An address no longer wanted is hung up on.
+            /*  A LOOK-UP THAT DOES NOT ANSWER HOLDS THE CLOSING OF ITS PATH AND
+                NOTHING ELSE (audit 2026-12-26, B122). Closed here, a host name
+                whose server was away held this thread for as long as the system
+                looked, at every redial, and the good path beside it sent no
+                ping and no command meanwhile. */
+            const auto closeAside = [this] (std::unique_ptr<Path> path)
+            {
+                std::shared_ptr<Path> old { std::move (path) };
+                auto over = std::make_shared<std::atomic<bool>> (false);
+                closers.push_back ({ std::thread ([old, over] { old->shut(); over->store (true); }), over });
+            };
+
+            /*  An address no longer wanted is hung up on - on a thread of its own
+                when it never opened (audit 2026-12-27, pair-7): a name taken out
+                of the list is most often one that does not answer. */
             for (auto at = paths.begin(); at != paths.end();)
             {
                 if (std::find (now.begin(), now.end(), at->first) != now.end())
@@ -1786,7 +1809,11 @@ namespace wfg::pair
                     continue;
                 }
 
-                at->second->shut();
+                if (at->second != nullptr && at->second->active() && ! at->second->open.load())
+                    closeAside (std::move (at->second));
+                else if (at->second != nullptr)
+                    at->second->shut();
+
                 at = paths.erase (at);
             }
 
@@ -1817,11 +1844,7 @@ namespace wfg::pair
 
                 tend (*path, moment);
 
-                /*  A LOOK-UP THAT DOES NOT ANSWER HOLDS THE CLOSING OF ITS PATH
-                    AND NOTHING ELSE (audit 2026-12-26, B122). Closed here, a
-                    host name whose server was away held this thread for as long
-                    as the system looked, at every redial, and the good path
-                    beside it sent no ping and no command meanwhile. */
+                //  Given up before it opened (`tend`): another in its place.
                 if (path->abandoned)
                 {
                     auto fresh = std::make_unique<Path>();
@@ -1829,11 +1852,7 @@ namespace wfg::pair
                     fresh->failures = path->failures;
                     fresh->notBefore = path->notBefore;
 
-                    std::shared_ptr<Path> old { std::move (path) };
-                    path = std::move (fresh);
-
-                    auto over = std::make_shared<std::atomic<bool>> (false);
-                    closers.push_back ({ std::thread ([old, over] { old->shut(); over->store (true); }), over });
+                    closeAside (std::exchange (path, std::move (fresh)));
                 }
 
                 if (path->open.load())
@@ -2059,6 +2078,9 @@ namespace wfg::pair
                 self->connection = std::move (connection);
             }
 
+            if (onOpened)
+                onOpened (self->peer);
+
             self->open.store (true);
 
             //  Open to `sendTo` at once, not at the manager's next look (RD.7).
@@ -2211,6 +2233,11 @@ namespace wfg::pair
     void Dialler::setHello (HelloMaker makeHello)
     {
         impl->makeHello = std::move (makeHello);
+    }
+
+    void Dialler::setOnOpened (OnOpened callback)
+    {
+        impl->onOpened = std::move (callback);
     }
 
     void Dialler::announce()

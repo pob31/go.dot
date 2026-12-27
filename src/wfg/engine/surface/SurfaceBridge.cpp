@@ -677,6 +677,19 @@ namespace wfg::surface
                 second quiet, or another page, lets go. */
             std::string pageRideHeld;
             std::int64_t pageRideTurnedAt = -1;
+
+            /*  Nothing of a hand on it is left; what it held is its caller's to say. */
+            void letGo()
+            {
+                gateDown = handDown = onLane = deaf = false;
+                padOrder = 0;
+                touched.clear();
+                pending = Write {};
+                knobSteps = panSteps = pageSteps = 0;
+                knobPress = panPress = pagePress = false;
+                panHeld.clear();
+                pageRideHeld.clear();
+            }
         };
 
         /*  One port of a surface: a bank of eight. */
@@ -685,6 +698,15 @@ namespace wfg::surface
             /*  Empty for a line whose port is not chosen yet (namespace draft
                 §172, BTC): its faders count, and nothing is sent there. */
             std::string port;
+
+            /*  And as the show declares it, reached or not (audit 2026-12-27,
+                process-5): what the surface is, where `port` is what of it answers. */
+            std::string declared;
+
+            /*  This line alone to be painted whole - it is back, or its unit has
+                just started - and the tick it was last asked who it is. */
+            bool repaint = false;
+            std::int64_t askedAt = std::numeric_limits<std::int64_t>::min() / 2;
 
             /*  THE DEVICE ID ITS SYSEX CARRIES (§172, BTD): what the unit on
                 this port answers to - a Mackie Control 0x14, an extension 0x15
@@ -770,9 +792,6 @@ namespace wfg::surface
             bool repaint = false;           // ask who it is, and paint everything, at the next afterTick
             std::string problem;
             std::string serial;
-
-            /** The tick its units were last asked who they are. */
-            std::int64_t askedAt = std::numeric_limits<std::int64_t>::min() / 2;
 
             std::optional<std::int64_t> lastStop;
             int padCounter = 0;
@@ -908,7 +927,7 @@ namespace wfg::surface
                 return false;
 
             for (std::size_t i = 0; i < before.banks.size(); ++i)
-                if (before.banks[i].port != after.banks[i].port)
+                if (before.banks[i].declared != after.banks[i].declared)
                     return false;
 
             for (std::size_t i = 0; i < before.strips.size(); ++i)
@@ -932,31 +951,47 @@ namespace wfg::surface
                     owed.push_back (commandFrom (box.origin, "strip.release",
                                                  { osc::Value::string (strip.id) }));
 
-                touchedAny = touchedAny || strip.handDown || ! strip.touched.empty();
-
-                strip.gateDown = false;
-                strip.padOrder = 0;
-                strip.handDown = false;
-                strip.onLane = false;
-                strip.deaf = false;
-                strip.touched.clear();
-                strip.pending = Write {};
-                strip.knobSteps = 0;
-                strip.knobPress = false;
-                touchedAny = touchedAny || ! strip.panHeld.empty();
-                strip.panSteps = 0;
-                strip.panPress = false;
-                strip.panHeld.clear();
-
-                //  And a flipped EQ or dynamics ride it was turning (draft 153; audit 2026-12-02).
-                touchedAny = touchedAny || ! strip.pageRideHeld.empty();
-                strip.pageRideHeld.clear();
-                strip.pageSteps = 0;
-                strip.pagePress = false;
+                //  A flipped EQ or dynamics ride it was turning with them (draft 153; audit 2026-12-02).
+                touchedAny = touchedAny || strip.handDown || ! strip.touched.empty() || ! strip.panHeld.empty()
+                               || ! strip.pageRideHeld.empty();
+                strip.letGo();
             }
 
             if (touchedAny)
                 owed.push_back (commandFrom (box.origin, "node.releaseAll"));
+        }
+
+        /*  AND ONE LINE OF IT THAT HAS GONE, the others staying where they were
+            (audit 2026-12-27, process-5): what its own hands held, by name - a
+            releaseAll would let go of the master's too. */
+        void oweLine (Surface& box, std::size_t bank)
+        {
+            //  A pad is its note's, whichever port it came by: each one held is let go of.
+            if (box.profile == Profile::midiPads)
+            {
+                for (auto& strip : box.strips)
+                    if (std::exchange (strip.padOrder, 0) > 0)
+                        owed.push_back (commandFrom (box.origin, "strip.release", { osc::Value::string (strip.id) }));
+
+                return;
+            }
+
+            for (int element = 0; element < stripsPerBank; ++element)
+            {
+                auto* strip = stripAt (box, bank, element);
+
+                if (strip == nullptr)
+                    break;
+
+                if (strip->gateDown)
+                    owed.push_back (commandFrom (box.origin, "strip.release", { osc::Value::string (strip->id) }));
+
+                for (const auto* held : { &strip->touched, &strip->panHeld, &strip->pageRideHeld })
+                    if (! held->empty())
+                        owed.push_back (commandFrom (box.origin, "node.release", { osc::Value::string (*held) }));
+
+                strip->letGo();
+            }
         }
 
         /*  Everything the surface was shown is unknown again, so the next
@@ -2540,10 +2575,20 @@ namespace wfg::surface
                 its port never went, so nothing else says it came back blank,
                 its faders where they fell. Painted whole - which asks it, so
                 its answer to that is not another. Once in ten seconds at the
-                most, whatever a unit says. */
-            if (box.profile != Profile::virtualPanel && bank < box.banks.size() && ! said.empty() && said == box.serial
-                  && tickNow - box.askedAt >= 500)
-                box.repaint = true;
+                most, whatever a unit says.
+
+                WHATEVER ITS SERIAL, AND ITS OWN LINE (audit 2026-12-27,
+                process-6): only the first line's was kept to compare with, so an
+                extension, which has one of its own, stayed blank. A D700's two
+                ports are one unit. */
+            if (box.profile != Profile::virtualPanel && bank < box.banks.size() && ! said.empty()
+                  && tickNow - box.banks[bank].askedAt >= 500)
+            {
+                if (box.profile == Profile::d700)
+                    box.repaint = true;
+                else
+                    box.banks[bank].repaint = true;
+            }
 
             if (said.empty() || said == box.serial || (bank != 0 && ! box.serial.empty()))
                 return;
@@ -3458,17 +3503,16 @@ namespace wfg::surface
         {
             tickNow = tick;
 
-            if (box.repaint)
+            for (std::size_t line = 0; line < box.banks.size(); ++line)
             {
-                box.repaint = false;
-
                 /*  WHO IS THERE: a Mackie unit answers with the handshake's
                     opening, which carries its serial - the one identifier that
                     survives the operating system renumbering the ports. */
-                for (auto& bank : box.banks)
+                if (auto& bank = box.banks[line]; box.repaint || bank.repaint)
                 {
                     send (bank.port, deviceQuery (bank.sysexId));
-                    box.askedAt = tick;
+                    bank.repaint = false;
+                    bank.askedAt = tick;
                     bank.numbersKnown = false;
                     bank.eqLed = -1;
                     bank.sendLed = -1;
@@ -3479,18 +3523,31 @@ namespace wfg::surface
 
                     for (auto& spot : bank.vacant)
                         forgetShown (spot);
+
+                    for (int element = 0; element < stripsPerBank; ++element)
+                        if (auto* strip = stripAt (box, line, element))
+                            forgetShown (*strip);
+
+                    //  What the first line alone has: the dial, the display and the bank arrows.
+                    if (line == 0)
+                    {
+                        box.dialColourKnown = false;
+                        box.dialAt = -1;
+                        box.dialPart = 0;
+                        box.digits.clear();
+                        box.bankLeftLed = -1;
+                        box.bankRightLed = -1;
+                    }
                 }
+            }
+
+            if (box.repaint)
+            {
+                box.repaint = false;
+                box.rebank = false;
 
                 for (auto& strip : box.strips)
                     forgetShown (strip);
-
-                box.dialColourKnown = false;
-                box.dialAt = -1;
-                box.dialPart = 0;
-                box.digits.clear();
-                box.bankLeftLed = -1;
-                box.bankRightLed = -1;
-                box.rebank = false;
             }
 
             /*  ANOTHER FADER BANK ON VIEW (§127): what the faders, screens and
@@ -5184,7 +5241,7 @@ namespace wfg::surface
                     const auto name = "the port \"" + (found.name.empty() ? port : found.name) + "\"";
 
                     State::Bank carried;
-                    carried.port = port;
+                    carried.port = carried.declared = port;
 
                     //  A plain Mackie's extension answers to its own id (BTD).
                     if (*box.profile == Profile::mcu && bank > 0)
@@ -5260,6 +5317,7 @@ namespace wfg::surface
             {
                 if (previous->connected && box.connected && State::sameShape (*previous, box))
                 {
+                    const auto lines = std::move (box.banks);
                     box.strips = std::move (previous->strips);
                     box.banks = std::move (previous->banks);
                     box.repaint = previous->repaint;
@@ -5276,9 +5334,33 @@ namespace wfg::surface
                     box.view = previous->view;
                     box.rebank = previous->rebank;
                     box.digits = std::move (previous->digits);
-                    box.askedAt = previous->askedAt;
                     box.bankLeftLed = previous->bankLeftLed;
                     box.bankRightLed = previous->bankRightLed;
+
+                    /*  A LINE THAT WENT, OR CAME BACK, AND THE OTHERS AS THEY WERE
+                        (audit 2026-12-27, process-5): the master's bank on view
+                        and what its hands hold are its own, and an extension's
+                        cable had taken both. */
+                    for (std::size_t line = 0; line < box.banks.size(); ++line)
+                    {
+                        if (box.banks[line].port == lines[line].port)
+                            continue;
+
+                        if (lines[line].port.empty())
+                        {
+                            s.oweLine (box, line);
+                            box.banks[line].port.clear();
+
+                            //  A page opened from there is shut from the first line now.
+                            if (box.paging.bank == line)
+                                box.paging.bank = 0;
+                        }
+                        else
+                        {
+                            box.banks[line] = lines[line];
+                            box.banks[line].repaint = true;
+                        }
+                    }
 
                     /*  AND ITS DIAL (audit 2026-12-26, B130): where it was, what
                         was left of a detent, and its colour. Each number a dial
@@ -5296,10 +5378,14 @@ namespace wfg::surface
                     /*  A PAD HELD WHILE THE NOTES MOVED UNDER IT (audit 2026-12-26,
                         B132) - a binding or a trigger took one - is let go of now:
                         its own note plays another strip from here, or none, and
-                        its release would be heard on that one, or not at all. */
-                    if (previous->padNotes != box.padNotes)
-                        for (auto& strip : box.strips)
-                            if (strip.padOrder > 0)
+                        its release would be heard on that one, or not at all.
+                        One whose own note stayed plays on under the finger (audit
+                        2026-12-27, process-7). */
+                    const auto noteOf = [] (const std::vector<int>& notes, std::size_t at) { return at < notes.size() ? notes[at] : -1; };
+
+                    for (std::size_t at = 0; at < box.strips.size(); ++at)
+                        if (noteOf (previous->padNotes, at) != noteOf (box.padNotes, at))
+                            if (auto& strip = box.strips[at]; strip.padOrder > 0)
                             {
                                 strip.padOrder = 0;
                                 s.owed.push_back (commandFrom (box.origin, "strip.release",

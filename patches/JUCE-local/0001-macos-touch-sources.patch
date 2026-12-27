@@ -29,10 +29,10 @@ scripts/patches.py JUCE-local refresh, which keeps this header. Against JUCE
 lets a touch source exist on macOS, or when the panel reader no longer injects.
 
 diff --git a/modules/juce_gui_basics/native/juce_NSViewComponentPeer_mac.mm b/modules/juce_gui_basics/native/juce_NSViewComponentPeer_mac.mm
-index 4eb8addb95..676f495b69 100644
+index 3593c81e4d..8df5189a9c 100644
 --- a/modules/juce_gui_basics/native/juce_NSViewComponentPeer_mac.mm
 +++ b/modules/juce_gui_basics/native/juce_NSViewComponentPeer_mac.mm
-@@ -2995,7 +2995,13 @@ bool detail::MouseInputSourceList::addSource()
+@@ -3181,7 +3181,13 @@ bool detail::MouseInputSourceList::addSource()
  
  bool detail::MouseInputSourceList::canUseTouch() const
  {

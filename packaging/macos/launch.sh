@@ -31,8 +31,10 @@ log="$logs/go.dot-$(date +%Y%m%d-%H%M%S).log"
 
 # NO LOG IS NO REASON NOT TO START (audit 2026-12-26, B173): a folder that
 # cannot be made, or one left by a run with sudo, stopped the app here and
-# nothing said so.
-if ! { mkdir -p "$logs" 2>/dev/null && : >>"$log" 2>/dev/null; }; then
+# nothing said so. By touch, and not by `: >>"$log"`: a redirection that fails on
+# a builtin of that kind ends a sh script there and then, `if` or no `if` (audit
+# 2026-12-27, process-4).
+if ! { mkdir -p "$logs" 2>/dev/null && touch "$log" 2>/dev/null; }; then
     log=/dev/null
 fi
 

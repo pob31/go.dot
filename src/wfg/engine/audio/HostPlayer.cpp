@@ -83,8 +83,7 @@ namespace wfg::audio
         {
             if (const auto* wanted = std::get_if<StateWanted> (&item))
             {
-                if (auto* lane = audioHost.proxyLane (wanted->track, wanted->slot))
-                    lane->wantState (wanted->path);
+                audioHost.setTrackFxState (wanted->track, wanted->slot, wanted->path);
             }
             else if (const auto* kinds = std::get_if<InsertsWanted> (&item))
             {

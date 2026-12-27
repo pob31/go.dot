@@ -24,7 +24,22 @@
 
     THE CLICK THAT FOLLOWS IS THAT SAME PRESS and is passed over; a click from
     the keyboard, which says `detail` 0 and has no pointer behind it, is a
-    press of its own whenever it comes. */
+    press of its own whenever it comes.
+
+    A HAND IS ONE PRESS (audit 2026-12-27, window-3). Two fingers landing on
+    PANIC are two pointers a few milliseconds apart, and read as two presses
+    they were the second level, which skips the footers. Another finger that
+    comes down while one that landed just before is still there is the same
+    hand. The one that has lifted is over, however quick, and one that has
+    rested there longer than a second press may wait keeps nobody out.
+
+    THE RELEASE COMES BACK TO THE BUTTON, wherever it is let go of (window-4):
+    a finger's does by itself, a mouse's has to be asked for. Left behind, the
+    press was finished by the next release over the button, a right click's or
+    a drag's. And a browser gives a greyed button its pointer though not its
+    click (window-5). */
+
+import { DOUBLE_PRESS_MS } from "../model/touch.js";
 
 const CLICK_AFTER_MS = 700;
 
@@ -36,30 +51,45 @@ function insideOf(button, event) {
 }
 
 function onPress(button, act, { asItComesDown = false, now = () => performance.now() } = {}) {
-  let pointer = null;
+  const down = new Map();          // every pointer on it, and when it landed
+  let pointer = null;              // the one whose release is the press
   let ended = -Infinity;
 
-  button.addEventListener("pointerdown", (event) => {
-    if (event.button > 0) return;
+  function gone(event) {
+    down.delete(event.pointerId);
+    if (event.pointerId === pointer) pointer = null;
+  }
 
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button > 0 || button.disabled) return;
+
+    const at = now();
+    const sameHand = [...down].some(([id, landed]) => id !== event.pointerId && at - landed < DOUBLE_PRESS_MS);
+
+    down.set(event.pointerId, at);
     pointer = event.pointerId;
-    if (asItComesDown) act(event);
+
+    try { button.setPointerCapture(event.pointerId); }
+    catch (problem) { /* already gone: nothing of it will come back */ }
+
+    if (asItComesDown && !sameHand) act(event);
   });
 
   button.addEventListener("pointerup", (event) => {
-    if (event.pointerId !== pointer) return;
+    const itsOwn = event.pointerId === pointer;
 
-    pointer = null;
+    gone(event);
+    if (!itsOwn) return;
+
     ended = now();
-    if (!asItComesDown && insideOf(button, event)) act(event);
+    if (!asItComesDown && !(event.button > 0) && !button.disabled && insideOf(button, event)) act(event);
   });
 
-  button.addEventListener("pointercancel", (event) => {
-    if (event.pointerId === pointer) pointer = null;
-  });
+  button.addEventListener("pointercancel", gone);
+  button.addEventListener("lostpointercapture", gone);
 
   button.addEventListener("click", (event) => {
-    if (event.detail !== 0 && now() - ended < CLICK_AFTER_MS) return;
+    if (button.disabled || (event.detail !== 0 && now() - ended < CLICK_AFTER_MS)) return;
     act(event);
   });
 }

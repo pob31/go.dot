@@ -16,6 +16,8 @@
 
 #include <wfg/engine/audio/TakeWriter.h>
 
+#include <wfg/engine/audio/WholeFile.h>
+
 #include <wfg/engine/audio/Looper.h>
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -211,7 +213,7 @@ namespace wfg::audio
             }
 
             //  Its last buffer is refused here or nowhere (audit 2026-12-26, B113).
-            if (! writer->flush() || onDisk->getStatus().failed())
+            if (! writer->flush() || onDisk->getStatus().failed() || ! holdsFrames (partial, length, 2, writer->getBitsPerSample()))
             {
                 writer.reset();
                 partial.deleteFile();

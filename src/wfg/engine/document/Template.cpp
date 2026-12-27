@@ -692,6 +692,24 @@ namespace wfg::doc::Template
             for (const auto& entry : juce::RangedDirectoryIterator (performance.getChildFile ("namespaces"), false, "*", juce::File::findFiles))
                 copyIfMissing (entry.getFile(), opened.showFolder.getChildFile ("namespaces").getChildFile (entry.getFile().getFileName()));
 
+        /*  AND WHAT THE PLUGINS BROUGHT IN KEEP (audit 2026-12-27, document-5):
+            the files the template names now under `plugins/` - an insert's state,
+            a preset - and does not have. */
+        const std::function<void (const juce::ValueTree&)> bringPluginFiles = [&] (const juce::ValueTree& node)
+        {
+            const auto named = node.hasType ("Fx") ? node["stateFile"].toString()
+                             : node.hasType ("Plugin") ? node["preset"].toString() : juce::String();
+
+            if (named.isNotEmpty() && ! named.contains (".."))
+                copyIfMissing (performance.getChildFile ("plugins").getChildFile (named),
+                               opened.showFolder.getChildFile ("plugins").getChildFile (named));
+
+            for (const auto& child : node)
+                bringPluginFiles (child);
+        };
+
+        bringPluginFiles (opened.showTemplate.root());
+
         result.ok = true;
         result.said = std::to_string (applied) + (applied == 1 ? " change" : " changes") + " brought into "
                         + opened.showFolder.getFileName().toStdString() + "'s template"
@@ -733,6 +751,17 @@ namespace wfg::doc::Template
 
         for (const auto& entry : juce::RangedDirectoryIterator (performance.getChildFile ("namespaces"), false, "*", juce::File::findFiles))
             copyIfMissing (entry.getFile(), showFolder.getChildFile ("namespaces").getChildFile (entry.getFile().getFileName()));
+
+        /*  AND WHAT ITS PLUGINS KEEP, AND ITS FONTS (audit 2026-12-27,
+            document-5), as a copy of a show takes them: a performance made from
+            the template played its reverb without its impulse response. */
+        for (const auto* folder : { "plugins", "fonts" })
+        {
+            const auto from = performance.getChildFile (folder);
+
+            for (const auto& entry : juce::RangedDirectoryIterator (from, true, "*", juce::File::findFiles))
+                copyIfMissing (entry.getFile(), showFolder.getChildFile (folder).getChildFile (entry.getFile().getRelativePathFrom (from)));
+        }
 
         result.ok = true;
         result.said = performance.getFileName().toStdString() + " is now " + showFolder.getFileName().toStdString() + "'s template";

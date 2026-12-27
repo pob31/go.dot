@@ -163,7 +163,9 @@ namespace wfg::plugin
     void inheritNothing() noexcept
     {
        #if ! JUCE_WINDOWS
-        const auto most = std::min<long> (::sysconf (_SC_OPEN_MAX), 65536);
+        //  -1 is "no limit", which JUCE asks a Mac for as it starts (audit 2026-12-27, audio-5).
+        const auto allowed = ::sysconf (_SC_OPEN_MAX);
+        const auto most = allowed <= 0 ? 65536L : std::min<long> (allowed, 65536L);
 
         for (long file = 3; file < most; ++file)
             if (const auto flags = ::fcntl (static_cast<int> (file), F_GETFD); flags >= 0 && (flags & FD_CLOEXEC) == 0)

@@ -18,12 +18,14 @@
 
 #include <wfg/client/model/Scrub.h>
 #include <wfg/client/model/Text.h>
+#include <wfg/client/model/TimeText.h>
 #include <wfg/engine/clock/TickClock.h>
 #include <wfg/engine/json/JsonValue.h>
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdlib>
 #include <string>
@@ -305,6 +307,24 @@ namespace wfg::client::model
             return "before";
 
         return "+" + clockText (offset);
+    }
+
+    std::optional<double> typedAim (const std::string& typed)
+    {
+        std::string text;
+
+        for (const auto c : typed)
+            if (std::isspace (static_cast<unsigned char> (c)) == 0)
+                text += static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
+
+        if (text.empty() || text == "before")
+            return -1.0;
+
+        //  Before the reader of times, which takes none below nought.
+        if (const auto number = typedNumber (typed); number.has_value() && *number < 0.0)
+            return -1.0;
+
+        return typedTime (typed);
     }
 
     std::string agoText (std::int64_t at, std::int64_t now)

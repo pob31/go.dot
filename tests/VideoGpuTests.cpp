@@ -40,6 +40,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1368,6 +1369,130 @@ TEST_CASE ("video gpu: a HAP frame is drawn still compressed, one upload for eve
     CHECK (((middle >> 16) & 0xffu) >= 253u);
     CHECK (std::abs (static_cast<int> ((middle >> 8) & 0xffu) - 65) <= 2);
     CHECK ((middle & 0xffu) <= 2u);
+}
+
+namespace
+{
+    //  An 8 by 8 plain Hap frame, every block these eight bytes.
+    std::shared_ptr<video::render::MovieFrame> dxt1Frame (int index, const std::array<std::uint8_t, 8>& block)
+    {
+        auto frame = std::make_shared<video::render::MovieFrame>();
+        frame->texture = video::hap::Texture::dxt1;
+        frame->width = 8;
+        frame->height = 8;
+        frame->index = index;
+
+        for (int n = 0; n < 4; ++n)
+            frame->blocks.insert (frame->blocks.end(), block.begin(), block.end());
+
+        return frame;
+    }
+
+    //  Both colours 565's pure red, every index nought.
+    constexpr std::array<std::uint8_t, 8> redBlock { 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 };
+}
+
+TEST_CASE ("video gpu: a movie whose next frame is not read yet goes on showing its last, on the canvas and through an insert at its own size (audit 2026-12-27, gpu-1, gpu-9)")
+{
+    Device device;
+
+    if (! device.open)
+        return;
+
+    Pictures pictures;
+    pictures.frames["movie.mov"] = dxt1Frame (50, redBlock);
+
+    auto ground = layerOf ("G", region::Source::fill, 1.0, 1);
+    ground.paint = 0x0000FFu;
+
+    auto shown = layerOf ("L1", region::Source::movie, 1.0, 2);
+    shown.file = "movie.mov";
+    shown.fit = region::Fit::stretch;
+
+    region::ConfigReading config;
+    config.canvases.push_back ({ "C1", 32, 32 });
+
+    video::render::Painter painter (pictures);
+    std::string why;
+    REQUIRE_MESSAGE (painter.make (why), why);
+
+    const auto pass = [&] (const region::LayerReading& layer)
+    {
+        painter.beginFrame (config, { ground, layer }, {});
+        painter.canvas ("C1", 100);
+        sg_commit();
+
+        std::vector<float> rgba;
+        int w = 0, h = 0;
+        REQUIRE (video::gpu::readBack (painter.canvasImage ("C1"), rgba, w, h));
+        painter.endFrame();
+        return rgbOf (rgba.data() + 4 * (static_cast<std::size_t> (h / 2) * static_cast<std::size_t> (w) + static_cast<std::size_t> (w / 2)));
+    };
+
+    CHECK (pass (shown) == 0xFF0000u);
+
+    //  THE JUMP BACK to a Range's in point: the store holds only later frames, for a pass or two.
+    pictures.frames.erase ("movie.mov");
+    CHECK (pass (shown) == 0xFF0000u);
+    CHECK (pass (shown) == 0xFF0000u);
+
+    //  Another cue on the same file has shown nothing yet, and waits.
+    auto other = shown;
+    other.id = "L2";
+    CHECK (pass (other) == 0x0000FFu);
+
+    //  THROUGH AN INSERT, at the movie's size and not the canvas's.
+    pictures.frames["movie.mov"] = dxt1Frame (51, redBlock);
+    shown.insert = "IS1";
+
+    for (const auto read : { true, false, false })
+    {
+        CAPTURE (read);
+
+        if (! read)
+            pictures.frames.erase ("movie.mov");
+
+        painter.beginFrame (config, { ground, shown }, {});
+        CHECK (painter.drawInsertPicture ("IS1", 100, SG_PIXELFORMAT_RGBA8));
+        sg_commit();
+        CHECK (sg_query_image_width (painter.insertImage ("IS1")) == 8);
+        CHECK (sg_query_image_height (painter.insertImage ("IS1")) == 8);
+        painter.endFrame();
+    }
+}
+
+TEST_CASE ("video gpu: a plain Hap movie's black written as DXT1's fourth code is black on the canvas (audit 2026-12-27, gpu-5)")
+{
+    Device device;
+
+    if (! device.open)
+        return;
+
+    Pictures pictures;
+    pictures.frames["movie.mov"] = dxt1Frame (0, { 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+
+    auto ground = layerOf ("G", region::Source::fill, 1.0, 1);
+    ground.paint = 0xFF8000u;
+
+    auto shown = layerOf ("L1", region::Source::movie, 1.0, 2);
+    shown.file = "movie.mov";
+    shown.fit = region::Fit::stretch;
+
+    region::ConfigReading config;
+    config.canvases.push_back ({ "C1", 32, 32 });
+
+    video::render::Painter painter (pictures);
+    std::string why;
+    REQUIRE_MESSAGE (painter.make (why), why);
+    painter.beginFrame (config, { ground, shown }, {});
+    painter.canvas ("C1", 100);
+    sg_commit();
+
+    std::vector<float> rgba;
+    int w = 0, h = 0;
+    REQUIRE (video::gpu::readBack (painter.canvasImage ("C1"), rgba, w, h));
+    painter.endFrame();
+    CHECK (rgbOf (rgba.data() + 4 * (static_cast<std::size_t> (h / 2) * static_cast<std::size_t> (w) + static_cast<std::size_t> (w / 2))) == 0x000000u);
 }
 
 TEST_CASE ("video gpu: stills read ahead go onto the device before a layer draws them, one a frame, within their budget (§48)")

@@ -127,14 +127,22 @@ namespace wfg::audio
             const auto wanted = ! entry.known || (! entry.there && ! fresh);
             const auto held = looking && now - lookingSince >= settings.patience;
 
+            //  What is left of the patience this second has.
+            if (now - budgetFrom >= std::chrono::seconds (1))
+            {
+                budgetFrom = now;
+                waitedFor = {};
+            }
+
             serialBefore = entry.serial;
-            deadline = now + settings.patience;
+            deadline = now + (settings.patience - waitedFor);
             wait = wanted && ! held && now < deadline;
         }
 
         if (wait)
         {
             const auto asked = generation;
+            const auto began = now;
 
             answered.wait_until (l, deadline, [&]
             {
@@ -144,6 +152,8 @@ namespace wfg::audio
                 const auto found = entries.find (named);
                 return found != entries.end() && found->second.serial != serialBefore;
             });
+
+            waitedFor += Clock::now() - began;
         }
 
         //  Found again: the folder may have changed while this waited.

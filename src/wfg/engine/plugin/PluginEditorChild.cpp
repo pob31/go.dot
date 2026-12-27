@@ -35,9 +35,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if JUCE_MAC
@@ -576,6 +578,14 @@ namespace wfg::plugin
                 if (leaving == 1 && ! orphaned && dirty && canCapture() && ! captureNow() && ++exitWaits < 50)
                     return;
 
+                if (leaving == 1 && ! orphaned && ! owed.empty())
+                {
+                    if (! mailboxFree() && ++exitWaits < 50)
+                        return;
+
+                    keepOwed (true);
+                }
+
                 if (leaving != 0 || orphaned)
                 {
                     stopTimer();
@@ -611,6 +621,8 @@ namespace wfg::plugin
                 if (dirty && canCapture() && ! anyGesture()
                       && static_cast<std::int32_t> (juce::Time::getMillisecondCounter() - lastChangeAt) >= static_cast<std::int32_t> (quietMs))
                     captureNow();
+
+                keepOwed (false);
 
                 if (ticks % 5 == 0)
                     mirror();
@@ -701,9 +713,93 @@ namespace wfg::plugin
                 changed - a name that exists is the same bytes - and the mailbox
                 filled for the parent. False only when the parent has not taken
                 the last capture yet; the caller tries again. */
+            /*  A STATE THE DISK WOULD NOT TAKE, of a cue left since (audit
+                2026-12-27, audio-7): its bytes and its values, tried again until
+                they are kept, under its own insert. Picking the next cue dropped
+                them, and the warning with them. */
+            struct Owed
+            {
+                std::string fxId;
+                juce::String title, name;
+                juce::MemoryBlock state;
+                std::vector<float> values;
+            };
+
+            juce::String nameOf (const std::string& hash) const
+            {
+                return juce::String (pluginId) + "-" + juce::String (hash) + ".state";
+            }
+
+            bool writeState (const juce::String& name, const juce::MemoryBlock& state)
+            {
+                const juce::File folder { juce::String::fromUTF8 (stateFolder.c_str()) };
+                folder.createDirectory();
+                const auto file = folder.getChildFile (name);
+
+                if (file.existsAsFile())
+                    return true;
+
+                const auto temp = folder.getChildFile (name + ".tmp-" + juce::String (process::currentId()));
+
+                if (temp.replaceWithData (state.getData(), state.getSize()) && temp.moveFileTo (file))
+                    return true;
+
+                temp.deleteFile();
+                return false;
+            }
+
+            bool mailboxFree() const
+            {
+                return region.captureAck.load (std::memory_order_acquire) == region.captureSeq.load (std::memory_order_relaxed);
+            }
+
+            //  What was kept, said to the parent: whose, in which file, and every value.
+            void tellKept (const std::string& whose, const juce::String& name, const std::vector<float>& values)
+            {
+                std::memset (region.captureFxId, 0, sizeof (region.captureFxId));
+                std::snprintf (region.captureFxId, sizeof (region.captureFxId), "%s", whose.c_str());
+                std::memset (region.captureFile, 0, sizeof (region.captureFile));
+                std::snprintf (region.captureFile, sizeof (region.captureFile), "state/%s", name.toRawUTF8());
+
+                for (int i = 0; i < count; ++i)
+                    region.captureValues[i].store (values[static_cast<std::size_t> (i)], std::memory_order_relaxed);
+
+                region.captureCount.store (static_cast<std::uint32_t> (count), std::memory_order_relaxed);
+                region.captureSeq.fetch_add (1, std::memory_order_release);
+            }
+
+            std::vector<float> valuesNow() const
+            {
+                std::vector<float> values (static_cast<std::size_t> (count), 0.0f);
+
+                for (int i = 0; i < count; ++i)
+                    if (params[i] != nullptr)
+                        values[static_cast<std::size_t> (i)] = params[i]->getValue();
+
+                return values;
+            }
+
+            //  The oldest owed, tried again: at once where `now` says, else every few seconds.
+            void keepOwed (bool now)
+            {
+                if (owed.empty() || ! mailboxFree()
+                      || (! now && static_cast<std::int32_t> (juce::Time::getMillisecondCounter() - owedAt) < 0))
+                    return;
+
+                owedAt = juce::Time::getMillisecondCounter() + retryMs;
+                const auto& oldest = owed.front();
+
+                if (! writeState (oldest.name, oldest.state))
+                    return;
+
+                tellKept (oldest.fxId, oldest.name, oldest.values);
+                owed.pop_front();
+                showTitle();
+            }
+
             bool captureNow()
             {
-                if (region.captureAck.load (std::memory_order_acquire) != region.captureSeq.load (std::memory_order_relaxed))
+                if (! mailboxFree())
                     return false;
 
                 juce::MemoryBlock state;
@@ -715,65 +811,45 @@ namespace wfg::plugin
                     return true;
                 }
 
-                const juce::File folder { juce::String::fromUTF8 (stateFolder.c_str()) };
-                folder.createDirectory();
+                const auto name = nameOf (hash);
 
-                const auto name = juce::String (pluginId) + "-" + juce::String (hash) + ".state";
-                const auto file = folder.getChildFile (name);
-
-                if (! file.existsAsFile())
+                if (! writeState (name, state))
                 {
-                    const auto temp = folder.getChildFile (name + ".tmp-" + juce::String (process::currentId()));
-
-                    if (! temp.replaceWithData (state.getData(), state.getSize()) || ! temp.moveFileTo (file))
-                    {
-                        /*  STILL OWED (audit 2026-12-26, B117): tried again in
-                            a few seconds, once more as the window closes or the
-                            helper leaves, and said on the window's own title
-                            meanwhile. It was dropped without a word, and the
-                            cue played on without what the window showed. */
-                        temp.deleteFile();
-                        lastChangeAt = juce::Time::getMillisecondCounter() + retryMs;
-                        sayUnkept (true);
-                        return true;
-                    }
+                    /*  STILL OWED (audit 2026-12-26, B117): tried again in a few
+                        seconds, once more as the window closes or the helper
+                        leaves, and said on the window's own title meanwhile. It
+                        was dropped without a word, and the cue played on without
+                        what the window showed. */
+                    lastChangeAt = juce::Time::getMillisecondCounter() + retryMs;
+                    unkept = true;
+                    showTitle();
+                    return true;
                 }
 
-                std::memset (region.captureFxId, 0, sizeof (region.captureFxId));
-                std::snprintf (region.captureFxId, sizeof (region.captureFxId), "%s", fxId.c_str());
-                std::memset (region.captureFile, 0, sizeof (region.captureFile));
-                std::snprintf (region.captureFile, sizeof (region.captureFile), "state/%s", name.toRawUTF8());
-
-                for (int i = 0; i < count; ++i)
-                    region.captureValues[i].store (params[i] != nullptr ? params[i]->getValue() : 0.0f,
-                                                   std::memory_order_relaxed);
-
-                region.captureCount.store (static_cast<std::uint32_t> (count), std::memory_order_relaxed);
-                region.captureSeq.fetch_add (1, std::memory_order_release);
+                tellKept (fxId, name, valuesNow());
 
                 cleanHash = hash;
-                lastCapturedPath = file.getFullPathName().toStdString();
+                lastCapturedPath = juce::File { juce::String::fromUTF8 (stateFolder.c_str()) }.getChildFile (name).getFullPathName().toStdString();
                 dirty = false;
-                sayUnkept (false);
+                unkept = false;
+                showTitle();
                 return true;
             }
 
-            void sayUnkept (bool notKept)
+            /*  THE WINDOW'S NAME, made each time from the cue it is on and what is
+                not kept (audit 2026-12-27, audio-7): put back from a copy, it named
+                the cue before. */
+            void showTitle()
             {
-                if (window == nullptr || notKept == saidUnkept)
+                if (window == nullptr || subjectTitle.isEmpty())
                     return;
 
-                saidUnkept = notKept;
+                const auto wanted = (unkept ? juce::String ("Not kept: the show folder could not be written - ")
+                                       : ! owed.empty() ? "Not kept for " + owed.front().title + ": the show folder could not be written - "
+                                                        : juce::String()) + subjectTitle;
 
-                if (notKept)
-                {
-                    titleKept = window->getName();
-                    window->setName ("Not kept: the show folder could not be written - " + titleKept);
-                }
-                else
-                {
-                    window->setName (titleKept);
-                }
+                if (window->getName() != wanted)
+                    window->setName (wanted);
             }
 
             /*  A CUE'S STATE PUT ON THE PLUGIN, or the preset's for a cue that
@@ -810,6 +886,24 @@ namespace wfg::plugin
                     return;
 
                 const auto& s = region.subject;
+
+                //  And one the disk would not take is owed to it still (audio-7). The last few of them.
+                if (unkept && textOf (s.fxId) != fxId)
+                {
+                    Owed left;
+                    left.fxId = fxId;
+                    left.title = subjectTitle;
+                    left.name = nameOf (stateOf (left.state));
+                    left.values = valuesNow();
+                    std::erase_if (owed, [this] (const Owed& one) { return one.fxId == fxId; });
+                    owed.push_back (std::move (left));
+
+                    if (owed.size() > 16)
+                        owed.pop_front();
+                }
+
+                unkept = false;
+
                 const auto title = juce::String::fromUTF8 (textOf (s.title).c_str());
                 const auto reason = juce::String::fromUTF8 (textOf (s.reason).c_str());
                 const auto nextFx = textOf (s.fxId);
@@ -856,8 +950,10 @@ namespace wfg::plugin
                 if (holder != nullptr)
                     holder->show (title, reason);
 
-                if (window != nullptr && title.isNotEmpty())
-                    window->setName (title);
+                if (title.isNotEmpty())
+                    subjectTitle = title;
+
+                showTitle();
             }
 
             /*  THE TEST'S HAND: what a click on the plugin's own window does,
@@ -1069,6 +1165,7 @@ namespace wfg::plugin
                 if (dirty && canCapture())
                     captureNow();
 
+                keepOwed (true);
                 closedByHand = true;
 
                 if (window != nullptr)
@@ -1182,8 +1279,10 @@ namespace wfg::plugin
             juce::MemoryBlock initialState;
             std::string cleanHash, loadedStatePath, lastCapturedPath, fxId;
             bool dirty = false;
-            bool saidUnkept = false;
-            juce::String titleKept;
+            bool unkept = false;            ///< this cue's last change could not be written
+            juce::String subjectTitle;
+            std::deque<Owed> owed;
+            std::uint32_t owedAt = 0;
             static constexpr juce::uint32 retryMs = 4000;
             std::uint32_t lastChangeAt = 0;
             int exitWaits = 0;

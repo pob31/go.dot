@@ -1176,6 +1176,16 @@ TEST_CASE ("video host: a text cue drawn by a renderer with no window, its words
         layer.paint = 0xFF0000;
         host.sink().restate (layer);
         CHECK (tickUntil (host, clock, [&] { return probeOf (r, 0, seen) == 0xFF0000u; }));
+
+        /*  THE CONFIGURATION BEING WRITTEN, for as long as this takes (audit
+            2026-12-27, gpu-7): the renderer goes on with the last it read whole,
+            its canvases and their size with it, and not with none. */
+        video::region::beginWrite (r.config.seq);
+        host.sink().move ("RUN00001", video::Property::offsetX, { clock.now(), 33.0 });
+        CHECK (tickUntil (host, clock, [&] { return probeOf (r, 0, seen) == 0x000000u; }));
+        host.sink().move ("RUN00001", video::Property::offsetX, { clock.now(), 0.0 });
+        CHECK (tickUntil (host, clock, [&] { return probeOf (r, 0, seen) == 0xFF0000u; }));
+        video::region::endWrite (r.config.seq);
     }
 
     folder.deleteRecursively();
@@ -4281,6 +4291,31 @@ TEST_CASE ("video host: a movie stopped and named again, then started as the lis
     MESSAGE ("twelve GOs after a stop, the movie's start: ", unseen, " never seen, ", late, " seen late");
 
     folder.deleteRecursively();
+}
+
+TEST_CASE ("video displays: two with one identifier are found by their names, however often they are looked for (audit 2026-12-27, gpu-3)")
+{
+    video::DisplayInfo desk, first, second;
+    desk.name = "Desk";
+    desk.id = "CG:1:1:5";
+    first.name = "EPSON PJ (1)";
+    second.name = "EPSON PJ (2)";
+    first.id = second.id = "CG:4:9:0";
+    const std::vector<video::DisplayInfo> displays { desk, first, second };
+    std::string why;
+
+    for (const auto* known : { "", "CG:4:9:0" })
+    {
+        CHECK (video::findDisplay (displays, "EPSON PJ (1)", known, why) == 1);
+        CHECK (video::findDisplay (displays, "EPSON PJ (2)", known, why) == 2);
+    }
+
+    //  Neither by that name: none, and said.
+    CHECK (video::findDisplay (displays, "EPSON PJ", "CG:4:9:0", why) == -1);
+    CHECK_FALSE (why.empty());
+
+    //  One alone with it is found whatever it is called now.
+    CHECK (video::findDisplay ({ desk, second }, "EPSON PJ", "CG:4:9:0", why) == 1);
 }
 
 TEST_CASE ("video displays: two that call themselves the same are told apart, alike at every start (audit 2026-12-26, B36)")

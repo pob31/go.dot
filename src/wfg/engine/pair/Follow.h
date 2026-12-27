@@ -356,15 +356,23 @@ namespace wfg::pair
             off the sound clock, which stands during an Apply, an outage or a
             dropped buffer while the other machine's goes on, and the offset was
             measured once: every GO after that went in late by the gap for the
-            rest of the link. Where this moves by more than a tick and a half
-            from what it was when the offset was fixed, and stays there half a
-            second, the offset moves with it, by whole ticks. NOT the beats'
+            rest of the link. Where this moves by more than three quarters of a
+            tick from what it was when the offset was fixed, and stays there half
+            a second, the offset moves with it, by whole ticks. NOT the beats'
             own arrivals, which come late from a leader behind in its ticks
             whose clock is where it always was. */
         void tickOffsetMapped (double clocksNow) noexcept;
 
         /** How many ticks the offset has moved by since this was last asked. */
         std::int64_t takeMoved() noexcept { return std::exchange (moved, 0); }
+
+        /*  WHETHER THE LEADER IS TO BE ASKED WHERE IT IS (audit 2026-12-27,
+            pair-6): what plays already stays where it was put as the offset
+            moves, a tick at a time where two crystals drift apart, so the moves
+            since the last seat are added up. Past what a playhead may be out by,
+            or as soon as this machine reads as out of step with any of them
+            owing. Once for each; a seat that goes in settles it. */
+        bool wantsSeat (bool inStepNow) noexcept;
 
         /** Records applied after their slot, this link. */
         std::int64_t late() const noexcept { return lateCount; }
@@ -418,6 +426,7 @@ namespace wfg::pair
         std::optional<double> mappedAt;     // what `tickOffsetMapped` said first
         int mappedOffPasses = 0;
         std::int64_t moved = 0;
+        std::int64_t movedSinceSeat = 0;
 
         /*  The main's records waiting for their slot, a position among them
             (`seat`, its text the record's one argument and its tick the

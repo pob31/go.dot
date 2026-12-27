@@ -50,6 +50,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -186,6 +187,7 @@ namespace wfg::client::model
     struct CueNeeds
     {
         std::map<std::string, std::vector<std::string>> keysOf;
+        std::unordered_map<std::string, std::string> cueOf;         ///< and the first cue to need each key
         std::map<std::string, std::vector<std::string>> hiddenIn;
         std::vector<std::pair<std::string, std::string>> files;     ///< cue, its file
 

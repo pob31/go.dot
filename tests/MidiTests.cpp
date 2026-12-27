@@ -1183,7 +1183,29 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
         const std::map<std::string, bool> both { { "PORTONE1", true }, { "PORTTWO2", true } };
         CHECK (PortBinder::portsToRetry (twins, both, {}, { { "Desk", "usb#1" }, { "Desk", "usb#2" } }).empty());
         CHECK (PortBinder::portsToRetry (twins, both, {}, { { "Desk", "usb#2" } }) == Ids { "PORTONE1" });
-        CHECK (PortBinder::portsToRetry ({ twins.front() }, both, {}, { { "Desk", "usb#9" } }).empty());
+
+        /*  AND WHERE THE TWIN IS ONE THE SHOW DOES NOT USE (audit 2026-12-27,
+            process-3): its handle is dead all the same, and it is let go of -
+            to be looked for by its name where the interface has moved. */
+        CHECK (PortBinder::portsToRetry ({ twins.front() }, both, {}, { { "Desk", "usb#9" } }) == Ids { "PORTONE1" });
+        CHECK (PortBinder::portsToRetry ({ twins.front() }, both, {}, { { "Desk", "usb#1" }, { "Desk", "usb#9" } }).empty());
+
+        //  WHAT EACH IS LOOKED FOR BY, at a start, an edit and a rescan alike (process-2).
+        const PortBinder::Beside none;
+        const auto names = [&] (const std::vector<PortWish>& all, const std::vector<Device>& there, const PortBinder::Beside& beside)
+        { return PortBinder::lookedForBy (all, all.front(), {}, there, beside).outputDevice; };
+
+        CHECK (names (twins, { { "Desk", "usb#1" }, { "Desk", "usb#2" } }, none) == "Desk");
+        CHECK (names (twins, { { "Desk", "usb#2" } }, none) == "");                  // the other port's
+        CHECK (names (twins, { { "Desk", "usb#9" } }, none) == "Desk");             // moved to another socket
+        CHECK (names (twins, {}, none) == "Desk");                                   // away, and said by its name
+        CHECK (PortBinder::lookedForBy (twins, twins.front(), {}, { { "Desk", "usb#2" } }, none).outputDeviceId == "usb#1");
+
+        //  A twin that was here beside it is another unit, whether a port uses it or not.
+        PortBinder::Beside seen;
+        seen.outputs["PORTONE1"] = { "usb#9" };
+        CHECK (names ({ twins.front() }, { { "Desk", "usb#9" } }, seen) == "");
+        CHECK (names ({ twins.front() }, { { "Desk", "usb#5" } }, seen) == "Desk");
     }
 
     /*  AND THE LOOK ITSELF, WITH NO HARDWARE: a port whose device no machine
@@ -1206,6 +1228,24 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
     CHECK (tried.front().id == "PORT0001");
     CHECK_FALSE (tried.front().binding.bound);
     CHECK (tried.front().binding.problem.find ("no such desk, surely") != std::string::npos);
+
+    /*  AND WITH THE IDENTIFIER WRITTEN DOWN FROM AN EARLIER START, as every port
+        that once found its device has (audit 2026-12-27, process-1): it said
+        nothing at all, and dropped off the list of problems. */
+    {
+        midi::MidiInputs keyInputs;
+        midi::MidiSender keyOutputs;
+        PortBinder keys { keyInputs, keyOutputs };
+        auto known = wish ("PORT0003", "no such keys, surely", "no such desk, surely", "usb#gone");
+        known.inputDeviceId = "usb#away";
+        REQUIRE (keys.bindAll ({ known }).size() == 1u);
+        keys.rescan();
+        const auto again = keys.take();
+        REQUIRE (again.size() == 1u);
+        CHECK_FALSE (again.front().binding.bound);
+        CHECK (again.front().binding.problem.find ("no such keys, surely") != std::string::npos);
+        CHECK (again.front().binding.problem.find ("no such desk, surely") != std::string::npos);
+    }
 
     CHECK (binder.takeDevices().has_value());
     CHECK_FALSE (binder.takeDevices().has_value());     // taken once

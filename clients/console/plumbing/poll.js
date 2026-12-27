@@ -20,6 +20,7 @@
 
 import { flatten, tree } from "./tree.js";
 import { socketIsUp, silence } from "./link.js";
+import { wholeOf } from "./arriving.js";
 import { el } from "../views/common.js";
 import { view } from "../views/view.js";
 import { table } from "../gestures/table.js";
@@ -88,8 +89,13 @@ function liveWords() {
     across the room, an 8.6 MB tree - was reported in red as not answering,
     on every poll. So silence is counted only until the headers arrive. A
     body that is slow to arrive is reported as exactly that, without the red
-    of an engine that has gone, and with the seconds beside it, so that a
-    transfer stalled halfway shows as a count that keeps climbing. */
+    of an engine that has gone, and with the seconds beside it.
+
+    AND A BODY THAT HAS STOPPED ARRIVING IS SILENCE (audit 2026-12-27,
+    window-2), counted from its last byte. A slow link delivers something every
+    moment; one that has gone quiet in the middle of a tree would keep a GO
+    pressed now and deliver it when it came back, so nothing of the show's is
+    sent, and the link line says why. */
 async function poll() {
   const began = performance.now();
   silence.asked(began);
@@ -106,8 +112,11 @@ async function poll() {
     }
 
     const arriving = Math.floor((now - spoke) / 1000);
+    const stopped = Math.floor(silence.lasting(now) / 1000);
 
-    if (arriving >= 2) {
+    if (stopped >= 2) {
+      link("down", "no answer for " + stopped + " s");
+    } else if (arriving >= 2) {
       const [state, words] = liveWords();
       link(state, words + " · receiving the tree, " + arriving + " s");
     }
@@ -116,12 +125,20 @@ async function poll() {
   try {
     const reply = await fetch("/godot", { cache: "no-store" });
 
-    spoke = heard = performance.now();
+    const hear = () => { heard = performance.now(); silence.heard(heard); };
+
+    hear();
+    spoke = heard;
+
+    if (!reply.ok) {
+      silence.answered();
+      throw new Error("the engine answered " + reply.status);
+    }
+
+    const whole = await wholeOf(reply, hear);
+
     silence.answered();
-
-    if (!reply.ok) throw new Error("the engine answered " + reply.status);
-
-    tree.at = flatten(await reply.json(), {});
+    tree.at = flatten(whole, {});
     failures = 0;
 
     /*  TWO STATES OF LIVE, because they are different capabilities and a page

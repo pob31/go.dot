@@ -56,7 +56,10 @@ namespace wfg::audio
             kept this object's thread longer than that. So a disk that answers
             gives every caller what `resolveMediaPath` would have, in the same
             tick; one that does not costs the tick `patience` once, each time
-            it stops answering.
+            it stops answering. AND ONE THAT ANSWERS SLOWLY costs it no more
+            than that a second (audit 2026-12-27, audio-3), however many names
+            are asked for: a scene of twenty-four sounds, each waiting its own
+            twenty milliseconds, held GO and Esc for half a second.
           - A name still not known when the wait is over is answered with its
             place in the show's own `media/` and `known` false. The caller
             goes on with that: it is where most files are, and whoever opens
@@ -145,6 +148,10 @@ namespace wfg::audio
         std::deque<std::string> waiting;
         bool looking = false;
         Clock::time_point lookingSince {};
+
+        //  What the callers have waited, of the patience one second has (audit 2026-12-27, audio-3).
+        Clock::time_point budgetFrom {};
+        Clock::duration waitedFor {};
         bool stopping = false;
         std::atomic<std::uint64_t> changes { 0 };
         std::thread worker;

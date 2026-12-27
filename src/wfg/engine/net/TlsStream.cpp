@@ -14,6 +14,8 @@
 
 #include <wfg/engine/net/TlsStream.h>
 
+#include <wfg/engine/serial/TcpLink.h>
+
 #include <juce_core/juce_core.h>
 
 #include <mbedtls/ctr_drbg.h>
@@ -139,6 +141,8 @@ namespace wfg::net
             problem = host + ":" + std::to_string (port) + ": nothing answered";
             return false;
         }
+
+        serial::watchFarEnd (self.socket.getRawSocketHandle());
 
         static constexpr char personal[] = "wfg-tls";
 

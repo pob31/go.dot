@@ -4745,8 +4745,17 @@ TEST_CASE ("proxy: a voice is lent a copy for the cue that has the insert, gives
     REQUIRE (host.trackInsertTarget (2, 0) != nullptr);
     CHECK (host.trackInsertTarget (2, 0)->isEnabled());
 
+    /*  ITS WHOLE STATE MOVED WHILE IT WAITS (audit 2026-12-27, audio-8), an
+        impulse response loaded in the plugin's window: the copy it is lent
+        holds that one, and not the one it was armed with. */
+    const auto padded = juce::File::createTempFile (".state");
+    REQUIRE (padded.replaceWithText ("gain=0.5\ndie=0\npad=1\n"));
+    host.setTrackFxState (2, 0, padded.getFullPathName().toStdString());
+
     REQUIRE (poll ([&] { return host.isTrackFxSettled (2); }));
     auto* const third = host.trackInsertTarget (2, 0);
+    CHECK (third->wantedState() == padded.getFullPathName().toStdString());
+    padded.deleteFile();
     CHECK (third != first);
     CHECK (third != second);
     CHECK (third->isEnabled());

@@ -857,7 +857,16 @@ TEST_CASE ("media.converted: a cut moves a movie's sections and its sound's copi
 {
     MovieRig rig;
     rig.splitMovie (10.0);
+
+    //  Its first six seconds trimmed away, so what it plays of the file begins at 6.
+    REQUIRE (rig.document.setAttribute ("/godot/section/" + rig.of (rig.movieId)[0].id + "/in", "6").ok);
     const auto range = rig.document.createRange (rig.movieId, 12.0, 18.0).id;
+
+    /*  THE PART IT USES IS ITS SECTIONS' (audit 2026-12-27, beside gpu-8), ten
+        seconds either side, and not its ranges': 12 to 18 of the edit are not 12 to
+        18 of the file. */
+    CHECK (video::usedSpanOf (rig.document, "clip.mov").start == doctest::Approx (0.0));
+    CHECK (video::usedSpanOf (rig.document, "clip.mov").end == doctest::Approx (40.0));
 
     CHECK (rig.apply ("media.converted", { osc::Value::string ("clip.mov"), osc::Value::string ("clip (Hap).mov"),
                                            osc::Value::float64 (5.0) }) == 1u);
@@ -868,7 +877,7 @@ TEST_CASE ("media.converted: a cut moves a movie's sections and its sound's copi
     const auto sound = rig.of (rig.soundId);
     REQUIRE (movie.size() == 2u);
     REQUIRE (sound.size() == 2u);
-    CHECK (movie[0].in == doctest::Approx (0.0));
+    CHECK (movie[0].in == doctest::Approx (1.0));
     CHECK (movie[0].out == doctest::Approx (5.0));
     CHECK (movie[1].in == doctest::Approx (5.0));
     CHECK (movie[1].out == doctest::Approx (25.0));
@@ -878,6 +887,15 @@ TEST_CASE ("media.converted: a cut moves a movie's sections and its sound's copi
     /*  The range is on the edited timeline, which the cut does not move. */
     CHECK (rig.seconds ("/godot/range/" + range + "/in") == doctest::Approx (12.0));
     CHECK (rig.seconds ("/godot/range/" + range + "/out") == doctest::Approx (18.0));
+
+    //  And one whose edit by now reaches past what was kept stays on the original.
+    REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
+    REQUIRE (rig.text ("/godot/cue/" + rig.movieId + "/file") == "clip.mov");
+    CHECK (rig.apply ("media.converted", { osc::Value::string ("clip.mov"), osc::Value::string ("clip (Hap).mov"),
+                                           osc::Value::float64 (5.0), osc::Value::string (""), osc::Value::int32 (1),
+                                           osc::Value::string (""), osc::Value::float64 (20.0) }) == 1u);
+    CHECK (rig.text ("/godot/cue/" + rig.movieId + "/file") == "clip.mov");
+    CHECK (rig.of (rig.movieId)[1].in == doctest::Approx (10.0));
 }
 
 TEST_CASE ("validate: a sound's sections that are not its movie's are a problem")
@@ -1546,4 +1564,69 @@ TEST_CASE ("section.deleteSpan: a marker goes with its material, and one whose m
     REQUIRE (rig.document.undo (doc::UndoDomain::document).has_value());
     CHECK (rig.seconds ("/godot/marker/" + later.id + "/at") == doctest::Approx (20.0));
     CHECK (rig.seconds ("/godot/marker/" + inside.id + "/at") == doctest::Approx (8.0));
+}
+
+TEST_CASE ("section.split: a sound cut, cleared and cut again has the same first slice on a machine that opened the show in between (audit 2026-12-27, document-3)")
+{
+    for (const auto undone : { false, true })
+    {
+        CAPTURE (undone);
+        EditRig main;
+        main.document.beginTransaction ("section.split", 10, std::string (origin::window), {});
+        main.split (10.0);
+
+        if (undone)
+            REQUIRE (main.document.undo (doc::UndoDomain::document).has_value());
+        else
+        {
+            main.document.beginTransaction ("section.clear", 500, std::string (origin::window), {});
+            REQUIRE (main.document.clearSections (main.cueId).ok);
+        }
+
+        //  The backup starts here, on the same bytes; the record carries the second half's name alone.
+        const auto bytes = doc::CanonicalXml::write (main.document);
+        doc::ShowDocument backup;
+        REQUIRE (doc::CanonicalXml::read (bytes, backup).ok);
+
+        main.document.beginTransaction ("section.split", 1000, std::string (origin::window), {});
+        const auto second = main.document.splitSection (main.cueId, 12.0, 30.0, {});
+        REQUIRE (second.ok);
+        REQUIRE (backup.splitSection (main.cueId, 12.0, 30.0, second.id).ok);
+        CHECK (doc::CanonicalXml::write (backup) == doc::CanonicalXml::write (main.document));
+    }
+}
+
+TEST_CASE ("section: a sound copied before its movie was cut is pasted with the movie's cuts, and one born locked has them (audit 2026-12-27, document-4)")
+{
+    MovieRig rig;
+    const auto opens = [&rig]
+    {
+        doc::ShowDocument again;
+        const auto read = doc::CanonicalXml::read (doc::CanonicalXml::write (rig.document), again);
+        INFO ((read.problems.empty() ? std::string() : read.problems.front()));
+        CHECK (read.ok);
+    };
+
+    rig.document.copyToClipboard ({ rig.soundId });
+    rig.splitMovie (10.0);
+
+    const auto pasted = rig.document.paste (rig.listId, 4, rig.document.clipboardText(), {});
+    REQUIRE (pasted.ok);
+    CHECK (rig.of (pasted.id.substr (0, 8)).size() == 2u);
+    opens();
+
+    //  Copied while cut, and pasted once the movie is whole again.
+    rig.document.copyToClipboard ({ rig.soundId });
+    REQUIRE (rig.document.clearSections (rig.movieId).ok);
+    const auto whole = rig.document.paste (rig.listId, 5, rig.document.clipboardText(), {});
+    REQUIRE (whole.ok);
+    CHECK (rig.of (whole.id.substr (0, 8)).empty());
+    opens();
+
+    //  And made with the lock already on it, in one step.
+    rig.splitMovie (12.0);
+    const auto born = rig.document.createCue (rig.listId, 6, "media", "Second sound", {}, { { "lockedTo", rig.movieId } });
+    REQUIRE (born.ok);
+    CHECK (rig.of (born.id).size() == 2u);
+    opens();
 }

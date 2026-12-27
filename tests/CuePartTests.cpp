@@ -748,7 +748,7 @@ TEST_CASE ("cue templates: a cue born from a template is one step of undo, and r
     CHECK (rig.document.findById (cueId).isValid());
 }
 
-TEST_CASE ("cue parts: a send to an aux is pasted as a send to a mix is, and an aux into itself is refused whole (audit 2026-12-26, B22)")
+TEST_CASE ("cue parts: a send to an aux is pasted as a send to a mix is, and sends are a sound's and never an aux's (audits 2026-12-26, B22, and 2026-12-27, document-11)")
 {
     doc::ShowDocument document;
     open (document);
@@ -781,6 +781,13 @@ TEST_CASE ("cue parts: a send to an aux is pasted as a send to a mix is, and an 
     REQUIRE (document.pastePart (document.partFragmentOf ("sends", "CP000002"), { "CP000004" }, {}).ok);
     CHECK (into ("CP000004") == "-3");
     CHECK (document.validate().empty());
+
+    //  Onto the aux itself: refused before anything is written.
+    const auto before = doc::CanonicalXml::write (document);
+    const auto refused = document.pastePart (document.partFragmentOf ("sends", "CP000002"), { reverb.id }, {});
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason == "type-mismatch");
+    CHECK (doc::CanonicalXml::write (document) == before);
 }
 
 TEST_CASE ("cue parts: sends and curves copied together are one clip a paste takes (audit 2026-12-26, B107)")

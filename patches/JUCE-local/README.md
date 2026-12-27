@@ -33,7 +33,8 @@ same or Go.dot stops needing it.
 - `0004-javascript-runs-promises.patch` (2026-12-26): JUCE's `JavascriptEngine` never
   ran the queue a promise leaves its continuation on, so nothing after an `await`
   or in a `.then` ran in a script cue. Run at the end of every call into the
-  engine now (namespace draft §198, audit B141). Reported as
+  engine now (namespace draft §198, audit B141), and a promise rejected with nobody
+  to hear it told to the script's `onunhandledrejection` (§200). Reported as
   juce-framework/JUCE issue 1858. Goes when JUCE runs it.
 - `0005-javascript-regexp-interrupted.patch` (2026-12-26): QuickJS ran one regular
   expression as one instruction, so one that backtracks badly outlived

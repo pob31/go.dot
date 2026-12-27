@@ -59,10 +59,12 @@
 #include <wfg/engine/pair/Follow.h>
 #include <wfg/engine/pair/PeerLink.h>
 #include <wfg/engine/pair/Position.h>
+#include <wfg/engine/pair/Summary.h>
 #include <wfg/engine/timecode/CodeMap.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -633,6 +635,269 @@ TEST_CASE ("follow: a leader whose tick stands seats its backup all the same, an
     }
 
     CHECK (submitted.empty());
+}
+
+//==============================================================================
+/*  TWO MACHINES ON THEIR OWN CLOCKS (audit 2026-12-27, pair-drift, pair-3,
+    pair-6): the follower and its `InStep` run as serve runs them, against a
+    leader whose tick T begins at T * (1 + drift) + 1000 of this machine's ticks
+    and whose word on it takes `wire` more to arrive. */
+namespace
+{
+    struct Apart
+    {
+        double drift = 0.0;         // of a tick, a tick
+        double wire = 0.0;          // of a tick
+        double step = 0.0;          // and moved by this, all at once, at `stepAt`
+        std::int64_t stepAt = 0;
+    };
+
+    struct ApartSaid
+    {
+        std::int64_t outTicks = 0;      // ticks not in step once first compared
+        std::int64_t moved = 0;         // what the offset moved by, in all
+        int seatsAsked = 0;
+        bool inStepAtEnd = false;
+    };
+
+    ApartSaid runApart (const Apart& apart, std::int64_t ticks)
+    {
+        pair::Follower follower { [] (Event) { return true; } };
+        pair::InStep inStep;
+        const pair::Labels labels;
+        const auto dueAt = [] (std::int64_t local) { return t0 + 20ms * local; };
+        const auto beginsAt = [&apart] (std::int64_t theirs, std::int64_t local)
+        {
+            return static_cast<double> (theirs) * (1.0 + apart.drift) + 1000.0 + (local >= apart.stepAt ? apart.step : 0.0);
+        };
+
+        ApartSaid said;
+        std::int64_t theirs = 0, offsetAtFix = 0;
+        auto compared = false;
+        follower.start();
+
+        for (std::int64_t local = 1000; local < 1000 + ticks; ++local)
+        {
+            for (; beginsAt (theirs, local) + apart.wire <= static_cast<double> (local); ++theirs)
+            {
+                const auto into = beginsAt (theirs, local) + apart.wire - static_cast<double> (local);
+                follower.beat (theirs, dueAt (local) + std::chrono::nanoseconds (static_cast<std::int64_t> (into * 2.0e7)));
+
+                if (theirs % pair::summaryEveryTicks == 0)
+                {
+                    pair::Summary summary;
+                    summary.tick = theirs;
+                    inStep.heard (std::move (summary));
+                }
+            }
+
+            if (follower.delayFixed())
+            {
+                const auto at = local - follower.offset();
+                follower.tickOffsetMapped (beginsAt (at, local) - static_cast<double> (at));
+            }
+
+            follower.beforeTick (local, dueAt (local), 0.0004);
+
+            if (follower.delayFixed() && offsetAtFix == 0)
+                offsetAtFix = follower.offset();
+
+            if (follower.wantsSeat (inStep.inStep()))
+                ++said.seatsAsked;
+
+            inStep.afterTick (local, follower.offset(), follower.delayFixed(), [] { return pair::Summary {}; }, labels);
+            compared = compared || inStep.inStep();
+
+            if (compared && ! inStep.inStep())
+                ++said.outTicks;
+        }
+
+        said.moved = follower.offset() - offsetAtFix;
+        said.inStepAtEnd = inStep.inStep();
+        return said;
+    }
+}
+
+TEST_CASE ("follow: two clocks that drift apart stay in step, however long and whichever way (audit 2026-12-27, pair-drift)")
+{
+    /*  FOUR PARTS IN TEN THOUSAND, ten times what two interfaces do, so twenty
+        minutes here are the three hours a show runs. */
+    constexpr std::int64_t ticks = 20 * 60 * 50;
+
+    for (const auto drift : { 4.0e-4, -4.0e-4, 2.0e-4, -2.0e-4 })
+        for (const auto wire : { 0.05, 0.4, 0.95 })
+        {
+            CAPTURE (drift);
+            CAPTURE (wire);
+            const auto said = runApart ({ drift, wire }, ticks);
+
+            CHECK (said.outTicks == 0);
+            CHECK (said.inStepAtEnd);
+
+            //  Followed all the way, and never past it: within a tick of what the clocks did.
+            CHECK (std::abs (static_cast<double> (said.moved) - drift * static_cast<double> (ticks)) < 1.0);
+        }
+}
+
+TEST_CASE ("follow: a clock moved by one tick to one and a half keeps the leader's word ahead of its slot (audit 2026-12-27, pair-3)")
+{
+    for (const auto step : { 0.8, 1.05, 1.45, 1.6, 3.2, -1.45 })
+        for (const auto wire : { 0.05, 0.6, 0.95 })
+        {
+            CAPTURE (step);
+            CAPTURE (wire);
+            const auto said = runApart ({ 0.0, wire, step, 1500 }, 10 * 60 * 50);
+            CHECK (said.inStepAtEnd);
+
+            //  Half a second to be sure of it, and a summary to say so.
+            CHECK (said.outTicks <= 40);
+        }
+}
+
+TEST_CASE ("follow: moves of the offset are added up until a seat, and the leader asked once they are heard (audit 2026-12-27, pair-6)")
+{
+    pair::Follower follower { [] (Event) { return true; } };
+    const auto dueAt = [] (std::int64_t local) { return t0 + 20ms * local; };
+    std::int64_t local = 100;
+
+    const auto run = [&] (double clocks, int ticks)
+    {
+        for (int n = 0; n < ticks; ++n, ++local)
+        {
+            follower.tickOffsetMapped (clocks);
+            follower.beforeTick (local, dueAt (local), 0.0004);
+        }
+    };
+
+    follower.start();
+
+    for (; local < 120; ++local)
+    {
+        follower.beat (local - 100, dueAt (local));
+        follower.beforeTick (local, dueAt (local), 0.0004);
+    }
+
+    REQUIRE (follower.delayFixed());
+    run (100.0, 30);
+    CHECK_FALSE (follower.wantsSeat (false));          // out of step, and not by the clocks
+
+    //  A tick, and what plays is still where it is said to be: nothing to put right.
+    run (101.0, 30);
+    CHECK (follower.takeMoved() == 1);
+    CHECK_FALSE (follower.wantsSeat (true));
+
+    //  Two more, one at a time: past the two ticks a playhead may be out by.
+    run (102.0, 30);
+    CHECK_FALSE (follower.wantsSeat (true));
+    run (103.0, 30);
+    CHECK (follower.wantsSeat (true));
+    CHECK_FALSE (follower.wantsSeat (true));           // asked once
+
+    //  One tick, and said to be out already: asked without waiting for the third.
+    run (104.0, 30);
+    CHECK (follower.wantsSeat (false));
+    CHECK_FALSE (follower.wantsSeat (false));
+
+    //  And a seat that has come settles it.
+    run (106.0, 60);
+    pair::Position at;
+    at.counter = 1;
+    at.tick = local - follower.offset() + 5;
+    follower.position (at.tick, pair::toText (at));
+    run (106.0, 10);
+    REQUIRE (follower.seats() == 1);
+    CHECK_FALSE (follower.wantsSeat (false));
+}
+
+TEST_CASE ("follow: a machine that is itself paused as its follow begins takes the leader's position, and its Play (audit 2026-12-27, pair-4)")
+{
+    /*  THE INTERVAL: the show paused on both, the operator takes over on the
+        backup, and this machine - its own tick standing - begins to follow. */
+    std::vector<std::pair<std::int64_t, Event>> submitted;
+    std::int64_t local = 900;
+
+    pair::Follower follower { [&] (Event event) { submitted.emplace_back (local, std::move (event)); return true; } };
+    const auto dueAt = [] (std::int64_t at) { return t0 + 20ms * at; };
+
+    pair::Position at;
+    at.counter = 1;
+    at.tick = 5000;
+    at.showPaused = true;
+    follower.start();
+    follower.position (5000, pair::toText (at));
+
+    for (int n = 0; n < 100 && submitted.empty(); ++n)
+        follower.beforeTick (local, dueAt (local) + 20ms * n, 0.0004, true);
+
+    REQUIRE (submitted.size() == 1u);
+    CHECK (submitted.front().second.command == "pair.seat");
+    CHECK (follower.delayFixed());
+
+    //  The leader's Play, given ten minutes on at its own standing tick, goes in at once.
+    follower.record (mainRecord (5000, "run.playAll"));
+    follower.beforeTick (local, dueAt (local), 0.0004, true);
+    REQUIRE (submitted.size() == 2u);
+    CHECK (submitted.back().second.command == "run.playAll");
+
+    //  And then its ticks are measured as they come.
+    const auto stood = local;
+
+    for (int n = 0; n < 30; ++n)
+    {
+        ++local;
+        follower.beat (5001 + n, dueAt (local) + 5ms);
+        follower.beforeTick (local, dueAt (local), 0.0004);
+    }
+
+    CHECK (follower.offset() >= stood - 5000 + 1);
+    CHECK (follower.offset() <= stood - 5000 + 3);
+}
+
+TEST_CASE ("follow: a leader that dials judges a relay by the connection it came down, not by one before it (audit 2026-12-27, pair-1)")
+{
+    /*  THE MAIN'S COMPUTER REBOOTED and follows the backup that took over. The
+        backup dials it at the same address as before, and the main's steady
+        clock has started again from nought. */
+    pair::Stream stream { "S-backup" };
+    stream.setLeading (true);
+    std::vector<LogRecord> relayed;
+    stream.setRelayed ([&relayed] (const LogRecord& record) { relayed.push_back (record); });
+
+    const std::string path = "10.0.0.1:8010";
+    const auto bytes = pair::relayOf (Event { "window", "go", {} }, 7);
+    const auto relay = osc::decode (bytes.data(), bytes.size());
+    REQUIRE (relay.ok);
+
+    //  Nine days up, a second of pongs.
+    for (int n = 0; n < 10; ++n)
+        stream.notePong (path, 777'600'000'000'000LL + n * 100'000'000LL, t0 + std::chrono::milliseconds (100 * n + 2));
+
+    stream.received (path, relay.packet, t0 + 950ms);
+    REQUIRE (relayed.size() == 1u);
+
+    //  Dialled again two minutes on: the first command comes before any pong of the new connection.
+    stream.opened (path);
+    stream.received (path, relay.packet, t0 + 120s);
+    CHECK (relayed.size() == 2u);
+
+    //  And its clock reads forty seconds now, for the rest of the evening.
+    for (int n = 0; n < 50; ++n)
+        stream.notePong (path, 40'000'000'000LL + n * 100'000'000LL, t0 + 120s + std::chrono::milliseconds (100 * n + 12));
+
+    stream.received (path, relay.packet, t0 + 125s);
+    CHECK (relayed.size() == 3u);
+    CHECK (stream.relaysLate() == 0);
+
+    //  A queue on the new connection is still a queue.
+    stream.notePong (path, 45'000'000'000LL, t0 + 133s);
+    stream.received (path, relay.packet, t0 + 133s);
+    CHECK (relayed.size() == 3u);
+    CHECK (stream.relaysLate() == 1);
+
+    //  And the server's own, closed: forgotten with it.
+    stream.closed (path);
+    stream.received (path, relay.packet, t0 + 134s);
+    CHECK (relayed.size() == 4u);
 }
 
 TEST_CASE ("follow: Δ is the beats' spread and a tick's margin - more on a network that jitters more")

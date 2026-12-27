@@ -249,9 +249,13 @@ namespace wfg::tree
                 return found == lineSentAt.end() ? std::uint64_t { 0 } : found->second + 1;
             };
 
+            /*  OF ONE RUN'S LINES ALONE (audit 2026-12-27, osc-6). Another run's
+                goes in the order written, the newest last: a cue that set a level
+                just after a fade there had ended was "never sent", went ahead of
+                the fade's last value, and the desk stayed at the fade's. */
             const auto [held, first] = turnOf.emplace (capKeyOf (queued[index]), index);
 
-            if (! first && sentAt (index) < sentAt (held->second))
+            if (! first && queued[index].owner == queued[held->second].owner && sentAt (index) < sentAt (held->second))
                 held->second = index;
         }
 
@@ -302,7 +306,7 @@ namespace wfg::tree
 
             lastSentAt[key] = flushes;
 
-            if (! message.line.empty())
+            if (! message.line.empty() && interval > 1)
                 lineSentAt[keyOf (message)] = flushes;
 
             ++given[message.mountId];
@@ -330,7 +334,7 @@ namespace wfg::tree
                 {
                     lastSentAt[capKeyOf (queued[indexes[at]])] = flushes;
 
-                    if (! queued[indexes[at]].line.empty())
+                    if (! queued[indexes[at]].line.empty() && intervalFor (queued[indexes[at]].destination.rateCap) > 1)
                         lineSentAt[keyOf (queued[indexes[at]])] = flushes;
                 }
                 else
@@ -349,6 +353,13 @@ namespace wfg::tree
 
         queued = std::move (waiting);
         indexQueue();
+
+        /*  A LINE NOT HEARD OF SINCE IS LET GO (audit 2026-12-27, osc-7): its name
+            holds its run's, so each fire of a cue left one for as long as Go.dot
+            ran. Kept ten seconds past its last turn, longer than a cap makes one
+            wait. */
+        std::erase_if (lineSentAt, [this] (const auto& entry)
+                       { return flushes - entry.second > 500 && queuedAt.count (entry.first) == 0; });
 
         forgetOldAnswers();
     }

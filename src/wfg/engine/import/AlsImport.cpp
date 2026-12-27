@@ -1115,7 +1115,10 @@ namespace wfg::import::als
                 }
             }
 
-        const auto inputFor = [&] (bool stereo, int channel, int scene, const std::string& track) -> std::string
+        /*  `stereo` is how wide it is wanted, and comes back as how wide it is: a
+            mono input that is half of a pair is heard through the pair, and what
+            listens to it is made as wide (audit 2026-12-27, import-2). */
+        const auto inputFor = [&] (bool& stereo, int channel, int scene, const std::string& track) -> std::string
         {
             if (! stereo && pairsWanted.count (channel / 2) != 0)
             {
@@ -1165,7 +1168,8 @@ namespace wfg::import::als
             if (key.input < 0)
                 return {};
 
-            const auto inputId = inputFor (key.inputStereo, key.input, scene, track);
+            auto wide = key.inputStereo;
+            const auto inputId = inputFor (wide, key.input, scene, track);
 
             if (inputId.empty())
                 said (Note::Kind::dropped, scene, track, "the input its sidechain listens to could not be made");
@@ -1289,7 +1293,9 @@ namespace wfg::import::als
 
                 const auto named = media.find (sound.key);
                 const auto file = named != media.end() ? named->second.first : sound.file.name;
-                const auto channels = sound.live ? (sound.inputStereo ? 2 : 1)
+                auto inputIsStereo = sound.inputStereo;
+                const auto inputId = sound.live ? inputFor (inputIsStereo, sound.inputChannel, step.scene, sound.trackName) : std::string {};
+                const auto channels = sound.live ? (inputIsStereo ? 2 : 1)
                                     : named != media.end() ? named->second.second : 0;
 
                 /*  A LIVE INPUT IS A MIC CUE (namespace draft §121, BDU): on a
@@ -1297,9 +1303,8 @@ namespace wfg::import::als
                     listened to, through an exclusive rack channel of its own. */
                 if (sound.live)
                 {
-                    const auto inputId = inputFor (sound.inputStereo, sound.inputChannel, step.scene, sound.trackName);
                     const auto channelId = ids.of ("chan:" + sound.key);
-                    const auto madeChannel = document.createRackChannel (sound.inputStereo ? "stereo" : "mono", channelId);
+                    const auto madeChannel = document.createRackChannel (inputIsStereo ? "stereo" : "mono", channelId);
 
                     if (inputId.empty() || ! madeChannel.ok)
                     {
@@ -1569,6 +1574,9 @@ namespace wfg::import::als
                 doc::ShowDocument::Attributes attributes { { "target", target->second },
                                                            { "duration", number (fade.duration, 4) },
                                                            { "level", number (std::clamp (fade.levelDb, -120.0, 12.0), 2) } };
+
+                if (fade.wait > 0.0005)
+                    attributes.push_back ({ "preWait", number (std::clamp (fade.wait, 0.0, 86400.0), 4) });
 
                 if (fade.points.size() >= 2)
                 {

@@ -1218,9 +1218,9 @@ TEST_CASE ("presence: a closed channel is no relay route - the other path heard 
                                                                              { osc::Value::int64 (tick), osc::Value::int64 (1) }) });
     };
 
-    //  Two paths heard, the second most lately.
+    //  Two paths heard, the first not for a while.
     presence.heard ("pathA", beat (100), t0);
-    presence.heard ("pathB", beat (100), t0 + std::chrono::milliseconds (5));
+    presence.heard ("pathB", beat (100), t0 + std::chrono::milliseconds (400));
     presence.drain();
     REQUIRE (presence.relayChannel() == "pathB");
 
@@ -1238,4 +1238,44 @@ TEST_CASE ("presence: a closed channel is no relay route - the other path heard 
     presence.heard ("pathA", beat (101), t0 + std::chrono::seconds (1));
     presence.drain();
     CHECK (presence.relayChannel() == "pathA");
+}
+
+TEST_CASE ("presence: with two paths alive a follower passes everything down one, so nothing overtakes (audit 2026-12-27, pair-5)")
+{
+    pair::Presence presence;
+    const auto beat = [] (std::int64_t tick)
+    {
+        return osc::Packet::bundle (osc::TimeTag {}, { osc::Packet::message (pair::wire::beat,
+                                                                             { osc::Value::int64 (tick), osc::Value::int64 (1) }) });
+    };
+    const auto at = [] (int ms) { return t0 + std::chrono::milliseconds (ms); };
+
+    //  The cable, and a wireless link thirty milliseconds slower, each heard fifty times a second.
+    presence.heard ("cable", beat (100), at (0));
+    presence.drain();
+    REQUIRE (presence.relayChannel() == "cable");
+
+    for (int n = 1; n < 50; ++n)
+    {
+        presence.heard ("cable", beat (100 + n), at (20 * n));
+        presence.drain();
+        CHECK (presence.relayChannel() == "cable");
+        presence.heard ("wireless", beat (100 + n), at (20 * n + 5));
+        presence.drain();
+        CHECK (presence.relayChannel() == "cable");
+    }
+
+    //  The cable goes quiet, its connection still open: the other, once it has said nothing for a third of a second.
+    presence.heard ("wireless", beat (160), at (1200));
+    presence.drain();
+    CHECK (presence.relayChannel() == "cable");
+    presence.heard ("wireless", beat (170), at (1400));
+    presence.drain();
+    CHECK (presence.relayChannel() == "wireless");
+
+    //  And it stays there when the cable is back.
+    presence.heard ("wireless", beat (171), at (1420));
+    presence.heard ("cable", beat (171), at (1425));
+    presence.drain();
+    CHECK (presence.relayChannel() == "wireless");
 }

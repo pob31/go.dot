@@ -320,10 +320,30 @@ namespace wfg::video
             return -1;
         }
 
+        /*  BY ITS IDENTIFIER WHERE ONE DISPLAY HAS IT, and by its name among several
+            (audit 2026-12-27, gpu-3): a Mac makes the identifier of a projector's
+            model and serial number, and two of a model whose serial reads nought
+            were both the first of them. */
         if (! id.empty())
+        {
+            auto only = -1;
+            auto sharing = 0;
+
             for (std::size_t n = 0; n < displays.size(); ++n)
-                if (displays[n].id == id)
+            {
+                if (displays[n].id != id)
+                    continue;
+
+                if (displays[n].name == name)
                     return static_cast<int> (n);
+
+                only = static_cast<int> (n);
+                ++sharing;
+            }
+
+            if (sharing == 1)
+                return only;
+        }
 
         int found = -1;
         int count = 0;

@@ -158,11 +158,13 @@ namespace wfg::midi
 
         /*  WHICH PORTS A RESCAN TRIES AGAIN - the whole rule, with no device
             opened, so a test can hand it lists. A port that is not bound and
-            names a device; and a bound one none of whose devices is there any
-            more, by identifier or by name. A bound port whose device is there
-            is never touched, so a rescan in the middle of a show drops no byte
-            on a working cable - not even when a second device of the same name
-            has been plugged in beside it. */
+            names a device; and a bound one one of whose devices is gone: by the
+            identifier it is open on, and by the name only where it has none
+            (audit 2026-12-27, process-3) - its handle is dead whatever else has
+            that name, and once let go of it is looked for by the name. A bound
+            port whose device is there is never touched, so a rescan in the
+            middle of a show drops no byte on a working cable - not even when a
+            second device of the same name has been plugged in beside it. */
         static std::vector<std::string> portsToRetry (const std::vector<PortWish>& applied,
                                                       const std::map<std::string, bool>& bound,
                                                       const std::vector<Device>& inputs,
@@ -180,13 +182,34 @@ namespace wfg::midi
             meanwhile lost. `portsToRetry` takes the inputs known open for the
             other half of it: a bound port whose input came back is tried, for
             that input alone. */
+        /*  WHAT A PORT IS LOOKED FOR BY, the one rule for a start, an edit and a
+            rescan (audits 2026-12-26, B48, and 2026-12-27, process-1 and -2): its
+            identifiers first; and by its names when they are gone, which finds
+            an interface moved to another socket - but NEVER A DEVICE ANOTHER
+            PORT IS BOUND TO, nor one that was here beside this port's own
+            (`beside`), which is another unit of the same make. Such a side comes
+            back with its name taken off: asked for by its identifier alone, it
+            is found when its own device is back, and says until then that it is
+            not here. */
+        struct Beside
+        {
+            std::map<std::string, std::vector<std::string>> inputs, outputs;       ///< by port, the identifiers seen
+        };
+
+        static PortWish lookedForBy (const std::vector<PortWish>& all, PortWish wish, const std::vector<Device>& inputs,
+                                     const std::vector<Device>& outputs, const Beside& beside);
+
         enum class RetrySides { both, input, output };
 
         static RetrySides sidesToRetry (bool namesInput, bool namesOutput, bool inputOpen, bool outputBound,
                                         bool inputThere, bool outputThere) noexcept;
 
     private:
-        PortBound bindOne (const PortWish& wish);
+        /*  Every one of `opening`, each looked for as `lookedForBy` says among
+            the devices of this machine now. */
+        std::vector<PortBound> bindThese (const std::vector<PortWish>& all, const std::vector<PortWish>& opening);
+        PortBound bindOne (const PortWish& wish, const PortWish& named);
+        void noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputs, const std::vector<Device>& outputs);
         void release (const std::string& portId);
 
         MidiInputs& inputs;
@@ -206,6 +229,12 @@ namespace wfg::midi
         std::map<std::string, bool> lastBound; // the message thread's own: what each port came to
         std::map<std::string, bool> lastInputOpen;   // and each side of it, apart
         std::map<std::string, bool> lastOutputBound;
+
+        /*  WHAT EACH SIDE IS OPEN ON, which after an edit is not what the show
+            says: the identifier is written down at the next start only. */
+        std::map<std::string, std::string> lastInputId, lastOutputId;
+        std::vector<PortWish> appliedAsOpen() const;
+        Beside beside;
 
         //  The message thread's own: what came of each port, remembered for the next rescan.
         void remember (const std::vector<PortBound>& results);

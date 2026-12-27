@@ -1631,6 +1631,9 @@ namespace wfg::audio
 
                 if (last->feed >= 0)
                     copy->lane.setShape (last->feed, last->back);
+
+                if (last->enabled && (last->statePath != statePath || ! enabled))
+                    copy->lane.wantState (last->statePath);
             }
 
             forgetWaiting (track, slot);
@@ -4642,6 +4645,15 @@ namespace wfg::audio
 
         if (auto* lane = proxyLane (trackIndex, slot))
             lane->setParameter (parameter, normalised);
+    }
+
+    void AudioHost::setTrackFxState (int trackIndex, int slot, const std::string& statePath)
+    {
+        if (impl->tellWaiting (trackIndex, slot, [&statePath] (auto& claim) { claim.statePath = statePath; }))
+            return;
+
+        if (auto* lane = proxyLane (trackIndex, slot))
+            lane->wantState (statePath);
     }
 
     void AudioHost::snapTrackFx (int trackIndex, int slot, bool enabled,

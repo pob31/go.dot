@@ -316,7 +316,9 @@ namespace wfg::doc
         if (const auto fonts = besideMedia.getChildFile ("fonts"); besideMedia != juce::File() && fonts.isDirectory())
             for (const auto& font : fonts.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false,
                                                           "*.ttf;*.otf;*.ttc"))
-                named.emplace ("fonts/" + font.getFileName().toStdString(), "font");
+                //  Nor the twin a Mac leaves beside one, hidden by its name and listed on Windows (audit 2026-12-27, document-10).
+                if (! Bundle::leftByASystem (font.getFileName()))
+                    named.emplace ("fonts/" + font.getFileName().toStdString(), "font");
 
         std::vector<MediaEntry> entries;
         entries.reserve (named.size());

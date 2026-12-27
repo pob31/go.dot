@@ -540,6 +540,17 @@ namespace wfg::doc
         {
             case WriteJob::Kind::save:
             {
+                /*  AN AUTOSAVE OF A SHOW THAT IS AS IT WAS SAVED (audit
+                    2026-12-27, document-8): `Bundle::save` makes the folder it is
+                    given, and a show whose folder had been renamed got a second
+                    one under its old name, the dot put out and nothing said. */
+                if (job.unattended && ! job.folder.isDirectory())
+                {
+                    done.problem = job.folder.getFullPathName().toStdString()
+                                 + " is no longer a folder; nothing was written";
+                    break;
+                }
+
                 /*  WHAT THIS SAVE WILL RETIRE IS MARKED BEFORE IT WRITES (H6b,
                     namespace draft §23.5): this session's own `recovery/`, and
                     a `recovery.previous.N/` it recovered from - never an

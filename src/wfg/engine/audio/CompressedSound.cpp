@@ -15,6 +15,8 @@
 
 #include <wfg/engine/audio/CompressedSound.h>
 
+#include <wfg/engine/audio/WholeFile.h>
+
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
@@ -134,6 +136,10 @@ namespace wfg::audio
             if (writer == nullptr)
                 return failed ("a WAV of it could not be started");
 
+            juce::int64 framesOut = 0;
+            const auto bits = writer->getBitsPerSample();
+            const auto channels = static_cast<int> (reader->numChannels);
+
             for (juce::int64 at = 0; at < reader->lengthInSamples; at += step)
             {
                 if (stopping && stopping())
@@ -142,7 +148,10 @@ namespace wfg::audio
                 const auto count = static_cast<int> (std::min<juce::int64> (step, reader->lengthInSamples - at));
 
                 if (writer->writeFromAudioReader (*reader, at, count))
+                {
+                    framesOut = at + count;
                     continue;
+                }
 
                 /*  A COMPRESSED FILE'S LENGTH IS A GUESS UNTIL IT IS READ
                     (2026-12-04): an MP3 with no table of its frames is given
@@ -162,8 +171,14 @@ namespace wfg::audio
                     reached += piece;
 
                 reached = std::min (reached, at + count);
+                framesOut = reached;
 
-                if (onDisk->getStatus().failed())
+                /*  WHICH OF THE TWO REFUSED (audit 2026-12-27, audio-6): a source
+                    that still reads there has more to give, and it was the disk. */
+                const auto left = static_cast<int> (std::min<juce::int64> (piece, at + count - reached));
+                juce::AudioBuffer<float> more (channels, std::max (1, left));
+
+                if (onDisk->getStatus().failed() || (left > 0 && reader->read (&more, 0, left, reached, true, true)))
                     return failed ("the disk would not take the whole of it - it may be full");
 
                 const auto short_ = reader->lengthInSamples - reached;
@@ -178,7 +193,7 @@ namespace wfg::audio
                                + " s");
             }
 
-            if (! writer->flush() || onDisk->getStatus().failed())
+            if (! writer->flush() || onDisk->getStatus().failed() || ! holdsFrames (part.getFile(), framesOut, channels, bits))
                 return failed ("writing it stopped part of the way - the disk may be full");
         }
 

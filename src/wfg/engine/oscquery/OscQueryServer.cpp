@@ -28,6 +28,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <exception>
 #include <map>
@@ -256,14 +258,32 @@ namespace wfg::oscquery
             tablet asleep with its socket open was let go by the stream and went
             on being queued every cue's news, for as long as the connection
             lasted. Counted whatever they carry; this many not yet written, or a
-            stream given up, and nothing more is queued for it but the close. */
+            stream given up, and nothing more is queued for it but the close.
+
+            AND NONE WRITTEN FOR A WHILE (audit 2026-12-27, osc-1). Sixty cues
+            deleted are eight thousand addresses that go in one tick, a frame
+            each, and the one thread that writes them had not begun: a page that
+            read everything was cut off, and the backup's link with it. One that
+            is reading has something written every moment. Past `mostBytes` it is
+            given up all the same, or a tablet asleep would hold as much as three
+            seconds of news can weigh. */
         static constexpr int mostUnsent = 4000;
+        static constexpr std::int64_t stuckMs = 3000;
+        static constexpr std::int64_t mostBytes = 64 * 1024 * 1024;
 
         struct Backlog
         {
             std::atomic<int> unsent { 0 };
+            std::atomic<std::int64_t> bytes { 0 };
+            std::atomic<std::int64_t> wroteAt { 0 };        ///< the steady clock's milliseconds when one last went
             std::atomic<bool> givenUp { false };
         };
+
+        static std::int64_t nowMs() noexcept
+        {
+            return std::chrono::duration_cast<std::chrono::milliseconds> (
+                       std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
 
         std::mutex backlogsMutex;
         std::map<std::string, std::shared_ptr<Backlog>> backlogs;     ///< by juce_simpleweb's own name for a connection
@@ -295,16 +315,31 @@ namespace wfg::oscquery
             if (backlog->givenUp.load (std::memory_order_relaxed))
                 return false;
 
-            if (backlog->unsent.load (std::memory_order_relaxed) >= mostUnsent)
+            const auto waiting = backlog->unsent.load (std::memory_order_relaxed);
+
+            if (waiting >= mostUnsent
+                  && (nowMs() - backlog->wroteAt.load (std::memory_order_relaxed) > stuckMs
+                        || backlog->bytes.load (std::memory_order_relaxed) >= mostBytes))
             {
                 backlog->givenUp.store (true, std::memory_order_relaxed);
                 connection->send_close (1008, "too far behind - connect again");
                 return false;
             }
 
+            //  From nothing waiting, the time counts from here.
+            if (waiting <= 0)
+                backlog->wroteAt.store (nowMs(), std::memory_order_relaxed);
+
+            const auto weighs = static_cast<std::int64_t> (message->size());
             backlog->unsent.fetch_add (1, std::memory_order_relaxed);
+            backlog->bytes.fetch_add (weighs, std::memory_order_relaxed);
             connection->send (std::move (message),
-                              [backlog] (const SimpleWeb::error_code&) { backlog->unsent.fetch_sub (1, std::memory_order_relaxed); },
+                              [backlog, weighs] (const SimpleWeb::error_code&)
+                              {
+                                  backlog->unsent.fetch_sub (1, std::memory_order_relaxed);
+                                  backlog->bytes.fetch_sub (weighs, std::memory_order_relaxed);
+                                  backlog->wroteAt.store (nowMs(), std::memory_order_relaxed);
+                              },
                               opcode);
             return true;
         }

@@ -1122,3 +1122,36 @@ TEST_CASE ("als import: two tracks on one input of the interface share one input
     for (const auto& note : shown.notes)
         CHECK (note.text.find ("could not be patched") == std::string::npos);
 }
+
+TEST_CASE ("als import: a mono microphone on half of a pair another track listens to is a cue as wide as the pair, and opens (audit 2026-12-27, import-2)")
+{
+    auto set = sessionFixture();
+    auto seen = 0;
+
+    //  Keys on inputs 1/2, a voice on input 2 alone.
+    for (auto& track : set.tracks)
+        if (track.id == "28" || track.id == "27")
+        {
+            track.input.kind = Routing::Kind::external;
+            track.input.stereo = track.id == "28";
+            track.input.channel = track.id == "28" ? 0 : 1;
+            track.monitoring = Track::Monitoring::in;
+            track.sends[0] = 1.0;
+            ++seen;
+        }
+
+    REQUIRE (seen == 2);
+    WalkOptions options;
+    options.scenes = { 0, 1, 2 };
+    const auto walked = walk (set, options);
+    doc::ShowDocument document;
+    const auto shown = build (set, walked, "Session", {}, document);
+    CHECK (document.validate().empty());
+    CHECK (at (document, "/godot/cue/" + idFor ("live:28") + "/input") == at (document, "/godot/cue/" + idFor ("live:27") + "/input"));
+
+    for (const auto& warning : document.warnings())
+        CHECK_MESSAGE (warning.find ("bad-width") == std::string::npos, warning);
+
+    CHECK (std::any_of (shown.notes.begin(), shown.notes.end(), [] (const Note& note)
+                        { return note.text.find ("listens to the pair") != std::string::npos; }));
+}

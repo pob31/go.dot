@@ -2285,6 +2285,48 @@ TEST_CASE ("show settings UI: a network device's Per tick cell is typed in place
     CHECK (theOneSet (rig.sent) == std::pair<std::string, std::string> { "/godot/mount/QX7DESK0/perTick", "5" });
 }
 
+TEST_CASE ("show settings UI: a canvas's level takes a decimal comma, and its name keeps one (audit 2026-12-27, window-7)")
+{
+    Rig rig;
+    const auto canvas = rig.document.createCanvas ("Wall");
+    REQUIRE (canvas.ok);
+
+    client::ui::ShowSettingsWindow panel (rig.theme, *rig.publish(),
+        [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+    panel.setSize (1400, 800);
+
+    auto* tabs = component<juce::TabbedComponent> (panel);
+    REQUIRE (tabs != nullptr);
+    tabs->setCurrentTabIndex (tabs->getTabNames().indexOf ("Video"));
+    rig.sent.clear();
+
+    juce::ListBox* list = nullptr;
+
+    for (auto* child : tabs->getCurrentContentComponent()->getChildren())
+        if (auto* one = dynamic_cast<juce::ListBox*> (child); one != nullptr && one->getListBoxModel()->getNumRows() == 1)
+            list = one;
+
+    REQUIRE (list != nullptr);
+
+    const auto type = [&] (int x, const char* text)
+    {
+        clickAt (*list, x);
+        auto* label = labelBeingEdited (*tabs->getCurrentContentComponent());
+        REQUIRE (label != nullptr);
+        REQUIRE (label->getCurrentTextEditor() != nullptr);
+        label->getCurrentTextEditor()->setText (text, juce::dontSendNotification);
+        static_cast<juce::Component&> (*label->getCurrentTextEditor()).handleCommandMessage (0x10003002);      // Return, as in the case above
+    };
+
+    //  From the right: 8 of padding, the cross 24, the curve 70, the DCA 140, then the level, 80.
+    type (list->getWidth() - 8 - 24 - 70 - 140 - 40, "87,5");
+    CHECK (theOneSet (rig.sent) == std::pair<std::string, std::string> { "/godot/canvas/" + canvas.id + "/level", "87.5" });
+
+    rig.sent.clear();
+    type (40, "Wall 1,5");
+    CHECK (theOneSet (rig.sent) == std::pair<std::string, std::string> { "/godot/canvas/" + canvas.id + "/name", "Wall 1,5" });
+}
+
 /*  THE BOX SHOWS WHAT THE CLICK DID (namespace draft §88). The author ticked
     Bundles on WFS-DIY's device three times, 2026-10-18, and each time the
     second click a second later turned it off again: the tab redrew only when

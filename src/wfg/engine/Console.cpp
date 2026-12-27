@@ -6438,7 +6438,9 @@ namespace
                                                                wfg::osc::Value::string (request.targetName),
                                                                wfg::osc::Value::float64 (request.start),
                                                                wfg::osc::Value::string (request.soundName),
-                                                               wfg::osc::Value::int32 (std::max (1, request.soundChannels)) });
+                                                               wfg::osc::Value::int32 (std::max (1, request.soundChannels)),
+                                                               wfg::osc::Value::string (""),
+                                                               wfg::osc::Value::float64 (request.length) });
                                           } };
         wfg::video::registerConversionCommands (engine.commands(), document, &converter, &runner.runNames());
 
@@ -7218,6 +7220,7 @@ namespace
 
         dialler.setRoute (routeLink);
         dialler.setHello (helloNow);
+        dialler.setOnOpened ([&linkStream] (const std::string& opened) { linkStream.opened (opened); });
         dialler.start();
 
         /*  WHETHER THIS MACHINE IS WHERE ITS LEADER IS (namespace draft §58,
@@ -8279,18 +8282,17 @@ namespace
                                                                         std::chrono::duration<double> (lateBy)),
                                                               roundTrip, held);
 
-                                         /*  MOVED BY MORE THAN A SOUND IS EVER SAID TO BE OUT
-                                             BY: the leader is asked where it is, as Realign
-                                             asks, so what plays already is put right too. */
                                          if (const auto movedBy = follower.takeMoved(); movedBy != 0)
-                                         {
                                              engine.log().note ("pair: the two machines' ticks are "
                                                                   + std::to_string (movedBy)
                                                                   + " further apart than they were - followed at the new distance");
 
-                                             if (std::abs (movedBy) >= 3)
-                                                 pairing.realignAsked = true;
-                                         }
+                                         /*  MOVED BY MORE THAN A SOUND IS EVER SAID TO BE OUT
+                                             BY, all together since the last seat: the leader is
+                                             asked where it is, as Realign asks, so what plays
+                                             already is put right too. */
+                                         if (! seatAsked && follower.wantsSeat (inStep.inStep()))
+                                             pairing.realignAsked = true;
 
                                          /*  A cleared ledger: relays the leader never
                                              answered while the link stayed up are no

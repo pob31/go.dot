@@ -400,24 +400,21 @@ namespace wfg::client::ui
         if (! actions.aim || reading.aimCue.empty())
             return;
 
-        const auto typed = offsetBox.getText().trim().toStdString();
+        const auto aim = model::typedAim (offsetBox.getText().toStdString());
 
         /*  A TIME AS EVERY OTHER BOX TAKES ONE (§151, BKM; audit 2026-12-26,
             B71): 1:30, 12,5, 90 s. "before", nothing at all or a number below
             nought is before the cue; what does not read changes nothing, and
             the box says again where the aim is. It was read as "before", and GO
             started the cue from its top. */
-        const auto seconds = model::typedTime (typed);
-        const auto before = typed.empty() || juce::String (typed).equalsIgnoreCase ("before");
-
-        if (! seconds.has_value() && ! before)
+        if (! aim.has_value())
         {
             offsetBox.setText (reading.aimed && reading.aimOffset >= 0.0 ? juce::String (osc::formatDouble (reading.aimOffset))
                                                                           : juce::String ("before"), false);
             return;
         }
 
-        const auto offset = seconds.has_value() && *seconds >= 0.0 ? *seconds : -1.0;
+        const auto offset = *aim;
 
         if (reading.aimed && std::abs (offset - reading.aimOffset) < 1.0e-9)
             return;

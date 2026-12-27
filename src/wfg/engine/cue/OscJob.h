@@ -175,6 +175,9 @@ namespace wfg::cue
             follows it. The cue then reports `disagreed` about a desk that
             agreed perfectly.
 
+            So again only once the asker says its question went unanswered
+            (namespace draft §200): nothing is in flight then.
+
             A read that is never answered times out, nothing is pre-sent, and
             the block says `partial` - which is the safe direction: a value that
             could not be read is a value that must not be written early. */

@@ -1471,7 +1471,7 @@ namespace wfg::cue
             that is not a movie - a fill, a picture, a capture has no second to
             go to. */
         bool seekMovie (Engine& engine, std::int64_t tick, const std::string& runId,
-                        double seconds, bool keepPass);
+                        double seconds, bool keepPass, bool soundsToo = true);
 
         /*  A LEVEL LANE'S PASS STARTS (namespace draft §20.9; 2026-10-05,
             §30.4): what `lane.record` calls. The cue is fired as `cue.fire`
@@ -2625,6 +2625,12 @@ namespace wfg::cue
 
         //  Let play's next member armed a load lead before the outgoing one's end (§69, AOF).
         void letPlayAhead (Engine& engine, GroupJob& job, std::int64_t now);
+
+        /*  THE MEMBER ARMED AHEAD, once its cue is no longer the round's next one
+            - deleted, or pruned (audit 2026-12-27, cue-8) - and its run given
+            back: false while the spawn asked for it has still to land. */
+        bool leftTheRound (const GroupJob& job) const;
+        bool giveBackAhead (Engine& engine, GroupJob& job);
 
         /*  EVERY SOUNDING MEDIA CUE'S SPEED (namespace draft §22.4): the cue's
             `rate` re-read when the show's revision moves - unless a speed fade
@@ -4277,6 +4283,11 @@ namespace wfg::cue
             gone at the end of it, its locked sounds faded beside it, when it
             `stops` (BXS). */
         void takeDownPicture (VideoFade job, const std::string& targetRun, std::int64_t tick, bool stops);
+
+        /*  Every picture up in a scene that is being faded to its stop, over the
+            same time, by the cue doing it: the scene's own fade reports. */
+        void takeDownPicturesOf (const std::string& sceneRun, const std::string& selfRunId, std::int64_t tick,
+                                 int ticks, const FadeShapes& shape);
 
         /*  A fade of a video run begun: noted for a Doh!, what it moves taken
             from the fades before it. */

@@ -845,9 +845,9 @@ namespace wfg::client::model
                 add (out, pageName::network, "device:" + device.id, "no device", "Device " + device.name + ": " + down);
         }
 
+        //  Bound too: `bound` is the output's word, and a port may have lost its input alone (audit 2026-12-27, process-1).
         for (const auto& port : index.ports)
-            if (const auto why = text (snapshot, "/godot/port/" + port.id + "/problem");
-                  ! why.empty() && ! yes (snapshot, "/godot/port/" + port.id + "/bound"))
+            if (const auto why = text (snapshot, "/godot/port/" + port.id + "/problem"); ! why.empty())
                 add (out, pageName::midi, "port:" + port.id, "no port", "MIDI port " + port.name + ": " + why);
 
         for (const auto& surface : index.surfaces)
@@ -938,6 +938,10 @@ namespace wfg::client::model
             if (! hidden.empty())
                 out.hiddenIn[row.id] = std::move (hidden);
         }
+
+        for (const auto& [cue, keys] : out.keysOf)
+            for (const auto& key : keys)
+                out.cueOf.emplace (key, cue);
 
         /*  AND THE RANGES OF THE CUES WITH A FILE (§99): one walk of the tree for
             them all, when the rows are built and never on a pass. */
@@ -1043,11 +1047,14 @@ namespace wfg::client::model
                 }
         }
 
-        //  The cue each is on, where its key names something on the cue instead (B158).
+        /*  The cue each is on, where its key names something on the cue instead
+            (B158). Looked up and not looked for (audit 2026-12-27, window-8): this
+            runs on every pass, and a thousand missing files against a thousand
+            cues took half of each. */
         for (auto& problem : out)
-            for (const auto& [cue, keys] : needs.keysOf)
-                if (problem.cue.empty() && std::find (keys.begin(), keys.end(), problem.key) != keys.end())
-                    problem.cue = cue;
+            if (problem.cue.empty())
+                if (const auto at = needs.cueOf.find (problem.key); at != needs.cueOf.end())
+                    problem.cue = at->second;
 
         return out;
     }

@@ -1034,6 +1034,41 @@ namespace
     };
 }
 
+TEST_CASE ("prepare: a desk's answer that is lost is asked for again, and the pre-send goes (CI, 2026-12-27)")
+{
+    /*  Asked once, one answer lost was the whole pre-send: it waited out its
+        timeout and the block said `partial`. One run in eight hundred on a
+        loaded machine, and twice on CI. */
+    VerifiedRig rig;
+    rig.anticipate();
+    rig.probe.setTimeout (60);
+    rig.device.target.says ({ osc::Value::float32 (0.2f) });
+    rig.device.target.holding.store (true);         // it is there, and does not answer
+
+    const PreparedScene scene { rig, "f:0.8", "none" };
+    rig.setStandby (scene.group);
+
+    for (int n = 0; n < 100; ++n)
+    {
+        rig.tickOnce();
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+
+    REQUIRE (rig.runOf (scene.cue) != nullptr);
+    CHECK (rig.runOf (scene.cue)->restoreAtom.empty());
+
+    rig.device.target.holding.store (false);
+    rig.probe.setTimeout (1500);
+
+    for (int n = 0; n < 3000 && rig.runOf (scene.cue)->restoreAtom.empty(); ++n)
+    {
+        rig.tickOnce();
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+
+    CHECK (osc::Value::fromAtom (rig.runOf (scene.cue)->restoreAtom) == osc::Value::float32 (0.2f));
+}
+
 TEST_CASE ("prepare: the value that was there is read before the new one is written")
 {
     VerifiedRig rig;
@@ -1927,6 +1962,52 @@ TEST_CASE ("observation: a verify and a sweep on one address are two questions, 
     CHECK_FALSE (idle.ask (verify));
     CHECK_FALSE (idle.ask (observation));
     CHECK (idle.outstanding() == 2u);
+}
+
+TEST_CASE ("verify: a device that is off does not use up the patience of a cue on another (audit 2026-12-27, osc-8)")
+{
+    //  Off, as a desk behind a switch is: it is reached, and says nothing.
+    juce::StreamingSocket off;
+    REQUIRE (off.createListener (0, "127.0.0.1"));
+    FakeDevice desk;
+    desk.target.says ({ osc::Value::float32 (0.5f) });
+
+    Engine engine;
+    tree::MountProbe probe { engine };
+    probe.setTimeout (700);
+
+    const auto ask = [&probe] (const char* mount, int port, const std::string& address)
+    {
+        tree::MountProbe::Question question;
+        question.mountId = mount;
+        question.host = "127.0.0.1";
+        question.queryPort = port;
+        question.address = address;
+        question.typeTag = "f";
+        return probe.ask (question);
+    };
+
+    for (const auto* address : { "/off/1", "/off/2", "/off/3", "/off/4" })
+        REQUIRE (ask ("SILENT01", off.getBoundPort(), address));
+
+    REQUIRE (ask ("DESK0001", desk.port(), "/desk/fader"));
+
+    const auto began = std::chrono::steady_clock::now();
+    REQUIRE (probe.start());
+    auto heard = 0;
+
+    for (std::int64_t tick = 1; heard == 0 && std::chrono::steady_clock::now() - began < std::chrono::seconds (10); ++tick)
+    {
+        const auto done = engine.processTick (tick);
+        heard += static_cast<int> (done.applied + done.rejected);
+        std::this_thread::sleep_for (std::chrono::milliseconds (5));
+    }
+
+    //  After the first silence, and not after the fourth.
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now() - began).count();
+    CHECK (heard == 1);
+    CHECK (took < 1900);
+    probe.stop();
 }
 
 TEST_CASE ("jump: a value the desk was seen to hold is what the diff is against")

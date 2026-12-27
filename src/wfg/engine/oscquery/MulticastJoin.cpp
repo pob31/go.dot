@@ -31,6 +31,7 @@
  #include <sys/socket.h>
 #endif
 
+#include <cerrno>
 #include <cstring>
 
 namespace wfg::oscquery::multicast
@@ -64,8 +65,19 @@ namespace wfg::oscquery::multicast
         if (handle < 0 || ! addressOf (group, request.imr_multiaddr) || ! addressOf (interfaceAddress, request.imr_interface))
             return false;
 
-        return setsockopt (handleOf (handle), IPPROTO_IP, IP_ADD_MEMBERSHIP,
-                           reinterpret_cast<const char*> (&request), static_cast<Length> (sizeof (request))) == 0;
+        if (setsockopt (handleOf (handle), IPPROTO_IP, IP_ADD_MEMBERSHIP,
+                        reinterpret_cast<const char*> (&request), static_cast<Length> (sizeof (request))) == 0)
+            return true;
+
+        /*  IN IT ALREADY IS IN IT (audit 2026-12-27, osc-5): a cable out and in
+            again takes the address away and leaves the adapter, and the system has
+            kept the membership. Read as a refusal, that network was asked nothing
+            and told nothing until Go.dot was started again. */
+       #if defined (_WIN32)
+        return WSAGetLastError() == WSAEADDRINUSE;
+       #else
+        return errno == EADDRINUSE;
+       #endif
     }
 
     bool sendFrom (int handle, const std::string& interfaceAddress)

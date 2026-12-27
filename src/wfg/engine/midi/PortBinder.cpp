@@ -31,18 +31,28 @@ namespace wfg::midi
     }
 
     //==========================================================================
-    PortBound PortBinder::bindOne (const PortWish& wish)
+    PortBound PortBinder::bindOne (const PortWish& wish, const PortWish& named)
     {
         PortBound out;
         out.id = wish.id;
 
         std::vector<std::string> troubles;
 
+        /*  A DEVICE ASKED FOR BY ITS IDENTIFIER ALONE, and not here (audit
+            2026-12-27, process-1): said by the name the show has for it. With the
+            name taken off it was not asked for at all, and a port whose cable
+            had come out had nothing to say. */
+        const auto sayWhich = [&troubles] (const std::string& name, const std::string& lookedFor, const std::string& why)
+        {
+            troubles.push_back (name.empty() || ! lookedFor.empty() ? why
+                                  : "\"" + name + "\" is not here: the one this machine has is another of the same name");
+        };
+
         /*  THE INPUT SIDE, AND IT IS OPENED AS THE PORT: what arrives is
             stamped with the show's own word for the cable, so a trigger names
             "Lights" and goes on firing when somebody moves the interface to
             another socket. */
-        if (! wish.inputDevice.empty())
+        if (! wish.inputDevice.empty() || ! wish.inputDeviceId.empty())
         {
             std::string why;
 
@@ -54,11 +64,11 @@ namespace wfg::midi
             else
             {
                 out.inputMatched.clear();       // found and would not open: nothing to write down
-                troubles.push_back (why);
+                sayWhich (named.inputDevice, wish.inputDevice, why);
             }
         }
 
-        if (! wish.outputDevice.empty())
+        if (! wish.outputDevice.empty() || ! wish.outputDeviceId.empty())
         {
             std::string why;
 
@@ -73,7 +83,7 @@ namespace wfg::midi
             {
                 out.binding.bound = false;
                 out.outputMatched.clear();
-                troubles.push_back (why);
+                sayWhich (named.outputDevice, wish.outputDevice, why);
             }
         }
 
@@ -97,13 +107,7 @@ namespace wfg::midi
     //==========================================================================
     std::vector<PortBound> PortBinder::bindAll (const std::vector<PortWish>& wishes)
     {
-        std::vector<PortBound> results;
-        results.reserve (wishes.size());
-
-        for (const auto& wish : wishes)
-            if (! wish.id.empty())
-                results.push_back (bindOne (wish));
-
+        const auto results = bindThese (wishes, wishes);
         remember (results);
 
         /*  REMEMBERED WITH THE IDENTIFIERS IT MATCHED, which the caller writes
@@ -168,7 +172,7 @@ namespace wfg::midi
         };
 
         std::vector<PortBound> results;
-        std::vector<const PortWish*> opening;
+        std::vector<PortWish> opening;
 
         //  Every port the show no longer declares, or declares on other devices: closed first.
         for (const auto& was : applied)
@@ -199,11 +203,11 @@ namespace wfg::midi
             const auto was = find (applied, wish.id);
 
             if (was == applied.end() || ! was->sameDevices (wish))
-                opening.push_back (&wish);
+                opening.push_back (wish);
         }
 
-        for (const auto* wish : opening)
-            results.push_back (bindOne (*wish));
+        for (auto& result : bindThese (target, opening))
+            results.push_back (std::move (result));
 
         applied = std::move (target);
 
@@ -231,13 +235,107 @@ namespace wfg::midi
                 lastBound.erase (result.id);
                 lastInputOpen.erase (result.id);
                 lastOutputBound.erase (result.id);
+                lastInputId.erase (result.id);
+                lastOutputId.erase (result.id);
             }
             else
             {
                 lastBound[result.id] = result.binding.bound;
                 lastInputOpen[result.id] = result.inputOpen;
                 lastOutputBound[result.id] = result.outputBound;
+                lastInputId[result.id] = result.inputMatched;
+                lastOutputId[result.id] = result.outputMatched;
             }
+        }
+    }
+
+    std::vector<PortWish> PortBinder::appliedAsOpen() const
+    {
+        auto out = applied;
+
+        for (auto& wish : out)
+        {
+            if (const auto on = lastInputId.find (wish.id); on != lastInputId.end() && ! on->second.empty())
+                wish.inputDeviceId = on->second;
+
+            if (const auto on = lastOutputId.find (wish.id); on != lastOutputId.end() && ! on->second.empty())
+                wish.outputDeviceId = on->second;
+        }
+
+        return out;
+    }
+
+    //==========================================================================
+    PortWish PortBinder::lookedForBy (const std::vector<PortWish>& all, PortWish wish, const std::vector<Device>& inputs,
+                                      const std::vector<Device>& outputs, const Beside& beside)
+    {
+        const auto side = [&all, &wish] (std::string PortWish::* name, std::string PortWish::* id, const std::vector<Device>& devices,
+                                         const std::map<std::string, std::vector<std::string>>& others)
+        {
+            if ((wish.*name).empty() || (wish.*id).empty()
+                  || std::any_of (devices.begin(), devices.end(), [&] (const Device& device) { return device.identifier == wish.*id; }))
+                return;
+
+            const auto known = others.find (wish.id);
+
+            for (const auto& device : devices)
+                if (device.name == wish.*name
+                      && (std::any_of (all.begin(), all.end(), [&] (const PortWish& other)
+                                       { return other.id != wish.id && other.*id == device.identifier; })
+                            || (known != others.end()
+                                  && std::find (known->second.begin(), known->second.end(), device.identifier) != known->second.end())))
+                {
+                    (wish.*name).clear();
+                    return;
+                }
+        };
+
+        side (&PortWish::inputDevice, &PortWish::inputDeviceId, inputs, beside.inputs);
+        side (&PortWish::outputDevice, &PortWish::outputDeviceId, outputs, beside.outputs);
+        return wish;
+    }
+
+    std::vector<PortBound> PortBinder::bindThese (const std::vector<PortWish>& all, const std::vector<PortWish>& opening)
+    {
+        std::vector<PortBound> results;
+
+        if (opening.empty())
+            return results;
+
+        const auto inputsNow = MidiInputs::availableDevices();
+        const auto outputsNow = MidiSender::availableDevices();
+        noteBeside (all, inputsNow, outputsNow);
+
+        for (const auto& wish : opening)
+            if (! wish.id.empty())
+                results.push_back (bindOne (lookedForBy (all, wish, inputsNow, outputsNow, beside), wish));
+
+        return results;
+    }
+
+    void PortBinder::noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputsNow,
+                                 const std::vector<Device>& outputsNow)
+    {
+        const auto side = [] (const std::string& port, const std::string& id, const std::vector<Device>& devices,
+                              std::map<std::string, std::vector<std::string>>& into)
+        {
+            const auto own = std::find_if (devices.begin(), devices.end(), [&id] (const Device& device) { return device.identifier == id; });
+
+            if (id.empty() || own == devices.end())
+                return;
+
+            auto& seen = into[port];
+            seen.clear();
+
+            for (const auto& device : devices)
+                if (device.name == own->name && device.identifier != id)
+                    seen.push_back (device.identifier);
+        };
+
+        for (const auto& wish : all)
+        {
+            side (wish.id, wish.inputDeviceId, inputsNow, beside.inputs);
+            side (wish.id, wish.outputDeviceId, outputsNow, beside.outputs);
         }
     }
 
@@ -262,28 +360,18 @@ namespace wfg::midi
     //==========================================================================
     namespace
     {
-        /*  WHETHER A PORT'S DEVICE IS IN THE LIST (audit 2026-12-26, B48): by the
-            identifier it was bound by, and by the name only where no other port
-            is bound to the device of that name. By either, the twin of two
-            interfaces of one make answered for the one unplugged, which was
-            neither let go of nor opened again when it came back. */
-        bool there (const std::vector<PortWish>& all, const PortWish& wish, bool input, const std::vector<Device>& devices)
+        /*  WHETHER A PORT'S DEVICE IS IN THE LIST (audits 2026-12-26, B48, and
+            2026-12-27, process-3): by the identifier it was bound by, and by the
+            name only where it has none. By either, a twin - one the show uses or
+            one it does not - answered for the interface unplugged, whose port
+            kept a dead handle and was not opened again when it came back. */
+        bool there (const PortWish& wish, bool input, const std::vector<Device>& devices)
         {
             const auto& id = input ? wish.inputDeviceId : wish.outputDeviceId;
             const auto& name = input ? wish.inputDevice : wish.outputDevice;
 
-            const auto anotherPorts = [&all, &wish, input] (const Device& device)
-            {
-                return std::any_of (all.begin(), all.end(), [&] (const PortWish& other)
-                                    { return other.id != wish.id
-                                               && (input ? other.inputDeviceId : other.outputDeviceId) == device.identifier; });
-            };
-
             return std::any_of (devices.begin(), devices.end(), [&] (const Device& device)
-            {
-                return (! id.empty() && device.identifier == id)
-                         || (! name.empty() && device.name == name && (id.empty() || ! anotherPorts (device)));
-            });
+                                { return id.empty() ? ! name.empty() && device.name == name : device.identifier == id; });
         }
     }
 
@@ -313,8 +401,8 @@ namespace wfg::midi
                 continue;
             }
 
-            const auto inputGone = namesInput && ! there (applied, wish, true, inputs);
-            const auto outputGone = namesOutput && ! there (applied, wish, false, outputs);
+            const auto inputGone = namesInput && ! there (wish, true, inputs);
+            const auto outputGone = namesOutput && ! there (wish, false, outputs);
 
             /*  AND A BOUND PORT WHOSE INPUT IS BACK (proofread 2026-12-02): bound
                 is the output's word, so a port that kept its output while its
@@ -359,7 +447,8 @@ namespace wfg::midi
     {
         lastLook = std::make_pair (found.inputs, found.outputs);
         std::vector<PortBound> results;
-
+        const auto held = appliedAsOpen();
+        noteBeside (held, found.inputs, found.outputs);
 
         const auto was = [] (const std::map<std::string, bool>& kept, const std::string& id)
         {
@@ -367,8 +456,8 @@ namespace wfg::midi
             return remembered != kept.end() && remembered->second;
         };
 
-        for (const auto& id : portsToRetry (applied, lastBound, found.inputs, found.outputs, lastInputOpen))
-            for (const auto& wish : applied)
+        for (const auto& id : portsToRetry (held, lastBound, found.inputs, found.outputs, lastInputOpen))
+            for (const auto& wish : held)
                 if (wish.id == id)
                 {
                     /*  A PORT KEEPS THE SIDE THAT WORKS (audit 2026-12-02, as the
@@ -381,21 +470,18 @@ namespace wfg::midi
                         `bound`, which is the output's. */
                     const auto namesInput = ! wish.inputDevice.empty() || ! wish.inputDeviceId.empty();
                     const auto namesOutput = ! wish.outputDevice.empty() || ! wish.outputDeviceId.empty();
-                    const auto inputThere = namesInput && there (applied, wish, true, found.inputs);
-                    const auto outputThere = namesOutput && there (applied, wish, false, found.outputs);
+                    const auto inputThere = namesInput && there (wish, true, found.inputs);
+                    const auto outputThere = namesOutput && there (wish, false, found.outputs);
+
+                    //  Never onto the twin, and by the name where the interface has moved.
+                    const auto lookedFor = lookedForBy (held, wish, found.inputs, found.outputs, beside);
                     const auto sides = sidesToRetry (namesInput, namesOutput, was (lastInputOpen, id), was (lastOutputBound, id),
                                                      inputThere, outputThere);
 
                     if (sides != RetrySides::both)
                     {
                         const auto keptOutput = sides == RetrySides::input;
-                        auto half = wish;
-
-                        if (! inputThere && ! wish.inputDeviceId.empty())
-                            half.inputDevice.clear();
-
-                        if (! outputThere && ! wish.outputDeviceId.empty())
-                            half.outputDevice.clear();
+                        auto half = lookedFor;
 
                         if (keptOutput)
                         {
@@ -410,7 +496,7 @@ namespace wfg::midi
                             outputs.unbind (id);
                         }
 
-                        auto result = bindOne (half);
+                        auto result = bindOne (half, wish);
 
                         if (keptOutput)
                         {
@@ -431,18 +517,8 @@ namespace wfg::midi
                         continue;
                     }
 
-                    /*  AND NEVER ONTO THE TWIN: a side whose own device is away is
-                        asked for by its identifier alone. */
-                    auto own = wish;
-
-                    if (namesInput && ! inputThere && ! wish.inputDeviceId.empty())
-                        own.inputDevice.clear();
-
-                    if (namesOutput && ! outputThere && ! wish.outputDeviceId.empty())
-                        own.outputDevice.clear();
-
                     release (id);
-                    results.push_back (bindOne (own));
+                    results.push_back (bindOne (lookedFor, wish));
                 }
 
         remember (results);

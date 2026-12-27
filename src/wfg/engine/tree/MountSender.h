@@ -333,6 +333,9 @@ namespace wfg::tree
         /** How many are waiting for the next flush. */
         std::size_t pending() const noexcept { return queued.size(); }
 
+        /** Lines of capped addresses still remembered for their turns. Tests. */
+        std::size_t linesRemembered() const noexcept { return lineSentAt.size(); }
+
         /*  WHAT BECAME OF ONE RUN'S MESSAGES (namespace draft §88, AVC), by the
             owner `queue` was given: how many still wait in the queue, and how
             many have been sent, failed or been dropped by a double Esc. A
@@ -464,7 +467,7 @@ namespace wfg::tree
             that ever matters the fix is to forget an address the queue has not
             seen for a while rather than to cap the map. */
         std::map<std::string, std::uint64_t> lastSentAt;
-        std::map<std::string, std::uint64_t> lineSentAt;    ///< and each line of an address several share (audit 2026-12-26, B96)
+        std::map<std::string, std::uint64_t> lineSentAt;    ///< and each line of a capped address several share (audit 2026-12-26, B96), let go once quiet
         std::uint64_t flushes = 0;
 
         static constexpr std::size_t outcomesKept = 512;

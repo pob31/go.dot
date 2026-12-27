@@ -135,6 +135,11 @@ namespace wfg::doc
 
         Bundle::Snapshot snapshot;
 
+        /*  NOBODY ASKED FOR IT: an autosave, whichever file it came to write
+            (audit 2026-12-27, document-8). A folder that has gone is never made
+            again for one, where a save by hand makes it on purpose. */
+        bool unattended = false;
+
         /*  The tick the command was applied at, so that a failure can name the
             record it belongs to. */
         std::int64_t tick = 0;

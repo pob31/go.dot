@@ -127,6 +127,12 @@ namespace wfg::client::ui
         bool isPlaying() const noexcept { return playing; }
         void commitTyping();
 
+        /*  THE WORDS SO FAR, WRITTEN, AND THE BOX LEFT OPEN: what a save takes
+            (audits 2026-12-26, B21, and 2026-12-27, window-1). Shut on Ctrl+S, the
+            box gave the keyboard to the canvas in the middle of a word: the
+            space after it was GO, and Backspace deleted the object. */
+        void writeTyping();
+
     private:
         model::Theme theme;
         Actions actions;

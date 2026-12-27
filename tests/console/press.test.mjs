@@ -21,22 +21,34 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { onPress } from "../../clients/console/gestures/press.js";
 import { Silence } from "../../clients/console/model/silence.js";
+import { Panic } from "../../clients/console/model/touch.js";
+import { wholeOf } from "../../clients/console/plumbing/arriving.js";
 
 function button() {
   const heard = {};
+  const held = [];
   return {
+    held,
+    disabled: false,
+    setPointerCapture: (id) => { held.push(id); },
     addEventListener: (name, fn) => { heard[name] = fn; },
     getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 40 }),
-    say: (name, event = {}) => heard[name]({ pointerId: 7, button: 0, clientX: 50, clientY: 20, detail: 1, ...event }),
+    say: (name, event = {}) => heard[name] && heard[name]({ pointerId: 7, button: 0, clientX: 50, clientY: 20, detail: 1, ...event }),
   };
 }
 
-function rig(options = {}) {
+function rig(options = {}, act = () => {}) {
   const b = button();
   let at = 1000;
   let acted = 0;
-  onPress(b, () => { acted += 1; }, { ...options, now: () => at });
+  onPress(b, () => { acted += 1; act(at); }, { ...options, now: () => at });
   return { b, wait: (ms) => { at += ms; }, acted: () => acted };
+}
+
+function panicRig() {
+  const panic = new Panic();
+  const sent = [];
+  return { ...rig({ asItComesDown: true }, (at) => sent.push(panic.press(at))), sent };
 }
 
 test("a press with no click after it - another finger is on the glass - is a press", () => {
@@ -76,6 +88,92 @@ test("a stop is sent as the finger comes down, once, however long it is held", (
   wait(3000);
   b.say("pointerup"); b.say("click");
   assert.equal(acted(), 1);
+});
+
+//  Audit 2026-12-27, window-3: the second level drops the footers (PRD §4.4), so a hand must mean it.
+test("two fingers landing together on PANIC are one press; one finger twice is still two", () => {
+  const together = panicRig();
+  together.b.say("pointerdown", { pointerId: 1 });
+  together.wait(5);
+  together.b.say("pointerdown", { pointerId: 2 });
+  assert.deepEqual(together.sent, ["run.stopAll"]);
+  together.b.say("pointerup", { pointerId: 2 });
+  together.b.say("pointerup", { pointerId: 1 });
+  together.wait(200);
+  together.b.say("pointerdown", { pointerId: 3 });
+  assert.deepEqual(together.sent, ["run.stopAll", "run.killAll"], "and the hand coming down again is the second");
+
+  const twice = panicRig();
+  twice.b.say("pointerdown", { pointerId: 1 }); twice.wait(30); twice.b.say("pointerup", { pointerId: 1 });
+  twice.wait(20);
+  twice.b.say("pointerdown", { pointerId: 2 });
+  assert.deepEqual(twice.sent, ["run.stopAll", "run.killAll"], "however quick");
+});
+
+test("something left resting on PANIC does not keep the next finger from stopping the show", () => {
+  const { b, wait, sent } = panicRig();
+  b.say("pointerdown", { pointerId: 1 });            // and nothing ever says it lifted
+  wait(4000);
+  b.say("pointerdown", { pointerId: 2 }); wait(60); b.say("pointerup", { pointerId: 2 });
+  assert.deepEqual(sent, ["run.stopAll", "run.stopAll"]);
+  wait(100);
+  b.say("pointerdown", { pointerId: 3 });
+  assert.deepEqual(sent, ["run.stopAll", "run.stopAll", "run.killAll"]);
+});
+
+//  Audit 2026-12-27, window-4: a mouse is not captured by itself, and always has the same id.
+test("a press on GO let go of elsewhere leaves nothing behind for a later release to finish", () => {
+  const { b, wait, acted } = rig();
+  b.say("pointerdown");
+  assert.deepEqual(b.held, [7], "the button asks for the release, wherever it is");
+  b.say("lostpointercapture");
+  wait(5000);
+  b.say("pointerup");
+  assert.equal(acted(), 0, "a drag from the background that ends over GO");
+
+  b.say("pointerdown");                              // the release that never comes at all
+  wait(5000);
+  b.say("pointerdown", { button: 2 });
+  b.say("pointerup", { button: 2 });
+  assert.equal(acted(), 0, "a right click");
+});
+
+//  Audit 2026-12-27, window-5.
+test("a greyed button does nothing, whichever half of the press it was greyed in", () => {
+  const { b, acted } = rig();
+  b.disabled = true;
+  b.say("pointerdown"); b.say("pointerup"); b.say("click"); b.say("click", { detail: 0 });
+  assert.equal(acted(), 0);
+
+  b.disabled = false; b.say("pointerdown");
+  b.disabled = true; b.say("pointerup");
+  b.disabled = false; b.say("pointerup");
+  assert.equal(acted(), 0);
+});
+
+//  Audit 2026-12-27, window-2: the body is most of a poll, and it was most of an outage too.
+test("a tree that stops arriving is silence, counted from its last byte", async () => {
+  const quiet = new Silence();
+  let at = 0;
+  let feed;
+  const reply = { body: new ReadableStream({ start(c) { feed = c; } }) };
+  const bytes = new TextEncoder().encode('{"NAME":"é","VALUE":[1]}');
+
+  quiet.asked(at);
+  at = 100; quiet.heard(at);                         // the headers
+  const whole = wholeOf(reply, () => quiet.heard(at));
+
+  at = 1900; feed.enqueue(bytes.slice(0, 10)); await new Promise((r) => setTimeout(r, 0));
+  at = 3800; assert.equal(quiet.takes("go", at), true, "a slow link that still delivers");
+  feed.enqueue(bytes.slice(10, 11)); await new Promise((r) => setTimeout(r, 0));
+  at = 5900; assert.equal(quiet.takes("go", at), false, "stalled: the GO would be delivered whenever it came back");
+  assert.match(quiet.words(at), /NOT SENT: GO/);
+  assert.equal(quiet.takes("run.stopAll", at), true);
+
+  feed.enqueue(bytes.slice(11)); feed.close();
+  assert.deepEqual(await whole, { NAME: "é", VALUE: [1] }, "and a letter cut in two between them is whole");
+  quiet.answered();
+  assert.equal(quiet.takes("go", at), true);
 });
 
 test("on a silent link a GO is refused and said, and a stop is sent all the same", () => {

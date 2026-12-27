@@ -48,6 +48,7 @@
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/audio/MediaInfo.h>
 #include <wfg/engine/audio/MediaLocator.h>
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/Ids.h>
@@ -1591,4 +1592,57 @@ TEST_CASE ("media locator: a name asked for is looked for next, whatever waits b
     CHECK (found.there);
     CHECK (locator.isThere ("sound950.wav"));
     CHECK_FALSE (locator.isThere ("sound949.wav"));
+}
+
+TEST_CASE ("media locator: a scene of sounds asked for on a slow disk costs the tick one wait and not one each (audit 2026-12-27, audio-3)")
+{
+    audio::MediaLocator::Settings settings;
+    settings.patience = std::chrono::milliseconds (40);
+    settings.look = [] (const std::string& folder, const std::string& named)
+    {
+        std::this_thread::sleep_for (std::chrono::milliseconds (25));
+        return std::pair<std::string, bool> { folder + "/" + named, true };
+    };
+    audio::MediaLocator locator { settings };
+    locator.setFolder ("somewhere");
+    std::vector<std::string> names;
+
+    for (int n = 0; n < 300; ++n)
+        names.push_back ("sound" + std::to_string (n) + ".wav");
+
+    locator.warm (names);
+    const auto began = std::chrono::steady_clock::now();
+    auto known = 0;
+
+    for (int n = 0; n < 24; ++n)
+    {
+        const auto found = locator.locate ("sound" + std::to_string (200 + n) + ".wav");
+        known += found.known ? 1 : 0;
+
+        //  Not known yet: where it would be, for the audio side to open.
+        CHECK_FALSE (found.path.empty());
+    }
+
+    //  Six hundred milliseconds, at twenty-five each.
+    CHECK (std::chrono::steady_clock::now() - began < std::chrono::milliseconds (300));
+    CHECK (known >= 1);
+
+    //  And all of them are looked for next, before the rest of the open's.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds (5);
+
+    while (! locator.isThere ("sound223.wav") && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for (std::chrono::milliseconds (5));
+
+    CHECK (locator.isThere ("sound200.wav"));
+    CHECK_FALSE (locator.isThere ("sound299.wav"));
+}
+
+TEST_CASE ("a sound file shorter on the disk than what was written into it is told (audit 2026-12-27, audio-6)")
+{
+    const auto file = juce::File::createTempFile (".wav");
+    REQUIRE (file.replaceWithData (std::vector<char> (44 + 1000 * 2 * 4, 0).data(), 44 + 1000 * 2 * 4));
+    CHECK (audio::holdsFrames (file, 1000, 2, 32));
+    CHECK_FALSE (audio::holdsFrames (file, 1010, 2, 32));
+    REQUIRE (file.deleteFile());
+    CHECK_FALSE (audio::holdsFrames (file, 1, 2, 32));
 }

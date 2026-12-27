@@ -17,6 +17,7 @@
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <string>
 #include <utility>
@@ -828,6 +829,40 @@ TEST_CASE ("problems: an output is a key the show has - an insert's or a stage's
     const auto needs = model::needsOf (snapshot, { cueRow ("SND1", "media") }, index);
     CHECK (needs.lostKeys.empty());
     CHECK (model::fileProblems (snapshot, needs).empty());
+}
+
+TEST_CASE ("problems: a thousand sounds without their files are read in a moment, each problem on its cue (audit 2026-12-27, window-8)")
+{
+    std::map<std::string, osc::Value> show { { "/godot/audio/status", word ("running") } };
+    std::vector<model::Row> rows;
+
+    for (int n = 0; n < 1000; ++n)
+    {
+        const auto id = "SND" + std::to_string (10000 + n);
+        show["/godot/cue/" + id + "/kind"] = word ("media");
+        show["/godot/cue/" + id + "/file"] = osc::Value::string ("rain " + std::to_string (n) + ".wav");
+        show["/godot/cue/" + id + "/missing"] = osc::Value::boolean (true);
+        rows.push_back (cueRow (id, "media"));
+    }
+
+    const auto snapshot = snapshotOf (show);
+    const auto needs = model::needsOf (snapshot, rows, model::indexObjects (snapshot));
+    const auto began = std::chrono::steady_clock::now();
+    std::vector<model::Problem> problems;
+
+    for (int pass = 0; pass < 20; ++pass)
+        problems = model::fileProblems (snapshot, needs);
+
+    const auto took = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - began).count() / 20.0;
+    REQUIRE (problems.size() == 1000u);
+    CHECK (problems[0].cue == "SND10000");
+    CHECK (problems[999].cue == "SND10999");
+    INFO ("a pass took " << took << " ms");
+   #if ! JUCE_DEBUG
+    CHECK (took < 20.0);
+   #else
+    CHECK (took < 200.0);
+   #endif
 }
 
 TEST_CASE ("problems: the warning for cues counts and names every cue that needs something, not missing files alone (audit 2026-12-26, B158)")

@@ -508,7 +508,9 @@ namespace wfg::video::render
                 /*  NO LARGER THAN THE CARD TAKES (audit 2026-12-26, B126), 16384 a
                     side on most: past it the card made no picture, the layer
                     drew nothing, and the cue read ready. Scaled down to fit,
-                    its place on the canvas unchanged. */
+                    its place on the canvas unchanged - here only on a card that
+                    takes less than most: a picture past that is scaled as it is
+                    read, on the thread that reads it (audit 2026-12-27, gpu-6). */
                 const auto most = std::max (1, sg_query_limits().max_image_size_2d);
                 const auto fits = image.getWidth() <= most && image.getHeight() <= most;
                 const auto shrunk = fits ? 1.0 : std::min (static_cast<double> (most) / image.getWidth(),
@@ -676,6 +678,52 @@ namespace wfg::video::render
             return &held;
         }
 
+        /*  WHAT A MOVIE'S LAYER SHOWS NOW, on a canvas or through an insert: its
+            frame - or A FRAME LATE RATHER THAN BLACK (audits 2026-12-26, B35, and
+            2026-12-27, gpu-1). At the jump back to a range's in point nothing read
+            is at or before the new frame, and the layer went black until it was.
+            The last one it showed stays; a layer that has shown nothing yet still
+            waits, and never shows another's. */
+        const HeldMovie* lastShown (const region::LayerReading& layer) const
+        {
+            const auto last = movies.find (layer.file);
+            return last != movies.end() && last->second.lastLayer == layer.id && last->second.view.id != SG_INVALID_ID
+                     ? &last->second : nullptr;
+        }
+
+        const HeldMovie* movieShown (const region::LayerReading& layer, std::int64_t sample)
+        {
+            const auto frame = sources.movieFrame (layer.file, valueOf (layer, Property::time, sample, 0.0));
+
+            if (frame != nullptr && frame->drawable() && frame->width > 0 && frame->height > 0)
+                if (auto* held = movie (layer.file, *frame))
+                {
+                    held->lastLayer = layer.id;
+                    return held;
+                }
+
+            const auto* last = lastShown (layer);
+
+            if (last != nullptr)
+                movies[layer.file].used = true;
+
+            return last;
+        }
+
+        /*  PLAIN HAP HAS NO TRANSPARENCY, and DXT1's fourth code reads as some
+            (audits 2026-12-26, B129, and 2026-12-27, gpu-5): an encoder that writes
+            black with it showed the layer below through the black. */
+        static video_grade_t movieGrade (const region::LayerReading& layer, std::int64_t sample, double opacity,
+                                         const HeldMovie& held)
+        {
+            auto grade = gradeOf (layer, sample, opacity);
+
+            if (held.opaque)
+                grade.grade_b[3] = 1.0f;
+
+            return grade;
+        }
+
         /*  A LAYER'S CURVES, baked on its side and uploaded here (VV): made
             again when the bytes change - a playing cue's curves edited (§47,
             AAE) - and never otherwise. */
@@ -754,6 +802,12 @@ namespace wfg::video::render
                 {
                     width = frame->width;
                     height = frame->height;
+                }
+                else if (const auto* last = lastShown (layer))
+                {
+                    //  The one it goes on showing (audit 2026-12-27, gpu-9): a sender that changes size at every loop.
+                    width = last->width;
+                    height = last->height;
                 }
             }
             else if (layer.source == region::Source::capture)
@@ -840,26 +894,8 @@ namespace wfg::video::render
             }
             else if (layer.source == region::Source::movie)
             {
-                const auto frame = sources.movieFrame (layer.file, valueOf (layer, Property::time, sample, 0.0));
-                auto* held = frame != nullptr && frame->drawable() ? movie (layer.file, *frame) : nullptr;
-
-                /*  A FRAME LATE RATHER THAN BLACK (audit 2026-12-26, B35): at the
-                    jump back to a range's in point nothing read is at or before
-                    the new frame, and the layer went black until it was. The
-                    last one it showed stays; a layer that has shown nothing yet
-                    still waits, and never shows another's. */
-                if (held == nullptr)
-                    if (const auto last = movies.find (layer.file);
-                        last != movies.end() && last->second.lastLayer == layer.id && last->second.view.id != SG_INVALID_ID)
-                    {
-                        held = &last->second;
-                        held->used = true;
-                    }
-
+                const auto* held = movieShown (layer, sample);
                 drawn = held != nullptr;
-
-                if (drawn)
-                    held->lastLayer = layer.id;
 
                 if (drawn)
                 {
@@ -867,16 +903,7 @@ namespace wfg::video::render
                     bindPicture (held->view, layer);
                     apply (UB_video_corners, quadOf (whole, static_cast<double> (held->width) / held->paddedWidth,
                                                   static_cast<double> (held->height) / held->paddedHeight, 0.0));
-
-                    /*  PLAIN HAP HAS NO TRANSPARENCY, and DXT1's fourth code reads
-                        as some (audit 2026-12-26, B129): an encoder that writes
-                        black with it showed the layer below through the black. */
-                    auto grade = gradeOf (layer, sample, 1.0);
-
-                    if (held->opaque)
-                        grade.grade_b[3] = 1.0f;
-
-                    apply (UB_video_grade, grade);
+                    apply (UB_video_grade, movieGrade (layer, sample, 1.0, *held));
                     sg_draw (0, 4, 1);
                 }
             }
@@ -1206,13 +1233,7 @@ namespace wfg::video::render
                 }
                 else if (layer->source == region::Source::movie)
                 {
-                    const auto seconds = valueOf (*layer, Property::time, sample, 0.0);
-                    const auto frame = sources.movieFrame (layer->file, seconds);
-
-                    if (frame == nullptr || ! frame->drawable() || frame->width <= 0 || frame->height <= 0)
-                        continue;
-
-                    auto* held = movie (layer->file, *frame);
+                    const auto* held = movieShown (*layer, sample);
 
                     if (held == nullptr)
                         continue;
@@ -1226,7 +1247,7 @@ namespace wfg::video::render
                                                                static_cast<double> (held->width), static_cast<double> (held->height)),
                                                   static_cast<double> (held->width) / held->paddedWidth,
                                                   static_cast<double> (held->height) / held->paddedHeight, 0.0));
-                    apply (UB_video_grade, gradeOf (*layer, sample, a));
+                    apply (UB_video_grade, movieGrade (*layer, sample, a, *held));
                     sg_draw (0, 4, 1);
                 }
                 else if (layer->source == region::Source::capture)

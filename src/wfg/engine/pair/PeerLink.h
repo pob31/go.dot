@@ -618,6 +618,12 @@ namespace wfg::pair
 
         void received (const std::string& origin, const osc::Packet& message, LinkClock::time_point arrival);
 
+        /*  A path this machine dials is open, under the name it always has (audit
+            2026-12-27, pair-1): what was known of how late the connection before
+            it ran is forgotten. The other machine may have started again since,
+            and its steady clock with it. Any thread. */
+        void opened (const std::string& path);
+
         /** That connection closed: its follower is forgotten. */
         void closed (const std::string& origin);
 
@@ -977,6 +983,10 @@ namespace wfg::pair
             path's thread. */
         using HelloMaker = std::function<std::vector<std::uint8_t>()>;
         void setHello (HelloMaker makeHello);
+
+        /** A path is open, before anything it brings is routed. On the path's thread; set before `start`. */
+        using OnOpened = std::function<void (const std::string& path)>;
+        void setOnOpened (OnOpened callback);
 
         /** The hello said again, made afresh, down every open path. Any thread. */
         void announce();

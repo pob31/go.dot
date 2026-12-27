@@ -16,6 +16,8 @@
 
 #include <wfg/engine/audio/InputCapture.h>
 
+#include <wfg/engine/audio/WholeFile.h>
+
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
@@ -440,8 +442,17 @@ namespace wfg::audio
 
         if (file != nullptr && file->writer != nullptr)
         {
-            file->writer->flush();
+            const auto bits = file->writer->getBitsPerSample();
+            const auto flushed = file->writer->flush();
             file->writer.reset();       // closes the file, its header whole
+
+            //  The last of it is refused here or nowhere (audits 2026-12-26, B113, and 2026-12-27, audio-6).
+            if (! flushed || ! holdsFrames (juce::File { juce::String::fromUTF8 (wanted.file.c_str()) },
+                                            framesInFile.load (std::memory_order_acquire), channelCount, bits))
+            {
+                const std::lock_guard<std::mutex> lock { mutex };
+                reason += (reason.empty() ? "" : "; ") + std::string ("the disk would not take the end of the recording - it may be full");
+            }
         }
 
         writeSidecar (true);

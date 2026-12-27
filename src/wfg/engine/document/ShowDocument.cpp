@@ -1330,7 +1330,6 @@ namespace wfg::doc
         //  The agent's steps with them (§159): rebuilt empty, never carried.
         agentHistory.clear();
         agentStepOpen = false;
-        derivedGiven.clear();
         lastShowWrite.clear();
     }
 
@@ -1395,7 +1394,6 @@ namespace wfg::doc
 
         agentHistory.clear();
         agentStepOpen = false;
-        derivedGiven.clear();
         lastShowWrite.clear();
         forgetCoalescing();
 
@@ -1452,14 +1450,79 @@ namespace wfg::doc
             ++showChangeCount;
             stampShowWrite (node);
 
-            if (recordingAgent())
+            if (historyMoving)
+                movedRows.push_back ({ node, property });
+            else if (recordingAgent())
                 agentHistory.back().values.push_back ({ node, property, {} });
+            else if (undoSuppressions == 0 && ! machineEditing)
+                countOperatorsWrite (node, property);
         }
     }
 
     //==============================================================================
     // The agent's own history (namespace draft §159, BNR, BNY)
     //==============================================================================
+
+    void ShowDocument::countOperatorsWrite (const juce::ValueTree& node, const juce::Identifier& property)
+    {
+        for (auto& step : agentHistory)
+            for (auto& value : step.values)
+            {
+                //  A write empties what a redo would have made again.
+                value.undoneSince = value.undoneBefore = 0;
+
+                if (value.node == node && value.property == property && value.lastWriter != sharedStep)
+                {
+                    value.lastWriter = sharedStep;
+                    ++value.doneSince;
+                }
+            }
+    }
+
+    std::vector<ShowDocument::AgentStep::Value> ShowDocument::standingThrough (Move move, const std::vector<AgentStep::Value>& standing)
+    {
+        std::vector<AgentStep::Value> out;
+        std::vector<std::pair<juce::ValueTree, juce::Identifier>> seen;
+
+        for (const auto& row : movedRows)
+        {
+            if (std::find (seen.begin(), seen.end(), row) != seen.end())
+                continue;
+
+            seen.push_back (row);
+            auto newest = true;
+
+            for (auto step = agentHistory.rbegin(); step != agentHistory.rend(); ++step)
+                for (auto& value : step->values)
+                {
+                    if (value.node != row.first || value.property != row.second)
+                        continue;
+
+                    //  Steps are taken back newest first, and made again oldest first.
+                    const auto itsOwn = move == Move::undo ? value.doneSince > 0
+                                                           : value.undoneBefore == 0 && value.undoneSince > 0;
+
+                    if (move == Move::undo)
+                    {
+                        if (itsOwn) { --value.doneSince; ++value.undoneSince; }
+                        else        { ++value.undoneBefore; }
+                    }
+                    else if (itsOwn) { --value.undoneSince; ++value.doneSince; }
+                    else             { value.undoneBefore = std::max (0, value.undoneBefore - 1); }
+
+                    //  The last thing the agent left there is what stands, or does not.
+                    if (step->undone || ! std::exchange (newest, false) || itsOwn)
+                        continue;
+
+                    for (const auto& was : standing)
+                        if (was.node == value.node && was.property == value.property)
+                            out.push_back (was);
+                }
+        }
+
+        movedRows.clear();
+        return out;
+    }
 
     void ShowDocument::stampShowWrite (const juce::ValueTree& node)
     {
@@ -1494,6 +1557,15 @@ namespace wfg::doc
                                   ChildChange change)
     {
         stampShowWrite (parent);
+
+        //  And a structural write empties what a redo would have made again, as a value's does.
+        if (! historyMoving && ! agentStepOpen && undoSuppressions == 0 && ! machineEditing)
+            for (auto& step : agentHistory)
+                for (auto& value : step.values)
+                    value.undoneSince = value.undoneBefore = 0;
+
+        if (historyMoving && change == ChildChange::added && child.isValid())
+            broughtBack.push_back (child);
 
         if (! recordingAgent() || ! child.isValid())
             return;
@@ -1547,7 +1619,7 @@ namespace wfg::doc
             if (std::none_of (values.begin(), values.end(), [&] (const AgentStep::Value& v)
                               { return v.node == written.node && v.property == written.property; }))
                 values.push_back ({ written.node, written.property,
-                                    written.node.getProperty (written.property) });
+                                    written.node.getProperty (written.property), sharedStep });
 
         step.values = std::move (values);
 
@@ -1679,8 +1751,15 @@ namespace wfg::doc
             return { false, reason::changedSince, differs, {} };
 
         const auto standbys = watchStandbys (showNode);
+        const auto problems = validate().size();
 
-        if (! found->history->undo())
+        //  Not a write of the operator's on an older step's row.
+        historyMoving = true;
+        const auto takenBack = found->history->undo();
+        historyMoving = false;
+        movedRows.clear();
+
+        if (! takenBack)
             return { false, reason::nothingToUndo,
                      "agent step " + std::to_string (number) + " could not be taken back", {} };
 
@@ -1688,6 +1767,22 @@ namespace wfg::doc
 
         //  As `undo` does: a delete taken back gives its identifiers back to the show.
         rebuildRegistry();
+        settleTwins();
+
+        /*  NOR A SHOW THAT WOULD NOT OPEN, this way round either (audit
+            2026-12-27, document-2): the operator's gains of three on an output
+            the agent made three wide. */
+        if (const auto wrong = validate(); wrong.size() > problems)
+        {
+            historyMoving = true;
+            found->history->redo();
+            historyMoving = false;
+            movedRows.clear();
+            found->undone = false;
+            rebuildRegistry();
+            settleTwins();
+            return { false, reason::changedSince, "what was written since needs it: " + wrong.back(), {} };
+        }
 
         //  And as `undo` does for a pointer left on a cue the step unmade (A11).
         for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
@@ -2131,6 +2226,8 @@ namespace wfg::doc
                 nothing at all. An empty transaction never becomes a step. */
             for (auto& domain : histories)
                 domain->beginNewTransaction (juce::String (commandName));
+
+            ++sharedStep;
         }
 
         lastWriteAddress = address;
@@ -2201,14 +2298,91 @@ namespace wfg::doc
 
     void ShowDocument::putAgentValuesBack (const std::vector<AgentStep::Value>& standing)
     {
-        for (auto value : standing)
+        const auto put = [] (juce::ValueTree node, const juce::Identifier& property, const juce::var& value)
+        {
+            if (value.isVoid())
+                node.removeProperty (property, nullptr);
+            else
+                node.setProperty (property, value, nullptr);
+        };
+
+        std::vector<std::pair<AgentStep::Value, juce::var>> owed;
+
+        for (const auto& value : standing)
             if (isInShow (value.node) && ! value.node.getProperty (value.property).equalsWithSameType (value.after))
+                owed.push_back ({ value, value.node.getProperty (value.property) });
+
+        if (owed.empty())
+            return;
+
+        /*  AND NOT ONE THE SHOW WOULD NOT OPEN WITH (audit 2026-12-27,
+            document-2). It was judged as it was written, against what the undone
+            step had made: gains of three beside an output that is two wide again,
+            an input under a root its device no longer has. The reader's own
+            judge, asked only when there is something to put back. */
+        historyMoving = true;
+        const auto before = validate().size();
+
+        for (const auto& [value, was] : owed)
+            put (value.node, value.property, value.after);
+
+        if (validate().size() > before)
+        {
+            for (const auto& [value, was] : owed)
+                put (value.node, value.property, was);
+
+            auto tried = 0;
+
+            for (const auto& [value, was] : owed)
             {
-                if (value.after.isVoid())
-                    value.node.removeProperty (value.property, nullptr);
-                else
-                    value.node.setProperty (value.property, value.after, nullptr);
+                if (++tried > mostTried)
+                    break;
+
+                put (value.node, value.property, value.after);
+
+                if (validate().size() > before)
+                    put (value.node, value.property, was);
             }
+        }
+
+        historyMoving = false;
+        movedRows.clear();
+    }
+
+    std::size_t ShowDocument::problemsBesideAgent() const
+    {
+        return std::any_of (agentHistory.begin(), agentHistory.end(), [] (const AgentStep& step) { return ! step.undone; })
+                 ? validate().size()
+                 : std::size_t { 0 };
+    }
+
+    void ShowDocument::takeBackWhatNoLongerFits (std::size_t problemsBefore)
+    {
+        auto wrong = problemsBesideAgent();
+        auto tried = 0;
+
+        for (auto step = agentHistory.rbegin(); step != agentHistory.rend() && wrong > problemsBefore && tried < mostTried; ++step)
+        {
+            if (step->undone || ! undoAgentStep (step->number).ok)
+                continue;
+
+            ++tried;
+
+            if (const auto now = validate().size(); now < wrong)
+            {
+                wrong = now;
+                continue;
+            }
+
+            //  Not that one.
+            historyMoving = true;
+            step->history->redo();
+            historyMoving = false;
+            movedRows.clear();
+            step->undone = false;
+            rebuildRegistry();
+            settleTwins();
+        }
     }
 
     std::optional<std::string> ShowDocument::undo (UndoDomain domain)
@@ -2225,12 +2399,19 @@ namespace wfg::doc
         const auto name = manager.getUndoDescription().toStdString();
         const auto standbys = watchStandbys (showNode);
         const auto agents = agentValuesStanding();
+        const auto problems = problemsBesideAgent();
 
-        if (! manager.undo())
+        historyMoving = true;
+        const auto undone = manager.undo();
+        historyMoving = false;
+
+        if (! undone)
             return std::nullopt;
 
-        putAgentValuesBack (agents);
         rebuildRegistry();
+        settleTwins();
+        putAgentValuesBack (standingThrough (Move::undo, agents));
+        takeBackWhatNoLongerFits (problems);
         forgetCoalescing();
 
         //  A pointer whose cue the step unmade goes to the next that stands (A11).
@@ -2251,17 +2432,23 @@ namespace wfg::doc
         const auto name = manager.getRedoDescription().toStdString();
         const auto standbys = watchStandbys (showNode);
         const auto agents = agentValuesStanding();
+        const auto problems = problemsBesideAgent();
 
-        if (! manager.redo())
+        historyMoving = true;
+        const auto redone = manager.redo();
+        historyMoving = false;
+
+        if (! redone)
             return std::nullopt;
-
-        putAgentValuesBack (agents);
 
         /*  A REDO REBUILDS THE REGISTRY TOO, and for the mirrored reason: redoing
             a delete takes a subtree out again, and the identifiers under it have
             to go back to being free or the show slowly runs out of names it is
             allowed to draw. */
         rebuildRegistry();
+        settleTwins();
+        putAgentValuesBack (standingThrough (Move::redo, agents));
+        takeBackWhatNoLongerFits (problems);
         forgetCoalescing();
 
         //  And a delete done again takes its cue from under the pointer again (A11).
@@ -2330,6 +2517,52 @@ namespace wfg::doc
         machineEditing = true;
         engineStepPending = false;
         closeAgentStep();
+    }
+
+    void ShowDocument::settleTwins()
+    {
+        const auto back = std::exchange (broughtBack, {});
+
+        if (heldTwice.empty())
+            return;
+
+        /*  ONE NAME FOR TWO OBJECTS (audits 2026-12-26, B103, and 2026-12-27,
+            document-3, document-7): a slice's or a pool's name is worked out from
+            the show, so one deleted by the operator and made again by the agent
+            has the name of the one waiting in the operator's history. Brought
+            back beside it, the one that came back takes another, worked out the
+            same way on every machine: two of a name is a show that does not
+            open. On no history: a redo takes out the object, whatever it is
+            called. */
+        std::vector<juce::ValueTree> twins;
+
+        const std::function<void (const juce::ValueTree&)> look = [&] (const juce::ValueTree& node)
+        {
+            if (node.hasProperty (idProperty) && heldTwice.contains (node[idProperty].toString().toStdString()))
+                twins.push_back (node);
+
+            for (const auto& child : node)
+                look (child);
+        };
+
+        for (const auto& node : back)
+            if (isInShow (node))
+                look (node);
+
+        for (auto node : twins)
+        {
+            const auto was = node[idProperty].toString().toStdString();
+            const auto parent = node.getParent()[idProperty].toString().toStdString();
+
+            if (const auto fresh = derivedIdFor ("again " + parent + "/" + was); ! fresh.empty())
+            {
+                node.setProperty (idProperty, juce::String (fresh), nullptr);
+                registry.reserve (fresh);
+            }
+        }
+
+        rebuildIdIndex();
+        rebuildRegistry();
     }
 
     void ShowDocument::rebuildRegistry()
@@ -3296,25 +3529,10 @@ namespace wfg::doc
                     continue;
                 }
 
-                std::string objectId;
-                const auto joined = sound[idProperty].toString().toStdString() + "/"
-                                  + theirs[n][idProperty].toString().toStdString();
+                const auto objectId = derivedIdFor (sound[idProperty].toString().toStdString() + "/"
+                                                      + theirs[n][idProperty].toString().toStdString());
 
-                for (std::uint64_t salt = 0; salt < 64 && objectId.empty(); ++salt)
-                {
-                    std::uint64_t hash = 14695981039346656037ull ^ salt;
-
-                    for (const auto c : joined)
-                    {
-                        hash ^= static_cast<std::uint8_t> (c);
-                        hash *= 1099511628211ull;
-                    }
-
-                    if (const auto candidate = Id::encode (hash); registry.reserve (candidate))
-                        objectId = candidate;
-                }
-
-                if (objectId.empty())
+                if (objectId.empty() || ! registry.reserve (objectId))
                     continue;
 
                 juce::ValueTree made { juce::Identifier (type) };
@@ -3626,7 +3844,13 @@ namespace wfg::doc
             born.emplace_back (attributeName, text);
         }
 
-        return insertObject (parent, index, elementName, id, born);
+        auto made = insertObject (parent, index, elementName, id, born);
+
+        //  Born locked to a movie: with the movie's cuts, as one locked to it after (audit 2026-12-27, document-4).
+        if (made.ok && elementName == "Media")
+            keepSoundsAfter (findById (made.id), "lockedTo");
+
+        return made;
     }
 
     EditResult ShowDocument::groupSelection (const std::vector<std::string>& ids, const std::string& id,
@@ -5562,10 +5786,12 @@ namespace wfg::doc
         /*  FNV-1a over the words, the same on every machine, salted until the
             identifier is free: the pattern a sound's copy of a movie's range
             uses, so a replay of the log that made it makes the same one. */
-        /*  NOR ONE GIVEN BEFORE (audit 2026-12-26, B103): an object of that name
-            taken out of the show may be waiting in a history, the operator's or
-            the agent's, and an Undo that brought it back beside a second of the
-            same name made a show that does not open. */
+        /*  AND OF THE SHOW ALONE (audit 2026-12-27, document-3). For a day it
+            passed over every name it had given before (audit 2026-12-26, B103),
+            and a machine that opened the show since had given none: a sound cut,
+            cleared and cut again had another first slice on the backup, whose
+            show was not the main's from then on. What an Undo brings back beside
+            a second of its name is renamed there instead (`settleTwins`). */
         for (std::uint64_t salt = 0; salt < 4096; ++salt)
         {
             std::uint64_t hash = 14695981039346656037ull ^ salt;
@@ -5578,7 +5804,7 @@ namespace wfg::doc
 
             /*  Free, not reserved: the door that makes the object reserves it,
                 and would refuse one reserved twice. */
-            if (const auto candidate = Id::encode (hash); ! registry.isTaken (candidate) && derivedGiven.insert (candidate).second)
+            if (const auto candidate = Id::encode (hash); ! registry.isTaken (candidate))
                 return candidate;
         }
 
@@ -8629,6 +8855,21 @@ namespace wfg::doc
 
         for (auto& node : read.nodes)
             undoable::addChild (parent, node, rawIndexForPosition (parent, at++), structuralHistory());
+
+        /*  A SOUND LOCKED TO A MOVIE COMES IN WITH THE MOVIE'S CUTS (audit
+            2026-12-27, document-4), as one that is locked to it is given them:
+            copied before the movie was cut, it was pasted with its own, and the
+            show did not open again. */
+        const std::function<void (const juce::ValueTree&)> follow = [this, &follow] (const juce::ValueTree& node)
+        {
+            keepSoundsAfter (node, "lockedTo");
+
+            for (int n = 0; n < node.getNumChildren(); ++n)
+                follow (node.getChild (n));
+        };
+
+        for (const auto& node : read.nodes)
+            follow (node);
 
         std::string drawn;
 

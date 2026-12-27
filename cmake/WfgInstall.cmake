@@ -120,7 +120,9 @@ install(FILES
 
 # EACH LIBRARY'S OWN LICENCE TEXT (audit 2026-12-26, B174), which several ask to go
 # with the program: THIRD_PARTY_NOTICES.md named paths of the source tree, and
-# those folders are in no download. A name, and the file it is copied from.
+# those folders are in no download. A name, and the file it is copied from: a
+# library vendored without its text has it in packaging/licences. The entry of
+# THIRD_PARTY_NOTICES.md each answers to is in scripts/check-pins.py, check (j).
 set(_wfg_juce "ThirdParty/JUCE/modules")
 set(_wfg_lv2 "${_wfg_juce}/juce_audio_processors_headless/format_types/LV2_SDK")
 foreach(_wfg_licence IN ITEMS
@@ -133,11 +135,13 @@ foreach(_wfg_licence IN ITEMS
         "libjpeg=${_wfg_juce}/juce_graphics/image_formats/jpglib/README"
         "libwebp=${_wfg_juce}/juce_graphics/image_formats/libwebp/COPYING"
         "LunaSVG=${_wfg_juce}/juce_graphics/drawables/lunasvg/LICENSE"
+        "PlutoVG=${_wfg_juce}/juce_graphics/drawables/lunasvg/plutovg/LICENSE"
         "HarfBuzz=${_wfg_juce}/juce_graphics/fonts/harfbuzz/COPYING"
         "SheenBidi=${_wfg_juce}/juce_graphics/unicode/sheenbidi/LICENSE"
         "VST3 SDK=${_wfg_juce}/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt"
         "ASIO SDK=${_wfg_juce}/juce_audio_devices/native/asio/LICENSE.txt"
         "choc=${_wfg_juce}/juce_javascript/choc/LICENSE.md"
+        "QuickJS=packaging/licences/QuickJS.txt"
         "lilv=${_wfg_lv2}/lilv/COPYING"
         "serd=${_wfg_lv2}/serd/COPYING"
         "sord=${_wfg_lv2}/sord/COPYING"
@@ -147,8 +151,15 @@ foreach(_wfg_licence IN ITEMS
         "crill=ThirdParty/tracktion_engine/modules/3rd_party/crill/LICENSE.txt"
         "farbot=ThirdParty/tracktion_engine/modules/tracktion_graph/3rd_party/farbot/LICENSE"
         "Signalsmith Stretch=ThirdParty/tracktion_engine/modules/tracktion_engine/3rd_party/signalsmith-stretch/LICENSE.txt"
+        "Signalsmith Linear=ThirdParty/tracktion_engine/modules/tracktion_engine/3rd_party/signalsmith-stretch/signalsmith-linear/LICENSE.txt"
+        "SoundTouch=packaging/licences/SoundTouch.txt"
         "libsamplerate=packaging/licences/libsamplerate.txt"
+        "magic_enum=packaging/licences/magic_enum.txt"
+        "MPMCQueue=packaging/licences/MPMCQueue.txt"
         "juce_simpleweb=ThirdParty/juce_simpleweb/LICENSE"
+        "Simple-Web-Server=packaging/licences/Simple-Web-Server.txt"
+        "asio=packaging/licences/asio.txt"
+        "SHA-1=packaging/licences/SHA-1.txt"
         "spatcore=ThirdParty/spatcore/LICENSE"
         "sokol=ThirdParty/sokol/LICENSE"
         "Spout=ThirdParty/spout/LICENSE"

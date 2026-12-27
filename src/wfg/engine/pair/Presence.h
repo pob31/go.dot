@@ -84,8 +84,9 @@ namespace wfg::pair
 
         /*  THE CHANNEL A FOLLOWER AT THE SERVER'S END PASSES ITS CLIENTS'
             COMMANDS DOWN (RD.7): a main following the backup that dialled it
-            has no dialler, and relays down the connection it last heard the
-            backup on. Empty when there is none. Any thread. */
+            has no dialler, and relays down one connection it hears the backup
+            on, the same one for as long as it is alive. Empty when there is
+            none. Any thread. */
         std::string relayChannel() const;
 
         //======================================================================

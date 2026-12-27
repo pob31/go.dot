@@ -85,10 +85,11 @@ above plus both series:
   every thread start takes, and no thread of the process ever started again. One
   that carries no job is now waited for (namespace draft §196). Reported as
   juce-framework/JUCE issue 1857. Goes when JUCE no longer kills one.
-- `0004-javascript-runs-promises.patch` (2026-12-26): JUCE's `JavascriptEngine`
-  never ran what a promise leaves to be run, so nothing after an `await` ran in a
-  script cue. Run at the end of every call into the engine now (namespace draft
-  §198). Reported as juce-framework/JUCE issue 1858. Goes when JUCE runs it.
+- `0004-javascript-runs-promises.patch` (2026-12-26, 2026-12-27): JUCE's
+  `JavascriptEngine` never ran what a promise leaves to be run, so nothing after an
+  `await` ran in a script cue. Run at the end of every call into the engine now
+  (namespace draft §198), and a promise rejected with nobody to hear it is told to
+  the script's `onunhandledrejection` (§200). Reported as juce-framework/JUCE issue 1858. Goes when JUCE runs it.
 - `0005-javascript-regexp-interrupted.patch` (2026-12-26): a regular expression in
   QuickJS asks, every 65,536 steps, whether its script has been stopped. Reported
   as juce-framework/JUCE issue 1859. Goes when QuickJS in JUCE does.
@@ -241,6 +242,21 @@ its real-time allocator.
 
 ---
 
+## magic_enum, MPMCQueue, expected, crill and farbot
+
+- **Websites**: https://github.com/Neargye/magic_enum, https://github.com/rigtorp/MPMCQueue,
+  https://github.com/TartanLlama/expected, https://github.com/crill-dev/crill,
+  https://github.com/hogliux/farbot
+- **Licences**: MIT (magic_enum, MPMCQueue, farbot), CC0 1.0 (expected), Boost Software License 1.0 (crill)
+- **Copyright**: (c) 2019-2023 Daniil Goncharov (magic_enum); (c) 2020 Erik Rigtorp
+  (MPMCQueue); (c) 2019 Fabian Renn (farbot); (c) 2022 Timur Doumler and Fabian
+  Renn-Giles (crill); Sy Brand, who has put it in the public domain (expected)
+
+Header-only, vendored by Tracktion Engine under `modules/3rd_party/` and, for farbot,
+`modules/tracktion_graph/3rd_party/`, and compiled into it.
+
+---
+
 ## choc
 
 - **Website**: https://github.com/Tracktion/choc
@@ -262,8 +278,11 @@ wrapper header the test suite uses.
 
 What runs a script cue's JavaScript (namespace draft §66): JUCE's `JavascriptEngine`,
 one per running script, on the script's own thread, never the audio thread. Linked
-through JUCE's `juce_javascript` module (`cmake/WfgThirdParty.cmake`); nothing of it is
-modified. Full text: in the header named above, where QuickJS's licence is reproduced.
+through JUCE's `juce_javascript` module (`cmake/WfgThirdParty.cmake`). **Modified**: a
+regular expression asks every 65,536 steps whether its script has been stopped
+(`patches/JUCE-local/0005-javascript-regexp-interrupted.patch`, 2026-12-26). Full text:
+in the header named above, where QuickJS's licence is reproduced, and in a download
+`licences/QuickJS.txt`.
 
 ---
 

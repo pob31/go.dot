@@ -21,6 +21,7 @@
 #include <wfg/engine/command/Recovery.h>
 #include <wfg/engine/pair/MachineLocal.h>
 #include <wfg/engine/pair/Position.h>
+#include <wfg/engine/pair/Summary.h>
 #include <wfg/engine/timecode/CodeWatch.h>
 
 #include <algorithm>
@@ -277,6 +278,7 @@ namespace wfg::pair
         mappedAt.reset();
         mappedOffPasses = 0;
         moved = 0;
+        movedSinceSeat = 0;
 
         lateCount = 0;
         differenceCount = 0;
@@ -319,7 +321,12 @@ namespace wfg::pair
 
     void Follower::tickOffsetMapped (double clocksNow) noexcept
     {
-        constexpr auto apart = 1.5;
+        /*  UNDER THE SMALLEST MARGIN A RECORD HAS, which is a tick (audit
+            2026-12-27, pair-3): moved only past a tick and a half, a clock
+            that went by one to one and a half left everything the leader says
+            arriving after its slot, for good, and Realign seats the runs and
+            measures nothing. */
+        constexpr auto apart = 0.75;
         constexpr auto passes = 25;
 
         if (! fixed || provisional || ! std::isfinite (clocksNow))
@@ -347,8 +354,23 @@ namespace wfg::pair
         earliestSeen += static_cast<double> (shift);
         latestSeen += static_cast<double> (shift);
         moved += shift;
-        mappedAt = clocksNow;
+        movedSinceSeat += shift;
+
+        /*  BY WHAT IT MOVED, and not to where the clocks are (audit 2026-12-27,
+            pair-drift): the fraction left over was forgotten each time, half a
+            tick a correction, always the same way on two crystals that drift,
+            and an hour or two of them used the margin up. */
+        *mappedAt += static_cast<double> (shift);
         mappedOffPasses = 0;
+    }
+
+    bool Follower::wantsSeat (bool inStepNow) noexcept
+    {
+        if (movedSinceSeat == 0 || (inStepNow && std::abs (movedSinceSeat) <= playheadToleranceTicks))
+            return false;
+
+        movedSinceSeat = 0;
+        return true;
     }
 
     void Follower::record (const LogRecord& mainRecord)
@@ -382,9 +404,31 @@ namespace wfg::pair
             return;
         }
 
+        /*  A POSITION TAKEN AGAINST A TICK THAT STANDS (`provisional`): this
+            machine's own or the leader's. */
+        const auto fixForNow = [this, localTick]
+        {
+            const auto seat = std::find_if (held.begin(), held.end(), [] (const Held& entry) { return entry.seat; });
+            slotOffset = localTick - seat->record.tick;
+            clocks = static_cast<double> (slotOffset - 1);
+            delta = 1;
+            fixed = true;
+            provisional = true;
+            beatsMeasured = 0;
+            standingPasses = 0;
+        };
+
         if (frozen)
         {
             beats.clear();
+
+            /*  ITS OWN TICK STANDS AS THE FOLLOW BEGINS (audit 2026-12-27,
+                pair-4): nothing can be measured until it moves, and only the
+                leader's Play would move it, which waited behind the position
+                for an offset. A main taken over in a pause stayed in it, and
+                played on from it when it led again. */
+            if (! fixed && seatHeld())
+                fixForNow();
 
             if (fixed)
                 submitDue (localTick, true, false);
@@ -419,7 +463,10 @@ namespace wfg::pair
                 slotOffset = static_cast<std::int64_t> (std::ceil (latestSeen - 1.0e-9)) + 1;
 
                 if (provisional)
+                {
                     moved += slotOffset - before;
+                    movedSinceSeat += slotOffset - before;
+                }
 
                 provisional = false;
 
@@ -438,16 +485,7 @@ namespace wfg::pair
             standingPasses = anyBeat || fixed || ! seatHeld() ? 0 : standingPasses + 1;
 
             if (standingPasses >= 50)
-            {
-                const auto seat = std::find_if (held.begin(), held.end(), [] (const Held& entry) { return entry.seat; });
-                slotOffset = localTick - seat->record.tick;
-                clocks = static_cast<double> (slotOffset - 1);
-                delta = 1;
-                fixed = true;
-                provisional = true;
-                beatsMeasured = 0;
-                standingPasses = 0;
-            }
+                fixForNow();
         }
 
         if (fixed)
@@ -518,6 +556,7 @@ namespace wfg::pair
                 }
 
                 ++seatCount;
+                movedSinceSeat = 0;
 
                 if (submit)
                     submit ({ std::string (origin::engine), "pair.seat", { osc::Value::string (std::move (*rebased)) } });

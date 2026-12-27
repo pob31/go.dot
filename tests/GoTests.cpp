@@ -751,6 +751,54 @@ TEST_CASE ("beat grid: a scene made ready on its row starts its sound on the bar
     CHECK (rig.audio.launches.back().second - anchor == 96000);
 }
 
+TEST_CASE ("beat grid: a scene taken back by Doh! before its bar waits for the next one when it goes again, and holds no grid meanwhile (audit 2026-12-27, cue-6)")
+{
+    GridRig rig;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/quantise", "bar").ok);
+
+    const auto scene = rig.document.createCue (rig.listId, 3, "group", "Verse").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/mode", "timeline").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/quantise", "bar").ok);
+    const auto member = rig.document.createCue (scene, 0, "media", "Drums").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + member + "/file", "thunder.wav").ok);
+
+    const auto anchor = rig.fire (rig.mediaId);
+    rig.setStandby (scene);
+
+    const auto run = [&rig] (int ticks)
+    {
+        for (int n = 0; n < ticks; ++n)
+        {
+            rig.tickOnce();
+            rig.audio.completeArms (rig.engine);
+        }
+    };
+
+    run (10);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    run (20);
+    REQUIRE (rig.submitAndTick ("go.doh").rejected == 0);
+    run (5);
+    REQUIRE (rig.runs.preparedRunOf (scene) != nullptr);
+
+    SUBCASE ("the first sound still playing: on a bar, to the sample")
+    {
+        run (90);           // past the bar it had been waiting for
+        const auto before = rig.audio.launches.size();
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        REQUIRE (rig.tickUntil ([&] { return rig.audio.launches.size() > before; }, 300));
+        CHECK (rig.audio.launches.back().second - anchor == 2 * 96000);
+    }
+
+    SUBCASE ("the first sound over: nothing is on the grid, and the next cue on it starts at once")
+    {
+        REQUIRE (rig.runner.gridLive());
+        rig.audio.playing.clear();
+        run (10);
+        CHECK_FALSE (rig.runner.gridLive());
+    }
+}
+
 TEST_CASE ("beat grid: a cue that does not ask never waits, and the grid is not live once its runs are gone")
 {
     GridRig rig;
@@ -1212,6 +1260,52 @@ TEST_CASE ("go: an arm does not wait on a disk that does not answer - the sound 
             failed = run.state == cue::runState::failed && run.error == cue::runError::mediaMissing;
 
     CHECK (failed);
+
+    rig.runner.setMediaLocator (nullptr);
+    folder.deleteRecursively();
+}
+
+TEST_CASE ("prepare: a scene whose first sound the disk had not answered for is made ready again once it is found, and GO plays it (audit 2026-12-27, cue-10)")
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("wfg-scene-held-" + juce::Uuid().toDashedString());
+    REQUIRE (folder.createDirectory());
+    REQUIRE (folder.getChildFile ("thunder.wav").replaceWithText ("not really a sound"));
+    const auto own = folder.getFullPathName().toStdString();
+
+    Rig rig;
+    rig.runner.setMediaFolder (own);
+    const auto scene = rig.document.createCue (rig.listId, 2, "group", "Storm").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/mode", "timeline").ok);
+    const auto thunder = rig.document.createCue (scene, 0, "media", "Thunder").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + thunder + "/file", "thunder.wav").ok);
+
+    wfgtest::HeldDisk disk;
+    audio::MediaLocator locator { disk.settings() };
+    const wfgtest::HeldDisk::Release release { disk };
+    locator.setFolder (own);
+    rig.runner.setMediaLocator (&locator);
+
+    rig.setStandby (scene);
+    rig.tickOnce();
+    rig.tickOnce();
+    REQUIRE (rig.audio.arms.size() == 1u);
+
+    //  The audio side opened where it would be, and found nothing there.
+    REQUIRE (rig.engine.submit (std::string (origin::engine), "run.failed",
+                                { osc::Value::string (rig.audio.arms.front().runId), osc::Value::string (std::string (cue::runError::mediaMissing)) }));
+    rig.audio.arms.clear();
+    rig.tickOnce();
+
+    const auto before = locator.revision();
+    disk.letGo();
+    REQUIRE (wfgtest::movedPast (locator, before));
+    REQUIRE (rig.tickUntil ([&] { return ! rig.audio.arms.empty(); }, 100));
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    CHECK (rig.tickUntil ([&] { return ! rig.audio.launches.empty(); }, 100));
 
     rig.runner.setMediaLocator (nullptr);
     folder.deleteRecursively();
@@ -12482,6 +12576,38 @@ TEST_CASE ("rounds: a member deleted before its turn is passed by, and the foote
 
         CHECK (rig.runOf (gone).empty());
         CHECK_FALSE (rig.runOf (last ? rig.second : rig.third).empty());
+        CHECK_FALSE (rig.runOf (release).empty());
+    }
+}
+
+TEST_CASE ("rounds: the last member of a looping act deleted in its second round ends the act, its footer run (audit 2026-12-27, cue-9)")
+{
+    for (const auto rounds : { 1, 2 })
+    {
+        CAPTURE (rounds);
+        ManualRig rig;
+        rig.setCue (rig.groupId, "loops", std::to_string (rounds));
+        REQUIRE (rig.document.remove (rig.third).ok);
+        const auto release = rig.document.createCue (rig.roleOf (rig.groupId, "footer"), 0, "memo", "Release").id;
+
+        rig.setStandby (rig.first);
+
+        //  Round by round: every member but the last of the last.
+        for (int n = 1; n < rounds * 2; ++n)
+        {
+            rig.setStandby (n % 2 == 1 ? rig.first : rig.second);
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            for (int t = 0; t < 10; ++t)
+                rig.tickOnce();
+        }
+
+        const auto act = rig.runOf (rig.groupId);
+        REQUIRE_FALSE (act.empty());
+        CHECK_FALSE (rig.runs.find (act)->isFinished());
+        CHECK (rig.runs.find (act)->iteration == rounds);
+
+        REQUIRE (rig.document.remove (rig.second).ok);
+        CHECK (rig.tickUntil ([&] { return rig.runs.find (act)->isFinished(); }, 100));
         CHECK_FALSE (rig.runOf (release).empty());
     }
 }
@@ -25022,6 +25148,49 @@ TEST_CASE ("a sound fired straight after a double Esc plays, in the voice the cu
         return again() != nullptr && again()->track >= 0;
     }, 30));
     CHECK (again()->error.empty());
+}
+
+TEST_CASE ("a script or a patch fired straight after a double Esc starts again (audit 2026-12-27, cue-11)")
+{
+    for (const auto* kind : { "script", "process" })
+    {
+        CAPTURE (std::string (kind));
+        FadeRig rig;
+        const auto cueId = rig.document.createCue (rig.listId, 5, kind, "Follow").id;
+        REQUIRE_FALSE (cueId.empty());
+        rig.fire (cueId);
+        rig.tickOnce();
+
+        std::vector<std::string> made;
+        const auto look = [&]
+        {
+            made.clear();
+
+            for (const auto& run : rig.runs.all())
+                if (run.cue == cueId)
+                    made.push_back (run.id);
+        };
+
+        look();
+        REQUIRE (made.size() == 1u);
+        REQUIRE_FALSE (rig.runs.find (made.front())->isFinished());
+
+        //  A second GO on a running one does nothing, as ever.
+        rig.fire (cueId);
+        look();
+        CHECK (made.size() == 1u);
+
+        REQUIRE (rig.engine.submit ("cli", "run.killAll", {}));
+        REQUIRE (rig.engine.submit ("cli", "cue.fire", { osc::Value::string (cueId) }));
+
+        for (int n = 0; n < 10; ++n)
+            rig.tickOnce();
+
+        look();
+        REQUIRE (made.size() == 2u);
+        CHECK (rig.runs.find (made.front())->isFinished());
+        CHECK_FALSE (rig.runs.find (made.back())->isFinished());
+    }
 }
 
 TEST_CASE ("a sound handed back by a killed fade-and-stop is no longer marked as being stopped (audit 2026-12-26, B93)")

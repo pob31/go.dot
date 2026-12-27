@@ -1165,12 +1165,14 @@ namespace wfg::doc
         /*  AND A MANIFEST FROM BEFORE THE FOLDER WAS RENAMED GOES (B17), now
             that the folder has one of its own name: left, it made two, and the
             next rename a folder that did not say which it was. Only a file that
-            reads as Go.dot's manifest. */
+            reads as Go.dot's manifest - and never one that differs from the new by
+            its capitals alone, which on a stick is the new one under the name it
+            had (audit 2026-12-27, document-9). */
         juce::Array<juce::File> manifests;
         folder.findChildFiles (manifests, juce::File::findFiles, false, juce::String ("*") + manifestSuffix);
 
         for (const auto& old : manifests)
-            if (old != manifestFile (folder) && manifestVersion (old) >= 0)
+            if (! old.getFileName().equalsIgnoreCase (manifestFile (folder).getFileName()) && manifestVersion (old) >= 0)
                 old.deleteFile();
 
         result.ok = true;
@@ -1850,6 +1852,8 @@ namespace wfg::doc
                                 choice, so the record needs nothing new. */
                             if (! document.isLocked() && showIsAsSaved (session, job.snapshot.show))
                                 job.kind = WriteJob::Kind::save;
+
+                            job.unattended = true;
 
                             writer.submit (std::move (job));
                             return Outcome::ok (args);

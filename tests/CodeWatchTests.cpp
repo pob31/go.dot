@@ -1063,6 +1063,76 @@ TEST_CASE ("code watch: a code of 25 heard after one of 30 is numbered at 25 aga
     CHECK (first == steady.first);
 }
 
+TEST_CASE ("code watch: one frame that cannot be read, whichever it is, is no change of count and no locate (audit 2026-12-27, audio-1)")
+{
+    for (const auto rate : { Rate::fps25, Rate::fps30, Rate::fps24 })
+        for (const auto lost : { 24, 23, 0, 12, 29 })
+        {
+            CAPTURE (std::string (wordOf (rate)));
+            CAPTURE (lost);
+            LtcLine line;
+            line.rate = rate;
+            line.fps = rate == Rate::fps25 ? 25.0 : rate == Rate::fps30 ? 30.0 : 24.0;
+            line.first = frameNamed ("01:00:00:00", rate);
+            Watching one { CodeWatch::Kind::ltc };
+
+            for (std::int64_t n = 1; n < 700; ++n)
+            {
+                while (line.heardWholeAt (line.next) <= static_cast<double> (n * perTick))
+                {
+                    const auto frame = line.frameAt (line.next);
+
+                    //  In its sixth second.
+                    if (! (frame.label.seconds == 5 && frame.label.frames == lost))
+                        one.watch.hear (frame);
+
+                    ++line.next;
+                }
+
+                one.sayAt (n);
+            }
+
+            INFO (one.spelled());
+            CHECK (std::count_if (one.heard.begin(), one.heard.end(),
+                                  [] (const Said& s) { return s.tick > 200 && s.said.what != CodeTurn::running; }) == 0);
+            CHECK (one.heard.back().said.map.unit.rate == std::optional<Rate> (rate));
+        }
+}
+
+TEST_CASE ("code watch: a DAW stopped and saying where it is parked has stopped (audit 2026-12-27, audio-4)")
+{
+    Watching watching { CodeWatch::Kind::mtc };
+    MtcLine line;
+    line.first = frameNamed ("01:00:00:00", Rate::fps25);
+    line.zero = 10.0 * perTick;
+    watching.run (line, 10, 300);
+    REQUIRE (watching.count (CodeTurn::jumped) == 1);
+
+    //  Its full frame ten times a second from the stop on, for ten seconds.
+    for (std::int64_t n = 300; n < 800; ++n)
+    {
+        if (n % 5 == 0)
+        {
+            MtcObservation seen;
+            seen.frame = line.first + 145;
+            seen.label = labelOf (seen.frame, Rate::fps25);
+            seen.rateCode = 1;
+            seen.sample = n * perTick;
+            seen.locate = true;
+            watching.watch.hear (seen);
+        }
+
+        watching.sayAt (n);
+    }
+
+    INFO (watching.spelled());
+    REQUIRE (watching.count (CodeTurn::stopped) == 1);
+
+    for (const auto& said : watching.heard)
+        if (said.said.what == CodeTurn::stopped)
+            CHECK (said.tick < 330);
+}
+
 TEST_CASE ("code watch: a stopped DAW's locates never run a code, and one that plays after them does (audit 2026-12-26, B27)")
 {
     const auto located = [] (std::int64_t frame, std::int64_t sample)

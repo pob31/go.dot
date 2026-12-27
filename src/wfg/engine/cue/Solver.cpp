@@ -823,8 +823,13 @@ namespace wfg::cue
                             draft §59, TC.7): one end, so not timed, but its
                             start a known second of the chain - sounding from
                             there for as long as the scene is. */
-                        const auto endless = ! entry.timed && entry.element == "Timecode"
-                                               && entry.startChain == chain;
+                        /*  AND A SCENE THE MACHINE PACES that never ends, or whose
+                            end is not known (audit 2026-12-27, cue-5): what goes
+                            round for ever inside it, or its own rounds. Its round
+                            is worked out after this, as a looping one's is. */
+                        const auto endless = ! entry.timed && entry.startChain == chain
+                                               && (entry.element == "Timecode"
+                                                     || (entry.element == "Group" && roundSolvable (entry.node)));
 
                         if (entry.id == target.id || ((! entry.timed || entry.chain != chain) && ! endless))
                             continue;
@@ -1368,6 +1373,15 @@ namespace wfg::cue
                 continue;
             }
 
+            //  A scene is there already, placed by its start beside the rest (cue-5).
+            if (std::any_of (out.runs.begin(), out.runs.end(), [&entry] (const PlannedRun& made) { return made.cue == entry.id; }))
+            {
+                if (! timeline)
+                    startKnown = false;
+
+                continue;
+            }
+
             PlannedRun run;
             run.cue = entry.id;
             run.ancestors = entry.ancestors;
@@ -1433,8 +1447,9 @@ namespace wfg::cue
 
             const auto node = document.findById (scene.cue);
 
-            if (! node.isValid() || node.getType().toString() != "Group"
-                 || ! roundSolvable (node) || walkTimes (node))
+            /*  Whether or not the walk can time it (audit 2026-12-27, cue-5): one
+                it times alone, for want of an end, has nothing under it here. */
+            if (! node.isValid() || node.getType().toString() != "Group" || ! roundSolvable (node))
                 continue;
 
             const auto underIt = std::any_of (runs.begin(), runs.end(),
@@ -1658,31 +1673,49 @@ namespace wfg::cue
             Everything before the target is at its end state, so what is still
             going is: whatever never ends on its own and nothing stopped, and
             the target's own chain at the offset. */
-        std::vector<std::string> stopped;
+        std::vector<std::string> stopped, stoppedInScene;
         read.forgetSwitches();
 
         for (const auto& entry : walk.placed)
         {
-            if (entry.row > target->row)
-                break;
+            /*  IN THE TARGET'S OWN CHAIN, BY TIME (audit 2026-12-27, cue-4), as
+                its messages and trims are read: a stop written on an earlier
+                row may be due long after the second aimed at, and one after the
+                scene aimed at long gone. A fade, and a stop that fades, has
+                stopped nothing until it lands. */
+            const auto here = inChain (entry);
 
-            read.pass (entry.node);
+            if (entry.row > target->row && ! here)
+                continue;
+
+            if (entry.row <= target->row)
+                read.pass (entry.node);
+
+            const auto ended = whatItStops (read, entry.node);
+
+            if (ended.empty())
+                continue;
+
+            const auto takes = entry.element == "Fade" ? read.number (entry.node, "fade", "duration")
+                             : read.text (entry.node, "transport", "verb") == "fade" ? read.number (entry.node, "transport", "duration")
+                             : 0.0;
+            const auto second = target->timed || untilStopped ? target->from + aim.offset : aim.offset;
 
             /*  THE TARGET'S OWN ROW COUNTS A FADE ONLY ONCE IT HAS ARRIVED. */
-            const auto arrived = entry.row < target->row
-                                   || aim.offset >= read.number (entry.node, "cue", "preWait")
-                                                 + read.number (entry.node, "fade", "duration");
+            const auto arrived = here ? second >= entry.from + takes
+                                      : entry.row < target->row || entry.element == "Transport"
+                                          || aim.offset >= read.number (entry.node, "cue", "preWait") + takes;
 
-            if (const auto ended = whatItStops (read, entry.node); ! ended.empty()
-                  && (entry.element == "Transport" || arrived))
-                stopped.push_back (ended);
+            if (arrived)
+                (entry.row <= target->row ? stopped : stoppedInScene).push_back (ended);
         }
 
         read.forgetSwitches();
 
-        const auto wasStopped = [&stopped] (const std::string& cueId)
+        const auto wasStopped = [&stopped, &stoppedInScene] (const std::string& cueId)
         {
-            return std::find (stopped.begin(), stopped.end(), cueId) != stopped.end();
+            return std::find (stopped.begin(), stopped.end(), cueId) != stopped.end()
+                || std::find (stoppedInScene.begin(), stoppedInScene.end(), cueId) != stoppedInScene.end();
         };
 
         for (const auto& entry : walk.placed)

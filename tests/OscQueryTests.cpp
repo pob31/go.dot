@@ -1531,6 +1531,30 @@ TEST_CASE ("oscquery: a connection that reads nothing is given up and its socket
     CHECK (awake.open.load());
 }
 
+TEST_CASE ("oscquery: a page that reads what it is sent is not cut off by ten thousand addresses going in one tick (audit 2026-12-27, osc-1)")
+{
+    Rig rig;
+    REQUIRE (rig.started);
+
+    Client page;
+    page.connect (rig.port());
+    REQUIRE (waitUntil ([&page] { return page.open.load(); }));
+
+    tree::TreeDiff diff;
+
+    for (int n = 0; n < 10000; ++n)
+        diff.removed.push_back ("/godot/cue/" + std::to_string (n) + "/name");
+
+    rig.server.publishChanges (diff, *rig.nameSpace.tree, "cli");
+    CHECK (waitUntil ([&page] { return page.textCount() >= 10000u; }, std::chrono::seconds { 20 }));
+
+    //  And is told of the next thing.
+    tree::TreeDiff next;
+    next.removed = { "/godot/cue/last" };
+    rig.server.publishChanges (next, *rig.nameSpace.tree, "cli");
+    CHECK (waitUntil ([&page] { return page.textCount() >= 10001u; }));
+}
+
 TEST_CASE ("remotes: HELLO names a connection, FIND reaches only its remote, and a close forgets it")
 {
     /*  Namespace draft §68, ANT: who is connected as a remote is a fact about

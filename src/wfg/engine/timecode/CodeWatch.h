@@ -300,7 +300,8 @@ namespace wfg::timecode
         };
 
         void restartCounting (Rate counting) noexcept;
-        void noteField (int field) noexcept;
+        void noteField (int field, bool rightAfter) noexcept;
+        std::optional<double> previousStart;        ///< where the last LTC frame began
         Rate ltcCounting (bool drop) const noexcept;
 
         void place (double sample, double frameOfDay);

@@ -1859,7 +1859,19 @@ namespace wfg::doc
             bool undone = false;
             std::unique_ptr<juce::UndoManager> history;
 
-            struct Value { juce::ValueTree node; juce::Identifier property; juce::var after; };
+            /*  AND WHICH STEPS OF THE SHARED HISTORY WROTE THE ROW SINCE (audit
+                2026-12-27, document-1), counted: those done, and those an undo has
+                taken back. An undo or a redo of one of them is the operator's own
+                word on their own value; of a step from before, it is not. */
+            struct Value
+            {
+                juce::ValueTree node;
+                juce::Identifier property;
+                juce::var after;
+                std::uint64_t lastWriter = 0;       ///< `sharedStep` when last counted
+                int doneSince = 0, undoneSince = 0;
+                int undoneBefore = 0;               ///< of the steps from before the agent's
+            };
             struct Child { juce::ValueTree parent, child; };
             std::vector<Value> values;
             std::vector<Child> added, removed, moved;
@@ -1871,12 +1883,36 @@ namespace wfg::doc
 
         std::deque<AgentStep> agentHistory;
 
-        //  The agent's values nobody has written over since, and those an undo or a redo took put back (B109).
+        /*  The agent's values nobody has written over since, and those an undo or
+            a redo of an older step took, put back (B109) - each unless the show
+            would then not open (audit 2026-12-27, document-2). */
         std::vector<AgentStep::Value> agentValuesStanding() const;
         void putAgentValuesBack (const std::vector<AgentStep::Value>& standing);
 
-        /** Every name `derivedIdFor` has given, so none is given twice (audit 2026-12-26, B103). */
-        std::set<std::string> derivedGiven;
+        /*  What the show says against itself while an agent's step stands, and
+            the newest of those steps taken back while an undo or a redo of the
+            operator's has made it more: the undone step need not have written the
+            row the agent did. */
+        std::size_t problemsBesideAgent() const;
+        void takeBackWhatNoLongerFits (std::size_t problemsBefore);
+        static constexpr int mostTried = 16;        ///< each a reading of the whole show, on the tick
+
+        /*  What the move of the shared history now being made has touched, and the
+            step an operator's next write is part of. */
+        bool historyMoving = false;
+        std::vector<std::pair<juce::ValueTree, juce::Identifier>> movedRows;
+        std::uint64_t sharedStep = 0;
+        void countOperatorsWrite (const juce::ValueTree& node, const juce::Identifier& property);
+
+        /*  Whether the agent's value stands through the move just made - and the
+            move counted, for every value the agent has left on that row. */
+        enum class Move { undo, redo };
+        std::vector<AgentStep::Value> standingThrough (Move move, const std::vector<AgentStep::Value>& standing);
+
+        //  What an undo or a redo has just put into the show, and one of those renamed that has another's name (B103).
+        std::vector<juce::ValueTree> broughtBack;
+        void settleTwins();
+
         std::uint64_t nextAgentStep = 1;
         bool agentStepOpen = false;
 

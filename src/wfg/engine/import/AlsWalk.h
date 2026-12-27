@@ -269,6 +269,7 @@ namespace wfg::import::als
         int scene = -1;
         std::string name;
         std::string target;         ///< the `Sound::key` it moves
+        double wait = 0.0;          ///< seconds after the GO: a curve that holds before it moves
         double duration = 0.0;
         double levelDb = 0.0;
         std::vector<CurvePoint> points;   ///< seconds as fractions of `duration`

@@ -99,6 +99,8 @@ namespace wfg::tree
             if (! inFlight.insert (keyOf (question)).second)
                 return false;
 
+            unanswered.erase (keyOf (question));
+
             /*  A VERIFY BEFORE ANY OBSERVATION (audit 2026-12-26, B51): the first
                 holds a list up and has five seconds, the second is asked by the
                 dozen after every GO - and one device away, two seconds a
@@ -112,6 +114,12 @@ namespace wfg::tree
 
         wake.notify_one();
         return true;
+    }
+
+    bool MountProbe::wentUnanswered (const Question& question) const
+    {
+        const std::lock_guard<std::mutex> lock { guard };
+        return unanswered.contains (keyOf (question));
     }
 
     std::size_t MountProbe::outstanding() const
@@ -136,8 +144,23 @@ namespace wfg::tree
                 if (stopping.load (std::memory_order_relaxed))
                     return;
 
-                question = queued.front();
-                queued.pop_front();
+                /*  PAST A DEVICE THAT HAS JUST SAID NOTHING, while another's waits
+                    (audit 2026-12-27, osc-8): two seconds for each message of a cue
+                    to a desk that is off were a healthy desk's whole patience.
+                    Among the verifies, or among the observations: never one of the
+                    second ahead of one of the first. */
+                const auto now = std::chrono::steady_clock::now();
+                auto next = queued.begin();
+
+                for (auto at = queued.begin(); at != queued.end() && at->observation == queued.front().observation; ++at)
+                    if (const auto quiet = silentUntil.find (at->mountId); quiet == silentUntil.end() || quiet->second <= now)
+                    {
+                        next = at;
+                        break;
+                    }
+
+                question = *next;
+                queued.erase (next);
             }
 
             /*  OUTSIDE THE LOCK, because this is the part that takes seconds.
@@ -157,6 +180,15 @@ namespace wfg::tree
             {
                 const std::lock_guard<std::mutex> lock { guard };
                 inFlight.erase (keyOf (question));
+
+                //  A verify's alone: nobody waits for one observation, and they are as many as the show has addresses.
+                if (! question.observation && (! value.has_value() || value->empty()))
+                    unanswered.insert (keyOf (question));
+
+                if (silent)
+                    silentUntil[question.mountId] = std::chrono::steady_clock::now() + std::chrono::seconds (10);
+                else
+                    silentUntil.erase (question.mountId);
 
                 /*  AND THE REST OF A SILENT DEVICE'S SWEEP IS LET GO (B51): it has
                     just said, by saying nothing for two seconds, what each of

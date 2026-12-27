@@ -8522,6 +8522,23 @@ TEST_CASE ("client: the load-to-time reading is the engine's answer, names and a
     CHECK (cleared.steps.size() == 2u);
 }
 
+TEST_CASE ("client: what is typed in Load to time is seconds in, before the cue, or nothing that reads (audits 2026-12-26, B71, and 2026-12-27, window-6)")
+{
+    for (const auto* before : { "", "  ", "before", " Before ", "-1", "-0.5", "-0,5" })
+    {
+        INFO (before);
+        CHECK (model::typedAim (before) == -1.0);
+    }
+
+    CHECK (model::typedAim ("90") == 90.0);
+    CHECK (model::typedAim ("12,5") == 12.5);
+    CHECK (model::typedAim (" 1:30 ") == 90.0);
+    CHECK (model::typedAim ("0") == 0.0);
+    CHECK_FALSE (model::typedAim ("soon").has_value());
+    CHECK_FALSE (model::typedAim ("1:75").has_value());
+    CHECK_FALSE (model::typedAim ("-").has_value());
+}
+
 //==============================================================================
 TEST_CASE ("client: the undo history is a place to stand in, and the diff is what standing elsewhere changed")
 {

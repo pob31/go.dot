@@ -5499,6 +5499,57 @@ TEST_CASE ("seek: a scene scrubbed to a second puts the state its members had se
     CHECK (rig.sink.taken[0].second == std::vector<std::uint8_t> { 0xB0, 0x07, 0x40 });
 }
 
+TEST_CASE ("rate cap: a cue's level written after another cue's fade there has ended is the last the device hears (audit 2026-12-27, osc-6)")
+{
+    Listener listener;
+    tree::MountSender sender { listener.endpoint };
+    const tree::MountSender::Destination desk { "127.0.0.1", listener.port(), 10.0, false };
+    const auto level = [&] (float to, const char* run) { sender.queue ("DESK0001", desk, "/lx/level", osc::Values { osc::Value::float32 (to) }, run, std::string (run) + "#0"); };
+
+    //  A second of fade at ten a second, up to twenty; then the next cue.
+    for (int n = 1; n <= 51; ++n)
+    {
+        level (20.0f * static_cast<float> (n) / 51.0f, "RUN00001");
+        sender.flush();
+    }
+
+    level (100.0f, "RUN00002");
+
+    for (int n = 0; n < 30; ++n)
+        sender.flush();
+
+    std::this_thread::sleep_for (std::chrono::milliseconds (150));
+    const auto heard = listener.all();
+    REQUIRE (heard.size() >= 3u);
+    CHECK (decodedFrom (heard.back()).args.at (0).getFloat32() == doctest::Approx (100.0f));
+    CHECK (decodedFrom (heard[heard.size() - 2]).args.at (0).getFloat32() == doctest::Approx (20.0f));
+}
+
+TEST_CASE ("rate cap: what is remembered of each cue's messages goes with them (audit 2026-12-27, osc-7)")
+{
+    Listener listener;
+    tree::MountSender sender { listener.endpoint };
+
+    for (const auto cap : { 0.0, 25.0 })
+    {
+        const tree::MountSender::Destination desk { "127.0.0.1", listener.port(), cap, false };
+
+        for (int n = 0; n < 2000; ++n)
+        {
+            sender.queue ("DESK0001", desk, "/lx/go", osc::Values { osc::Value::int32 (n) }, "RUN" + std::to_string (n), "RUN" + std::to_string (n) + "#0");
+            sender.flush();
+        }
+
+        CHECK (sender.linesRemembered() <= 1100u);
+
+        //  The thousand still waiting their turn, then ten seconds more.
+        for (int n = 0; n < 2700; ++n)
+            sender.flush();
+
+        CHECK (sender.linesRemembered() == 0u);
+    }
+}
+
 TEST_CASE ("rate cap: two lines on one address take turns, neither left to the end (audit 2026-12-26, B96)")
 {
     Listener listener;

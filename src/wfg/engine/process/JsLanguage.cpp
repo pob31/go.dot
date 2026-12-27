@@ -56,14 +56,14 @@ namespace wfg::process
     }
 
     function call (fn, args) {
-        try {
-            const left = fn (...args);
-
-            //  An async one's mistakes come after it has returned (B141).
-            if (left !== null && typeof left === 'object' && typeof left.then === 'function')
-                left.then (undefined, e => host.print (problem (e)));
-        } catch (e) { host.print (problem (e)); }
+        try { fn (...args); } catch (e) { host.print (problem (e)); }
     }
+
+    /*  AND A MISTAKE AFTER AN AWAIT, WHEREVER IT IS (B141; audit 2026-12-27,
+        process-8): the engine tells this one of each promise rejected with
+        nobody to hear it, a handler's or not. */
+    Object.defineProperty (globalThis, 'onunhandledrejection',
+                           { value: event => host.print (problem (event.reason)) });
 
     function needFunction (fn, what) {
         if (typeof fn !== 'function')

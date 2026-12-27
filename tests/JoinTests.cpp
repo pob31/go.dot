@@ -865,6 +865,41 @@ TEST_CASE ("join: two members feeding one processor input hold it together acros
     CHECK_FALSE (rig.runOf (loose)->pending.empty());
 }
 
+TEST_CASE ("join: a member deleted or pruned while it is armed ahead gives its voice back, and the one after it plays (audit 2026-12-27, cue-8)")
+{
+    for (const auto* word : { "gapless", "crossfade", "letPlay" })
+        for (const auto pruned : { false, true })
+        {
+            CAPTURE (std::string (word));
+            CAPTURE (pruned);
+            Rig rig;
+            const auto chain = automaticChain (rig, word);
+            rig.apply ("cue.fire", { osc::Value::string (chain.group) });
+            REQUIRE (rig.tickUntil ([&] { return rig.runOf (chain.second) != nullptr; }, 400));
+
+            for (int n = 0; n < 5; ++n)
+                rig.tickOnce();
+
+            const auto group = rig.runOf (chain.group);
+            const auto ahead = rig.runOf (chain.second);
+            REQUIRE (ahead->launchedAtSample == 0);
+
+            if (pruned)
+                rig.apply ("run.prune", { osc::Value::string (group.id), osc::Value::string (chain.second), osc::Value::string ("group") });
+            else
+                REQUIRE (rig.document.remove (chain.second).ok);
+
+            CHECK (rig.tickUntil ([&] { return ahead->isFinished(); }, 20));
+            CHECK (rig.tickUntil ([&] { return rig.runOf (chain.third) != nullptr && rig.runOf (chain.third)->launchedAtSample > 0; }, 400));
+            CHECK (ahead->launchedAtSample == 0);
+
+            if (rig.runOf (chain.third) != nullptr && std::string (word) == "gapless")
+                CHECK (rig.runOf (chain.third)->launchedAtSample == rig.runOf (chain.first)->launchedAtSample + samplesOf (3.0));
+
+            REQUIRE (rig.tickUntil ([group] { return group->isFinished(); }, 600));
+        }
+}
+
 TEST_CASE ("join: an automatic Let play arms the next member while the one before it plays, and starts it once that one has ended")
 {
     Rig rig;

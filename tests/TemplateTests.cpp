@@ -278,3 +278,37 @@ TEST_CASE ("template review: added and changed ticked to start, removed and sett
     review.tickField (1, 1, true);
     CHECK (review.localSounds() == std::vector<std::string> { "announce.wav", "night.wav" });
 }
+
+TEST_CASE ("template: what the plugins of a performance keep goes with it into its template, whole or by the piece (audit 2026-12-27, document-5)")
+{
+    Tour tour;
+    const auto state = tour.performance.getChildFile ("plugins").getChildFile ("state").getChildFile ("FXNW0001-abcd");
+    REQUIRE (state.getParentDirectory().createDirectory());
+    REQUIRE (state.replaceWithText ("an impulse response"));
+    REQUIRE (tour.performance.getChildFile ("plugins").getChildFile ("hall.vstpreset").replaceWithText ("a preset"));
+    const auto there = [&tour] (const char* name) { return tour.show.getChildFile ("plugins").getChildFile (name).existsAsFile(); };
+
+    SUBCASE ("the performance made the template")
+    {
+        REQUIRE (tour.show.getChildFile ("Hamlet.wfg").deleteFile());
+        REQUIRE (tour.show.getChildFile ("show.xml").deleteFile());
+        REQUIRE (tour.performance.getChildFile ("fonts").createDirectory());
+        REQUIRE (tour.performance.getChildFile ("fonts").getChildFile ("Futura.ttf").replaceWithText ("a font"));
+        const auto made = Template::makeTemplate (tour.performance);
+        REQUIRE_MESSAGE (made.ok, made.said);
+        CHECK (there ("state/FXNW0001-abcd"));
+        CHECK (there ("hall.vstpreset"));
+        CHECK (tour.show.getChildFile ("fonts").getChildFile ("Futura.ttf").existsAsFile());
+    }
+
+    SUBCASE ("a cue brought into it brings its own, and no other")
+    {
+        tour.edit ("<Fade id=\"P4FAD001\"", "<Media id=\"NWC9E201\" name=\"Hall\" number=\"2.5\"><Fx id=\"FXNW0001\" stateFile=\"state/FXNW0001-abcd\"/></Media>"
+                                            "<Fade id=\"P4FAD001\"");
+        const auto updated = Template::update (tour.performance, { { "NWC9E201", {} } }, false);
+        REQUIRE_MESSAGE (updated.ok, updated.said);
+        CHECK (tour.templateText().contains ("state/FXNW0001-abcd"));
+        CHECK (there ("state/FXNW0001-abcd"));
+        CHECK_FALSE (there ("hall.vstpreset"));
+    }
+}

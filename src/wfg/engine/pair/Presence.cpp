@@ -244,11 +244,21 @@ namespace wfg::pair
             latestChannel = item.channel;
             latestAt = item.at;
 
-            //  Also when the route was moved off this channel as another closed.
-            const std::lock_guard<std::mutex> held { lock };
+            /*  THE ROUTE IS KEPT WHILE IT IS ALIVE, as the dialler keeps its own
+                (audits 2026-12-26, B30, and 2026-12-27, pair-5): moved to
+                whichever was heard from last, it went back and forth between two
+                good networks, and a command overtook the one given before it.
+                Another only once this one has said nothing for a third of a
+                second while the other has, or closes (above). */
+            constexpr auto aliveFor = std::chrono::milliseconds (333);
+            const auto kept = known.find (relayVia);
 
-            if (relayVia != latestChannel)
+            if (relayVia != latestChannel
+                  && (kept == known.end() || ! kept->second.heardAny || item.at - kept->second.lastHeard > aliveFor))
+            {
+                const std::lock_guard<std::mutex> held { lock };
                 relayVia = latestChannel;
+            }
         }
     }
 

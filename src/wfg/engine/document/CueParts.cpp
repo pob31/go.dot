@@ -525,13 +525,6 @@ namespace wfg::doc
                 {
                     const auto wanted = childrenOfType (source, "Send");
 
-                    /*  AN AUX THAT WOULD HEAR ITSELF is asked before the first
-                        write (§176, BUE): refused half-way, it had lost its own
-                        sends and gained some of the others. */
-                    for (const auto& want : wanted)
-                        if (closesALoop (cueId, want["bus"].toString().toStdString()))
-                            return EditResult::failed (reason::badValue, "an aux cannot send into itself");
-
                     for (const auto& send : childrenOfType (target.cue, "Send"))
                     {
                         const auto bus = send["bus"].toString();

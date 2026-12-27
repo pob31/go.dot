@@ -649,7 +649,7 @@ namespace wfg::client::ui
             picture->commitTyping();
 
         if (patchCanvas != nullptr)
-            patchCanvas->commitTyping();
+            patchCanvas->writeTyping();
 
         if (scriptEditor != nullptr)
             scriptEditor->commit();
