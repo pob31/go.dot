@@ -393,12 +393,14 @@ namespace wfg::import::als
         {
             doc::ShowDocument::Attributes rows;
             std::map<int, std::string> bandRow;   ///< Live's band to the cue's row stem: "eqB2", "eqHpf"
+            const Device* device = nullptr;
             std::vector<std::string> unfit;
         };
 
         EqFit fitEq (const Device& eq)
         {
             EqFit fit;
+            fit.device = &eq;
 
             if (! eq.on)
                 return fit;
@@ -838,6 +840,7 @@ namespace wfg::import::als
         std::set<std::string> sentTo;
 
         for (const auto& step : walked.steps)
+        {
             for (const auto& sound : step.sounds)
             {
                 for (const auto& send : sound.sends)
@@ -846,6 +849,13 @@ namespace wfg::import::als
                 if (! sound.directOut.empty())
                     sentTo.insert (sound.directOut);
             }
+
+            //  And what only a fade brings a sound into (proofread 2026-12-28): the cue that did it moved nothing.
+            for (const auto& fade : step.fades)
+                for (const auto& [mix, db] : fade.sends)
+                    if (db > -119.0)
+                        sentTo.insert (mix);
+        }
 
         /*  AND WHAT AN AUX SENDS INTO, for every aux something reaches - round
             again until nothing new is reached (§93). */
@@ -1608,6 +1618,9 @@ namespace wfg::import::als
 
                 /*  A SPEED FADE AT A TEMPO CHANGE (§121, BDR): the rate moved,
                     the level left where it is. */
+                if (! fade.levelMoves && ! fade.rate.has_value())
+                    attributes.push_back ({ "levelOn", "false" });
+
                 if (fade.rate.has_value())
                 {
                     attributes.push_back ({ "levelOn", "false" });
@@ -1624,6 +1637,10 @@ namespace wfg::import::als
 
                     if (! sends.empty())
                         attributes.push_back ({ "sends", sends });
+
+                    //  Into nothing the show has - a return that reaches no output: no cue for it.
+                    else if (! fade.sends.empty() && ! fade.levelMoves && fade.eq.empty() && ! fade.stopWhenDone)
+                        continue;
                 }
 
                 /*  THE EQ ROWS THE CARRIER MOVED, where the sound's EQ Eight
@@ -1631,9 +1648,21 @@ namespace wfg::import::als
                 if (const auto fit = eqOf.find (fade.target); fit != eqOf.end())
                 {
                     std::map<std::string, std::string> rows;
+                    std::set<const Device*> elsewhere;
 
                     for (const auto& move : fade.eq)
                     {
+                        /*  THE BAND OF THAT EQ, and not of the same number of another
+                            (proofread 2026-12-28): a bus with an EQ Eight of its own
+                            moved the track's, which is the cue's. */
+                        if (move.device != fit->second.device)
+                        {
+                            if (elsewhere.insert (move.device).second)
+                                said (Note::Kind::dropped, step.scene, {}, "\"" + fade.name + "\" moves an EQ Eight that is not the "
+                                                                           "one the cue has: a cue has one, and it is left out");
+                            continue;
+                        }
+
                         const auto row = fit->second.bandRow.find (move.band);
 
                         if (row == fit->second.bandRow.end())
@@ -1665,7 +1694,9 @@ namespace wfg::import::als
                 const auto made = document.createCue (parent, doc::endOfSequence, "fade", fade.name, ids.of (fade.key),
                                                       attributes);
 
-                if (! made.ok)
+                if (made.ok)
+                    cueOf[fade.key] = made.id;      // a later scene may call it off
+                else
                     said (Note::Kind::dropped, step.scene, {}, "the fade \"" + fade.name + "\" could not be made ("
                                                                + made.reason + ")");
             }

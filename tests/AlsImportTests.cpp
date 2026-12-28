@@ -1155,3 +1155,95 @@ TEST_CASE ("als import: a mono microphone on half of a pair another track listen
     CHECK (std::any_of (shown.notes.begin(), shown.notes.end(), [] (const Note& note)
                         { return note.text.find ("listens to the pair") != std::string::npos; }));
 }
+
+/*  WHAT THE BUILDER MAKES OF A MOVE OF SENDS ALONE, and of one of an EQ that is not
+    the cue's (proofread 2026-12-28, B1, B5 and beside them): on the fixture's own
+    sound, whose fade is given what the walk would. */
+TEST_CASE ("als import: a fade of a send leaves the level alone, makes the return only it reaches, and is called off by a stop (proofread 2026-12-28)")
+{
+    const auto set = sessionFixture();
+    WalkOptions options;
+    options.scenes = { 0, 1, 2 };
+    auto walked = walk (set, options);
+    REQUIRE (walked.steps.size() >= 2u);
+    REQUIRE_FALSE (walked.steps[0].sounds.empty());
+    auto& sound = walked.steps[0].sounds[0];
+    std::map<std::string, std::pair<std::string, int>> media;
+
+    //  Nothing is sent to the second return but by the fade.
+    for (auto& step : walked.steps)
+        for (auto& one : step.sounds)
+        {
+            media[one.key] = { one.file.name, 2 };
+            std::erase_if (one.sends, [] (const SendOut& send) { return send.mix == "return:1"; });
+        }
+
+    const auto fadeOf = [&sound, &walked] (const char* key)
+    {
+        FadeOut fade;
+        fade.key = key;
+        fade.scene = walked.steps[1].scene;
+        fade.name = key;
+        fade.target = sound.key;
+        fade.duration = 2.0;
+        fade.levelDb = 0.0;
+        fade.levelMoves = false;
+        return fade;
+    };
+
+    auto raised = fadeOf ("raised");
+    raised.sends["return:1"] = -6.0;
+    raised.wait = 3.0;
+
+    auto nowhere = fadeOf ("nowhere");
+    nowhere.sends["return:7"] = -6.0;
+
+    Device another;
+    another.kind = "Eq8";
+    auto bend = fadeOf ("bend");
+    bend.eq.push_back ({ &another, 1, "Gain", -3.0 });
+    bend.sends["return:0"] = -3.0;
+
+    StopOut off;
+    off.key = "off";
+    off.scene = walked.steps[1].scene;
+    off.name = "Stop raised";
+    off.target = "raised";
+
+    walked.steps[1].fades = { raised, nowhere, bend };
+    walked.steps[1].stops.push_back (off);
+
+    Device its;
+    its.kind = "Eq8";
+    its.on = true;
+    its.bands.resize (8);
+    its.bands[1].on = true;
+    its.bands[1].mode = 3;
+    its.bands[1].frequency = 1000.0;
+    its.bands[1].q = 1.0;
+    sound.eqs = { &its };
+
+    doc::ShowDocument document;
+    const auto shown = build (set, walked, "Session", media, document);
+    INFO ("problems: " << (document.validate().empty() ? std::string ("none") : document.validate().front()));
+    CHECK (document.validate().empty());
+
+    const auto fade = "/godot/cue/" + idFor ("raised") + "/";
+    CHECK (at (document, fade + "levelOn") == "false");
+    CHECK (at (document, fade + "preWait") == "3");
+    const auto sends = at (document, fade + "sends");
+    const auto bus = sends.substr (0, sends.find (':'));
+    CHECK (sends == bus + ":-6");
+    CHECK (document.findById (bus).isValid());
+
+    //  Into nothing the show has: no cue.
+    CHECK_FALSE (document.findById (idFor ("nowhere")).isValid());
+
+    //  The cue's own EQ is not the one that moved.
+    CHECK (at (document, "/godot/cue/" + idFor ("bend") + "/eq").empty());
+    CHECK (std::any_of (shown.notes.begin(), shown.notes.end(), [] (const Note& note)
+                        { return note.text.find ("moves an EQ Eight that is not the one the cue has") != std::string::npos; }));
+
+    //  And the stop is of the fade.
+    CHECK (at (document, "/godot/cue/" + idFor ("off") + "/target") == idFor ("raised"));
+}

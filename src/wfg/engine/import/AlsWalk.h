@@ -288,6 +288,11 @@ namespace wfg::import::als
         std::vector<EqMove> eq;
         bool stopWhenDone = false;
 
+        /*  Whether it moves the level at all. One of a send, or of the EQ, leaves it
+            alone (proofread 2026-12-28, B5): written all the same, it took a
+            fade-out begun meanwhile back up. */
+        bool levelMoves = true;
+
         /*  A SPEED FADE (namespace draft §121, BDR): a warped sound still playing
             when a scene changes the tempo is re-stretched to its new rate, as
             Live does; the level is left alone. */
@@ -298,7 +303,7 @@ namespace wfg::import::als
     {
         std::string key;            ///< "stop:<scene id>:<track id>"
         int scene = -1;
-        std::string target;         ///< the `Sound::key` it stops
+        std::string target;         ///< the `Sound::key` it stops, or the `FadeOut::key` of a fade still to come
         std::string name;
     };
 

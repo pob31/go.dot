@@ -41944,3 +41944,51 @@ whole. It is that line's now, as BYJ has it. A D700's two ports are one unit, an
 the second half of what the program tells them, and tells them both now.
 
 **Not seen on hardware**: no extension was at hand.
+
+## 206. The fixes of the three audits, read again: the ways out of a Live sound
+
+*The author, 2026-12-28: "Yes, do the Mackie extension one, then the importer".* Seven faults in how a Live set's clips move what is
+already playing, five of them from §200.8's mends. They had one cause: a clip was asked what it does to one fader, with a
+rule for each case, and what no rule was for was lost, or counted twice. What is decided here is the implementer's
+*(proposed)*, and the author's to change.
+
+### 206.1 One rule
+
+- **BZA** *(proposed; replaces import-5's rule and part of B61's and import-7's)* **A sound's send to a mix is what Live's mixer makes
+  of it**, at every moment of the curves of the scene: the sum of all the paths there, through every fader, send and switch
+  on them, less the faders the cue's level already contains. All the clips of the scene are read together, and the difference
+  from where the send is becomes its fades, one for each way it goes, each at its second. So:
+  - a clip that only sets a level, or begins at another than the bus is at, moves the sound (B1);
+  - a fader and a send moved together, or two buses in a chain, end where Live has them (B2);
+  - a switch silences what leaves before the fader too, and brings back all of a sound launched while it was off, at the level
+    its faders have by then (B3);
+  - a send taken to the bottom comes back to where it was, and one raised from there goes under its return's fader (B7).
+- A bus with outputs of its own that a clip switches is a mix the cues send to, as one a clip turns down is (B4).
+- A return that only a fade brings a sound into is made. The cue moved nothing.
+
+### 206.2 When a curve is over
+
+- **BZB** *(proposed)* **The rest of a clip's curve is called off when its track launches another clip, or is stopped**: a hard stop on
+  each fade of it still waiting for its second. A bus dipped by one scene came back up in the middle of the next (B5).
+- A fade of sends alone leaves the level alone. It wrote it, and took a fade-out begun meanwhile back up.
+- **BZC** *(proposed; QU's third law, read again)* **A clip leaves a fader where its end cuts the curve**, not at a point drawn past it.
+  Seen in Lazzi (06.09.22, track 4): a clip that ends at beat 18 has a send drawn from the bottom up to -32 dB at beat 36. The
+  next sound on that track was heard in "loin PS10" at -32 dB for the six minutes it lasts, where Live is silent.
+- **BZD** *(proposed)* A curve that turns more than twelve times is one move to where it ends, and said.
+
+### 206.3 A microphone, and what lies beside
+
+- **A microphone whose fader is down, or whose only bus is, is heard once a later clip brings it up** (B6). That is the ordinary way
+  to open one. It was imported with no way out. The same for a file whose own fader a MIDI clip raises.
+- A bus's curve under an unwarped clip is on the room's beats, whatever tempo the clip's own markers have. A clip that moves
+  the EQ Eight of a bus no longer moves the band of that number of the track's. A bus fed by another bus is fed. A send that
+  would have to go over +12 dB is said.
+- `wfg validate` no longer says of a fade that moves only sends, an EQ, a plugin or a picture that it moves nothing (§26, §94).
+
+### 206.4 Seen
+
+The author's own sets, 4 of *kara da kara* and 19 of *Lazzi*, imported before and after and every difference read. The four are
+the same to the byte, and so is one of the nineteen. In the others sends move on their own second and along their own curve,
+where one move took them to the end over the length of the level's. All 23 shows pass `wfg validate`. **Not heard**: nothing was
+played beside Live. Live's own rules (a switch and a send before the fader, a replaced clip's curve) are from knowledge of
+Live. A set imported before today keeps what it has; import it again for these.

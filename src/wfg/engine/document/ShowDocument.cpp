@@ -10223,7 +10223,16 @@ namespace wfg::doc
                     const auto rateOn = read ("rateOn") == "true";
                     const std::string what = levelOn ? "only the level moves" : "the fade moves nothing";
 
-                    if (! levelOn && ! rateOn)
+                    /*  NOR ANYTHING ELSE OF ITS TARGET'S (proofread 2026-12-28): its
+                        sends and their places, its EQ and dynamics, its plugins'
+                        numbers (§26), a picture's (§94). Asked of the level and the
+                        speed alone, a fade that moves a send was said to do nothing.
+                        A DCA has none of them. */
+                    const auto movesMore = read ("dca").empty()
+                                             && (! read ("sends").empty() || ! read ("places").empty() || ! read ("eq").empty()
+                                                   || ! read ("dyn").empty() || ! read ("fx").empty() || ! read ("video").empty());
+
+                    if (! levelOn && ! rateOn && ! movesMore)
                         problems.push_back (here + "/@levelOn: off, and so is @rateOn - the fade moves"
                                                    " neither the level nor the speed, and ends the moment"
                                                    " it starts");

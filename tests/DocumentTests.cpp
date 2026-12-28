@@ -1439,6 +1439,14 @@ TEST_CASE ("document: a fade's two switches, and a speed fade aimed at something
     REQUIRE (problems.size() == 1u);
     CHECK (problems[0].find ("neither the level nor the speed") != std::string::npos);
 
+    //  But one that moves something else of its target's does that (proofread 2026-12-28).
+    const auto bus = document.createBus ("mix", 2);
+    REQUIRE (bus.ok);
+    REQUIRE (document.setAttribute (address + "sends", bus.id + ":-6").ok);
+    CHECK (aboutThisFade().empty());
+    REQUIRE (document.setAttribute (address + "sends", std::string {}).ok);
+    CHECK (aboutThisFade().size() == 1u);
+
     //  Warnings, all of them: the show still loads.
     CHECK (document.validate().empty());
 }

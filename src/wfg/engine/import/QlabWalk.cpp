@@ -1274,7 +1274,8 @@ namespace wfg::import::qlab
                     note (Note::Kind::dropped, cue, "it fades video effects too: not imported");
                 if (sound)
                     note (Note::Kind::dropped, cue, "it fades the movie's sound too: a Go.dot movie's sound is the sound cue "
-                          "its conversion to HAP makes, which a fade of its own moves");
+                          "its conversion to HAP makes, which goes down with the movie where the fade stops it, and which "
+                          "a fade of its own moves otherwise");
 
                 if (pairs.empty())
                     return placeholder (cue, "it moves nothing a Go.dot fade of a picture moves", displayName (cue));
