@@ -118,6 +118,9 @@ namespace wfg::client::ui
         /** Where a strip's throw is, in its own coordinates. */
         juce::Rectangle<int> throwOf (std::size_t strip) const;
 
+        /** A level asked for on a mix with no send yet, whose send is on its way: a save waits for it. */
+        bool stillWriting() const noexcept { return ! awaiting.empty(); }
+
     private:
         struct Strip;
 

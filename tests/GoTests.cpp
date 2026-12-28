@@ -25218,3 +25218,422 @@ TEST_CASE ("a sound handed back by a killed fade-and-stop is no longer marked as
     CHECK (rig.runs.find (media)->state == cue::runState::playing);
     CHECK_FALSE (rig.runs.find (media)->stopAsked);
 }
+
+//==============================================================================
+/*  A SCENE LOADED AT A SECOND, OR SOUGHT TO ONE, HAS GOING WHAT A RUN FROM ITS TOP
+    HAS (proofread 2026-12-28, 01-cues 4, and the second reading of that day). */
+TEST_CASE ("jump: a sound that goes round for ever is there at the second loaded or sought, and the scene ends once it is stopped (proofread 2026-12-28, 01-cues 4)")
+{
+    for (const auto sought : { false, true })
+    {
+        CAPTURE (sought);
+        JumpRig rig;
+        std::map<std::string, std::int64_t> since;
+
+        const auto range = rig.document.createRange (rig.early, 0.0, 2.0);
+        REQUIRE (range.ok);
+        REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+
+        if (sought)
+        {
+            REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (rig.scene) }).rejected == 0);     // in the log, for the replay
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            REQUIRE (rig.liveRunOf (rig.scene) != nullptr);
+            const auto running = rig.liveRunOf (rig.scene)->id;
+            REQUIRE (playOn (rig, [&] { return roundsDrawn (rig, running) == 1u; }, since));
+            playOn (rig, [] { return false; }, since, 50);
+            REQUIRE (rig.submitAndTick ("run.seek", { osc::Value::string (running), osc::Value::float64 (3.0) }).rejected == 0);
+        }
+        else
+        {
+            REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+        }
+
+        REQUIRE (rig.liveRunOf (rig.scene) != nullptr);
+        const auto sceneRun = rig.liveRunOf (rig.scene)->id;
+
+        const auto* bed = rig.liveRunOf (rig.early);
+        REQUIRE (bed != nullptr);
+        CHECK (bed->parent == sceneRun);
+        const auto bedRun = bed->id;
+
+        REQUIRE (rig.liveRunOf (rig.middle) != nullptr);
+        CHECK (rig.liveRunOf (rig.middle)->startOffset == doctest::Approx (1.0));
+
+        //  Stopped by hand, the scene plays its last member and is over.
+        playOn (rig, [] { return false; }, since, 20);
+        REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (bedRun) }).rejected == 0);
+        CHECK (playOn (rig, [&] { return rig.runs.find (sceneRun)->isFinished(); }, since));
+        CHECK (replayedStandby (rig) == rig.standby());
+    }
+}
+
+TEST_CASE ("seek: a script goes on through a scrub of its scene, one still to come is begun, and one that has ended is not begun again (second reading 2026-12-28)")
+{
+    JumpRig rig;
+    std::map<std::string, std::int64_t> since;
+    const auto script = rig.document.createCue (rig.scene, 3, "script", "Watch").id;
+    REQUIRE_FALSE (script.empty());
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + script + "/preWait", "1").ok);
+
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (rig.scene) }).rejected == 0);     // in the log, for the replay
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    const auto sceneRun = rig.liveRunOf (rig.scene)->id;
+    REQUIRE (playOn (rig, [&] { return rig.liveRunOf (script) != nullptr && rig.liveRunOf (script)->state == cue::runState::playing; }, since));
+    playOn (rig, [] { return false; }, since, 25);
+
+    const auto seek = [&] (double second)
+    {
+        REQUIRE (rig.submitAndTick ("run.seek", { osc::Value::string (sceneRun), osc::Value::float64 (second) }).rejected == 0);
+        playOn (rig, [] { return false; }, since, 2);
+    };
+
+    //  Three steps of a drag: the run it was, and no other.
+    const auto first = rig.liveRunOf (script)->id;
+
+    for (const auto second : { 3.0, 5.0, 4.0 })
+    {
+        seek (second);
+        REQUIRE (rig.liveRunOf (script) != nullptr);
+        CHECK (rig.liveRunOf (script)->id == first);
+        CHECK (rig.liveRunOf (script)->parent == sceneRun);
+        CHECK (runsOfCue (rig, script) == 1u);
+    }
+
+    //  Before its second it waits, and past it again it runs.
+    seek (0.4);
+    REQUIRE (rig.liveRunOf (script) != nullptr);
+    CHECK (rig.liveRunOf (script)->state == cue::runState::waiting);
+    CHECK (rig.runs.find (first)->isFinished());
+
+    seek (3.0);
+    REQUIRE (rig.liveRunOf (script) != nullptr);
+    CHECK (rig.liveRunOf (script)->state == cue::runState::playing);
+    const auto second = rig.liveRunOf (script)->id;
+
+    //  Ended, it stays so, and the scene comes to its own end.
+    REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (second) }).rejected == 0);
+    REQUIRE (playOn (rig, [&] { return rig.runs.find (second)->isFinished(); }, since, 20));
+    seek (4.0);
+    CHECK (rig.liveRunOf (script) == nullptr);
+    CHECK (playOn (rig, [&] { return rig.runs.find (sceneRun)->isFinished(); }, since));
+    CHECK (replayedStandby (rig) == rig.standby());
+
+}
+
+TEST_CASE ("seek: a scene fired with a pre-wait lands where the hand puts it, move after move (proofread 2026-12-28, 01-cues 5)")
+{
+    /*  Its clock starts when the wait ends, and the solver counts from its entry:
+        every move took it back by the wait. */
+    JumpRig rig;
+    rig.durations["thunder.wav"] = 30.0;
+    std::map<std::string, std::int64_t> since;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.scene + "/preWait", "2").ok);
+
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (rig.scene) }).rejected == 0);     // in the log, for the replay
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    const auto sceneRun = rig.liveRunOf (rig.scene)->id;
+    REQUIRE (playOn (rig, [&] { return roundsDrawn (rig, sceneRun) == 1u; }, since));
+    playOn (rig, [] { return false; }, since, 25);
+
+    for (const auto second : { 5.0, 6.0, 5.0 })
+    {
+        CAPTURE (second);
+        REQUIRE (rig.submitAndTick ("run.seek", { osc::Value::string (sceneRun), osc::Value::float64 (second) }).rejected == 0);
+
+        REQUIRE (rig.liveRunOf (rig.early) != nullptr);
+        CHECK (rig.liveRunOf (rig.early)->startOffset == doctest::Approx (second));
+        REQUIRE (rig.liveRunOf (rig.middle) != nullptr);
+        CHECK (rig.liveRunOf (rig.middle)->startOffset == doctest::Approx (second - 2.0));
+    }
+
+    CHECK (replayedStandby (rig) == rig.standby());
+}
+
+TEST_CASE ("go.doh: a scene with a sound that goes round for ever, stopped by the GO, comes back with it (proofread 2026-12-28, 01-cues 4)")
+{
+    JumpRig rig;
+    rig.clockRuns = true;
+    const auto range = rig.document.createRange (rig.early, 0.0, 2.0);
+    REQUIRE (range.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+
+    const auto stop = rig.document.createCue (rig.listId, 4, "transport", "Scene out").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + stop + "/target", rig.scene).ok);
+
+    REQUIRE (rig.submitAndTick ("cue.fire", { osc::Value::string (rig.scene) }).rejected == 0);
+    const auto scene = newestRunOf (rig, rig.scene);
+
+    std::map<std::string, std::int64_t> since;
+    runOn (rig, rig.tick + 150, 30.0, since);
+
+    parkFor (rig, stop);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    rig.audio.playing.clear();
+    runOn (rig, rig.tick + 20, 30.0, since);
+    REQUIRE (rig.runs.find (scene)->isFinished());
+
+    REQUIRE (doh (rig).rejected == 0);
+
+    const auto again = newestRunOf (rig, rig.scene);
+    REQUIRE (again != scene);
+
+    for (const auto& member : { rig.early, rig.middle, rig.late })
+    {
+        CAPTURE (member);
+        const auto* made = rig.runs.find (newestRunOf (rig, member));
+        REQUIRE (made != nullptr);
+        CHECK (made->parent == again);
+        CHECK_FALSE (made->isFinished());
+    }
+
+    replaysTheSame (rig, &rig.durations);
+}
+
+TEST_CASE ("jump: loaded part way into a fade-out, what it stops comes up as far down as it was, and is stopped when it would have been (proofread 2026-12-28, 01-cues 11)")
+{
+    JumpRig rig;
+    std::map<std::string, std::int64_t> since;
+    const auto range = rig.document.createRange (rig.mediaId, 0.0, 2.0);
+    REQUIRE (range.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+
+    const auto out = rig.document.createCue (rig.listId, 1, "transport", "Out").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + out + "/target", rig.mediaId).ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + out + "/verb", "fade").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + out + "/duration", "4").ok);
+
+    REQUIRE (rig.jumpTo (out, 2.0).rejected == 0);
+    REQUIRE (rig.liveRunOf (rig.mediaId) != nullptr);
+    CHECK (rig.liveRunOf (rig.mediaId)->ownLevel == doctest::Approx (-60.0));
+    const auto bed = rig.liveRunOf (rig.mediaId)->id;
+
+    playOn (rig, [] { return false; }, since, 75);
+    CHECK_FALSE (rig.runs.find (bed)->isFinished());
+    CHECK (rig.runs.find (bed)->ownLevel < -90.0);
+
+    playOn (rig, [] { return false; }, since, 50);
+    CHECK (rig.runs.find (bed)->isFinished());
+    CHECK (rig.runs.find (rig.runOf (out))->isFinished());
+}
+
+TEST_CASE ("jump: a script a load finds running goes on, and none is begun again (second reading 2026-12-28)")
+{
+    /*  What it sends as it begins is an event, as a note is: a load that began it
+        again sent it all twice. */
+    for (const auto* where : { "at the top", "in an act", "ended", "never fired", "in the scene" })
+    {
+        const auto word = std::string (where);
+        CAPTURE (word);
+        JumpRig rig;
+        std::map<std::string, std::int64_t> since;
+        const auto act = word == "in an act" ? rig.document.createCue (rig.listId, 0, "group", "Act").id : std::string {};
+        const auto script = rig.document.createCue (word == "in the scene" ? rig.scene : ! act.empty() ? act : rig.listId,
+                                                    0, "script", "Watch").id;
+        REQUIRE_FALSE (script.empty());
+        std::string first;
+
+        if (word != "never fired" && word != "in the scene")
+        {
+            REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (script) }).rejected == 0);
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            playOn (rig, [] { return false; }, since, 10);
+            REQUIRE (rig.liveRunOf (script) != nullptr);
+            first = rig.liveRunOf (script)->id;
+
+            if (word == "ended")
+            {
+                REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (first) }).rejected == 0);
+                REQUIRE (playOn (rig, [&] { return rig.runs.find (first)->isFinished(); }, since, 20));
+            }
+        }
+
+        const auto goesOn = word == "at the top" || word == "in an act";
+
+        REQUIRE (rig.loadAt (rig.scene, 3.0).rejected == 0);
+        playOn (rig, [] { return false; }, since, 5);
+        CHECK ((rig.liveRunOf (script) != nullptr) == goesOn);
+
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        playOn (rig, [] { return false; }, since, 5);
+        CHECK ((rig.liveRunOf (script) != nullptr) == goesOn);
+
+        if (goesOn && rig.liveRunOf (script) != nullptr)
+            CHECK (rig.liveRunOf (script)->id == first);
+
+        for (const auto& run : rig.runs.all())
+            if (run.cue == script && run.id != first)
+                CHECK (run.startedAtTick < 0);
+
+        //  The scene has it for over, and comes to its own end.
+        REQUIRE (rig.liveRunOf (rig.scene) != nullptr);
+        const auto sceneRun = rig.liveRunOf (rig.scene)->id;
+        CHECK (playOn (rig, [&] { return rig.runs.find (sceneRun)->isFinished(); }, since));
+        CHECK (replayedStandby (rig) == rig.standby());
+    }
+}
+
+TEST_CASE ("jump: the cue loaded plays at the GO, though what was up of it has been stopped since the load (second reading 2026-12-28)")
+{
+    JumpRig rig;
+    std::map<std::string, std::int64_t> since;
+    const auto script = rig.document.createCue (rig.listId, 0, "script", "Watch").id;
+
+    REQUIRE (rig.submitAndTick ("cue.fire", { osc::Value::string (script) }).rejected == 0);
+    playOn (rig, [] { return false; }, since, 10);
+    REQUIRE (rig.liveRunOf (script) != nullptr);
+    const auto first = rig.liveRunOf (script)->id;
+
+    REQUIRE (rig.loadAt (script, 0.0).rejected == 0);
+    playOn (rig, [] { return false; }, since, 5);
+    CHECK_FALSE (rig.runs.find (first)->isFinished());
+
+    REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (first) }).rejected == 0);
+    REQUIRE (playOn (rig, [&] { return rig.runs.find (first)->isFinished(); }, since, 20));
+
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    playOn (rig, [] { return false; }, since, 5);
+    REQUIRE (rig.liveRunOf (script) != nullptr);
+    CHECK (rig.liveRunOf (script)->id != first);
+    CHECK (rig.liveRunOf (script)->state == cue::runState::playing);
+}
+
+TEST_CASE ("seek: a scene let go of inside its own closing fade and moved out of it plays on, and what is beside it is left alone (second reading 2026-12-28)")
+{
+    JumpRig rig;
+    rig.durations["thunder.wav"] = 60.0;
+    std::map<std::string, std::int64_t> since;
+
+    //  From its fifth second to its ninth it goes down with everything in it, and takes a bed outside it down to -40.
+    const auto closing = rig.document.createCue (rig.scene, 3, "transport", "Out").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/target", rig.scene).ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/verb", "fade").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/duration", "4").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/preWait", "5").ok);
+
+    const auto down = rig.document.createCue (rig.scene, 4, "fade", "Bed down").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + down + "/target", rig.mediaId).ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + down + "/level", "-40").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + down + "/duration", "4").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + down + "/preWait", "5").ok);
+
+    REQUIRE (rig.submitAndTick ("cue.fire", { osc::Value::string (rig.mediaId) }).rejected == 0);
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (rig.scene) }).rejected == 0);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    const auto sceneRun = rig.liveRunOf (rig.scene)->id;
+    REQUIRE (playOn (rig, [&] { return roundsDrawn (rig, sceneRun) == 1u; }, since));
+    playOn (rig, [] { return false; }, since, 20);
+    REQUIRE (rig.liveRunOf (rig.mediaId) != nullptr);
+    const auto bed = rig.liveRunOf (rig.mediaId)->id;
+    const auto level = rig.runs.find (bed)->ownLevel;
+
+    const auto seek = [&] (double second)
+    {
+        REQUIRE (rig.submitAndTick ("run.seek", { osc::Value::string (sceneRun), osc::Value::float64 (second) }).rejected == 0);
+    };
+
+    for (int time = 0; time < 2; ++time)
+    {
+        CAPTURE (time);
+
+        //  Half way down.
+        seek (7.0);
+        CHECK (rig.runs.find (sceneRun)->state == cue::runState::stopping);
+        CHECK (rig.runs.find (sceneRun)->ownLevel == doctest::Approx (-60.0));
+        playOn (rig, [] { return false; }, since, 10);
+        CHECK (rig.runs.find (sceneRun)->ownLevel < -60.0);
+        CHECK (rig.runs.find (bed)->ownLevel == doctest::Approx (level));
+
+        //  Out of it: playing, at its level, past where the fade would have ended.
+        seek (1.0);
+        CHECK (rig.runs.find (sceneRun)->state == cue::runState::playing);
+        CHECK_FALSE (rig.runs.find (sceneRun)->stopAsked);
+        playOn (rig, [] { return false; }, since, 100);
+        CHECK (rig.runs.find (sceneRun)->state == cue::runState::playing);
+        CHECK (rig.runs.find (sceneRun)->ownLevel == doctest::Approx (0.0));
+    }
+
+    seek (7.0);
+    CHECK (playOn (rig, [&] { return rig.runs.find (sceneRun)->isFinished(); }, since, 130));
+    CHECK (replayedStandby (rig) == rig.standby());
+}
+
+TEST_CASE ("jump: a scene loaded inside its own closing fade and moved out of it is at its own level (second reading 2026-12-28)")
+{
+    //  By a stop cue that fades, and by a fade cue that stops when done.
+    for (const auto* kind : { "transport", "fade" })
+    {
+        const auto word = std::string (kind);
+        CAPTURE (word);
+        JumpRig rig;
+        rig.durations["thunder.wav"] = 60.0;
+        std::map<std::string, std::int64_t> since;
+
+        const auto closing = rig.document.createCue (rig.scene, 3, word, "Out").id;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/target", rig.scene).ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/duration", "4").ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/preWait", "5").ok);
+
+        if (word == "fade")
+        {
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/stopWhenDone", "true").ok);
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/level", "-120").ok);
+        }
+        else
+        {
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + closing + "/verb", "fade").ok);
+        }
+
+        REQUIRE (rig.jumpTo (rig.scene, 7.0).rejected == 0);
+        REQUIRE (rig.liveRunOf (rig.scene) != nullptr);
+        const auto sceneRun = rig.liveRunOf (rig.scene)->id;
+        CHECK (rig.runs.find (sceneRun)->ownLevel == doctest::Approx (-60.0));
+        playOn (rig, [] { return false; }, since, 10);
+        CHECK (rig.runs.find (sceneRun)->state == cue::runState::stopping);
+
+        REQUIRE (rig.submitAndTick ("run.seek", { osc::Value::string (sceneRun), osc::Value::float64 (1.0) }).rejected == 0);
+        playOn (rig, [] { return false; }, since, 100);
+        CHECK (rig.runs.find (sceneRun)->state == cue::runState::playing);
+        CHECK (rig.runs.find (sceneRun)->ownLevel == doctest::Approx (0.0));
+    }
+}
+
+TEST_CASE ("jump: a script a load has kept is ended by its own scene's next GO, which begins it (second reading 2026-12-28)")
+{
+    JumpRig rig;
+    std::map<std::string, std::int64_t> since;
+    const auto first = rig.document.createCue (rig.listId, 0, "group", "First").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + first + "/mode", "timeline").ok);
+    const auto script = rig.document.createCue (first, 0, "script", "Watch").id;
+
+    const auto going = [&]
+    {
+        std::vector<std::string> out;
+
+        for (const auto& run : rig.runs.all())
+            if (run.cue == script && ! run.isFinished())
+                out.push_back (run.id);
+
+        return out;
+    };
+
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (first) }).rejected == 0);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    playOn (rig, [] { return false; }, since, 20);
+    const auto before = going();
+    REQUIRE (before.size() == 1u);
+
+    REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+    playOn (rig, [] { return false; }, since, 10);
+    CHECK (going() == before);
+
+    REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (first) }).rejected == 0);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    playOn (rig, [] { return false; }, since, 20);
+    const auto after = going();
+    REQUIRE (after.size() == 1u);
+    CHECK (after != before);
+    REQUIRE (rig.liveRunOf (first) != nullptr);
+    CHECK (rig.runs.find (after.front())->parent == rig.liveRunOf (first)->id);
+    CHECK (replayedStandby (rig) == rig.standby());
+}

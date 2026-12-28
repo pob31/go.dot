@@ -31,6 +31,9 @@
     against a held key, the same Pause and Doh!. A box being typed in has taken
     its space long before the window is asked. One process has one main window,
     which sets the hook when it is made and takes it away when it goes.
+
+    AND THE SAVE KEY (proofread 2026-12-28, 09-window W10): an output renamed in
+    Show settings and Ctrl/Cmd+S pressed there saved nothing and said nothing.
 */
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -48,12 +51,13 @@ namespace wfg::client::ui::showKeys
         return hook;
     }
 
-    //  Space, F8 or F9, unmodified, handed to the main window: whether it was one of them and was answered.
+    //  Space, F8 or F9, unmodified, or Ctrl/Cmd+S, handed to the main window: whether it was one of them and was answered.
     inline bool pass (const juce::KeyPress& key)
     {
         const auto isOne = key == juce::KeyPress (juce::KeyPress::spaceKey)
                              || key == juce::KeyPress (juce::KeyPress::F8Key)
-                             || key == juce::KeyPress (juce::KeyPress::F9Key);
+                             || key == juce::KeyPress (juce::KeyPress::F9Key)
+                             || key == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0);
 
         return isOne && mainWindow() != nullptr && mainWindow() (key);
     }

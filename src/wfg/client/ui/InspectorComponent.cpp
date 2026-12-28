@@ -192,6 +192,7 @@ namespace wfg::client::ui
         juce::ComboBox choice;              ///< a closed set of values is a choice, not typing
         MenuHold menuHold;                  ///< the poll leaves `choice` alone while a hand is in it
         juce::uint32 loopsTouchedAt = 0;    ///< and the loop's boxes a moment after a click on them (B161)
+        typedBox::Answer<std::string> answer;   ///< what the show says while `box` is open
 
         /*  THE LOOP CONTROL, which is three questions and one integer: does it
             repeat at all, for ever or a set number of times, and how many.
@@ -1099,6 +1100,71 @@ namespace wfg::client::ui
         }
     }
 
+    std::optional<InspectorComponent::OpenBox> InspectorComponent::openBox() const
+    {
+        std::vector<std::string> before;
+
+        for (const auto& line : lines)
+        {
+            if (line->isHeading)
+                continue;
+
+            //  Its row by its name and the place it writes, and which of those it is: a path's menus share both.
+            const auto row = line->field.name + " " + line->field.address;
+            const auto nth = static_cast<std::size_t> (std::count (before.begin(), before.end(), row));
+            before.push_back (row);
+
+            const auto* label = &line->box == typedBox::openLabel() || typedBox::openIn (line->choice) ? typedBox::openLabel() : nullptr;
+
+            if (label != nullptr)
+                if (const auto kept = typedBox::keep (*label))
+                    return OpenBox { row, nth, *kept, line->field.value, line->answer };
+
+            if (line->field.control == model::Control::longText && line->editor.hasKeyboardFocus (true))
+                return OpenBox { row, nth, { {}, line->editor.getText(), line->editor.getHighlightedRegion() },
+                                 line->field.value, line->answer };
+        }
+
+        return std::nullopt;
+    }
+
+    void InspectorComponent::openAgain (const OpenBox& open)
+    {
+        auto nth = open.nth;
+
+        for (auto& line : lines)
+        {
+            if (line->isHeading || line->field.name + " " + line->field.address != open.row || ! line->field.writable)
+                continue;
+
+            if (nth-- > 0)
+                continue;
+
+            if (line->field.control == model::Control::longText)
+            {
+                line->editor.setText (open.box.typed, juce::dontSendNotification);
+                line->field.value = open.written;       // what was written from it, which is not typed twice
+                line->editor.grabKeyboardFocus();
+                line->editor.setHighlightedRegion (open.box.picked);
+                return;
+            }
+
+            if (line->choice.getParentComponent() == nullptr)
+            {
+                line->answer = open.answer;
+                typedBox::open (line->box, open.box);
+            }
+            else if (line->choice.isTextEditable())
+            {
+                for (auto* child : line->choice.getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                        typedBox::open (*label, open.box);
+            }
+
+            return;
+        }
+    }
+
     void InspectorComponent::show (const model::Inspection& inspection)
     {
         /*  WHAT IS BEING TYPED GOES TO THE CUE IT WAS TYPED FOR, before the
@@ -1137,7 +1203,17 @@ namespace wfg::client::ui
             and removes rows. */
         if (shapeOf (inspection) != drawnShape)
         {
+            /*  THE BOX BEING TYPED IN IS THE SAME CUE'S AFTER IT, opened again on
+                its row: a row that came or went took it away, and the letters
+                after it went to the window, where a Space is GO (second reading
+                2026-12-28). */
+            const auto open = otherCue ? std::nullopt : openBox();
+
             rebuild (inspection);
+
+            if (open.has_value())
+                openAgain (*open);
+
             showMeters();
             lightPanels();
             return;
@@ -1183,21 +1259,28 @@ namespace wfg::client::ui
                 const auto* editor = line.box.getCurrentTextEditor();
                 const auto untouched = editor != nullptr && editor->getText() == line.box.getText();
 
-                if (! (untouched && ! dialed.empty() && line.field.address == dialed
+                //  Nor for the answer to what a save has just written from it, whatever it says (09-window W1).
+                const auto answered = line.answer.isIts (field.value);
+
+                if (! (untouched && ! answered && ! dialed.empty() && line.field.address == dialed
                        && field.value != line.field.value))
                     return;
 
                 line.box.hideEditor (true);
             }
 
+            line.answer.shut (field.value);
+
             /*  NOR WHILE A HAND IS IN ITS MENU, or has just picked from it
                 (MenuHold.h): the pick is on its way, and the old value put
                 back now is what `onChange` would send. */
-            if (line.menuHold.holds (line.choice))
-                return;
-
-            //  Nor while a number is being typed into a path's box (2026-10-25).
-            if (line.choice.isTextEditable() && line.choice.hasKeyboardFocus (true))
+            /*  Nor while a number is being typed into a path's box (2026-10-25): while
+                it is open, and not while the keyboard rests there, where JUCE leaves it
+                after Return - and for as long after as after a pick, since what was
+                typed goes out a message later too (second reading 2026-12-28). */
+            if (line.menuHold.holds (line.choice.isPopupActive()
+                                       || (line.choice.isTextEditable() && typedBox::openIn (line.choice)),
+                                     juce::Time::getMillisecondCounter()))
                 return;
 
             switch (line.field.control)
@@ -1606,6 +1689,7 @@ namespace wfg::client::ui
         {
             auto line = std::make_unique<Line>();
             line->field = field;
+            line->answer.shut (field.value);
             line->isDetail = detail;
             line->drawer = drawer;
 
@@ -1929,6 +2013,7 @@ namespace wfg::client::ui
                 const auto commit = [this, raw]
                 {
                     raw->loopsTouchedAt = juce::Time::getMillisecondCounter();
+                    raw->answer.wrote();        // the show's answer to it does not shut the box (second reading 2026-12-28)
                     const auto typed = juce::jmax (2, raw->box.getText().getIntValue());
 
                     /*  `wanted` and not `count`, which is the value this row
@@ -2065,6 +2150,8 @@ namespace wfg::client::ui
                         //  Nor is leaving the greyed line as it stood.
                         if (standsIn (raw->field) && text == raw->field.placeholder)
                             return;
+
+                        raw->answer.wrote();
 
                         if (namesACue)
                             commitCueRef (raw->field, text);

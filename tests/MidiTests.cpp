@@ -43,6 +43,7 @@
 #include <wfg/engine/log/EventLog.h>
 #include <wfg/engine/midi/MidiInputs.h>
 #include <wfg/engine/midi/MidiService.h>
+#include <wfg/engine/midi/PortBinder.h>
 #include <wfg/engine/midi/PortTable.h>
 
 #include <algorithm>
@@ -502,7 +503,7 @@ TEST_CASE ("midi: a port matches its device by identifier first and by name seco
     SUBCASE ("the identifier wins when it is there")
     {
         const auto* found = midi::PortTable::match (machine, "Dante Midi Port 1",
-                                                    "USB/VID_0763&PID_1001/5&1a2b3c&0&1", why);
+                                                    "USB/VID_0763&PID_1001/5&1a2b3c&0&1", why, false);
 
         REQUIRE (found != nullptr);
         CHECK (found->name == "MIDIMATE II");
@@ -555,6 +556,63 @@ TEST_CASE ("midi: a port matches its device by identifier first and by name seco
         CHECK (midi::PortTable::match (machine, {}, "a device that left", why) == nullptr);
         CHECK_FALSE (why.empty());
     }
+}
+
+TEST_CASE ("midi: where an identifier is only a place, a port does not take the device that is there now (proofread 2026-12-28, 05-network 9)")
+{
+    /*  Linux: "24-0" is the first sound card's, whoever that is tonight. The
+        system's rule is passed in, so the case runs on all three. */
+    using midi::PortBinder;
+    using midi::PortWish;
+    using Devices = std::vector<midi::Device>;
+
+    const auto wish = [] (std::string id, std::string device, std::string place)
+    {
+        PortWish made;
+        made.id = std::move (id);
+        made.outputDevice = std::move (device);
+        made.outputDeviceId = std::move (place);
+        return made;
+    };
+
+    const auto matched = [] (const Devices& there, const PortWish& wanted, bool places)
+    {
+        std::string why;
+        const auto* found = midi::PortTable::match (there, wanted.outputDevice, wanted.outputDeviceId, why, places);
+        return found != nullptr ? found->name + " " + found->identifier : std::string {};
+    };
+
+    const auto lights = wish ("PORTONE1", "Lights", "24-0");
+    const auto keys = wish ("PORTTWO2", "Keys", "28-0");
+    const Devices otherWayRound { { "Keys", "24-0" }, { "Lights", "28-0" } };
+
+    //  The rule alone: its own by its name, elsewhere by the identifier, and by that alone where no name is asked for.
+    CHECK (matched (otherWayRound, lights, true) == "Lights 28-0");
+    CHECK (matched (otherWayRound, lights, false) == "Keys 24-0");
+    CHECK (matched (otherWayRound, wish ("PORTONE1", "", "24-0"), true) == "Keys 24-0");
+    CHECK (matched ({ { "Keys", "24-0" } }, lights, true) == "");
+    CHECK (matched ({ { "Lights", "24-0" }, { "Lights", "28-0" } }, lights, true) == "Lights 24-0");
+
+    //  And as the ports are looked for, each from what the look before saw.
+    PortBinder::Beside beside;
+    const auto look = [&] (const std::vector<PortWish>& all, const Devices& there)
+    {
+        PortBinder::noteBeside (all, {}, there, beside, true);
+        return matched (there, PortBinder::lookedForBy (all, all.front(), {}, there, beside, true), true);
+    };
+
+    CHECK (look ({ lights, keys }, { { "Lights", "24-0" }, { "Keys", "28-0" } }) == "Lights 24-0");
+    CHECK (look ({ lights, keys }, otherWayRound) == "Lights 28-0");
+    CHECK (look ({ lights, keys }, { { "Keys", "24-0" } }) == "");
+
+    //  Its own out, its place taken by the keyboard, and another port's of its make here: neither.
+    const auto more = wish ("PORTTHR3", "Lights", "32-0");
+    CHECK (look ({ lights, more }, { { "Keys", "24-0" }, { "Lights", "32-0" } }) == "");
+
+    //  A port open on a device whose place another has taken is let go of.
+    CHECK (PortBinder::portsToRetry ({ lights }, { { "PORTONE1", true } }, {}, { { "Keys", "24-0" } }, {}, true)
+             == std::vector<std::string> { "PORTONE1" });
+    CHECK (PortBinder::portsToRetry ({ lights }, { { "PORTONE1", true } }, {}, { { "Lights", "24-0" } }, {}, true).empty());
 }
 
 TEST_CASE ("midi: the show declares a port and the machine says which cable it is")
@@ -986,6 +1044,39 @@ TEST_CASE ("midi: a port changed while the show runs is put on its device then, 
         CHECK (binder.take().empty());
     }
 
+    SUBCASE ("a port that is on nothing is tried again when its device is picked again, though it is the one it had (second reading 2026-12-28)")
+    {
+        Engine engine;
+        engine.log().openInMemory ({});
+        doc::ShowDocument document;
+        doc::registerDocumentCommands (engine.commands(), document);
+        midi::hearPicks (engine.commands(), binder);
+
+        const auto id = document.createPort ("Desk").id;
+        show = { wish (id, "Desk", "no such desk, surely") };
+        REQUIRE (binder.want (show));
+        binder.rebind();
+        REQUIRE (binder.take().size() == 2u);       // the new one, and the old one gone
+        CHECK_FALSE (binder.want (show));
+
+        //  Its name says nothing of its device.
+        std::int64_t tick = 0;
+        engine.submit ("cli", "node.set", { osc::Value::string ("/godot/port/" + id + "/name"), osc::Value::string ("Lights") });
+        engine.processTick (tick++);
+        CHECK_FALSE (binder.want (show));
+
+        engine.submit ("cli", "node.set", { osc::Value::string ("/godot/port/" + id + "/outputDevice"), osc::Value::string ("no such desk, surely") });
+        engine.processTick (tick++);
+        REQUIRE (binder.want (show));
+        CHECK_FALSE (binder.want (show));           // once
+
+        binder.rebind();
+        const auto done = binder.take();
+        REQUIRE (done.size() == 1u);
+        CHECK (done.front().id == id);
+        CHECK_FALSE (done.front().binding.bound);
+    }
+
     SUBCASE ("a port the show no longer declares is forgotten")
     {
         show.clear();
@@ -1139,8 +1230,14 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
         { "PORTIDED", true }, { "PORTGONE", true }, { "PORTHALF", true },
     };
 
+   #if defined (__linux__)
+    const std::string desk = "Desk";            // an identifier is a place there: the name has to agree
+   #else
+    const std::string desk = "Desk renamed";
+   #endif
+
     const std::vector<Device> ins { { "Keys", "in#1" } };
-    const std::vector<Device> outs { { "Keys", "out#1" }, { "Keys", "out#2" }, { "Desk renamed", "usb#7" },
+    const std::vector<Device> outs { { "Keys", "out#1" }, { "Keys", "out#2" }, { desk, "usb#7" },
                                      { "Pads", "out#3" } };
 
     CHECK (PortBinder::portsToRetry (show, bound, ins, outs) == Ids { "PORTWAIT", "PORTGONE", "PORTHALF" });
@@ -1206,6 +1303,20 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
         seen.outputs["PORTONE1"] = { "usb#9" };
         CHECK (names ({ twins.front() }, { { "Desk", "usb#9" } }, seen) == "");
         CHECK (names ({ twins.front() }, { { "Desk", "usb#5" } }, seen) == "Desk");
+
+        /*  AND WHAT IT SAYS THEN (second reading 2026-12-28): to pick the name
+            again, where that puts it on the one that is here; not where another
+            port is on that one, and both would play into it. */
+        const auto says = [&] (const std::vector<PortWish>& all, const std::vector<Device>& there, const PortBinder::Beside& beside)
+        { return PortBinder::lookedForBy (all, all.front(), {}, there, beside).outputWhy; };
+
+        CHECK (says ({ twins.front() }, { { "Desk", "usb#9" } }, seen) == midi::PortTable::anotherIsHere ("Desk"));
+        CHECK (says (twins, { { "Desk", "usb#2" } }, none) == midi::PortTable::othersAreHere ("Desk", "PORTTWO2"));
+        CHECK (says (twins, {}, none) == "");
+        CHECK (says (twins, { { "Desk", "usb#1" }, { "Desk", "usb#2" } }, none) == "");
+
+        seen.outputs["PORTONE1"] = { "usb#8", "usb#9" };
+        CHECK (says ({ twins.front() }, { { "Desk", "usb#8" }, { "Desk", "usb#9" } }, seen) == midi::PortTable::othersAreHere ("Desk", {}));
     }
 
     /*  AND AS EACH SYSTEM LISTS THEM (proofread 2026-12-28, C1): two of a make are
@@ -1254,6 +1365,64 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
         PortBinder::Beside none;
         PortBinder::noteBeside ({ port }, {}, { { "Port-1", "usb#1" } }, none);
         CHECK (PortBinder::lookedForBy ({ port }, port, {}, { { "Port-2", "usb#2" } }, none).outputDeviceId == "usb#1");
+    }
+
+    /*  TWO PORTS LOOKED FOR IN ONE PASS, both identifiers of another day and one
+        of the two units on (proofread 2026-12-28, 05-network 6): it is the
+        first port's, and the second has the other when that is on. Both opened
+        the one, and both wrote it down. */
+    {
+        const std::vector<PortWish> twins { wish ("PORTONE1", "", "Desk", "usb#1"), wish ("PORTTWO2", "", "Desk", "usb#2") };
+
+        //  The unit each came to be on, "" for none; what it is on is what it asks for at the next.
+        const auto pass = [] (std::vector<PortWish>& ports, const std::vector<Device>& there)
+        {
+            PortBinder::Beside beside;
+            PortBinder::noteBeside (ports, {}, there, beside);
+            const auto opening = ports;
+
+            const auto results = PortBinder::openInTurn (ports, opening, {}, there, beside, [&there] (const midi::LookedFor& lookedFor)
+            {
+                midi::PortBound out;
+                out.id = lookedFor.id;
+                std::string why;
+
+                if (const auto* found = midi::PortTable::match (there, lookedFor.outputDevice, lookedFor.outputDeviceId, why); found != nullptr)
+                    out.outputMatched = found->identifier;
+
+                return out;
+            });
+
+            Ids units;
+
+            for (const auto& result : results)
+                units.push_back (result.outputMatched);
+
+            return units;
+        };
+
+        auto ports = twins;
+        CHECK (pass (ports, { { "Desk", "usb#8" } }) == Ids { "usb#8", "" });
+
+       #if defined (_WIN32)
+        const std::string second = "Desk-2";
+       #else
+        const std::string second = "Desk";
+       #endif
+
+        CHECK (pass (ports, { { "Desk", "usb#8" }, { second, "usb#9" } }) == Ids { "usb#8", "usb#9" });
+
+        //  Two ports the show has put on one device go to its new socket together.
+        ports = { wish ("PORTONE1", "", "Desk", "usb#1"), wish ("PORTTWO2", "", "Desk", "usb#1") };
+        CHECK (pass (ports, { { "Desk", "usb#8" } }) == Ids { "usb#8", "usb#8" });
+
+        /*  And with one of them picked again since, its identifier not written down
+            yet, in whichever row (second reading, 2026-12-28): the other was told
+            that the device was the first one's, for good. */
+        ports = { wish ("PORTONE1", "", "Desk", ""), wish ("PORTTWO2", "", "Desk", "usb#1") };
+        CHECK (pass (ports, { { "Desk", "usb#8" } }) == Ids { "usb#8", "usb#8" });
+        ports = { wish ("PORTONE1", "", "Desk", "usb#1"), wish ("PORTTWO2", "", "Desk", "") };
+        CHECK (pass (ports, { { "Desk", "usb#8" } }) == Ids { "usb#8", "usb#8" });
     }
 
     /*  AND THE LOOK ITSELF, WITH NO HARDWARE: a port whose device no machine

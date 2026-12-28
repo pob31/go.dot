@@ -492,6 +492,13 @@ namespace wfg::doc
     {
         auto done = write (job);
 
+        /*  AN AUTOSAVE'S FAILURE, though it came to write the show itself
+            (proofread 2026-12-28, 07-document 6): said under `document.save`, a
+            stick pulled out and put back was still named on screen while every
+            autosave after it landed, until somebody saved by hand. */
+        if (job.unattended && ! done.landed)
+            done.kind = WriteJob::Kind::autosave;
+
         if (done.landed && done.problem.empty() && job.kind != WriteJob::Kind::discardRecovery)
             if (const auto refused = wouldNotReopen (job.snapshot.show); ! refused.empty())
                 done.problem = "written, but this show would not open again as it is - " + refused;

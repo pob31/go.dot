@@ -42,6 +42,7 @@
 #include <wfg/client/model/Inspector.h>
 #include <wfg/client/model/Theme.h>
 #include <wfg/client/ui/Icons.h>
+#include <wfg/client/ui/TypedBox.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -298,6 +299,20 @@ namespace wfg::client::ui
     private:
         struct Line;
         class NumberBox;
+
+        /*  THE BOX BEING TYPED IN, carried over a rebuild of the same cue's rows:
+            its row, what it holds, what was last written from it. */
+        struct OpenBox
+        {
+            std::string row;
+            std::size_t nth = 0;
+            typedBox::Kept box;
+            std::string written;
+            typedBox::Answer<std::string> answer;
+        };
+
+        std::optional<OpenBox> openBox() const;
+        void openAgain (const OpenBox& open);
 
         /*  THE WHEEL'S OWN STATE. What it last wrote and when, so a notch
             builds on the one before it while the poll has not yet brought that

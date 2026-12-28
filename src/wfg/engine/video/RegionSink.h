@@ -273,6 +273,7 @@ namespace wfg::video
 
             region::beginWrite (slot.seq);
             slot.used.store (0, std::memory_order_relaxed);
+            region::writeText (slot.id, {});        // so that a reader knows the next one is another's (`LayerKeeper`)
             slot.removeAt.store (region::notRemoved, std::memory_order_relaxed);
             region::endWrite (slot.seq);
 

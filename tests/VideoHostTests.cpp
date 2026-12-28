@@ -338,6 +338,83 @@ TEST_CASE ("video clock: forgotten after a hold, the line starts again from the 
     CHECK (estimate.sampleAt (1'220'000'000) == 48960);
 }
 
+TEST_CASE ("video region: a layer read while it is being written is the one that was there, and never another cue's (proofread 2026-12-28, 03-pictures 6)")
+{
+    Memory memory;
+    auto& r = *memory.region;
+    video::RegionSink sink (r);
+    auto& slot = r.layers[0];
+
+    //  The identifier a reader sees there, "" for none.
+    const auto seen = [&slot] (video::region::LayerKeeper& keeper)
+    {
+        const auto* layer = keeper.read (slot);
+        return layer != nullptr ? layer->id : std::string {};
+    };
+
+    video::region::LayerKeeper keeper;
+    CHECK (seen (keeper) == "");
+
+    sink.show (fill ("RUN00001", "CANVAS01", 0, 1, 0xFFFFFF));
+    CHECK (seen (keeper) == "RUN00001");
+
+    //  In the middle of an edit: as it was; and as it is, once written.
+    video::region::beginWrite (slot.seq);
+    slot.paint.store (0x102030u, std::memory_order_relaxed);
+    REQUIRE (seen (keeper) == "RUN00001");
+    CHECK (keeper.read (slot)->paint == 0xFFFFFFu);
+
+    //  A renderer started again in the middle of it has nothing to go by.
+    video::region::LayerKeeper fresh;
+    CHECK (seen (fresh) == "");
+
+    video::region::endWrite (slot.seq);
+    REQUIRE (seen (keeper) == "RUN00001");
+    CHECK (keeper.read (slot)->paint == 0x102030u);
+
+    SUBCASE ("let go of, and another cue half written into its place: nothing")
+    {
+        sink.remove ("RUN00001", -1);
+        video::region::beginWrite (slot.seq);
+        slot.used.store (1, std::memory_order_relaxed);
+        CHECK (seen (keeper) == "");
+        video::region::writeText (slot.id, "RUN00002");
+        CHECK (seen (keeper) == "");
+        video::region::endWrite (slot.seq);
+        CHECK (seen (keeper) == "RUN00002");
+    }
+
+    SUBCASE ("seen free, it is forgotten")
+    {
+        sink.clear();
+        CHECK (seen (keeper) == "");
+        sink.show (fill ("RUN00001", "CANVAS01", 0, 1, 0xFFFFFF));
+        video::region::beginWrite (slot.seq);
+        CHECK (seen (keeper) == "");
+        video::region::endWrite (slot.seq);
+    }
+
+    SUBCASE ("the list to read ahead, asked for while it is written, is left as it was")
+    {
+        video::region::writePrepared (r, { { "/show/media/still.png" } });
+        std::vector<video::Preload> items;
+        std::uint32_t under = 0;
+        REQUIRE (video::region::readPrepared (r, items, under));
+        const auto before = under;
+
+        video::region::beginWrite (r.preparedSeq);
+        r.preparedCount.store (0, std::memory_order_relaxed);
+        CHECK_FALSE (video::region::readPrepared (r, items, under));
+        CHECK (items.size() == 1);
+        CHECK (under == before);
+
+        video::region::endWrite (r.preparedSeq);
+        CHECK (video::region::readPrepared (r, items, under));
+        CHECK (items.empty());
+        CHECK (under != before);
+    }
+}
+
 TEST_CASE ("video region: what to read ahead and what the renderer holds of it, both ways, cut to the region's room")
 {
     Memory memory;
@@ -4333,7 +4410,7 @@ TEST_CASE ("video displays: an output whose projector has gone stays dark, whate
         CHECK (look (all) == "s1 s2");
         CHECK (look (onlyB) == "dark s2");
         CHECK (look (onlyB) == "dark s2");
-        CHECK (seats.seat (both, onlyB)[0].why == "its display is gone; the EPSON PJ that is here is another one - to use it, switch this output off and on");
+        CHECK (seats.seat (both, onlyB)[0].why == "its display is gone; the EPSON PJ that is here is another one");
         CHECK (look (all) == "s1 s2");
         CHECK (look (onlyA) == "s1 dark");
         CHECK (look (none) == "dark dark");
@@ -4414,11 +4491,186 @@ TEST_CASE ("video displays: an output whose projector has gone stays dark, whate
         CHECK (onto (seats.seat (both, all)[1], all) == "s1");
     }
 
+    /*  SWITCHED OFF AND ON, as the sentence says or for any other reason (second
+        reading, 2026-12-28): never onto another output's projector, nor over the
+        desktop. */
+    SUBCASE ("switched off while lit, its projector unplugged, and on again: dark, not over the other's picture")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> firstOff { { "O1", "EPSON PJ", "", false }, both[1] };
+        seats.seat (both, all);
+        seats.seat (firstOff, all);
+        seats.seat (firstOff, onlyB);
+
+        const auto now = seats.seat (both, onlyB);
+        CHECK (onto (now[0], onlyB) == "dark");
+        CHECK (onto (now[1], onlyB) == "s2");
+
+        //  And left dark, off and on once more: the same, and nothing is advised that would do nothing.
+        CHECK (now[0].why == "its display is gone; the EPSON PJ that is here is another one");
+        seats.seat (firstOff, onlyB);
+        CHECK (onto (seats.seat (both, onlyB)[0], onlyB) == "dark");
+        CHECK (onto (seats.seat (both, all)[0], all) == "s1");
+    }
+
+    SUBCASE ("the other one switched off, its projector given away, and on again: one picture on each, or none")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> secondOff { both[0], { "O2", "EPSON PJ #2", "", false } };
+        const std::vector<Seats::Wish> bothOff { { "O1", "EPSON PJ", "", false }, { "O2", "EPSON PJ #2", "", false } };
+        seats.seat (both, all);
+        CHECK (onto (seats.seat (secondOff, onlyB)[0], onlyB) == "dark");
+        seats.seat (bothOff, onlyB);
+        CHECK (onto (seats.seat (secondOff, onlyB)[0], onlyB) == "s2");
+
+        const auto now = seats.seat (both, onlyB);
+        CHECK (onto (now[0], onlyB) == "s2");
+        CHECK (onto (now[1], onlyB) == "dark");
+        CHECK (now[1].why == "the EPSON PJ has another output on it");
+
+        const auto back = seats.seat (both, all);
+        CHECK (onto (back[0], all) == "s1");
+        CHECK (onto (back[1], all) == "s2");
+    }
+
+    SUBCASE ("three of a model, its own gone and the other two free: off and on gives it one of them")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "EPSON PJ #3", "" } }, off { { "O1", "EPSON PJ #3", "", false } };
+        const auto three = with ({ { "Desk", "s0" }, { "EPSON PJ", "s1" }, { "EPSON PJ", "s2" }, { "EPSON PJ", "s3" } });
+        CHECK (onto (seats.seat (one, three)[0], three) == "s3");
+        const auto dark = seats.seat (one, all)[0];
+        CHECK (dark.display == -1);
+        CHECK (dark.why.find ("switch this output off and on") != std::string::npos);
+        seats.seat (off, all);
+        CHECK (onto (seats.seat (one, all)[0], all) == "s1");
+    }
+
+    SUBCASE ("the desktop's monitor, of the projector's model, switched on once the projector has gone, is not taken")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "DELL", "" } };
+        const auto projector = with ({ { "Desk", "s0" }, { "DELL", "d2" } });
+        CHECK (onto (seats.seat (one, projector)[0], projector) == "d2");
+        auto monitor = with ({ { "DELL", "d1" } });
+        monitor[0].isMain = true;
+        CHECK (onto (seats.seat (one, monitor)[0], monitor) == "dark");
+    }
+
+    SUBCASE ("given a spare in place of its own, it does not go to the desk's monitor when that has its name")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "DELL #3", "" } }, off { { "O1", "DELL #3", "", false } };
+        const auto desk = [] (std::vector<video::DisplayInfo> displays, const char* id)
+        {
+            for (auto& display : displays)
+                display.isMain = display.id == id;
+
+            return displays;
+        };
+
+        const auto three = desk (with ({ { "DELL", "d1" }, { "DELL", "d5" }, { "DELL", "d7" } }), "d5");
+        CHECK (onto (seats.seat (one, three)[0], three) == "d7");
+        const auto two = desk (with ({ { "DELL", "d1" }, { "DELL", "d5" } }), "d5");
+        CHECK (onto (seats.seat (one, two)[0], two) == "dark");
+        seats.seat (off, two);
+        CHECK (onto (seats.seat (one, two)[0], two) == "d1");
+
+        const auto more = desk (with ({ { "DELL", "d1" }, { "DELL", "d3" }, { "DELL", "d5" } }), "d5");
+        CHECK (onto (seats.seat (one, more)[0], more) == "d1");
+    }
+
+    SUBCASE ("switched off and on while it is lit, it has its own, whatever has been plugged in since")
+    {
+        Seats seats;
+        seats.seat ({ both[0] }, onlyB);
+        seats.seat ({ both[0] }, all);
+        seats.seat ({ { "O1", "EPSON PJ", "", false } }, all);
+        CHECK (onto (seats.seat ({ both[0] }, all)[0], all) == "s2");
+    }
+
+    SUBCASE ("its own gone, and the one that is left is the one the desktop is on: off and on does not cover it")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "DELL", "" } }, off { { "O1", "DELL", "", false } };
+        auto two = with ({ { "DELL", "d1" }, { "DELL", "d2" } });
+        two[1].isMain = true;
+        CHECK (onto (seats.seat (one, two)[0], two) == "d1");
+        auto left = with ({ { "DELL", "d2" } });
+        left[0].isMain = true;
+        CHECK (seats.seat (one, left)[0].why == "its display is gone; the DELL that is here is another one");
+        seats.seat (off, left);
+        CHECK (onto (seats.seat (one, left)[0], left) == "dark");
+    }
+
+    SUBCASE ("a new output asking for a projector another is on by another name, and no spare: dark, and why")
+    {
+        Seats seats;
+        seats.seat ({ both[1] }, all);
+        const auto now = seats.seat (both, onlyB);
+        CHECK (onto (now[0], onlyB) == "dark");
+        CHECK (onto (now[1], onlyB) == "s2");
+        CHECK (now[0].why == "the EPSON PJ has another output on it");
+    }
+
+    SUBCASE ("the names changed over: it says so, and choosing the name it has now settles it")
+    {
+        Seats seats;
+        CHECK (seats.seat ({ both[0] }, onlyB)[0].why.empty());
+        const auto now = seats.seat ({ both[0] }, all);
+        CHECK (onto (now[0], all) == "s2");
+        CHECK (now[0].why == "it is on the EPSON PJ #2 now; choose that one for it, or it goes to the EPSON PJ the next time the show is opened");
+
+        const auto chosen = seats.seat ({ { "O1", "EPSON PJ #2", "" } }, all);
+        CHECK (onto (chosen[0], all) == "s2");
+        CHECK (chosen[0].why.empty());
+
+        //  Not while the other is only away: the name is nobody else's then.
+        Seats others;
+        others.seat (both, all);
+        CHECK (others.seat (both, onlyB)[1].why.empty());
+    }
+
+    SUBCASE ("a renderer started again goes on where the one before it was, lit or dark")
+    {
+        Seats first;
+        first.seat ({ both[0] }, onlyB);
+        const auto before = first.seat (both, all);
+        Seats next;
+        next.remember ("O1", "EPSON PJ", before[0].unit);
+        next.remember ("O2", "EPSON PJ #2", before[1].unit);
+        const auto after = next.seat (both, all);
+        CHECK (onto (after[0], all) == onto (before[0], all));
+        CHECK (onto (after[1], all) == onto (before[1], all));
+        CHECK (onto (after[0], all) == "s2");
+
+        const auto dark = first.seat (both, onlyA);
+        CHECK (onto (dark[0], onlyA) == "dark");
+        Seats last;
+        last.remember ("O1", "EPSON PJ", dark[0].unit);
+        CHECK (onto (last.seat ({ both[0] }, onlyA)[0], onlyA) == "dark");
+        CHECK (onto (last.seat ({ both[0] }, all)[0], all) == "s2");
+    }
+
+    SUBCASE ("the desk's monitor off, the system calls the projector the main display: it stays on it")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "EPSON PJ", "" } };
+        seats.seat (one, onlyB);
+        seats.seat (one, all);
+        auto night = with ({ { "EPSON PJ", "s1" }, { "EPSON PJ", "s2" } });
+        night[1].isMain = true;
+        CHECK (onto (seats.seat (one, night)[0], night) == "s2");
+        CHECK (onto (seats.seat (one, all)[0], all) == "s2");
+    }
+
     SUBCASE ("left dark, switched off and on, it takes the one that is there (A9)")
     {
         Seats seats;
         seats.seat (both, all);
-        CHECK (seats.seat ({ both[0] }, onlyB)[0].display == -1);
+        const auto dark = seats.seat ({ both[0] }, onlyB)[0];
+        CHECK (dark.display == -1);
+        CHECK (dark.why == "its display is gone; the EPSON PJ that is here is another one - to use it, switch this output off and on");
         seats.seat ({ { "O1", "EPSON PJ", "", false } }, onlyB);
         CHECK (onto (seats.seat ({ both[0] }, onlyB)[0], onlyB) == "s2");
     }

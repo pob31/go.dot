@@ -177,7 +177,8 @@ namespace wfg::binding
             for as long as nothing more is heard, which is right for a stick
             held still and ran the value to the end of its range when the
             silence was the controller gone. Every push that came in on that
-            port is let go of. An OSC sender gone quiet cannot be told from one
+            port is let go of, and a value picked up from there has to be picked
+            up again. An OSC sender gone quiet cannot be told from one
             held still, and is not let go of here. */
         void inputClosed (const std::string& portId);
 

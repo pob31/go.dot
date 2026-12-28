@@ -17,6 +17,7 @@
 #include <wfg/client/ui/Shell.h>
 
 #include <wfg/client/ui/Look.h>
+#include <wfg/client/ui/TypedBox.h>
 
 #include <utility>
 
@@ -77,6 +78,12 @@ namespace wfg::client::ui
         addChildComponent (radioStrip);
 
         setWantsKeyboardFocus (true);
+        juce::Desktop::getInstance().addFocusChangeListener (this);
+    }
+
+    Shell::~Shell()
+    {
+        juce::Desktop::getInstance().removeFocusChangeListener (this);
     }
 
     void Shell::applyTheme (const model::Theme& themeToUse)
@@ -300,6 +307,45 @@ namespace wfg::client::ui
         history.setVisible (shown == Panel::history);
         undoPanel.setVisible (shown == Panel::undo);
         resized();
+    }
+
+    void Shell::commitTyping()
+    {
+        inspector.commitTyping();
+        foot.commitTyping();
+        cues.commitTyping();
+
+        if (auto* label = typedBox::openLabel())
+            typedBox::write (*label);
+
+        if (auto* box = typedBox::openBox(); box != nullptr && ! isParentOf (box))
+            writeBox (*box);
+    }
+
+    void Shell::writeBox (juce::TextEditor& box)
+    {
+        //  One that shuts itself as it writes has a way of its own to write and stay.
+        if (auto* own = dynamic_cast<typedBox::StaysOpen*> (&box))
+        {
+            own->writeAndStay();
+            return;
+        }
+
+        if (savedIn.getComponent() == &box && savedWords == box.getText())
+            return;
+
+        savedIn = &box;
+        savedWords = box.getText();
+
+        //  A copy, since a box may take its own callback away in it.
+        if (const auto left = box.onFocusLost)
+            left();
+    }
+
+    void Shell::globalFocusChanged (juce::Component* focused)
+    {
+        if (savedIn.getComponent() != focused)
+            savedIn = nullptr;
     }
 
     bool Shell::keyPressed (const juce::KeyPress& key)

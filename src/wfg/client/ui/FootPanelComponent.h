@@ -256,6 +256,12 @@ namespace wfg::client::ui
             save, as the inspector's notes are. */
         void commitTyping();
 
+        /*  WHAT WAS TYPED IS NOT ALL WRITTEN YET: on a row with nothing in the show
+            behind it - the whole file's range, a mix with no send - it is two writes,
+            the second once the tree has the first, and a save sent between them had
+            half of it (second reading 2026-12-28). */
+        bool stillWriting() const noexcept;
+
         /*  WHERE THE RIGHT-HAND COLUMN BEGINS AND HOW MUCH AIR IS BEFORE IT,
             told by the window so the panel's own split lines up with the one
             between the panes above it. The panel does not work it out: which

@@ -47,6 +47,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <optional>
 #include <string>
@@ -1678,4 +1679,875 @@ TEST_CASE ("solve: a scene inside the scene, holding a curve or a sound that goe
         CHECK (waits->startsIn == doctest::Approx (0.6));
         CHECK (runOf (early.runs, rain) == nullptr);
     }
+}
+
+//==============================================================================
+/*  WHAT A SCENE HAS GOING AT A SECOND, WHATEVER IT IS (proofread 2026-12-28,
+    01-cues 4, 5, 6, 11, 16, and the second reading of that day). Each case fails
+    on the solver before it. */
+namespace
+{
+    struct PlaceRig : SolverRig
+    {
+        PlaceRig()
+        {
+            durations["minute.wav"] = 60.0;
+            durations["film.mov"] = 40.0;
+        }
+
+        void set (const std::string& cueId, const char* row, const std::string& value)
+        {
+            const auto done = document.setAttribute ("/godot/cue/" + cueId + "/" + row, value);
+            INFO (row << " " << value << " " << done.reason);
+            REQUIRE (done.ok);
+        }
+
+        std::string timeline (const std::string& parent, int index, const char* name)
+        {
+            const auto id = document.createCue (parent, index, "group", name).id;
+            set (id, "mode", "timeline");
+            return id;
+        }
+
+        /** A cue of any kind, `at` seconds after its scene begins. */
+        std::string at (const std::string& parent, int index, const char* kind, const char* name, const char* preWait = "0")
+        {
+            const auto id = document.createCue (parent, index, kind, name).id;
+            REQUIRE_FALSE (id.empty());
+            set (id, "preWait", preWait);
+            return id;
+        }
+
+        std::string sound (const std::string& parent, int index, const char* name, const char* preWait = "0")
+        {
+            const auto id = at (parent, index, "media", name, preWait);
+            set (id, "file", "minute.wav");
+            return id;
+        }
+
+        /** A sound that goes round for ever. */
+        std::string bed (const std::string& parent, int index, const char* name, const char* preWait = "0")
+        {
+            const auto id = sound (parent, index, name, preWait);
+            const auto range = document.createRange (id, 0.0, 4.0);
+            REQUIRE (range.ok);
+            REQUIRE (document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+            return id;
+        }
+
+        /** A stop cue on `target`: hard, or over `seconds`. */
+        std::string stopOf (const std::string& parent, int index, const std::string& target, const char* preWait = "0",
+                            const char* seconds = "")
+        {
+            const auto id = at (parent, index, "transport", "Out", preWait);
+            set (id, "target", target);
+
+            if (std::string (seconds).size() > 0)
+            {
+                set (id, "verb", "fade");
+                set (id, "duration", seconds);
+            }
+
+            return id;
+        }
+
+        cue::Plan happened (const std::string& cueId, double offset, const std::vector<cue::Step>& steps)
+        {
+            const auto plan = cue::solveHistory (document, &durations, nullptr, { listId, cueId, offset }, steps);
+            REQUIRE (plan.ok);
+            CHECK (plan.how == "history");
+            return plan;
+        }
+
+        /** What the plan says of a cue, "not there", or "twice". */
+        static std::string said (const std::vector<cue::PlannedRun>& runs, const std::string& cueId)
+        {
+            std::string out = "not there";
+
+            for (const auto& run : runs)
+                if (run.cue == cueId)
+                    out = out == "not there" ? run.when : "twice";
+
+            return out;
+        }
+
+        static double offsetOf (const std::vector<cue::PlannedRun>& runs, const std::string& cueId)
+        {
+            for (const auto& run : runs)
+                if (run.cue == cueId)
+                    return run.offset;
+
+            return -100.0;
+        }
+    };
+}
+
+TEST_CASE ("solve: whatever has a start in the scene and no end is in the plan, going once it has begun and due before (proofread 2026-12-28, 01-cues 4, and second reading)")
+{
+    PlaceRig rig;
+    const auto scene = rig.timeline (rig.listId, 0, "Scene");
+    const auto song = rig.sound (scene, 0, "Song");
+
+    std::vector<std::string> endless;
+    int index = 1;
+
+    endless.push_back (rig.bed (scene, index++, "Sea", "5"));
+
+    for (const auto* kind : { "mic", "video", "script", "process", "radio" })
+        endless.push_back (rig.at (scene, index++, kind, kind, "5"));
+
+    const auto unread = rig.sound (scene, index++, "Never measured", "5");
+    rig.set (unread, "file", "unread.wav");
+    endless.push_back (unread);
+
+    const auto bank = rig.at (scene, index++, "group", "Pads", "5");
+    rig.set (bank, "mode", "sampler");
+    endless.push_back (bank);
+
+    //  Aimed at the scene, at its song, and at each of them: one clock, eight seconds in.
+    std::vector<std::pair<std::string, double>> aims { { scene, 8.0 }, { song, 8.0 } };
+
+    for (const auto& id : endless)
+        aims.push_back ({ id, id == bank ? 8.0 : 3.0 });
+
+    for (const auto& [aimed, offset] : aims)
+    {
+        CAPTURE (aimed);
+        const auto plan = rig.solve (aimed, offset);
+        REQUIRE (plan.ok);
+        CHECK (rig.said (plan.runs, song) == cue::planned::sounding);
+        CHECK (rig.offsetOf (plan.runs, song) == doctest::Approx (8.0));
+        CHECK (rig.said (plan.runs, scene) == cue::planned::sounding);
+        CHECK (rig.offsetOf (plan.runs, scene) == doctest::Approx (8.0));
+
+        for (const auto& id : endless)
+        {
+            CAPTURE (id);
+            CHECK (rig.said (plan.runs, id) == cue::planned::sounding);
+        }
+
+        CHECK (rig.offsetOf (plan.runs, unread) == doctest::Approx (3.0));
+        CHECK (rig.confusedAbout (plan, unread, cue::confusion::unknownLength));
+    }
+
+    const auto early = rig.solve (scene, 2.0);
+
+    for (const auto& id : endless)
+    {
+        CAPTURE (id);
+        CHECK (rig.said (early.runs, id) == cue::planned::due);
+    }
+
+    //  And a round, as a scrub of a scene that loops asks it.
+    std::vector<std::string> round { song };
+    round.insert (round.end(), endless.begin(), endless.end());
+    const auto solved = cue::solveRound (rig.document, &rig.durations, rig.document.findById (scene), round, 8.0);
+
+    for (const auto& id : round)
+    {
+        CAPTURE (id);
+        CHECK (rig.said (solved.runs, id) == cue::planned::sounding);
+    }
+}
+
+TEST_CASE ("solve: a scene inside the scene with something endless in it does not hide what is round it (proofread 2026-12-28, 01-cues 4, and second reading)")
+{
+    PlaceRig rig;
+    const auto outer = rig.timeline (rig.listId, 0, "Outer");
+    const auto rain = rig.sound (outer, 0, "Rain");
+    const auto inner = rig.timeline (outer, 1, "Inner");
+    rig.set (inner, "preWait", "2");
+    const auto thunder = rig.sound (inner, 0, "Thunder", "1");
+    const auto still = rig.at (inner, 1, "video", "Still");
+    const auto late = rig.sound (outer, 2, "Late", "30");
+
+    //  Eight seconds into the outer scene, from each: a scene's seconds count its pre-wait, a sound's do not.
+    for (const auto& [aimed, offset] : { std::pair<std::string, double> { outer, 8.0 }, { inner, 8.0 }, { thunder, 5.0 }, { still, 6.0 } })
+    {
+        CAPTURE (aimed);
+        const auto plan = rig.solve (aimed, offset);
+        REQUIRE (plan.ok);
+        CHECK (rig.said (plan.runs, rain) == cue::planned::sounding);
+        CHECK (rig.offsetOf (plan.runs, rain) == doctest::Approx (8.0));
+        CHECK (rig.said (plan.runs, thunder) == cue::planned::sounding);
+        CHECK (rig.offsetOf (plan.runs, thunder) == doctest::Approx (5.0));
+        CHECK (rig.said (plan.runs, still) == cue::planned::sounding);
+        CHECK (rig.said (plan.runs, late) == cue::planned::due);
+
+        //  A scene before what is in it, whichever was aimed at: that is the order they are made in.
+        std::vector<std::string> scenes;
+
+        for (const auto& run : plan.runs)
+            if (run.cue == outer || run.cue == inner)
+                scenes.push_back (run.cue);
+
+        CHECK (scenes == std::vector<std::string> { outer, inner });
+    }
+}
+
+TEST_CASE ("solve: a movie in the scene is at its second, its own sound left to it, and what follows it waits for it alone (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto chain = rig.document.createCue (rig.listId, 0, "group", "Chain", {}, { { "advance", "auto" } }).id;
+    const auto film = rig.at (chain, 0, "video", "Film");
+    rig.set (film, "source", "movie");
+    rig.set (film, "file", "film.mov");
+    rig.set (film, "startOffset", "3");
+    const auto own = rig.sound (chain, 1, "Film sound");
+    rig.set (own, "lockedTo", film);
+    const auto after = rig.sound (chain, 2, "After");
+
+    //  Thirty-seven seconds of it.
+    auto plan = rig.solve (chain, 10.0);
+    CHECK (rig.said (plan.runs, film) == cue::planned::sounding);
+    CHECK (rig.offsetOf (plan.runs, film) == doctest::Approx (13.0));
+    CHECK (rig.said (plan.runs, own) == "not there");
+    CHECK (rig.said (plan.runs, after) == cue::planned::due);
+
+    plan = rig.solve (chain, 40.0);
+    CHECK (rig.said (plan.runs, film) == cue::planned::finished);
+    CHECK (rig.said (plan.runs, own) == "not there");
+    CHECK (rig.said (plan.runs, after) == cue::planned::sounding);
+    CHECK (rig.offsetOf (plan.runs, after) == doctest::Approx (3.0));
+
+    //  Its last frame kept up, it is still there, and nothing follows it.
+    rig.set (film, "holdLast", "true");
+    plan = rig.solve (chain, 40.0);
+    CHECK (rig.said (plan.runs, film) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, after) == "not there");
+}
+
+TEST_CASE ("solve: a stop inside a scene with a header, rounds or a shuffle is read by its second, for the bed outside it and for the scene's own (proofread 2026-12-28, 01-cues 5)")
+{
+    for (const auto* shape : { "as written", "header", "loops", "shuffle" })
+    {
+        const auto word = std::string (shape);
+        CAPTURE (word);
+        PlaceRig rig;
+        const auto outside = rig.bed (rig.listId, 0, "Outside");
+        const auto scene = rig.timeline (rig.listId, 1, "Scene");
+
+        if (word == "header")
+        {
+            const auto header = rig.document.createRole (scene, "header");
+            REQUIRE (header.ok);
+            REQUIRE_FALSE (rig.document.createCue (header.id, 0, "memo", "Ready").id.empty());
+        }
+        else if (word == "loops")
+            rig.set (scene, "loops", "2");
+        else if (word == "shuffle")
+            rig.set (scene, "selection", "shuffle");
+
+        rig.stopOf (scene, 0, outside, "20", "5");
+        const auto member = rig.sound (scene, 1, "Thunder", "2");
+        const auto own = rig.sound (scene, 2, "Own");
+        rig.stopOf (scene, 3, own, "10");
+        const auto again = rig.sound (scene, 4, "Later", "12");
+        rig.stopOf (scene, 5, again, "4");         // before it has begun: nothing to stop
+
+        for (const auto second : { 5.0, 15.0, 24.5, 26.0 })
+        {
+            CAPTURE (second);
+
+            for (const auto& [aimed, offset] : { std::pair<std::string, double> { scene, second }, { member, second - 2.0 } })
+            {
+                CAPTURE (aimed);
+                const auto plan = rig.solve (aimed, offset);
+                REQUIRE (plan.ok);
+                CHECK (rig.said (plan.runs, outside) == (second < 25.0 ? cue::planned::sounding : "not there"));
+                CHECK (rig.said (plan.runs, own) == (second < 10.0 ? cue::planned::sounding : cue::planned::finished));
+                CHECK (rig.said (plan.runs, again) == (second < 12.0 ? cue::planned::due : cue::planned::sounding));
+            }
+        }
+
+        //  In its second round it had stopped the bed in the first, and plays its own again.
+        if (word == "loops")
+        {
+            const auto plan = rig.solve (scene, 72.0 + 5.0);
+            CHECK (rig.said (plan.runs, outside) == "not there");
+            CHECK (rig.said (plan.runs, own) == cue::planned::sounding);
+        }
+    }
+}
+
+TEST_CASE ("solve: a scrub of a scene in its round leaves out what the scene has stopped by then (proofread 2026-12-28, 01-cues 5)")
+{
+    PlaceRig rig;
+    const auto scene = rig.timeline (rig.listId, 0, "Scene");
+    rig.set (scene, "loops", "0");
+    const auto own = rig.sound (scene, 0, "Own");
+    const auto out = rig.stopOf (scene, 1, own, "10");
+    const auto group = rig.document.findById (scene);
+
+    CHECK (rig.said (cue::solveRound (rig.document, &rig.durations, group, { own, out }, 5.0).runs, own) == cue::planned::sounding);
+    CHECK (rig.said (cue::solveRound (rig.document, &rig.durations, group, { own, out }, 15.0).runs, own) == cue::planned::finished);
+}
+
+TEST_CASE ("solve: a scene with a header has said its header, and not what is still to come (proofread 2026-12-28, 01-cues 5)")
+{
+    PlaceRig rig;
+    const auto scene = rig.timeline (rig.listId, 0, "Scene");
+    const auto header = rig.document.createRole (scene, "header");
+    REQUIRE (header.ok);
+
+    const auto message = [&rig] (const std::string& parent, int index, const char* address, const char* preWait)
+    {
+        const auto id = rig.at (parent, index, "osc", "Desk", preWait);
+        rig.set (id, "address", address);
+        rig.set (id, "value", "i:1");
+    };
+
+    message (header.id, 0, "/lx/ready", "0");
+    message (scene, 0, "/lx/late", "20");
+    const auto song = rig.sound (scene, 1, "Song");
+    message (scene, 2, "/lx/early", "2");
+
+    for (const auto& aimed : { scene, song })
+    {
+        CAPTURE (aimed);
+        const auto plan = rig.solve (aimed, 10.0);
+        CHECK (rig.valueAt (plan, "/lx/ready") != nullptr);
+        CHECK (rig.valueAt (plan, "/lx/early") != nullptr);
+        CHECK (rig.valueAt (plan, "/lx/late") == nullptr);
+    }
+
+    //  In its own pre-wait it has said nothing.
+    rig.set (scene, "preWait", "3");
+    CHECK (rig.valueAt (rig.solve (scene, 1.0), "/lx/ready") == nullptr);
+}
+
+TEST_CASE ("solve: a scene fired tonight has stopped and said what the show says it does, over or not (proofread 2026-12-28, 01-cues 6)")
+{
+    PlaceRig rig;
+    const auto outside = rig.bed (rig.listId, 0, "Outside");
+    const auto scene = rig.timeline (rig.listId, 1, "Scene");
+    const auto thunder = rig.sound (scene, 0, "Thunder");
+    rig.stopOf (scene, 1, outside, "20", "5");
+    const auto desk = rig.at (scene, 2, "osc", "Desk", "3");
+    rig.set (desk, "address", "/lx/a");
+    rig.set (desk, "value", "i:1");
+    const auto later = rig.sound (rig.listId, 2, "Later");
+
+    //  The bed, ten seconds on the scene, and ninety after that the sound that follows; fifty ticks a second.
+    std::vector<cue::Step> steps { { 1000, outside, 'g', 1 }, { 1500, scene, 'g', 2 }, { 6000, later, 'g', 3 } };
+
+    CHECK (rig.said (rig.happened (scene, 24.0, steps).runs, outside) == cue::planned::sounding);
+    CHECK (rig.said (rig.happened (scene, 26.0, steps).runs, outside) == "not there");
+
+    //  Over by then, with all it did done.
+    auto plan = rig.happened (later, 1.0, steps);
+    CHECK (rig.said (plan.runs, scene) == "not there");
+    CHECK (rig.said (plan.runs, thunder) == "not there");
+    CHECK (rig.said (plan.runs, outside) == "not there");
+    CHECK (rig.valueAt (plan, "/lx/a") != nullptr);
+
+    //  A bed a GO started again after the scene had stopped it plays; one started before is the one it stopped.
+    steps.insert (steps.end() - 1, cue::Step { 4000, outside, 'g', 4 });
+    CHECK (rig.said (rig.happened (later, 1.0, steps).runs, outside) == cue::planned::sounding);
+    steps[2].tick = 1500 + 10 * 50;
+    CHECK (rig.said (rig.happened (later, 1.0, steps).runs, outside) == "not there");
+}
+
+TEST_CASE ("solve: a cue stopped at a step inside a running scene is over in it, not missing from it (proofread 2026-12-28, 01-cues 6)")
+{
+    PlaceRig rig;
+    const auto scene = rig.timeline (rig.listId, 0, "Scene");
+    const auto one = rig.sound (scene, 0, "One");
+    const auto two = rig.sound (scene, 1, "Two");
+    const auto out = rig.stopOf (rig.listId, 1, one);
+
+    const std::vector<cue::Step> steps { { 1000, scene, 'g', 1 }, { 1250, out, 'g', 2 } };
+    const auto plan = rig.happened (scene, 10.0, steps);
+    CHECK (rig.said (plan.runs, one) == cue::planned::finished);
+    CHECK (rig.said (plan.runs, two) == cue::planned::sounding);
+
+    //  Stopped before the scene is fired again, it is in it.
+    const std::vector<cue::Step> twice { { 1000, scene, 'g', 1 }, { 1250, out, 'g', 2 }, { 2000, scene, 'g', 3 } };
+    CHECK (rig.said (rig.happened (scene, 10.0, twice).runs, one) == cue::planned::sounding);
+}
+
+TEST_CASE ("solve: a stop aimed at has stopped nothing before it, nor before a fade-out lands (proofread 2026-12-28, 01-cues 11)")
+{
+    PlaceRig rig;
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    const auto out = rig.stopOf (rig.listId, 1, bed, "0", "10");
+    const auto cut = rig.stopOf (rig.listId, 2, bed);
+
+    CHECK (rig.said (rig.solve (out, -1.0).runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (rig.solve (out, 3.0).runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (rig.solve (out, 10.0).runs, bed) == "not there");
+    CHECK (rig.said (rig.solve (cut, 0.0).runs, bed) == "not there");
+
+    //  And read from what happened.
+    const std::vector<cue::Step> steps { { 1000, bed, 'g', 1 }, { 2000, out, 'g', 2 } };
+    CHECK (rig.said (rig.happened (out, 3.0, steps).runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (rig.happened (out, 10.0, steps).runs, bed) == "not there");
+}
+
+TEST_CASE ("solve: an automatic sequence waits for a stop cue's fade as it does for a fade cue's (proofread 2026-12-28, 01-cues 16)")
+{
+    PlaceRig rig;
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    const auto chain = rig.document.createCue (rig.listId, 1, "group", "Chain", {}, { { "advance", "auto" } }).id;
+    rig.stopOf (chain, 0, bed, "0", "5");
+    const auto next = rig.sound (chain, 1, "Next");
+
+    CHECK (rig.said (rig.solve (chain, 3.0).runs, next) == cue::planned::due);
+    CHECK (rig.said (rig.solve (chain, 3.0).runs, bed) == cue::planned::sounding);
+    CHECK (rig.offsetOf (rig.solve (chain, 6.0).runs, next) == doctest::Approx (1.0));
+    CHECK (rig.said (rig.solve (chain, 6.0).runs, bed) == "not there");
+}
+
+TEST_CASE ("solve: what an earlier step put up is up, unless it was stopped after, with its act, or gave its place (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto early = rig.at (rig.listId, 0, "video", "Backdrop");
+    rig.stopOf (rig.listId, 1, early);
+    const auto backdrop = rig.at (rig.listId, 2, "video", "Backdrop again");
+    const auto patch = rig.at (rig.listId, 3, "script", "Watch");
+    const auto act = rig.document.createCue (rig.listId, 4, "group", "Act").id;
+    const auto bed = rig.bed (act, 0, "Bed");
+    const auto reset = rig.stopOf (rig.listId, 5, act);
+    const auto joined = rig.document.createCue (rig.listId, 6, "group", "Slides").id;
+    rig.set (joined, "join", "crossfade");
+    const auto first = rig.at (joined, 0, "video", "First");
+    const auto second = rig.at (joined, 1, "video", "Second");
+    const auto tempo = rig.at (rig.listId, 7, "transport", "Faster");
+    rig.set (tempo, "target", backdrop);
+    rig.set (tempo, "verb", "tempo");
+    const auto here = rig.document.createCue (rig.listId, 8, "memo", "Here").id;
+
+    const auto plan = rig.solve (here, 0.0);
+    CHECK (rig.said (plan.runs, early) == "not there");
+    CHECK (rig.said (plan.runs, backdrop) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, patch) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, bed) == "not there");
+    CHECK (rig.said (plan.runs, first) == "not there");
+    CHECK (rig.said (plan.runs, second) == cue::planned::sounding);
+
+    //  Before the act was stopped its bed plays; and a stop written before what it names has stopped nothing of it.
+    CHECK (rig.said (rig.solve (reset, -1.0).runs, bed) == cue::planned::sounding);
+
+    const auto sooner = rig.stopOf (rig.listId, 0, patch);
+    CHECK_FALSE (sooner.empty());
+    CHECK (rig.said (rig.solve (here, 0.0).runs, patch) == cue::planned::sounding);
+
+    //  And read from what happened, the picture is up and the slide has given its place.
+    const std::vector<cue::Step> steps { { 1000, backdrop, 'g', 1 }, { 1100, first, 'g', 2 }, { 1400, second, 'g', 3 }, { 2000, here, 'g', 4 } };
+    const auto history = rig.happened (here, 0.0, steps);
+    CHECK (rig.said (history.runs, backdrop) == cue::planned::sounding);
+    CHECK (rig.said (history.runs, first) == "not there");
+    CHECK (rig.said (history.runs, second) == cue::planned::sounding);
+}
+
+TEST_CASE ("solve: read from what happened, a cue is as far in as its own pre-wait leaves it (proofread 2026-12-28, 01-cues 5)")
+{
+    PlaceRig rig;
+    const auto waited = rig.sound (rig.listId, 0, "Waited", "5");
+    const auto next = rig.sound (rig.listId, 1, "Next");
+    const std::vector<cue::Step> steps { { 1000, waited, 'g', 1 }, { 1100, next, 'g', 2 } };
+
+    //  Two seconds apart: a second into the next, the first has two seconds of its wait to go.
+    auto plan = rig.happened (next, 1.0, steps);
+    CHECK (rig.said (plan.runs, waited) == cue::planned::due);
+
+    for (const auto& run : plan.runs)
+        if (run.cue == waited)
+            CHECK (run.startsIn == doctest::Approx (2.0));
+
+    plan = rig.happened (next, 8.0, steps);
+    CHECK (rig.offsetOf (plan.runs, waited) == doctest::Approx (5.0));
+
+    //  Aimed at it, its seconds are its own, and the other's follow from there.
+    plan = rig.happened (waited, 4.0, steps);
+    CHECK (rig.offsetOf (plan.runs, waited) == doctest::Approx (4.0));
+    CHECK (rig.offsetOf (plan.runs, next) == doctest::Approx (7.0));
+}
+
+TEST_CASE ("solve: a stop part way through its fade at the second is still on its way, with what it stops as far down as it is (proofread 2026-12-28, 01-cues 11, and second reading)")
+{
+    PlaceRig rig;
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    const auto scene = rig.timeline (rig.listId, 1, "Scene");
+    const auto song = rig.sound (scene, 0, "Song");
+    const auto out = rig.stopOf (scene, 1, song, "20", "10");
+    const auto last = rig.stopOf (rig.listId, 2, bed, "0", "4");
+
+    const auto trimOf = [] (const cue::Plan& plan, const std::string& cueId)
+    {
+        for (const auto& trim : plan.trims)
+            if (trim.cue == cueId)
+                return trim.decibels;
+
+        return 0.0;
+    };
+
+    auto plan = rig.solve (scene, 25.0);
+    CHECK (rig.said (plan.runs, song) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, out) == cue::planned::sounding);
+    CHECK (rig.offsetOf (plan.runs, out) == doctest::Approx (5.0));
+    CHECK (trimOf (plan, song) == doctest::Approx (-60.0));
+
+    plan = rig.solve (scene, 31.0);
+    CHECK (rig.said (plan.runs, song) == cue::planned::finished);
+    CHECK (rig.said (plan.runs, out) == cue::planned::finished);
+
+    plan = rig.solve (last, 1.0);
+    CHECK (rig.said (plan.runs, last) == cue::planned::sounding);
+    CHECK (trimOf (plan, bed) == doctest::Approx (-30.0));
+
+    const std::vector<cue::Step> steps { { 1000, bed, 'g', 1 }, { 2000, last, 'g', 2 } };
+    plan = rig.happened (last, 1.0, steps);
+    CHECK (rig.said (plan.runs, last) == cue::planned::sounding);
+    CHECK (trimOf (plan, bed) == doctest::Approx (-30.0));
+}
+
+TEST_CASE ("solve: a picture is where the fades since it came up had taken it, part way through one of them too (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto dimmed = rig.at (rig.listId, 0, "video", "Backdrop");
+    const auto dim = rig.at (rig.listId, 1, "fade", "Dim");
+    rig.set (dim, "target", dimmed);
+    rig.set (dim, "video", "opacity:30");
+
+    const auto scene = rig.timeline (rig.listId, 2, "Scene");
+    const auto still = rig.at (scene, 0, "video", "Still", "1");
+    const auto song = rig.sound (scene, 1, "Song");
+
+    const auto fade = [&] (int index, const char* moves, const char* preWait, const char* seconds)
+    {
+        const auto id = rig.at (scene, index, "fade", "Move", preWait);
+        rig.set (id, "target", still);
+        rig.set (id, "video", moves);
+        rig.set (id, "duration", seconds);
+    };
+
+    fade (2, "scale:200 rotation:90", "10", "10");
+    fade (3, "opacity:50", "2", "4");
+    fade (4, "opacity:0", "0", "0.5");          // before it is up: nothing to move
+
+    const auto movesOf = [] (const cue::Plan& plan, const std::string& cueId)
+    {
+        std::string out;
+
+        for (const auto& run : plan.runs)
+            if (run.cue == cueId)
+                for (const auto& move : run.moves)
+                    out += move.name + " " + osc::formatDouble (move.to) + " " + osc::formatDouble (move.part) + ", ";
+
+        return out;
+    };
+
+    CHECK (movesOf (rig.solve (scene, 1.5), still).empty());
+    CHECK (movesOf (rig.solve (scene, 4.0), still) == "opacity " + osc::formatDouble (50.0) + " " + osc::formatDouble (0.5) + ", ");
+
+    for (const auto& [aimed, offset] : { std::pair<std::string, double> { scene, 15.0 }, { song, 15.0 }, { still, 14.0 } })
+    {
+        CAPTURE (aimed);
+        const auto plan = rig.solve (aimed, offset);
+        CHECK (movesOf (plan, still) == "opacity " + osc::formatDouble (50.0) + " " + osc::formatDouble (1.0) + ", scale "
+                                          + osc::formatDouble (200.0) + " " + osc::formatDouble (0.5) + ", rotation "
+                                          + osc::formatDouble (90.0) + " " + osc::formatDouble (0.5) + ", ");
+        CHECK (movesOf (plan, dimmed) == "opacity " + osc::formatDouble (30.0) + " " + osc::formatDouble (1.0) + ", ");
+    }
+}
+
+TEST_CASE ("solve: a cue fired again is at its own level, whatever the fades of its earlier run had made of it (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto trimOf = [] (const cue::Plan& plan, const std::string& cueId)
+    {
+        for (const auto& trim : plan.trims)
+            if (trim.cue == cueId)
+                return trim.decibels;
+
+        return 0.0;
+    };
+
+    const auto fadeOn = [&rig] (const std::string& parent, int index, const std::string& target, const char* preWait, const char* level)
+    {
+        const auto id = rig.at (parent, index, "fade", "Down", preWait);
+        rig.set (id, "target", target);
+        rig.set (id, "level", level);
+        rig.set (id, "duration", "2");
+        return id;
+    };
+
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    const auto scene = rig.timeline (rig.listId, 1, "Scene");
+    const auto song = rig.sound (scene, 0, "Song");
+    rig.set (fadeOn (scene, 1, song, "50", "-120"), "stopWhenDone", "true");
+    fadeOn (scene, 2, bed, "20", "-12");
+
+    //  Through once, to its end, and again: ten seconds in, the song is at its level, and the bed where the first time left it.
+    const std::vector<cue::Step> twice { { 1000, bed, 'g', 1 }, { 1100, scene, 'g', 2 }, { 10000, scene, 'g', 3 } };
+    auto plan = rig.happened (scene, 10.0, twice);
+    CHECK (rig.said (plan.runs, song) == cue::planned::sounding);
+    CHECK (trimOf (plan, song) == doctest::Approx (0.0));
+    CHECK (trimOf (plan, bed) == doctest::Approx (-12.0));
+
+    //  The bed started again since is at its own.
+    auto steps = twice;
+    steps.insert (steps.end() - 1, cue::Step { 9000, bed, 'g', 4 });
+    CHECK (trimOf (rig.happened (scene, 10.0, steps), bed) == doctest::Approx (0.0));
+
+    //  And one a fade cue of the list had taken down.
+    const auto down = fadeOn (rig.listId, 2, bed, "0", "-30");
+    const std::vector<cue::Step> again { { 1000, bed, 'g', 1 }, { 1500, down, 'g', 2 }, { 3000, bed, 'g', 3 } };
+    CHECK (trimOf (rig.happened (bed, 5.0, again), bed) == doctest::Approx (0.0));
+    CHECK (trimOf (rig.happened (down, 5.0, again), bed) == doctest::Approx (-30.0));
+}
+
+TEST_CASE ("solve: what nobody could have fired on the way is not in the plan, nor what it says, stops or switches (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    std::vector<std::string> inside;
+
+    //  A still, a loop, a script, a message and a stop of the bed.
+    const auto fill = [&] (const std::string& group, const std::string& word)
+    {
+        inside.push_back (rig.at (group, 0, "video", "Still"));
+        inside.push_back (rig.bed (group, 1, "Loop"));
+        inside.push_back (rig.at (group, 2, "script", "Watch"));
+        const auto desk = rig.at (group, 3, "osc", "Desk");
+        rig.set (desk, "address", "/lx/" + word);
+        rig.set (desk, "value", "i:1");
+        rig.stopOf (group, 4, bed);
+    };
+
+    //  A bank's pads, a scene a clock starts, and an act switched off.
+    const auto bank = rig.document.createCue (rig.listId, 1, "group", "Pads").id;
+    rig.set (bank, "mode", "sampler");
+    inside.push_back (rig.at (bank, 0, "video", "Pad"));
+    inside.push_back (rig.bed (bank, 1, "Pad loop"));
+    const auto clock = rig.document.createCue (rig.listId, 2, "group", "Clock").id;
+    rig.set (clock, "mode", "time");
+    const auto timed = rig.document.createCue (clock, 0, "group", "At eight", {}, { { "mode", "timeline" } }).id;
+    REQUIRE_FALSE (timed.empty());
+    fill (timed, "clock");
+    const auto off = rig.document.createCue (rig.listId, 3, "group", "Off").id;
+    fill (off, "off");
+    rig.set (off, "enabled", "false");
+
+    //  And a scene with an act switched off in it, and one of its own.
+    const auto scene = rig.timeline (rig.listId, 4, "Scene");
+    const auto song = rig.sound (scene, 0, "Song");
+    const auto offInside = rig.timeline (scene, 1, "Off inside");
+    fill (offInside, "inside");
+    rig.set (offInside, "enabled", "false");
+
+    for (const auto& [aimed, offset] : { std::pair<std::string, double> { scene, 10.0 }, { song, 10.0 }, { scene, -1.0 } })
+    {
+        CAPTURE (aimed);
+        CAPTURE (offset);
+        const auto plan = rig.solve (aimed, offset);
+        REQUIRE (plan.ok);
+        CHECK (rig.said (plan.runs, bed) == cue::planned::sounding);
+        CHECK (rig.said (plan.runs, song) == (offset < 0.0 ? "not there" : cue::planned::sounding));
+
+        for (const auto& id : inside)
+            CHECK (rig.said (plan.runs, id) == "not there");
+
+        for (const auto* word : { "clock", "off", "inside" })
+            CHECK (rig.valueAt (plan, "/lx/" + std::string (word)) == nullptr);
+    }
+
+    //  Aimed at in the act that is off, somebody is in it: its script, and the still before it.
+    CHECK (rig.said (rig.solve (inside[7], 1.0).runs, inside[5]) == cue::planned::sounding);
+}
+
+TEST_CASE ("solve: a patch or a script begun before the second is said not to be started again, and the one aimed at begins (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto early = rig.at (rig.listId, 0, "script", "Early");
+    const auto scene = rig.timeline (rig.listId, 1, "Scene");
+    rig.sound (scene, 0, "Song");
+    const auto within = rig.at (scene, 1, "process", "Within", "2");
+    const auto later = rig.at (scene, 2, "script", "Later", "20");
+
+    auto plan = rig.solve (scene, 10.0);
+
+    for (const auto& id : { early, within })
+        CHECK (rig.confusedAbout (plan, id, cue::confusion::eventKind));
+
+    CHECK_FALSE (rig.confusedAbout (plan, later, cue::confusion::eventKind));
+
+    plan = rig.solve (within, 3.0);
+    CHECK_FALSE (rig.confusedAbout (plan, within, cue::confusion::eventKind));
+    CHECK (rig.offsetOf (plan.runs, within) == doctest::Approx (0.0));
+    CHECK (rig.offsetOf (plan.runs, scene) == doctest::Approx (5.0));
+}
+
+TEST_CASE ("solve: a scene's stop ends what was going when it landed, and not what somebody has come back to since (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto act = rig.document.createCue (rig.listId, 0, "group", "Act").id;
+    const auto one = rig.sound (act, 0, "One");
+    const auto scene = rig.timeline (rig.listId, 1, "Scene");
+    rig.sound (scene, 0, "Song");
+    rig.stopOf (scene, 1, act, "2");
+
+    const std::vector<cue::Step> steps { { 1000, one, 'g', 1 }, { 2000, scene, 'g', 2 }, { 9000, one, 'g', 3 } };
+    auto plan = rig.happened (one, 10.0, steps);
+    CHECK (rig.said (plan.runs, one) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, act) == cue::planned::sounding);
+    CHECK (rig.offsetOf (plan.runs, one) == doctest::Approx (10.0));
+
+    //  Before it is come back to, it is stopped.
+    const std::vector<cue::Step> before { { 1000, one, 'g', 1 }, { 2000, scene, 'g', 2 } };
+    CHECK (rig.said (rig.happened (scene, 1.0, before).runs, one) == cue::planned::sounding);
+    CHECK (rig.said (rig.happened (scene, 3.0, before).runs, one) == "not there");
+    CHECK (rig.said (rig.happened (scene, 3.0, before).runs, act) == "not there");
+}
+
+TEST_CASE ("solve: a scene stopped on its way had said what it had by then, and no more (second reading 2026-12-28)")
+{
+    /*  By a stop cue of the list, by the scene after it, and by itself; read from
+        what happened, and from the rows. */
+    for (const auto* by : { "a cue", "a scene", "itself" })
+    {
+        const auto word = std::string (by);
+        CAPTURE (word);
+        PlaceRig rig;
+        const auto bed = rig.bed (rig.listId, 0, "Bed");
+        const auto scene = rig.timeline (rig.listId, 1, "Scene");
+        rig.sound (scene, 0, "Song");
+
+        const auto message = [&rig] (const std::string& parent, int index, const char* address, const char* preWait)
+        {
+            const auto id = rig.at (parent, index, "osc", "Desk", preWait);
+            rig.set (id, "address", address);
+            rig.set (id, "value", "i:1");
+        };
+
+        message (scene, 1, "/lx/early", "5");
+        message (scene, 2, "/lx/late", "50");
+        rig.stopOf (scene, 3, bed, "52");
+
+        //  Its footer runs when it is stopped, as at its end.
+        const auto footer = rig.document.createRole (scene, "footer");
+        REQUIRE (footer.ok);
+        message (footer.id, 0, "/lx/out", "0");
+        auto next = std::string {};
+
+        if (word == "itself")
+        {
+            rig.stopOf (scene, 4, scene, "40");
+            next = rig.document.createCue (rig.listId, 2, "memo", "Next").id;
+        }
+        else
+        {
+            const auto holder = word == "a scene" ? rig.timeline (rig.listId, 2, "Next") : rig.listId;
+            const auto stop = rig.stopOf (holder, holder == rig.listId ? 2 : 0, scene);
+            next = holder == rig.listId ? stop : holder;
+        }
+
+        const auto after = rig.sound (rig.listId, 3, "After");
+
+        //  Forty seconds of it, and a minute on.
+        const std::vector<cue::Step> steps { { 1000, bed, 'g', 1 }, { 1500, scene, 'g', 2 }, { 3500, next, 'g', 3 }, { 6500, after, 'g', 4 } };
+        const auto plan = rig.happened (after, 1.0, steps);
+        CHECK (rig.said (plan.runs, scene) == "not there");
+        CHECK (rig.valueAt (plan, "/lx/early") != nullptr);
+        CHECK (rig.valueAt (plan, "/lx/late") == nullptr);
+        CHECK (rig.valueAt (plan, "/lx/out") != nullptr);
+        CHECK (rig.said (plan.runs, bed) == cue::planned::sounding);
+
+        if (word == "itself")
+        {
+            const auto aimed = rig.solve (scene, 55.0);
+            CHECK (rig.valueAt (aimed, "/lx/early") != nullptr);
+            CHECK (rig.valueAt (aimed, "/lx/late") == nullptr);
+            CHECK (rig.valueAt (aimed, "/lx/out") != nullptr);
+        }
+    }
+}
+
+TEST_CASE ("solve: a scene another cue stopped has run its footer, and what that stops is over (second reading 2026-12-28)")
+{
+    PlaceRig rig;
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    const auto slow = rig.bed (rig.listId, 1, "Slow bed");
+    const auto scene = rig.timeline (rig.listId, 2, "Scene");
+    rig.set (scene, "loops", "0");
+    rig.sound (scene, 0, "Song");
+    const auto footer = rig.document.createRole (scene, "footer");
+    REQUIRE (footer.ok);
+    rig.stopOf (footer.id, 0, bed);
+    rig.stopOf (footer.id, 1, slow, "0", "10");
+    const auto out = rig.stopOf (rig.listId, 3, scene);
+    const auto after = rig.sound (rig.listId, 4, "After");
+
+    const std::vector<cue::Step> steps { { 1000, bed, 'g', 1 }, { 1100, slow, 'g', 2 }, { 1500, scene, 'g', 3 }, { 9000, out, 'g', 4 }, { 9200, after, 'g', 5 } };
+
+    //  Going round, it has stopped neither; five seconds after its stop, the one that takes ten is still there.
+    CHECK (rig.said (rig.happened (scene, 100.0, steps).runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (rig.happened (after, 1.0, steps).runs, bed) == "not there");
+    CHECK (rig.said (rig.happened (after, 1.0, steps).runs, slow) == cue::planned::sounding);
+    CHECK (rig.said (rig.happened (after, 8.0, steps).runs, slow) == "not there");
+}
+
+TEST_CASE ("solve: what a night of scenes costs to read back (second reading 2026-12-28)")
+{
+    /*  THE HISTORY IS READ AT EVERY GO while the list has an aim, on the tick
+        thread, and the aim stays after a load. Sixteen scenes of thirty members,
+        some of them messages, a fade and a stop, gone through four times: the
+        sixty-four steps the list keeps, every scene but the last over. The figures
+        are the measurement; the check is a loose one, for a busy runner. */
+    PlaceRig rig;
+    std::vector<std::string> scenes;
+
+    for (int n = 0; n < 16; ++n)
+    {
+        const auto scene = rig.timeline (rig.listId, n, "Scene");
+        scenes.push_back (scene);
+        const auto song = rig.sound (scene, 0, "Song");
+
+        for (int member = 1; member < 27; ++member)
+        {
+            const auto wait = std::to_string (member);
+
+            if (member % 2 == 0)
+            {
+                rig.sound (scene, member, "Sound", wait.c_str());
+                continue;
+            }
+
+            const auto desk = rig.at (scene, member, "osc", "Desk", wait.c_str());
+            rig.set (desk, "address", "/lx/" + std::to_string (n) + "/" + wait);
+            rig.set (desk, "value", "f:0.5");
+        }
+
+        const auto fade = rig.at (scene, 27, "fade", "Down", "40");
+        rig.set (fade, "target", song);
+        rig.set (fade, "level", "-20");
+        rig.set (fade, "duration", "2");
+        rig.stopOf (scene, 28, song, "50");
+        rig.at (scene, 29, "memo", "End", "55");
+    }
+
+    std::vector<cue::Step> one { { 1000, scenes.back(), 'g', 1 } }, steps;
+
+    for (std::uint64_t n = 0; n < 64; ++n)
+        steps.push_back ({ static_cast<std::int64_t> (1000 + n * 6000), scenes[n % 16], 'g', n + 1 });
+
+    const auto best = [&] (const std::vector<cue::Step>& night)
+    {
+        auto least = 1.0e9;
+
+        for (int round = 0; round < 5; ++round)
+        {
+            const auto began = std::chrono::steady_clock::now();
+            const auto plan = rig.happened (scenes.back(), 10.0, night);
+            least = std::min (least, std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - began).count());
+            CHECK (plan.ok);
+        }
+
+        return least;
+    };
+
+    const auto alone = best (one), night = best (steps);
+    MESSAGE ("one step " << alone << " ms, sixty-four " << night << " ms");
+    CHECK (night < 2000.0);
 }

@@ -25,6 +25,7 @@
 #include <wfg/client/ui/WarpEditorPanel.h>
 #include <wfg/client/ui/RunPaneComponent.h>
 #include <wfg/client/ui/Shell.h>
+#include <wfg/client/ui/ShowKeys.h>
 #include <wfg/client/ui/SurfacePanelComponent.h>
 #include <wfg/client/ui/CartPadsComponent.h>
 #include <wfg/client/ui/TransportComponent.h>
@@ -9940,6 +9941,165 @@ TEST_CASE ("transport: F8 and F9 pressed from another window work every time, th
         CHECK (paused.size() == static_cast<std::size_t> (press));
         CHECK (dohs == press);
     }
+}
+
+TEST_CASE ("transport: the save key asks for a save though the show has nothing unsaved, and nothing under the lock (proofread 2026-12-28, 09-window W1)")
+{
+    /*  What is typed in a box is in no reading yet: whether there is anything to
+        write is the window's to say, which writes the box first. */
+    auto saves = 0;
+    ui::TransportComponent::Actions actions;
+    actions.save = [&saves] { ++saves; };
+
+    ui::TransportComponent transport (model::Theme {}, actions);
+    const juce::KeyPress save { 's', juce::ModifierKeys::commandModifier, 0 };
+
+    model::TransportReading reading;
+    reading.locked = model::Flag::no;
+    reading.dirty = model::Flag::no;
+    transport.show (reading);
+    CHECK (transport.keyPressed (save));
+    CHECK (saves == 1);
+
+    reading.dirty = model::Flag::yes;
+    transport.show (reading);
+    CHECK (transport.keyPressed (save));
+    CHECK (saves == 2);
+
+    //  Locked: the key is taken, and asks for nothing.
+    reading.locked = model::Flag::yes;
+    transport.show (reading);
+    CHECK (transport.keyPressed (save));
+    CHECK (saves == 2);
+}
+
+TEST_CASE ("show keys: a window that has not used the save key hands it to the main one, as Space is (proofread 2026-12-28, 09-window W10)")
+{
+    std::vector<juce::KeyPress> heard;
+    auto& hook = ui::showKeys::mainWindow();
+    const auto before = hook;
+    hook = [&heard] (const juce::KeyPress& key) { heard.push_back (key); return true; };
+
+    struct PutBack
+    {
+        ui::showKeys::Handler& where;
+        ui::showKeys::Handler was;
+        ~PutBack() { where = was; }
+    } putBack { hook, before };
+
+    const juce::KeyPress save { 's', juce::ModifierKeys::commandModifier, 0 };
+    CHECK (ui::showKeys::pass (save));
+    REQUIRE (heard.size() == 1u);
+    CHECK (heard.front() == save);
+
+    //  A letter typed, and Save as..., are not it.
+    CHECK_FALSE (ui::showKeys::pass (juce::KeyPress ('s', juce::ModifierKeys(), 0)));
+    CHECK_FALSE (ui::showKeys::pass (juce::KeyPress ('s', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)));
+    CHECK (heard.size() == 1u);
+}
+
+TEST_CASE ("transport: two fingers of a hand on PANIC or on GO are one press, and one finger twice is two (proofread 2026-12-28, 09-window W3)")
+{
+    auto goes = 0, panics = 0;
+    ui::TransportComponent::Actions actions;
+    actions.go = [&goes] { ++goes; };
+    actions.panic = [&panics] { ++panics; };
+
+    ui::TransportComponent transport (model::Theme {}, actions);
+    transport.setSize (1200, transport.preferredHeight());
+
+    /*  JUCE'S OWN TOUCH SOURCES, which it makes at the first event of each: two
+        fingers over a window never shown, which touch nothing. */
+    juce::Component nowhere;
+    nowhere.setSize (8, 8);
+    nowhere.addToDesktop (0);
+    REQUIRE (nowhere.getPeer() != nullptr);
+
+    for (const auto index : { 0, 1 })
+        nowhere.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, { 2.0f, 2.0f }, {}, 0.0f,
+                                             juce::MouseInputSource::defaultOrientation, juce::Time::currentTimeMillis(), {}, index);
+
+    nowhere.removeFromDesktop();
+
+    std::vector<juce::MouseInputSource> fingers;
+
+    for (const auto index : { 0, 1 })
+        for (const auto& source : juce::Desktop::getInstance().getMouseSources())
+            if (source.isTouch() && source.getIndex() == index)
+                fingers.push_back (source);
+
+    REQUIRE (fingers.size() == 2u);
+
+    for (auto* child : transport.getChildren())
+    {
+        auto* button = dynamic_cast<juce::TextButton*> (child);
+
+        if (button == nullptr || (button->getButtonText() != "PANIC" && button->getButtonText() != "GO"))
+            continue;
+
+        INFO (button->getButtonText().toStdString());
+        auto& pressed = button->getButtonText() == "PANIC" ? panics : goes;
+        juce::Component& on = *button;
+
+        const auto middle = on.getLocalBounds().getCentre().toFloat();
+        const auto off = middle + juce::Point<float> (0.0f, 5000.0f);
+
+        const auto event = [&on, &fingers] (std::size_t finger, juce::Point<float> at)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent (fingers[finger], at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier),
+                                     juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &on, &on,
+                                     now, at, now, 1, false);
+        };
+
+        const auto lands = [&on, &event] (std::size_t finger, juce::Point<float> at)
+        {
+            on.mouseEnter (event (finger, at));
+            on.mouseDown (event (finger, at));
+        };
+
+        const auto lifts = [&on, &event] (std::size_t finger, juce::Point<float> at)
+        {
+            on.mouseUp (event (finger, at));
+            on.mouseExit (event (finger, at));
+        };
+
+        //  A slap: both land, the first lifts, the second moves by a pixel and lifts.
+        lands (0, middle);
+        lands (1, middle);
+        lifts (0, middle);
+        CHECK (pressed == 1);
+        on.mouseDrag (event (1, middle + juce::Point<float> (1.0f, 0.0f)));
+        lifts (1, middle + juce::Point<float> (1.0f, 0.0f));
+        CHECK (pressed == 1);
+
+        //  One finger twice, straight after: two presses, which on PANIC is Esc Esc.
+        lands (0, middle);
+        lifts (0, middle);
+        lands (0, middle);
+        lifts (0, middle);
+        CHECK (pressed == 3);
+
+        //  The first of two slid off before it lifted: the other makes the press, and it is not lost.
+        lands (0, middle);
+        lands (1, middle);
+        on.mouseDrag (event (0, off));
+        lifts (0, off);
+        lifts (1, middle);
+        CHECK (pressed == 4);
+
+        //  And both slid off it are none.
+        lands (0, middle);
+        lands (1, middle);
+        on.mouseDrag (event (0, off));
+        on.mouseDrag (event (1, off));
+        lifts (0, off);
+        lifts (1, off);
+        CHECK (pressed == 4);
+    }
+
+    CHECK (goes == 4);
+    CHECK (panics == 4);
 }
 
 /*  PAUSE / PLAY ON THE TRANSPORT (PRD §3.34; the author, 2026-10-25: "Next to

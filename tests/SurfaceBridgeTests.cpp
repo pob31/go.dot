@@ -6128,6 +6128,42 @@ TEST_CASE ("surface bridge: with the faders flipped the arrows wait for the hand
     CHECK (desk.writes() == std::vector<std::string> { "lane.page 7.0" });
 }
 
+TEST_CASE ("surface bridge: a hand on a flipped fader writes nothing to the send that comes under it when another surface's arrow moves them, until it lifts (proofread 2026-12-28, 06-surfaces 2)")
+{
+    PageDesk desk ("mcu", 8);
+    desk.fake.text ("/godot/surface/lane", "CUE00001");
+    desk.fake.text ("/godot/slot/STRIP001/target", "/godot/surface/laneRide");
+    desk.fake.text ("/godot/slot/STRIP002/target", "/godot/bus/MIX00001/laneRide");
+    desk.settle (2);
+
+    const auto wrote = [&desk] (const std::string& address)
+    {
+        return std::any_of (desk.submitted.begin(), desk.submitted.end(), [&address] (const Event& event)
+                            { return event.command == "node.set" && ! event.args.empty() && event.args[0].getString() == address; });
+    };
+
+    //  A finger on the level's fader and one on the first send's, each riding its own.
+    desk.hands ({ { "PORTBNK1", { 0x90, 0x68, 0x7f } }, { "PORTBNK1", { 0x90, 0x69, 0x7f } },
+                  { "PORTBNK1", { 0xe0, 0x00, 0x30 } }, { "PORTBNK1", { 0xe1, 0x00, 0x30 } } });
+    CHECK (wrote ("/godot/surface/laneRide"));
+    CHECK (wrote ("/godot/bus/MIX00001/laneRide"));
+
+    //  `lane.page` from another surface: the seventh send is under the second finger.
+    desk.fake.text ("/godot/slot/STRIP002/target", "/godot/bus/MIX00007/laneRide");
+    desk.settle();
+    desk.submitted.clear();
+    desk.hands ({ { "PORTBNK1", { 0xe0, 0x00, 0x31 } }, { "PORTBNK1", { 0xe1, 0x00, 0x31 } } });
+    CHECK_FALSE (wrote ("/godot/bus/MIX00007/laneRide"));
+    CHECK (wrote ("/godot/surface/laneRide"));          // the level kept its fader
+
+    //  Lifted and touched again, it rides the one it is on.
+    desk.hands ({ { "PORTBNK1", { 0x90, 0x69, 0x00 } } });
+    desk.settle();
+    desk.submitted.clear();
+    desk.hands ({ { "PORTBNK1", { 0x90, 0x69, 0x7f } }, { "PORTBNK1", { 0xe1, 0x00, 0x32 } } });
+    CHECK (wrote ("/godot/bus/MIX00007/laneRide"));
+}
+
 TEST_CASE ("surface bridge: with the faders flipped Send stays lit on an EQ's or dynamics' page and its press goes back to the pans - on a D700 with the EQ key dark, so each key is read (169)")
 {
     /*  The author, 2026-12-19: "Maybe the Send toggle can stay lit when there

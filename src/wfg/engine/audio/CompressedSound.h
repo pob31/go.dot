@@ -37,9 +37,10 @@
     refused at the arm in so many words (AudioHost's pointSlotAtFile).
 
     DECODED BY JUCE'S BASIC FORMATS, which is what the analyser reads with, so
-    a sound the waveform drew is a sound that converts: MP3 and WMA through
-    Media Foundation on Windows; MP3, AAC, M4A and CAF through Core Audio on
-    the Mac; FLAC and Ogg Vorbis everywhere. Written as 32-bit float at the
+    a sound the waveform drew is a sound that converts: MP3, FLAC and Ogg
+    Vorbis everywhere, WMA on Windows, AAC, M4A and CAF on the Mac. MP3 is
+    Core Audio's on the Mac and JUCE's own decoder's elsewhere, which guesses
+    how long the file is; the length is counted here (MpegLength.h). Written as 32-bit float at the
     file's own rate and width: a decoder's output can go past full scale
     between samples, and 24 bits would clip what the file held.
 */

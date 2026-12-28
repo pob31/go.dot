@@ -309,6 +309,44 @@ TEST_CASE ("edit playback: an edit with no render fails its arm as rendering, an
     CHECK (show.lastRun()->error.empty());
 }
 
+TEST_CASE ("edit playback: a scene on standby whose first sound was still being rendered is made ready again when the render lands, and GO plays it (proofread 2026-12-28, 01-cues 9)")
+{
+    /*  The scene has no edit of its own, and nothing asked for its sound again:
+        its GO took the failed one for the member played, and was silent. */
+    for (const bool timeline : { true, false })
+    {
+        CAPTURE (timeline);
+        EditShow show;
+
+        const auto scene = show.document.createCue (show.listId, 1, "group", "Storm").id;
+        REQUIRE (show.document.setAttribute ("/godot/cue/" + scene + (timeline ? "/mode" : "/advance"),
+                                             timeline ? "timeline" : "auto").ok);
+        show.cueId = show.document.createCue (scene, 0, "media", "Thunder").id;
+        REQUIRE (show.document.setAttribute ("/godot/cue/" + show.cueId + "/file", "night.wav").ok);
+        REQUIRE (show.document.splitSection (show.cueId, 10.0, 30.0, {}).ok);
+        REQUIRE (show.document.setAttribute (cue::standbyAddressOf (show.listId), scene).ok);
+        show.ticks (5);
+
+        CHECK (show.audio.arms.empty());
+        REQUIRE (show.lastRun() != nullptr);
+        CHECK (show.lastRun()->error == "rendering");
+
+        show.renderLands (".edits/first.wav");
+        show.ticks (5);
+
+        REQUIRE (show.audio.arms.size() == 1u);
+        CHECK (show.audio.arms.front().mediaFile.find ("first.wav") != std::string::npos);
+        CHECK (show.lastRun()->error.empty());
+        show.audio.completeArms (show.engine);
+        show.ticks (2);
+
+        show.submitAndTick ("go");
+        show.ticks (20);
+        CHECK (show.lastRun()->state == cue::runState::playing);
+        CHECK (show.audio.playing.size() == 1u);
+    }
+}
+
 TEST_CASE ("edit playback: a cue on standby follows a new render once the edits stop, and a launched one follows it at once")
 {
     EditShow show;

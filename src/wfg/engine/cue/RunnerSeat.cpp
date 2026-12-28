@@ -76,6 +76,8 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <utility>
@@ -85,6 +87,15 @@ namespace wfg::cue
     namespace
     {
         constexpr double tickSeconds = 1.0 / static_cast<double> (TickClock::rateHz);
+
+        /*  THE AGENT'S STEPS ARE COUNTED AMONG THE NAMES (proofread 2026-12-28,
+            07-document 4): a step's number is a name this session gave, as a
+            run's is, and a follower that counts from the leader's gives the next
+            one alike. A `count` line under a cause and a cue nothing is named:
+            a build from before it reads the line, keeps it and asks for it
+            never, where a word of its own would have been refused with the
+            whole position. */
+        const std::pair<std::string, std::string> agentSteps { "agent", "step" };
 
         double secondsOf (std::int64_t ticks) noexcept
         {
@@ -189,7 +200,9 @@ namespace wfg::cue
 
         /*  WHERE A PLAYHEAD WILL BE, `moved` seconds of its material further on:
             inside its slice round the loop, passes and all - the pass it is on
-            is the leader's - and with no slice, simply that much later. */
+            is the leader's - and with no slice, simply that much later. Its
+            slice's last pass over by then, it is in the next one (02-pair F6):
+            held at the out-point it started up to a quarter of a second behind. */
         struct FurtherOn
         {
             int range = -1;
@@ -202,15 +215,26 @@ namespace wfg::cue
             if (range < 0 || static_cast<std::size_t> (range) >= ranges.size())
                 return { -1, 1, position + moved };
 
-            const auto& slice = ranges[static_cast<std::size_t> (range)];
-            const auto length = slice.out - slice.in;
             played += moved;
 
-            if (slice.loops > 0 && length > 0.0)
-                played = std::min (played, static_cast<double> (slice.loops) * length - 0.001);
+            //  Every pass of a slice: one that plays for ever is never over.
+            const auto wholeOf = [&ranges] (std::size_t n)
+            {
+                const auto length = ranges[n].out - ranges[n].in;
+                return ranges[n].loops > 0 && length > 0.0 ? static_cast<double> (ranges[n].loops) * length
+                                                           : std::numeric_limits<double>::infinity();
+            };
 
-            const auto passes = length > 0.0 ? std::floor (played / length) : 0.0;
-            return { range, static_cast<int> (passes) + 1, slice.in + (played - passes * length) };
+            auto at = static_cast<std::size_t> (range);
+
+            for (; at + 1 < ranges.size() && played >= wholeOf (at); ++at)
+                played -= wholeOf (at);
+
+            played = std::min (played, wholeOf (at) - 0.001);
+
+            const auto lasts = ranges[at].out - ranges[at].in;
+            const auto passes = lasts > 0.0 ? std::floor (played / lasts) : 0.0;
+            return { static_cast<int> (at), static_cast<int> (passes) + 1, ranges[at].in + (played - passes * lasts) };
         }
     }
 
@@ -370,6 +394,11 @@ namespace wfg::cue
                 out.push_back (&run);
         }
 
+        /*  SAID IN THE TABLE'S ORDER, as every build has (second reading
+            2026-12-28): one of this build sorts them for itself as it is seated,
+            and a backup still on 0.2.14, handed a movie before its own sound,
+            made the sound under a name of its own and was never in step. */
+        std::sort (out.begin(), out.end(), std::less<const Run*> {});
         return out;
     }
 
@@ -379,8 +408,8 @@ namespace wfg::cue
             §197, BXN). A machine behind handles a tick after its moment, and a
             sound, a movie or a code has gone on meanwhile; a position and a
             summary say where it was AT the tick. So taken off: how far behind
-            the machine was, at the speed it plays. One playing backwards or
-            bouncing is left as it was read, as nothing here moves one. */
+            the machine was, at the speed it plays. A sound playing backwards or
+            bouncing is left as it was read. */
         double atItsTick (const Run& run, double read, double behind) noexcept
         {
             const auto counted = run.kind == "media" || run.kind == "mic" || run.kind == "video" || run.kind == "timecode";
@@ -388,8 +417,27 @@ namespace wfg::cue
             if (! counted || ! (behind > 0.0) || run.bent || run.isWaiting() || run.isFinished())
                 return read;
 
-            const auto speed = run.kind == "timecode" || run.kind == "mic" ? 1.0 : std::abs (run.rateNow);
+            //  A film's says which way it goes, on the way back of a bounce too (02-pair F6).
+            const auto speed = run.kind == "video" ? run.rateNow
+                             : run.kind == "media" ? std::abs (run.rateNow) : 1.0;
             return std::max (std::min (read, 0.0), read - behind * speed);
+        }
+
+        /*  WHAT A RUN'S PLACE ON THE LEADER'S SAMPLE PUTS ON ITS PLAYHEAD (RD.9):
+            the record lag, the way its playhead goes - a slice's count goes up
+            whichever way its file is read, a file read backwards goes down. Read
+            by the summary and by the seat, which have to agree: what one calls
+            out the other has to move (proofread 2026-12-28, 02-pair F3). A
+            picture and curves are placed on this machine's own ticks. */
+        double leadOf (const Run& run) noexcept
+        {
+            const auto placed = run.kind == "timecode" ? run.startedAtTick >= 0
+                                                       : (run.kind == "media" || run.kind == "mic") && run.launchedAtSample > 0;
+
+            if (! placed || run.isWaiting())
+                return 0.0;
+
+            return run.recordLag * (run.kind == "media" && run.range < 0 ? run.rateNow : std::abs (run.rateNow));
         }
     }
 
@@ -587,6 +635,7 @@ namespace wfg::cue
             }
         }
 
+        at.names.counts[agentSteps] = document.agentStepsNumbered();
         return at;
     }
 
@@ -625,9 +674,8 @@ namespace wfg::cue
                 the same record moment is laid against. */
             auto playhead = playheadOf (run, tick);
 
-            if (onRecordClock && std::abs (run.recordLag) > 0.0 && run.launchedAtSample > 0 && ! run.isWaiting()
-                  && (run.kind == "media" || run.kind == "mic"))
-                playhead -= run.recordLag * std::abs (run.rateNow);
+            if (onRecordClock)
+                playhead -= leadOf (run);
 
             out.runs.push_back ({ run.id, run.cue, run.state,
                                   static_cast<std::int64_t> (std::llround (playhead / tickSeconds)),
@@ -662,6 +710,23 @@ namespace wfg::cue
         const auto since = std::max<std::int64_t> (0, tick - at.tick);
         const auto launchIn = static_cast<std::int64_t> (std::max (0, latencyTicks()) + seatLeadTicks);
         const auto lead = since + launchIn;
+
+        /*  HOW MUCH LONGER THE LEADER'S SOUND WILL HAVE PLAYED BY THEN, its own
+            delay after that (§70): all of it - or, for one placed and not begun,
+            what is left after it begins (second reading 2026-12-28, 2). A
+            backup that joined a tenth of a second after the GO of a movie whose
+            sound is held back by half of one was half a second ahead with it. */
+        const auto playsOnFor = [&] (const pair::SeatedRun& their, double delay)
+        {
+            const auto all = secondsOf (lead) + delay;
+
+            if (their.startedTick == -1)
+                return all;
+
+            const auto begins = their.startedTick + (placingNow.mapped ? placingNow.leaderLeadTicks
+                                                                       : std::max (0, latencyTicks()) + placingNow.extraLeadTicks);
+            return std::clamp (secondsOf (tick + launchIn - begins), 0.0, all);
+        };
 
         //----------------------------------------------------------------------
         /*  THE ROWS, through the document's own door, so each is checked as a
@@ -765,6 +830,13 @@ namespace wfg::cue
             };
 
             if (their.state != own.state && ! (launching (their.state) && launching (own.state)))
+                continue;
+
+            /*  NOR ONE STARTED THERE AND ONLY ARMED HERE, or the other way (second
+                reading 2026-12-28, 2): a pad's clip waits armed for its press, and
+                one that missed it was taken for the one playing, Realign after
+                Realign. */
+            if ((own.launchRequested || own.launchedAtSample > 0) != (their.launchRequested || their.launched))
                 continue;
 
             if (! own.parent.empty() && kept.count (own.parent) == 0)
@@ -881,8 +953,9 @@ namespace wfg::cue
                 sound and a code (namespace draft §59, TC.7) are its to make. */
             const auto waits = their.state == runState::waiting || their.state == runState::postWait;
 
+            //  A pool is never launched, and is made here with what it plays under it (`ontoItsStrip`).
             if (their.isFinished()
-                  || (! waits && (armedAhead (their) || refiredKind (their)
+                  || (! waits && ((armedAhead (their) && ! their.pool) || refiredKind (their)
                                     || (their.kind != "group" && their.kind != "media" && their.kind != "mic"
                                           && their.kind != "timecode"))))
             {
@@ -933,7 +1006,7 @@ namespace wfg::cue
                     position is how far past its start it is. */
                 const auto heardThere = their.kind == "timecode" ? their.startedTick != -1 : their.launched;
                 const auto speed = their.kind == "timecode" ? 1.0 : std::abs (their.rate);
-                const auto moved = heardThere ? secondsOf (lead) * speed : 0.0;
+                const auto moved = heardThere ? playsOnFor (their, 0.0) * speed : 0.0;
                 const auto ranges = rangesOf (cueNode);
 
                 const auto then = furtherOn (ranges, their.range, their.slicePlayed, their.position, moved);
@@ -1006,6 +1079,45 @@ namespace wfg::cue
                                 job.firedAtTick = sound->launchRequestedAtTick;
                     }
 
+        /*  WHAT A BANK HAS GOING IS ITS PAD'S AGAIN (second reading 2026-12-28, 2):
+            on its strip, and one of the bank's own. Made as any sound or scene
+            is, a clip that sounded and a pool were neither, and the bank armed a
+            second one beside each: a press then played that one, and a pool began
+            again at its first clip. A pool besides has no job of a scene's, and
+            is `armed` whatever it plays. */
+        const auto ontoItsStrip = [&] (const pair::SeatedRun& their)
+        {
+            auto* run = runs.find (their.id);
+
+            if (run == nullptr || run->isFinished() || run->sampler || ! their.sampler)
+                return;
+
+            run->sampler = true;
+
+            if (their.pool && isPool (groupMode (document.findById (their.cue))))
+            {
+                run->pool.on = true;
+                run->state = their.state;
+                run->launchRequestedAtTick = their.launchTick;
+
+                for (auto& job : scheduled)
+                    if (job.run == their.id)
+                        job.retired = true;
+            }
+
+            //  One that sounds holds its strip or has none: it never waits for one, or it would not start.
+            if (run->pool.on || runs.holderOf (their.strip) == nullptr)
+                claimStripFor (*run, their.strip);
+            else
+                run->strip = their.strip;
+        };
+
+        //  What sounds first, and before anything armed asks for the same strips below.
+        for (const auto pools : { false, true })
+            for (const auto& their : at.runs)
+                if (their.pool == pools)
+                    ontoItsStrip (their);
+
         /*  The second of the leader's film as a step placed now is shown, a horizon
             ahead - and its own delay after that (proofread 2026-12-28, A3): a
             picture held back is placed that much later (§70), so it is that much
@@ -1025,28 +1137,81 @@ namespace wfg::cue
                 held = static_cast<double> (run->pictureDelay) * tickSeconds / static_cast<double> (samplesPerTick);
             }
 
-            const auto moved = (secondsOf (since + std::max (0, latencyTicks())) + behind + held) * std::abs (film.rate);
+            const auto horizon = std::max (0, latencyTicks());
             const auto ranges = rangesOf (document.findById (film.cue));
+            auto position = film.position, rate = film.rate;
+            auto range = film.range, pass = std::max (film.pass, 1);
+            auto later = secondsOf (since + horizon) + behind + held;
 
-            if (film.range < 0 || static_cast<std::size_t> (film.range) >= ranges.size())
-                return film.position + moved;
+            /*  NOT UP ON THE LEADER YET (second reading 2026-12-28, 2): it comes up
+                a horizon and its delay after the tick that followed its GO, and its
+                playhead reads nought until then. By the time this one comes up it
+                will have played for as long as it is since that GO, and no more,
+                from where its cue starts it - where this one has just been put. */
+            const auto shown = std::find_if (showing.begin(), showing.end(), [&film] (const VideoJob& job) { return job.self == film.id; });
 
-            //  Odd passes of a range that bounces are played back from its out-point (§41).
-            const auto& slice = ranges[static_cast<std::size_t> (film.range)];
-            const auto back = [&slice] (int pass) { return slice.pingPong && pass % 2 == 0; };
-            const auto into = back (film.pass) ? slice.out - film.position : film.position - slice.in;
-            const auto then = furtherOn (ranges, film.range,
-                                         static_cast<double> (std::max (film.pass, 1) - 1) * (slice.out - slice.in) + into,
-                                         film.position, moved);
+            if (film.launchTick != 0 && shown != showing.end() && ! shown->placed
+                  && secondsOf (at.tick - film.launchTick - 1 - horizon) < held)
+            {
+                position = shown->moviePosition;
+                rate = shown->rate * static_cast<double> (shown->bounce);
+                pass = shown->pass + 1;
+                range = -1;
+
+                for (std::size_t n = 0; n < ranges.size(); ++n)
+                    if (ranges[n].id == shown->rangeId)
+                        range = static_cast<int> (n);
+
+                later = secondsOf (std::max<std::int64_t> (0, tick - film.launchTick)) + behind;
+            }
+
+            const auto moved = later * std::abs (rate);
+            const auto onward = ! (rate < 0.0);
+
+            //  Played backwards it is that much nearer the start of its file (02-pair F6).
+            if (range < 0 || static_cast<std::size_t> (range) >= ranges.size())
+                return onward ? position + moved : position - moved;
+
+            /*  A range that bounces is played the other way on every even pass
+                (§41), and one played backwards is entered from its out-point: what
+                the speed says now is the way of this pass. */
+            const auto& slice = ranges[static_cast<std::size_t> (range)];
+            const auto length = slice.out - slice.in;
+            const auto turned = [] (const RangeSpec& one, int ofPass) { return one.pingPong && ofPass % 2 == 0; };
+            const auto firstWay = onward != turned (slice, pass);
+            auto into = onward ? position - slice.in : slice.out - position;
+
+            /*  ITS RANGE AND ITS PASS ARE COUNTED A HORIZON AHEAD of the frame on the
+                screen, where its points are placed: still in the range before, it is
+                about to enter this one; and in the last moments of a pass that comes
+                round, that pass is the one before. In the last it plays too (second
+                reading 2026-12-28, 4), unless that one is what is ending: the film
+                is then taken down, its sounds playing on, or holds its last frame. */
+            constexpr auto hair = 1.0e-6;
+            const auto goesOn = slice.loops == 0 || pass < slice.loops
+                                  || (! static_cast<bool> (document.findById (film.cue)[juce::Identifier ("holdLast")])
+                                        && std::any_of (at.pictures.begin(), at.pictures.end(),
+                                                        [&film] (const SeatedPicture& one) { return one.run == film.id; }));
+
+            if (into < -hair || into > length + hair)
+                into = 0.0;
+            else if (! slice.pingPong && pass > 1 && goesOn
+                       && into + secondsOf (horizon) * std::abs (rate) >= length - hair)
+                --pass;
+
+            const auto then = furtherOn (ranges, range, static_cast<double> (pass - 1) * length + into, position, moved);
+            const auto& there = ranges[static_cast<std::size_t> (then.range)];
 
             for (auto& job : showing)
                 if (job.self == film.id)
                 {
-                    job.rangeId = slice.id;
+                    job.rangeId = there.id;
                     job.pass = then.pass - 1;
                 }
 
-            return back (then.pass) ? slice.out - (then.at - slice.in) : then.at;
+            //  A hair inside its out-point at the turn: the point itself is the next range's to land on (`landingAmong`).
+            return firstWay != turned (there, then.pass) ? then.at
+                                                         : std::min (there.out - (then.at - there.in), there.out - 0.001);
         };
 
         /*  A FILM'S OWN SOUNDS ARE PLACED AS EVERY SOUND IS (audit 2026-12-27,
@@ -1151,6 +1316,17 @@ namespace wfg::cue
                                 job.seatedTick = at.tick;
                                 job.rate = picture->speed;
 
+                                /*  BUT ONE STILL IN ITS DELAY THERE comes up from its
+                                    cue, as the leader's is about to (second reading
+                                    2026-12-28, 2): what it says of its opacity is
+                                    nought, and on its way to where it will be, and
+                                    taken so the picture faded up here. */
+                                if (const auto* run = runs.find (their->id);
+                                    run != nullptr && their->launchTick != 0
+                                      && (at.tick - their->launchTick - 1) * samplesPerTick < run->pictureDelay)
+                                    std::erase_if (job.seated, [] (const SeatedPicture::Value& value)
+                                                   { return value.property == static_cast<int> (video::Property::opacity); });
+
                                 if (picture->endsAtTick >= 0)
                                 {
                                     job.endsAtTick = std::max (picture->endsAtTick, tick + 1);
@@ -1161,6 +1337,7 @@ namespace wfg::cue
                 else if (their->kind == "osc")
                     seekCurves (their->id, their->position + secondsOf (since), tick);
 
+                ontoItsStrip (*their);
                 continue;
             }
 
@@ -1199,6 +1376,8 @@ namespace wfg::cue
                     note ("cue " + their->cue + " (" + their->kind + ") is over here and still runs on the leader");
                 }
             }
+
+            ontoItsStrip (*their);
         }
 
         //----------------------------------------------------------------------
@@ -1207,10 +1386,35 @@ namespace wfg::cue
             it, a held clip, a stop asked of it - and a sound, a film or curves
             kept, sought to the leader's playhead when more than two ticks out.
             Round the loop, inside a slice or curves that go round: a playhead
-            read either side of the point where they do is not out. */
-        const auto isOut = [&] (const Run& run, const pair::SeatedRun& their, double wantedAt)
+            read either side of the point where they do is not out.
+
+            READ AS THE CHECK READS IT (`summaryNow`; proofread 2026-12-28,
+            02-pair F3), or a Realign leaves what the check calls out. The hooks
+            are left out on the tick a seat goes in, so every playhead here is of
+            the tick before: that much added. And a sound on the leader's sample
+            is ahead of the record clock by its lag: that taken off. Three ticks
+            behind had read as two, for a lag of two; and with a lag of four a
+            sound that was right was stopped and placed again at every seat. */
+        const auto unread = currentTick > 0 ? std::max<std::int64_t> (0, tick - currentTick) : std::int64_t { 0 };
+
+        const auto isOut = [&] (const Run& run, const pair::SeatedRun& their)
         {
-            auto out = std::abs (atItsTick (run, run.position, playheadsBehind) - wantedAt);
+            //  Of its slice, a sound's count goes up whichever way the file is read; anything else goes its own way.
+            const auto sliced = run.kind == "media" && run.range >= 0 && run.range == their.range;
+            const auto paceOf = [&run, sliced] (double rate)
+            {
+                return run.kind != "media" && run.kind != "video" ? 1.0 : sliced ? std::abs (rate) : rate;
+            };
+
+            const auto there = (sliced ? their.slicePlayed : their.position) + secondsOf (since) * paceOf (their.rate);
+            auto here = atItsTick (run, sliced ? run.slicePlayed : run.position, playheadsBehind)
+                          + secondsOf (unread) * paceOf (run.rateNow) - leadOf (run);
+
+            //  A sound the record clock has not reached the start of yet is at its start, as the leader's reads.
+            if (run.kind == "media" && paceOf (run.rateNow) > 0.0)
+                here = std::max (here, sliced ? 0.0 : run.positionOrigin);
+
+            auto out = std::abs (here - there);
             auto length = 0.0;
 
             if (run.kind == "osc")
@@ -1224,7 +1428,9 @@ namespace wfg::cue
                 const auto ranges = rangesOf (document.findById (run.cue));
 
                 if (static_cast<std::size_t> (run.range) < ranges.size() && ranges[static_cast<std::size_t> (run.range)].loops != 1)
-                    length = ranges[static_cast<std::size_t> (run.range)].out - ranges[static_cast<std::size_t> (run.range)].in;
+                    length = sliced && run.passSamples > 0 && samplesPerTick > 0
+                               ? static_cast<double> (run.passSamples) * tickSeconds / static_cast<double> (samplesPerTick)
+                               : ranges[static_cast<std::size_t> (run.range)].out - ranges[static_cast<std::size_t> (run.range)].in;
             }
 
             if (length > 0.0)
@@ -1233,7 +1439,8 @@ namespace wfg::cue
                 out = std::min (out, length - out);
             }
 
-            return out > secondsOf (pair::playheadToleranceTicks);
+            //  Two ticks exactly is not out, whatever the last digit of the sum.
+            return out > secondsOf (pair::playheadToleranceTicks) + 1.0e-6;
         };
 
         for (const auto& their : at.runs)
@@ -1312,6 +1519,14 @@ namespace wfg::cue
             run->advanceTo = their.advanceTo;
             run->goSerial = their.goSerial;
 
+            /*  WHAT A PAD STARTED THAT IS NO SOUND - a scene, a patch, a script -
+                stays asked for as long as it runs (`pressRun`): only a sound's launch
+                and a picture coming up answer it. Not carried, it was one started on
+                one machine and only armed on the other to every seat after the first,
+                and was stopped and made again each time (second reading, 2026-12-28). */
+            if (run->kind != "media" && run->kind != "mic" && run->kind != "video")
+                run->launchRequested = their.launchRequested;
+
             if (their.state == runState::stopping && ! run->isGroup())
                 run->state = runState::stopping;
 
@@ -1339,8 +1554,12 @@ namespace wfg::cue
                 const auto delay = audio != nullptr && audio->sampleRate() > 0
                                      ? static_cast<double> (run->soundDelay) / static_cast<double> (audio->sampleRate()) : 0.0;
                 const auto then = furtherOn (rangesOf (document.findById (their.cue)), their.range, their.slicePlayed,
-                                             their.position, (secondsOf (lead) + delay) * speed);
-                const auto moves = placedAfresh || isOut (*run, their, their.position + secondsOf (since) * speed);
+                                             their.position, playsOnFor (their, delay) * speed);
+
+                /*  ONE THAT PLAYS ITS WHOLE FILE BACKWARDS IS LEFT, and said to
+                    be out: a sound starts backwards from its end and nowhere
+                    else, so a seek had it play the lot again (02-pair F6). */
+                const auto moves = placedAfresh || ((run->direction > 0 || run->range >= 0) && isOut (*run, their));
 
                 //  On the pass the leader's is on, which a seek inside a slice keeps.
                 if (moves && then.range >= 0 && ! run->takenBack)
@@ -1358,6 +1577,18 @@ namespace wfg::cue
                     run->seatSample = true;
                     run->seatTries = 0;
                     run->seatAskedSample = audio != nullptr ? audio->samplesElapsed() : 0;
+
+                    /*  AND STILL ON ITS WAY OUT, or on to its next slice (second
+                        reading 2026-12-28, 1). A seek takes back what was asked of
+                        a sound, since a hand that moves one wants it there; this
+                        one only puts it where the leader's is, and one fading out
+                        there read as playing here until it had gone. */
+                    run->stopAsked = their.stopAsked;
+                    run->stopEndsWait = their.stopEndsWait;
+                    run->advanceRequested = their.advanceRequested && then.range == their.range;
+
+                    if (their.state == runState::stopping)
+                        run->state = runState::stopping;
                 }
             }
 
@@ -1371,13 +1602,13 @@ namespace wfg::cue
                                                 { return job.self == their.id && job.movie; });
 
                 if (film != showing.end() && film->placed && ! film->removed && ! film->movieEnded && film->soundsSought.empty()
-                      && isOut (*run, their, their.position + secondsOf (since) * std::abs (their.rate)))
+                      && isOut (*run, their))
                     seekMovie (engine, tick, run->id, filmSecondOf (their), true, false);
             }
 
             //  And curves, on the pass the leader's are on.
             if (kept.count (their.id) > 0 && run->kind == "osc" && isCurving (run->id))
-                if (const auto wantedAt = their.position + secondsOf (since); isOut (*run, their, wantedAt))
+                if (isOut (*run, their))
                 {
                     auto passes = 0.0;
 
@@ -1385,21 +1616,19 @@ namespace wfg::cue
                         if (job.self == run->id && job.loop && their.iteration > 1)
                             passes = static_cast<double> (their.iteration - 1) * job.duration;
 
-                    seekCurves (run->id, passes + wantedAt, tick);
+                    seekCurves (run->id, passes + their.position + secondsOf (since), tick);
                 }
 
             /*  A CODE THAT STOOD (TC.7), out by as much: moved to the frame the
                 leader's will have reached when this one is placed again, on the
                 same sample a sound sought here launches on. */
-            if (kept.count (their.id) > 0 && run->kind == "timecode" && their.startedTick != -1 && run->startedAtTick >= 0)
+            if (kept.count (their.id) > 0 && run->kind == "timecode" && their.startedTick != -1 && run->startedAtTick >= 0
+                  && isOut (*run, their) && seekTimecode (run->id, their.position + secondsOf (lead)))
             {
-                const auto wantedAt = their.position + secondsOf (since);
-
-                if (isOut (*run, their, wantedAt) && seekTimecode (run->id, their.position + secondsOf (lead)))
-                {
-                    run->launchNotBefore = launchSample;
-                    run->seatSample = true;
-                }
+                run->launchNotBefore = launchSample;
+                run->recordLag = recordLagSeconds (tick);
+                run->recordLagFixed = true;
+                run->seatSample = true;
             }
         }
 
@@ -1408,10 +1637,38 @@ namespace wfg::cue
             in place of what `seatPlan` worked out - a scene in its header or
             its footer, a sequence awaiting its third member, a round drawn -
             and every fade as far on as the leader's will be. */
-        for (const auto& job : at.groups)
+
+        /*  THE MEMBER A SEQUENCE HAS ARMED AHEAD OF ITS TURN (namespace draft
+            §69; proofread 2026-12-28, 02-pair F4), which no line of a position
+            names though its run is among the runs: under the scene, armed,
+            nobody having asked it to start and the scene not having taken it,
+            while the member before it is still the one awaited. A seat that did
+            not know it had a second one armed, and played the member twice. */
+        const auto aheadIn = [&] (const GroupJob& job) -> std::string
         {
-            if (runs.find (job.run) == nullptr)
+            const auto* scene = runs.find (job.run);
+            const auto* awaited = job.awaiting.empty() ? nullptr : runs.find (job.awaiting);
+
+            if (scene == nullptr || awaited == nullptr || job.phase != groupPhase::members || job.codeSample != 0
+                  || ! isAutoSequence (groupMode (document.findById (scene->cue))))
+                return {};
+
+            for (const auto& run : at.runs)
+                if (run.parent == job.run && armedAhead (run) && ! job.hasTaken (run.id) && runs.find (run.id) != nullptr
+                      && (job.nextMember < job.phaseCues.size() ? run.cue == job.phaseCues[job.nextMember]
+                                                                : run.cue != awaited->cue))      // the next round's first
+                    return run.cue;
+
+            return {};
+        };
+
+        for (const auto& theirJob : at.groups)
+        {
+            if (runs.find (theirJob.run) == nullptr)
                 continue;
+
+            auto job = theirJob;
+            job.aheadCue = aheadIn (theirJob);
 
             GroupJob* mine = nullptr;
 
@@ -1486,6 +1743,32 @@ namespace wfg::cue
                 const auto property = static_cast<video::Property> (move.property);
                 fade.to.push_back ({ property, move.to });
                 fade.from[static_cast<std::size_t> (property)] = move.from;
+            }
+
+            /*  STILL ON ITS OWN WAY UP (proofread 2026-12-28, 02-pair F7): one that
+                came up under its scene's fade-out rises over its fade-in as it goes
+                down with it (audit 2026-12-27, cue-7), and no line says so. What
+                the leader shows of it, against what the fade alone would leave, is
+                how far up it had got: taken for all the way, it jumped here to as
+                bright as the scene. */
+            const auto shown = std::find_if (showing.begin(), showing.end(),
+                                             [&theirFade] (const VideoJob& job) { return job.self == theirFade.target; });
+            const auto picture = std::find_if (at.pictures.begin(), at.pictures.end(),
+                                               [&theirFade] (const SeatedPicture& one) { return one.run == theirFade.target; });
+
+            if (shown != showing.end() && picture != at.pictures.end() && fade.begun && ! fade.reports && ! fade.putBack
+                  && fade.to.size() == 1 && fade.to.front().first == video::Property::opacity)
+            {
+                const auto* value = picture->valueOf (static_cast<int> (video::Property::opacity));
+                const auto over = ticksFor (shown->fadeInSeconds);
+                const auto alone = opacityOf (fade, at.tick);
+
+                if (value != nullptr && value->endTick == 0 && over > 0 && alone > 1.0e-6)
+                    if (const auto risen = std::llround (value->now / alone * static_cast<double> (over)); risen < over)
+                    {
+                        fade.risesFrom = at.tick - std::max<std::int64_t> (0, risen);
+                        fade.risesOver = over;
+                    }
             }
 
             videoFades.push_back (std::move (fade));
@@ -1568,8 +1851,15 @@ namespace wfg::cue
         //----------------------------------------------------------------------
         /*  AND THE NAMES (AGE): the leader's salt and counts, less what its
             horizon made, which this machine's horizon now makes again under
-            the same names. Last, since every run made above was counted. */
-        namer.seat (at.names);
+            the same names. Last, since every run made above was counted. And the
+            agent's steps, which a leader from before they were said says nothing
+            of. */
+        auto names = at.names;
+
+        if (const auto counted = names.counts.extract (agentSteps))
+            editable.seatAgentSteps (counted.mapped());
+
+        namer.seat (std::move (names));
 
         /*  A SOUND THIS MACHINE CANNOT PLAY, said: its run is made as the
             leader's and fails here, `media-missing`, as `armMedia` judges it -

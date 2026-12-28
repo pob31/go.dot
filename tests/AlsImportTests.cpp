@@ -1247,3 +1247,75 @@ TEST_CASE ("als import: a fade of a send leaves the level alone, makes the retur
     //  And the stop is of the fade.
     CHECK (at (document, "/godot/cue/" + idFor ("off") + "/target") == idFor ("raised"));
 }
+
+TEST_CASE ("als import: a fade with nothing left to move is no cue, a GO with nothing else is a memo, and a send's shape is its cue's (206 read again, 2026-12-28, 11, 12)")
+{
+    const auto set = sessionFixture();
+    WalkOptions options;
+    options.scenes = { 0, 1, 2 };
+    auto walked = walk (set, options);
+    REQUIRE (walked.steps.size() >= 2u);
+    REQUIRE_FALSE (walked.steps[0].sounds.empty());
+    auto& sound = walked.steps[0].sounds[0];
+    std::map<std::string, std::pair<std::string, int>> media;
+
+    for (const auto& step : walked.steps)
+        for (const auto& one : step.sounds)
+            media[one.key] = { one.file.name, 2 };
+
+    Device its, another;
+    its.kind = another.kind = "Eq8";
+    its.on = true;
+    its.bands.resize (8);
+    sound.eqs = { &its };
+
+    //  Of an EQ the cue has not got, and nothing else.
+    FadeOut bend;
+    bend.key = "bend";
+    bend.name = "bend";
+    bend.target = sound.key;
+    bend.duration = 2.0;
+    bend.levelMoves = false;
+    bend.eq.push_back ({ &another, 1, "Gain", -3.0 });
+    auto& step = walked.steps[1];
+    step.sounds.clear();
+    step.stops.clear();
+    step.midi.clear();
+    step.fades = { bend };
+
+    SUBCASE ("alone in its GO")
+    {
+        doc::ShowDocument document;
+        const auto shown = build (set, walked, "Session", media, document);
+        CHECK (document.validate().empty());
+        CHECK_FALSE (document.findById (idFor ("bend")).isValid());
+        REQUIRE (shown.cueOfScene.count (step.scene) == 1u);
+        const auto go = shown.cueOfScene.at (step.scene);
+        CHECK (elementOf (document, go) == "Cue");
+        CHECK (at (document, "/godot/cue/" + go + "/number") == std::to_string (step.number));
+        CHECK (at (document, "/godot/cue/" + go + "/notes").find ("its clips leave what plays as it is") != std::string::npos);
+        const auto warned = document.warnings();
+        CHECK (std::none_of (warned.begin(), warned.end(), [] (const std::string& one) { return one.find ("moves neither") != std::string::npos; }));
+    }
+
+    SUBCASE ("beside one that goes up along a curve")
+    {
+        FadeOut up;
+        up.key = "up";
+        up.name = "up";
+        up.target = sound.key;
+        up.duration = 4.0;
+        up.levelMoves = false;
+        up.sends["return:0"] = 0.0;
+        up.along = { { 0.001, 0.4167 }, { 0.5, 0.8 } };
+        step.fades.push_back (up);
+
+        doc::ShowDocument document;
+        build (set, walked, "Session", media, document);
+        CHECK (document.validate().empty());
+        const auto fade = "/godot/cue/" + idFor ("up") + "/";
+        CHECK (at (document, fade + "levelOn") == "false");
+        CHECK (at (document, fade + "curve") == "custom");
+        CHECK (at (document, fade + "curveShape") == "0.001 0.4167 0.5 0.8");
+    }
+}

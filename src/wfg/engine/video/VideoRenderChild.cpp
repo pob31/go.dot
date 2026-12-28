@@ -94,24 +94,25 @@ namespace wfg::video
         }
 
         /*  EVERY LAYER THE ENGINE HOLDS, copied out of the region: what a
-            frame is drawn from. */
-        std::vector<region::LayerReading> readLayers (const region::Region& r)
+            frame is drawn from. One for each thread that reads them, which
+            goes on seeing one that is being written (`LayerKeeper`). */
+        class LayersReader
         {
-            std::vector<region::LayerReading> out;
-
-            for (const auto& slot : r.layers)
+        public:
+            std::vector<region::LayerReading> read (const region::Region& r)
             {
-                if (slot.used.load (std::memory_order_acquire) == 0)
-                    continue;
+                std::vector<region::LayerReading> out;
 
-                region::LayerReading layer;
+                for (std::size_t at = 0; at < kept.size(); ++at)
+                    if (const auto* layer = kept[at].read (r.layers[at]))
+                        out.push_back (*layer);
 
-                if (region::readLayer (slot, layer))
-                    out.push_back (std::move (layer));
+                return out;
             }
 
-            return out;
-        }
+        private:
+            std::vector<region::LayerKeeper> kept = std::vector<region::LayerKeeper> (static_cast<std::size_t> (region::maxLayers));
+        };
 
         /*  THE CLOCK AS ONE READER SEES IT: fed from the region whenever the
             engine has written a new pair, read at whatever moment is asked. */
@@ -435,6 +436,7 @@ namespace wfg::video
                     const std::lock_guard<std::mutex> hold (lock);
                     wanted = frames;
                     letGoOfUnwanted();
+                    shown.trim ([this] (const std::string& path) { return held.count (path) > 0; });
                 }
 
                 wake();
@@ -533,6 +535,26 @@ namespace wfg::video
                     return {};
 
                 return std::prev (at)->second;
+            }
+
+            /*  What a layer shows of the movie at `seconds`: the same, and where
+                there is none its last (`LastFrames`). In one lock, asked at every
+                point of a preview. */
+            std::shared_ptr<const MovieFrame> frameOf (const std::string& layer, const std::string& path, double seconds) const
+            {
+                const std::lock_guard<std::mutex> hold (lock);
+                const auto found = held.find (path);
+
+                if (found == held.end())
+                    return {};
+
+                std::shared_ptr<const MovieFrame> now;
+
+                if (const auto& entry = found->second; entry.open)
+                    if (const auto at = entry.frames.upper_bound (entry.info.frameAt (seconds)); at != entry.frames.begin())
+                        now = std::prev (at)->second;
+
+                return shown.give (layer, path, std::move (now));
             }
 
         private:
@@ -1172,6 +1194,7 @@ namespace wfg::video
             std::vector<Ahead> prepared;
             std::map<std::string, Held> held;
             std::map<std::string, std::shared_ptr<Opened>> openFiles;  // under `lock`: the opening thread's word
+            mutable render::LastFrames shown;                          // under `lock`
 
             //  Last, so they are made after what they read and gone before it.
             Worker opener { "video movies opening", [this] (juce::Thread& self) { serveOpens (self); } };
@@ -1222,12 +1245,12 @@ namespace wfg::video
                 return movies.sizeOf (path, width, height);
             }
 
-            bool movieColourAt (const std::string& path, double seconds, double u, double v,
-                                double& red, double& green, double& blue, double& alpha) const override
+            bool movieOfLayer (const region::LayerReading& layer, double seconds, double u, double v,
+                               double& red, double& green, double& blue, double& alpha) const override
             {
-                const auto frame = movies.frame (path, movies.frameAt (path, seconds));
+                const auto frame = movies.frameOf (layer.id, layer.file, seconds);
 
-                if (frame == nullptr || ! frame->drawable())
+                if (frame == nullptr)
                     return false;
 
                 /*  A PREVIEW'S FRAME: straight RGBA, rows from the top. */
@@ -1717,7 +1740,7 @@ namespace wfg::video
                 for (auto& held : textures)
                     held.second.used = false;
 
-                const auto layers = readLayers (r);
+                const auto layers = layersReader.read (r);
 
                 /*  AN OUTPUT WITH ZONES (namespace draft 40, WY) draws each of
                     its canvases offscreen, warps each onto an offscreen picture
@@ -2279,9 +2302,9 @@ namespace wfg::video
                 using namespace juce::gl;
 
                 const auto seconds = valueOf (layer, Property::time, sample, 0.0);
-                const auto frame = movies.frame (layer.file, movies.frameAt (layer.file, seconds));
+                const auto frame = movies.frameOf (layer.id, layer.file, seconds);
 
-                if (frame == nullptr || ! frame->drawable() || frame->width <= 0)
+                if (frame == nullptr || frame->width <= 0)
                     return;
 
                 auto& held = movieTextures[layer.file];
@@ -2501,6 +2524,7 @@ namespace wfg::video
             DisplayInfo covering;
             Overhang overhang;
             region::ConfigReading goodConfig;       ///< the last read whole (B124)
+            LayersReader layersReader;
 
             juce::OpenGLContext context;
             std::unique_ptr<juce::OpenGLShaderProgram> fillProgram, pictureProgram;
@@ -2946,6 +2970,7 @@ namespace wfg::video
                 std::map<std::string, Inserting> inserting;
                 bool insertsDeclared = false;
                 region::ConfigReading goodConfig;       ///< the last read whole (B124)
+                LayersReader layersReader;
                 bool insertDeviceTried = false;
                 std::int64_t nextInsertLook = 0;
                 std::int64_t nextInsertBeat = 0;
@@ -3492,16 +3517,17 @@ namespace wfg::video
 
                     const auto& config = goodConfig;
                     takeIn (config);
-                    painter->beginFrame (config, readLayers (r),
+                    painter->beginFrame (config, layersReader.read (r),
                                          [this] (const std::string& id) { return region::canvasLevelOf (r, id); });
 
                     /*  THE STILLS READ AHEAD, onto the device before GO (§48,
                         AAT): the list read again when the engine wrote it. */
-                    if (r.preparedSeq.load (std::memory_order_acquire) != keepUnder)
+                    if (std::vector<Preload> named; r.preparedSeq.load (std::memory_order_acquire) != keepUnder
+                                                      && region::readPrepared (r, named, keepUnder))
                     {
                         keep.clear();
 
-                        for (const auto& item : region::readPrepared (r, &keepUnder))
+                        for (const auto& item : named)
                             if (! item.movie)
                                 keep.push_back (item.path);
                     }
@@ -4254,9 +4280,8 @@ namespace wfg::video
                     pass before, let go of what was read ahead in the very pass
                     the layer named it. */
                 if (const auto seqNow = r.preparedSeq.load (std::memory_order_acquire);
-                    ! preparedRead || seqNow != preparedUnder)
+                    (! preparedRead || seqNow != preparedUnder) && region::readPrepared (r, preparedNow, preparedUnder))
                 {
-                    preparedNow = region::readPrepared (r, &preparedUnder);
                     preparedRead = true;
 
                     //  Its movies to the movie store, from the second GO will start each at.
@@ -4271,7 +4296,7 @@ namespace wfg::video
 
                 /*  THE PICTURES WANTED, in the order they are read: every
                     layer's, the picked cue's, then what the engine named. */
-                const auto layers = readLayers (r);
+                const auto layers = layersReader.read (r);
                 std::vector<std::string> wanted;
 
                 const auto want = [&wanted] (const std::string& path)
@@ -4289,8 +4314,11 @@ namespace wfg::video
                     looked at, which a playing layer of the same file must not
                     be pulled away from. */
                 region::LayerReading tileLayer;
-                const auto tileUp = r.tileWanted.load (std::memory_order_acquire) != 0
-                                      && region::readLayer (r.tileLayer, tileLayer);
+                const auto* const tileNamed = r.tileWanted.load (std::memory_order_acquire) != 0 ? tileKept.read (r.tileLayer) : nullptr;
+                const auto tileUp = tileNamed != nullptr;
+
+                if (tileUp)
+                    tileLayer = *tileNamed;
 
                 if (tileUp && tileLayer.source == region::Source::movie && ! tileLayer.file.empty())
                 {
@@ -4688,6 +4716,7 @@ namespace wfg::video
             }
 
             DisplaySeats displaySeats;
+            bool seatsRemembered = false;
 
             /*  EVERY OUTPUT TO ITS DISPLAY, or a sentence why not - and its
                 window made again. Rare: the show's outputs changed, or a
@@ -4715,6 +4744,14 @@ namespace wfg::video
                     if (const auto& output = config.outputs[n]; ! output.sends() && ! output.toCard())
                         wishes.push_back ({ output.id, output.display, output.displayId, output.enabled });
 
+                /*  WHAT THE RENDERER BEFORE THIS ONE KNEW, if there was one: started
+                    again in the middle of a show, it went by the names, and two
+                    projectors of a model whose names had moved changed pictures. */
+                if (! std::exchange (seatsRemembered, true))
+                    for (const auto& state : r.outputs)
+                        displaySeats.remember (region::readText (state.outputId), region::readText (state.display),
+                                               region::readText (state.unit));
+
                 const auto seats = windowed ? displaySeats.seat (wishes, displays) : std::vector<DisplaySeats::Seat> (wishes.size());
 
                 for (std::size_t n = 0; n < count; ++n)
@@ -4724,6 +4761,12 @@ namespace wfg::video
 
                     std::string why;
                     int display = -1;
+                    std::string unit;       // its own display, lit or not
+
+                    for (std::size_t w = 0; w < wishes.size(); ++w)
+                        if (wishes[w].output == output.id && seats[w].unit.size() < region::nameChars
+                              && wishes[w].name.size() < region::nameChars)
+                            unit = seats[w].unit;
 
                     /*  A SENDER (§44, YA) needs no display, and is never put
                         away for editing: what it feeds is another program's. */
@@ -4796,7 +4839,9 @@ namespace wfg::video
                     region::beginWrite (state.seq);
                     region::writeText (state.outputId, output.id);
                     state.bound.store (display >= 0 ? 1u : 0u, std::memory_order_relaxed);
-                    region::writeText (state.problem, display >= 0 ? std::string {} : why);
+                    region::writeText (state.problem, why);     // lit too: its display has another name now
+                    region::writeText (state.display, output.display);
+                    region::writeText (state.unit, unit);
                     region::endWrite (state.seq);
 
                     if (display >= 0)
@@ -4938,6 +4983,8 @@ namespace wfg::video
             int tintTicks = 0;
             std::uint32_t boundSeq = 0xffffffffu;
             region::ConfigReading goodConfig;       ///< the last read whole (B124)
+            LayersReader layersReader;
+            region::LayerKeeper tileKept;           ///< and the picked cue's tile
             bool displaysMoved = false;             ///< and no pass has bound since
 
             //  What the engine named to read ahead, and the answer last written (§48).

@@ -531,6 +531,37 @@ TEST_CASE ("binding bridge: a knob with no motor picks the value up, and again o
     CHECK (std::abs (rig.number (level) - surface::dbForFraction (50.0 / 127.0)) < 1.0e-3);
 }
 
+TEST_CASE ("binding bridge: a fader moved while its cable was out picks the value up again (proofread 2026-12-28, 06-surfaces 4)")
+{
+    BridgeRig rig;
+    const auto level = "/godot/cue/" + rig.cueId + "/level";
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BND00002"), s ("number"), s ("7"), s ("target"), s (level) }).rejected == 0);
+    rig.settle();
+
+    //  Swept past the level: caught.
+    rig.cc (7, 0);
+    CHECK (rig.step().empty());
+    rig.cc (7, 120);
+    CHECK (rig.step().size() == 1u);
+
+    //  Another port's cable is not this one's.
+    rig.bridge.inputClosed ("PORT0002");
+    rig.cc (7, 90);
+    CHECK (rig.step().size() == 1u);
+    const auto left = rig.number (level);
+
+    //  Its own out, and the fader pulled down meanwhile: its first touch moves nothing.
+    rig.bridge.inputClosed ("PORT0001");
+    rig.cc (7, 10);
+    CHECK (rig.step().empty());
+    CHECK (std::abs (rig.number (level) - left) < 1.0e-9);
+
+    //  Past the level again, and it is the fader's.
+    rig.cc (7, 95);
+    CHECK (rig.step().size() == 1u);
+    CHECK (rig.number (level) > left);
+}
+
 TEST_CASE ("binding bridge: a fader caught where there was nothing to write must be picked up again once the level is moved (audit 2026-12-26, B47)")
 {
     BridgeRig rig;

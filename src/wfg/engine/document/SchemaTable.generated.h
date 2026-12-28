@@ -4983,7 +4983,7 @@ namespace wfg::doc::generated
           nullptr, 0,
           ""sv, 1.0, false, "park"sv,
           ""sv,
-          "The bundle-relative OSCQuery namespace file describing the target, and EMPTY is the ordinary case for a device somebody typed an address into. Empty declares an OPAQUE device: nothing is published under its prefix, a cue aimed under it is sent exactly as it was written with no coercion and no read-back, and a cue whose wait is verified is refused when the show loads because there is nothing there to ask. A described device is the other half of PRD 3.22 and is unchanged: its nodes are checked, typed and askable."sv,
+          "The bundle-relative OSCQuery namespace file describing the target, and EMPTY is the ordinary case for a device somebody typed an address into. Empty declares an OPAQUE device: nothing is published under its prefix, a cue aimed under it is sent exactly as it was written with no coercion and no read-back, and a wait of verified on one is refused as it is written, because there is nothing there to ask - a cue a show already holds that way opens with the show or comes in with a paste, is marked, and fails at once when it is fired (namespace draft 202 and 207). A described device is the other half of PRD 3.22 and is unchanged: its nodes are checked, typed and askable."sv,
           "A file describing the device's addresses, so cues to it can be checked and verified. Empty, the usual case, sends cues as written with no checking."sv },
         { "mount"sv, "preset"sv,
           ValueType::string, 's', false, Access::readWrite, Kind::state, Persist::show, Scope::show,

@@ -293,6 +293,7 @@ namespace wfg::client::ui
     void PluginEditors::service()
     {
         std::vector<std::string> gone;
+        auto saveAsked = false;
 
         for (auto& [pluginId, entry] : open)
         {
@@ -318,7 +319,9 @@ namespace wfg::client::ui
                 }
                 else if (event.kind == plugin::editor::EventKind::key)
                 {
-                    if (actions.key)
+                    if (event.index == static_cast<int> (plugin::editor::Key::save))
+                        saveAsked = true;
+                    else if (actions.key)
                         actions.key (event.index == static_cast<int> (plugin::editor::Key::escape));
                 }
             }
@@ -391,6 +394,10 @@ namespace wfg::client::ui
 
         for (const auto& pluginId : gone)
             open.erase (pluginId);
+
+        //  Once everything the windows did is on its way: the turns, and the states kept.
+        if (saveAsked && actions.save)
+            actions.save();
 
         if (open.empty() && ! waiting.has_value())
             stopTimer();

@@ -90,7 +90,8 @@ namespace wfg::plugin::editor
         key             ///< `index` is a Key: the show's key, pressed in the plugin's window
     };
 
-    enum class Key : std::uint32_t { space = 0, escape = 1 };
+    //  `save`: Ctrl/Cmd+S, which saves the show from here too (second reading 2026-12-28).
+    enum class Key : std::uint32_t { space = 0, escape = 1, save = 2 };
 
     struct Event
     {
@@ -156,7 +157,7 @@ namespace wfg::plugin::editor
         /*  Parent to helper, FOR TESTS ONLY: a hand on the plugin's own
             window, which CI has none of. The helper moves parameter
             `pokeIndex` to `pokeValue` exactly as the window would, gesture
-            and all; -2 is its close button. */
+            and all; -2 is its close button, -3 the save key. */
         std::atomic<std::uint32_t> pokeSeq;
         std::atomic<std::int32_t> pokeIndex;
         std::atomic<float> pokeValue;

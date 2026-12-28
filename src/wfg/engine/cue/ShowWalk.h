@@ -135,7 +135,11 @@ namespace wfg::cue
                                        /*  An OSC cue's own row and a MIDI cue's (namespace draft
                                            §115): the solver reads a MIDI cue's channel, its type
                                            and its fade, whose defaults are not nought. */
-                                       "osc", "midi" })
+                                       "osc", "midi",
+                                       /*  A movie's speed, whose default is one (second reading
+                                           2026-12-28): read as nought, a movie nobody had slowed
+                                           had no length, and nothing after it had a second. */
+                                       "video" })
                 for (const auto* row : doc::Schema::rowsForOwner (owner))
                     defaults[std::string (owner) + "/" + std::string (row->name)]
                         = std::string (row->defaultText);
@@ -251,15 +255,17 @@ namespace wfg::cue
 
     /*  A TRANSPORT CUE THAT ENDS NOTHING, the take presses and the three of
         namespace draft §27: enable and disable switch their target for this run
-        and jump moves standby onto it, and none of them stops it. Every walk
-        that counts what a transport cue has stopped asks this. */
+        and jump moves standby onto it, and none of them stops it - nor does a
+        tempo cue (§122), whose target is what is left of another verb (proofread
+        2026-12-28, 01-cues 5). Every walk that counts what a transport cue has
+        stopped asks this. */
     inline bool isNotAStop (const Reader& read, const juce::ValueTree& transport)
     {
         if (isTakePress (read, transport))
             return true;
 
         const auto verb = read.text (transport, "transport", "verb");
-        return verb == "enable" || verb == "disable" || verb == "jump";
+        return verb == "enable" || verb == "disable" || verb == "jump" || verb == "tempo";
     }
 
     /*  THE CUE THIS ONE STOPS, or nothing: a transport cue that is a stop, and a
@@ -279,6 +285,33 @@ namespace wfg::cue
             return read.text (node, "fade", "target");
 
         return {};
+    }
+
+    /*  HOW LONG A STOP TAKES TO LAND, seconds after it is fired (proofread
+        2026-12-28, 01-cues 11 and 16): a fade's time, and that of a stop cue that
+        fades. Until then it has stopped nothing, and its own cue goes on. Any
+        other stop is there and then. */
+    inline double stopTakes (const Reader& read, const juce::ValueTree& node)
+    {
+        if (node.hasType ("Fade"))
+            return std::max (read.number (node, "fade", "duration"), 0.0);
+
+        if (node.hasType ("Transport") && read.text (node, "transport", "verb") == "fade")
+            return std::max (read.number (node, "transport", "duration"), 0.0);
+
+        return 0.0;
+    }
+
+    /*  A SOUND LOCKED TO THE MOVIE BESIDE IT (namespace draft §37.5, WJ): the
+        movie fires it, seeks it and ends it, so it is no member of the group
+        they are in and no plan places it on its own. */
+    inline bool followsItsMovie (const juce::ValueTree& cue)
+    {
+        if (! cue.hasType ("Media"))
+            return false;
+
+        const auto movie = cue[juce::Identifier ("lockedTo")].toString();
+        return movie.isNotEmpty() && cue.getParent().getChildWithProperty (idProperty, movie).hasType ("Video");
     }
 
     //======================================================================
@@ -485,9 +518,23 @@ namespace wfg::cue
                 if (isCueElement (child.getType().toString()))
                     members.push_back (child);
 
+            std::map<std::string, Timing> movies;
+
             for (std::size_t index = 0; index < members.size(); ++index)
             {
                 const auto& child = members[index];
+
+                /*  A SOUND LOCKED TO A MOVIE TAKES NO TURN (second reading
+                    2026-12-28): it starts where its movie does, and what comes
+                    after the two waits for the movie. Counted as a member of an
+                    automatic sequence it put everything after it a whole movie
+                    late. */
+                if (followsItsMovie (child))
+                {
+                    place (child, inner, movies[child[juce::Identifier ("lockedTo")].toString().toStdString()], insideARole);
+                    continue;
+                }
+
                 Timing here;
 
                 if (chainAlive)
@@ -497,6 +544,9 @@ namespace wfg::cue
                     here.at = (timeline ? memberTiming.at : running)
                                 + reader.number (child, "cue", "preWait");
                 }
+
+                if (child.hasType ("Video"))
+                    movies[child[idProperty].toString().toStdString()] = here;
 
                 place (child, inner, here, insideARole);
 
@@ -606,11 +656,11 @@ namespace wfg::cue
             return false;
         }
 
-        //  The member after `index` that plays: a disabled one is skipped, and takes no boundary.
+        //  The member after `index` that plays: a disabled one is skipped, and takes no boundary, nor does a movie's own sound.
         juce::ValueTree nextEnabled (const std::vector<juce::ValueTree>& members, std::size_t index) const
         {
             for (auto next = index + 1; next < members.size(); ++next)
-                if (reader.flag (members[next], "cue", "enabled"))
+                if (reader.flag (members[next], "cue", "enabled") && ! followsItsMovie (members[next]))
                     return members[next];
 
             return {};
@@ -730,11 +780,14 @@ namespace wfg::cue
                 return written > 0.0 ? written : last;
             }
 
-            if (element == "Cue" || element == "Transport" || element == "Start")
+            if (element == "Cue" || element == "Start")
                 return 0.0;
 
-            if (element == "Fade")
-                return reader.number (node, "fade", "duration");
+            /*  A STOP CUE THAT FADES TAKES ITS TIME, as a fade cue does (proofread
+                2026-12-28, 01-cues 16): an automatic sequence waits for either to
+                land. Counted as nothing, it put what follows that much too far in. */
+            if (element == "Fade" || element == "Transport")
+                return stopTakes (reader, node);
 
             /*  A STREAM HELD BACK ENDS ITS DELAY LATER (namespace draft §70,
                 AOP): the cue lasts until the later of its two. */
@@ -754,11 +807,13 @@ namespace wfg::cue
 
             /*  A MOVIE AS LONG AS IT PLAYS (namespace draft §69, GJ.7), as a
                 sound: the file from its start offset, at its speed. A still, a
-                fill, a capture or a text holds until something stops it, and
-                a movie's ranges are left unsized. */
+                fill, a capture or a text holds until something stops it, as a
+                movie that keeps its last frame up does (§151.7), and a movie's
+                ranges are left unsized. */
             if (element == "Video")
             {
-                if (reader.text (node, "video", "source") != "movie" || hasRanges (node))
+                if (reader.text (node, "video", "source") != "movie" || hasRanges (node)
+                      || reader.flag (node, "video", "holdLast"))
                     return std::nullopt;
 
                 const auto length = playedLengthOf (node, durations);
@@ -882,7 +937,7 @@ namespace wfg::cue
             std::vector<juce::ValueTree> members;
 
             for (const auto& child : node)
-                if (isCueElement (child.getType().toString()))
+                if (isCueElement (child.getType().toString()) && ! followsItsMovie (child))
                     members.push_back (child);
 
             for (std::size_t index = 0; index < members.size(); ++index)

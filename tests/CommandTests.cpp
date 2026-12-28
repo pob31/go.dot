@@ -357,6 +357,23 @@ TEST_CASE ("event queue: a flood never pushes out a GO, a stop, a Doh! or what t
     CHECK (flooded.droppedCount() >= 91u);
 }
 
+TEST_CASE ("event queue: a flood does not push out a GO given by a cue's own key (proofread 2026-12-28, 01-cues 15)")
+{
+    EventQueue queue { 4 };
+
+    queue.submit (Event { "key", "go.from", { osc::Value::string ("CU000001") } });
+
+    for (int i = 0; i < 50; ++i)
+        queue.submit (Event { "udp:10.0.0.9:9000", "node.set", { osc::Value::int32 (i) } });
+
+    std::vector<Entry> drained;
+    queue.drainInto (drained);
+
+    REQUIRE_FALSE (drained.empty());
+    CHECK (std::get<Event> (drained.front()).command == "go.from");
+    CHECK (queue.droppedCount() == 47u);
+}
+
 TEST_CASE ("event queue: many producers, one consumer, nothing lost")
 {
     /*  The real shape: the OSCQuery server threads, the UDP receiver and the

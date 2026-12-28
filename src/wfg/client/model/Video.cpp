@@ -429,8 +429,24 @@ namespace wfg::client::model
         if (output.sends() || output.toCard())
             return false;
 
+        /*  NOT ONE THE RENDERER KEEPS DARK (proofread 2026-12-28, 03-pictures 4):
+            its own display gone, the twin that is left has taken its name, and was
+            said to be covered by it - "now on" - with the desktop on it. Switched
+            off, the renderer says nothing of where it would go, and its name does. */
+        if (output.enabled && ! output.bound && output.problem.rfind (video::ownDisplayGone, 0) == 0)
+            return false;
+
+        /*  AND ONE LIT on its own display under the name that display has now, where
+            another of the model has taken the one the show asks for. */
+        auto name = output.display;
+        const std::string renamed { video::ownDisplayRenamed };
+
+        if (output.enabled && output.bound && output.problem.rfind (renamed, 0) == 0)
+            if (const auto end = output.problem.find (" now;"); end != std::string::npos)
+                name = output.problem.substr (renamed.size(), end - renamed.size());
+
         std::string why;
-        const auto at = video::findDisplay (displays, output.display, output.displayId, why);
+        const auto at = video::findDisplay (displays, name, output.displayId, why);
 
         return at >= 0 && displays[static_cast<std::size_t> (at)].isMain;
     }

@@ -1715,6 +1715,16 @@ namespace wfg::cue
             that tick are on a round the seek has just seated again. */
         std::int64_t unadoptedAt = -1;
 
+        /*  ENDED BY A SEEK OF ITS SCENE while it was going, and not by itself or
+            by a stop (second reading 2026-12-28): a patch or a script so ended is
+            begun again where the scene is sought to a second that has it going. */
+        bool cutBySeek = false;
+
+        /*  A SCENE'S LEVEL WITHOUT ITS OWN FADES ON ITSELF, where a seek has put it as
+            far down one as the second sought had it: what a hand moving it out of
+            that fade gives back (second reading 2026-12-28). None where no seek has. */
+        std::optional<double> levelBeforeOwnFade;
+
         /*  WHAT IT WOULD SEND HAD ALREADY REACHED A DEVICE LEFT TO ITS OPERATOR
             under a GO that a Doh took back: the run keeps a first GO's timing
             and sends nothing, ending `left-to-operator`. Set at creation or

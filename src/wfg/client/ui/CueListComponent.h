@@ -200,6 +200,9 @@ namespace wfg::client::ui
             picked up and dragged: neither while the show is locked. */
         void setEditable (bool editable);
 
+        /** What is typed in an open cell, written to the show and the cell left open: a save asks (proofread 2026-12-28, W10). */
+        void commitTyping();
+
         /*  THE STEPS UNDER THE AIMED CUE, while the window is loading to time
             (author, 2026-09-18: "the cue list items can be spaced vertically
             to show the various intermediary steps"). Rows the model never
@@ -308,6 +311,7 @@ namespace wfg::client::ui
         void beginEdit (int row, model::EditCell cell);
         void placeEditor();
         void commitEdit();
+        void writeEdit();
         void cancelEdit();
         void moveEdit (int rowStep, int cellStep);
         bool editing() const noexcept { return editRow >= 0; }

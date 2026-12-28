@@ -21,6 +21,7 @@
 #include <wfg/client/model/Dyn.h>
 #include <wfg/client/model/FadeMix.h>
 #include <wfg/client/ui/Look.h>
+#include <wfg/client/ui/TypedBox.h>
 #include <wfg/engine/cue/FadeMoves.h>
 
 #include <algorithm>
@@ -78,6 +79,7 @@ namespace wfg::client::ui
         juce::Label name;
         juce::Slider slider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
         juce::ToggleButton moves;   ///< on a fade only: whether it moves this number (BIF)
+        typedBox::Answer<double> answer;
     };
 
     //==============================================================================
@@ -429,10 +431,13 @@ namespace wfg::client::ui
                 const auto number = spatcore::ui::typed::number (text);
                 return number.has_value() ? static_cast<double> (*number) : slider->getValue();
             };
-            knob->slider.onValueChange = [this, row, decimals, slider]
+            knob->slider.onValueChange = [this, row, decimals, slider, answer = &knob->answer]
             {
-                if (! updating)
-                    write (row, juce::String (slider->getValue(), std::max (decimals, 2)).toStdString());
+                if (updating)
+                    return;
+
+                answer->wrote();
+                write (row, juce::String (slider->getValue(), std::max (decimals, 2)).toStdString());
             };
 
             /*  ON A FADE, A TICK BOX BEFORE THE NUMBER (§141, BIF), as the EQ
@@ -674,7 +679,7 @@ namespace wfg::client::ui
         {
             //  A number in a hand - its bar's or its graph's handle's - is the hand's until it lets go.
             if (! knob->slider.isMouseButtonDown() && knob->row != heldRow)
-                knob->slider.setValue (model::dynNumberOf (s, knob->row), juce::dontSendNotification);
+                typedBox::follow (knob->slider, static_cast<double> (model::dynNumberOf (s, knob->row)), knob->answer);
 
             /*  ON A FADE, WHAT IT MOVES IS LIT, as the EQ panel's: the name in the
                 accent and its box ticked - the tick the carrier, the colour the

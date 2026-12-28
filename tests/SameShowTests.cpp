@@ -1040,3 +1040,23 @@ TEST_CASE ("same show: a carried font, an insert's state and a preset are among 
 
     root.deleteRecursively();
 }
+
+TEST_CASE ("same show: the fonts compared are the ones the words are drawn from - whatever their case, every kind, no twin a Mac left (proofread 2026-12-28, 07-document 7)")
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wfg-tests")
+                          .getChildFile (juce::Uuid().toDashedString());
+    const auto media = folder.getChildFile ("media");
+    REQUIRE (media.createDirectory().wasOk());
+    REQUIRE (folder.getChildFile ("fonts").createDirectory().wasOk());
+
+    for (const auto* name : { "FUTURA.TTF", "Gill.otc", "._FUTURA.TTF", "readme.txt" })
+        REQUIRE (folder.getChildFile ("fonts").getChildFile (name).replaceWithText ("font"));
+
+    std::vector<std::string> listed;
+
+    for (const auto& entry : doc::mediaListOf (juce::ValueTree ("Show"), media.getFullPathName().toStdString(), nullptr))
+        listed.push_back (entry.path);
+
+    CHECK (listed == std::vector<std::string> { "fonts/FUTURA.TTF", "fonts/Gill.otc" });
+    folder.deleteRecursively();
+}

@@ -109,6 +109,7 @@
 #include <wfg/client/ui/Shell.h>
 #include <wfg/client/ui/ShowKeys.h>
 #include <wfg/client/ui/StartWindow.h>
+#include <wfg/client/ui/TypedBox.h>
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/app/OnScreen.h>
 #include <wfg/engine/app/Spaces.h>
@@ -1049,6 +1050,11 @@ namespace wfg::client
                         shell->keyPressed (juce::KeyPress (escape ? juce::KeyPress::escapeKey
                                                                   : juce::KeyPress::spaceKey));
                 };
+                editing.save = [this]
+                {
+                    if (shell != nullptr)
+                        shell->keyPressed (juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0));
+                };
                 editing.changed = [this]
                 {
                     if (shell != nullptr && editors != nullptr)
@@ -1432,7 +1438,7 @@ namespace wfg::client
                     case menuUpdateTemplate: return host.compareWithTemplate != nullptr
                                                       && showAroundThisDocument().isNotEmpty()
                                                       && ! model::isYes (last.locked);
-                    case menuSave:      return last.mayOfferSave() && last.hasSomethingToSave();
+                    case menuSave:      return last.mayOfferSave() && (somethingToSave() || ui::typedBox::typing());
                     case menuSaveAs:    return last.mayOfferSave();
                     case menuRevert:    return last.mayOfferSave();
                     case menuUndo:      return unlocked && last.canUndo == model::Flag::yes;
@@ -4594,6 +4600,8 @@ namespace wfg::client
                     sayWhatPasteWouldDo (*snapshot, subject);
                 }
 
+                sendTheSaveThatWaits();
+
                 //  The picked cue on the video monitor, while its strip or its picture is open (§47, AAH).
                 followCueTile (*snapshot);
 
@@ -4739,8 +4747,25 @@ namespace wfg::client
                 machine in trouble that a dialogue here would not help. */
             void send (Event event)
             {
+                if (event.command != "document.save")
+                    sentAtTick = host.engine.currentTick();
+
                 host.engine.submit (std::move (event));
             }
+
+            /*  WHETHER A SAVE HAS ANYTHING TO WRITE (proofread 2026-12-28, 09-window
+                W1): what the last pass read, or a command that left since and no
+                reading holds yet. A name typed and saved in one breath was a show
+                with nothing to save, and Save was greyed in the menu the click
+                that wrote the name had opened. A command is applied on the tick
+                after it left at the latest, or the one after that. */
+            bool somethingToSave() const
+            {
+                return last.hasSomethingToSave()
+                    || (sentAtTick.has_value() && (latest == nullptr || latest->tick() <= *sentAtTick + 2));
+            }
+
+            std::optional<std::int64_t> sentAtTick;
 
             /*  DOH! (PRD §3.32): the command and nothing else - the button,
                 F9 and the Show menu's one door. A notice of its own would stand
@@ -6839,18 +6864,45 @@ namespace wfg::client
             }
 
             /*  SAVE: in place. Every show is in a folder somebody chose since
-                the launcher's empty show went (§167). */
+                the launcher's empty show went (§167).
+
+                WHAT IS STILL BEING TYPED IS PART OF WHAT IS SAVED (A52; proofread
+                2026-12-28, 09-window W1, W10): written first, whichever box it is
+                in, and the save sent after it. At the end of this window's message
+                queue and not straight away, since a menu that takes typing passes
+                its words on by a message of its own. Then only if something is
+                there to be written: the key held down is not thirty saves a second. */
             void save()
             {
-                //  Notes still being typed are part of what is saved (A52).
                 if (shell != nullptr)
-                {
-                    shell->inspector.commitTyping();
-                    shell->foot.commitTyping();
-                }
+                    shell->commitTyping();
 
+                juce::MessageManager::callAsync ([this, safe = juce::Component::SafePointer<ui::MainWindow> (window.get())]
+                {
+                    if (safe == nullptr || ! last.mayOfferSave() || ! somethingToSave())
+                        return;
+
+                    if (shell->foot.stillWriting())
+                        saveWaitsSince = juce::Time::getMillisecondCounter();
+                    else
+                        send (gesture::save());
+                });
+            }
+
+            /*  A SAVE THAT WAITS for the second half of what was typed
+                (FootPanelComponent::stillWriting), sent on the pass that writes it:
+                a pass or two, and never more than a second. */
+            void sendTheSaveThatWaits()
+            {
+                if (! saveWaitsSince.has_value()
+                      || (shell->foot.stillWriting() && juce::Time::getMillisecondCounter() - *saveWaitsSince < 1000u))
+                    return;
+
+                saveWaitsSince.reset();
                 send (gesture::save());
             }
+
+            std::optional<juce::uint32> saveWaitsSince;
 
             /*  The copy is on the disk: its manifest, show.xml and state.xml,
                 each written since the save was asked for. Each is written whole
@@ -6876,6 +6928,9 @@ namespace wfg::client
                 sounds behind it is asked about first (namespace draft §32). */
             void chooseSaveAsFolder()
             {
+                //  Into the copy too, what is being typed: a label keeps it to itself while the dialog is up.
+                shell->commitTyping();
+
                 chooser = std::make_unique<juce::FileChooser> (
                             "Choose an empty folder for the copy",
                             showsFolder());
@@ -7465,7 +7520,8 @@ namespace wfg::client
                     anything is asked: a title half typed was a show with
                     nothing to save, and the words went with it. */
                 if (auto* typing = juce::Component::getCurrentlyFocusedComponent();
-                    dynamic_cast<juce::TextEditor*> (typing) != nullptr && window != nullptr && window->isParentOf (typing))
+                    (dynamic_cast<juce::TextEditor*> (typing) != nullptr || dynamic_cast<juce::CodeEditorComponent*> (typing) != nullptr)
+                      && window != nullptr && window->isParentOf (typing))
                 {
                     typing->giveAwayKeyboardFocus();
                     juce::Timer::callAfterDelay (150, [this, fromAnotherWindow,

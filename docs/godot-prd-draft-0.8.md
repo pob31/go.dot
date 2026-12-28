@@ -1158,7 +1158,9 @@ wait: `none` / `sent` / `verified` (**default for own processors**); a
 written. *Amended 2026-12-27 (the author: "preserving the possibility to open and
 fix is best"; namespace draft §202, BYS):* it was refused when the show was read
 too; a show that holds one, its device changed since, opens with the cue marked,
-and the cue fails at once if it is fired. Enables relative moves computed from
+and the cue fails at once if it is fired. *And 2026-12-28 (the author: "make paste
+mark the cue instead of refusing"; §207, BZR):* so does a scene pasted with one in
+it. Enables relative moves computed from
 actual state, and failure visible in the list rather than discovered by ear.
 
 *Added in 0.8, at the author's direction (2026-09-22).* A device may answer at

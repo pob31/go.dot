@@ -56,9 +56,12 @@ namespace wfg::client::ui
         needs an ancestor to carry it: JUCE looks up from the list for the
         nearest one, and this is the nearest thing that holds every pane. */
     class Shell final : public juce::Component,
-                        public juce::DragAndDropContainer
+                        public juce::DragAndDropContainer,
+                        private juce::FocusChangeListener
     {
     public:
+        ~Shell() override;
+
         Shell (const model::Theme& themeToUse,
                TransportComponent::Actions transportActions,
                CueListComponent::Actions listActions,
@@ -103,6 +106,23 @@ namespace wfg::client::ui
             go. A clip held by a key played on until that key was pressed and
             let go again here. */
         std::function<void()> triggerKeysLetGo;
+
+        /*  WHAT IS BEING TYPED, WRITTEN NOW AND ITS BOX LEFT OPEN (proofread
+            2026-12-28, 09-window W1, W10): asked by a save, before it. Whichever
+            box it is in, another window's too, since the save key works there
+            (ShowKeys.h) - a plugin's window as well, which hands the key on and has
+            no box of the show's. Not the time in Load to time: it is an aim and nothing of
+            the show's, and writing it would move the standby. */
+        void commitTyping();
+
+        /*  One of another window's boxes with no label round it, written as it is when
+            it is left - and ONCE for the same words, while the keyboard stays in it:
+            the key held down repeats, and a box whose value the show refused, or has
+            not said yet, was written again at each repeat (second reading 2026-12-28). */
+        void writeBox (juce::TextEditor& box);
+
+        //  The keyboard has moved: the next save writes its box, whatever is in it.
+        void globalFocusChanged (juce::Component* focused) override;
 
         TransportComponent transport;
         FootPanelComponent foot;
@@ -170,6 +190,10 @@ namespace wfg::client::ui
         Panel panel() const noexcept { return shown; }
 
     private:
+        //  The box a save last wrote through `writeBox`, and the words it had then.
+        juce::Component::SafePointer<juce::TextEditor> savedIn;
+        juce::String savedWords;
+
         model::Theme theme;
         Panel shown = Panel::none;
         bool editing = true;

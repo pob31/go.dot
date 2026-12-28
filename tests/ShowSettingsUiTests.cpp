@@ -172,6 +172,43 @@ TEST_CASE ("audio settings UI: apply completion and refusal release the controls
     rig.exercisePanel ([] {});
 }
 
+TEST_CASE ("audio settings UI: the test signal's level and pitch are typed with a comma or a point (proofread 2026-12-28, 09-window W11)")
+{
+    Rig rig;
+    client::ui::ShowSettingsWindow panel (rig.theme, *rig.publish(),
+        [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+
+    auto* tabs = component<juce::TabbedComponent> (panel);
+    REQUIRE (tabs != nullptr);
+    tabs->setCurrentTabIndex (tabs->getTabNames().indexOf ("Output patch"));
+
+    const std::function<juce::Slider* (juce::Component&, const juce::String&)> named
+        = [&named] (juce::Component& root, const juce::String& name) -> juce::Slider*
+    {
+        if (auto* slider = dynamic_cast<juce::Slider*> (&root); slider != nullptr && slider->getName() == name)
+            return slider;
+
+        for (auto* child : root.getChildren())
+            if (auto* found = named (*child, name))
+                return found;
+
+        return nullptr;
+    };
+
+    auto* level = named (panel, "Test level");
+    auto* pitch = named (panel, "Tone frequency");
+    REQUIRE (level != nullptr);
+    REQUIRE (pitch != nullptr);
+
+    //  As a hand types it over the box's own words: half a decibel louder was sent for the first.
+    CHECK (level->getValueFromText ("-12,5 dB") == doctest::Approx (-12.5));
+    CHECK (level->getValueFromText ("-12.5") == doctest::Approx (-12.5));
+    CHECK (pitch->getValueFromText ("1,5 kHz") == doctest::Approx (1500.0));
+
+    //  What does not read leaves the number as it is.
+    CHECK (level->getValueFromText ("loud") == doctest::Approx (level->getValue()));
+}
+
 TEST_CASE ("audio settings UI: the Outputs tab makes outputs, and a hand patch settles the show")
 {
     Rig rig;
@@ -4166,6 +4203,13 @@ TEST_CASE ("show settings UI: the MIDI tab offers to restart Windows' MIDI servi
     CHECK (restart->isVisible());
     CHECK (labelHolding (*page, "Windows' MIDI service is stuck: the D 700 is plugged in") != nullptr);
 
+    /*  And with another device listed whose name has this one's in it - an extender
+        beside its surface - it is stuck still (second reading, 2026-12-28); not once
+        its own name is listed, which is another unit's then. */
+    ports.setDevices ({}, { { "D 700 Extender", "usb#5" } });
+    CHECK (textOf (*rig.publish(), "/godot/port/stuck") == "D 700");
+    ports.setDevices ({}, {});
+
     //  The user chooses when: the button is the ask.
     rig.sent.clear();
     restart->onClick();
@@ -4201,6 +4245,9 @@ TEST_CASE ("show settings UI: a port whose own device is out is put on the one o
     midi::PortTable ports;
     rig.parameters.setMidiPorts (&ports);
     ports.setDevices ({}, { { "Desk", "usb#2" } });
+
+    //  Plugged in, says Windows, and with its port: its service is not stuck (second reading 2026-12-28).
+    ports.setPlugged ({ "Desk" });
 
     const auto made = rig.document.createPort ("Lights");
     REQUIRE (made.ok);

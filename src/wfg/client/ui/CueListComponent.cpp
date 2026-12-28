@@ -628,19 +628,35 @@ namespace wfg::client::ui
         if (! editing())
             return;
 
-        const auto id = editId;
-        const auto attribute = editAttribute;
-        const auto text = editor.getText().toStdString();
-        const auto row = editRow;
+        writeEdit();
 
         editRow = -1;
         editCell = model::EditCell::none;
         editor.setVisible (false);
 
+        grabKeyboardFocus();   // the arrows and Space are the shell's again
+    }
+
+    void CueListComponent::commitTyping()
+    {
+        if (! editing())
+            return;
+
+        writeEdit();
+
+        //  Said once: the box's own let-go, when it comes, finds nothing left to write.
+        editOpenedWith = editor.getText().toStdString();
+    }
+
+    void CueListComponent::writeEdit()
+    {
+        const auto& attribute = editAttribute;
+        const auto text = editor.getText().toStdString();
+
         /*  Written only when it changed: leaving a box as it was is not a
             decision, and a `node.set` that says nothing new is a record for
             the undo stack to hold for nobody. */
-        const auto& entry = rows[static_cast<std::size_t> (juce::jlimit (0, static_cast<int> (rows.size()) - 1, row))];
+        const auto& entry = rows[static_cast<std::size_t> (juce::jlimit (0, static_cast<int> (rows.size()) - 1, editRow))];
         const auto was = attribute == "number"   ? entry.number
                        : attribute == "name"     ? entry.ownName
                        : attribute == "preWait"  ? entry.preWait
@@ -661,9 +677,7 @@ namespace wfg::client::ui
         /*  NOR A BOX NOBODY TYPED IN, whatever the cue says by now (audit
             2026-12-26, B164): it put back what another hand had just changed. */
         if (text != was && text != editOpenedWith && actions.setValue)
-            actions.setValue ("/godot/cue/" + id + "/" + attribute, written);
-
-        grabKeyboardFocus();   // the arrows and Space are the shell's again
+            actions.setValue ("/godot/cue/" + editId + "/" + attribute, written);
     }
 
     void CueListComponent::cancelEdit()

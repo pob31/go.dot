@@ -35,9 +35,11 @@
 #include <wfg/client/model/Foot.h>
 #include <wfg/client/model/Ranges.h>
 #include <wfg/client/model/Theme.h>
+#include <wfg/client/ui/TypedBox.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -79,6 +81,11 @@ namespace wfg::client::ui
 
         /** The reading for this pass. Cheap when the list has not changed shape. */
         void show (const model::FootReading&);
+
+        /*  A change on the whole file's row asked for and not yet written: the range
+            it makes has to be there first, and a save waits for it (second reading
+            2026-12-28). */
+        bool stillWriting() const noexcept { return pending.has_value(); }
 
         /*  WHERE THE PLAYHEAD IS STANDING, which is what the plus acts on: it
             cuts the range under the head rather than appending at the end. The
@@ -139,6 +146,18 @@ namespace wfg::client::ui
 
         std::optional<Pending> pending;
         bool standing() const noexcept;
+
+        /*  THE BOX BEING TYPED IN, carried over a rebuild: the whole file's row
+            becomes a range's under it as soon as something on it is written. */
+        struct OpenBox
+        {
+            std::string rangeId;            ///< empty for the whole file's row
+            std::size_t box = 0;            ///< of the row's four: name, in, out, count
+            typedBox::Kept kept;
+        };
+
+        std::optional<OpenBox> openBox() const;
+        void openAgain (const OpenBox& open);
 
         model::Theme theme;
         Actions actions;

@@ -3252,19 +3252,25 @@ namespace wfg::cue
             ending it would shut its gate and ring its channel out under the
             relaunch that has to wait for the channel. So a sounding one at the
             top of the list, which the plan names, is kept - and handed to the
-            build, which adopts it rather than making it again. */
+            build, which adopts it rather than making it again. AND SO IS WHAT ELSE
+            HAS NO OFFSET (second reading 2026-12-28): a backdrop put up three GOs
+            ago went dark here, a patch the whole evening runs on stopped. A PATCH OR
+            A SCRIPT WHEREVER IT IS, in an act or a scene too: ended here it is not
+            begun again, since that would send all it sent once more. */
         std::map<std::string, std::string> runFor;
 
         for (const auto& snapshot : runs.all())
         {
-            if (snapshot.kind != "mic" || snapshot.isFinished() || snapshot.parent.length() > 0
-                  || snapshot.state != runState::playing || listOf (snapshot.cue) != listId)
+            const auto anywhere = isProcessLike (snapshot.kind);
+
+            if (snapshot.isGroup() || (! anywhere && ! snapshot.parent.empty()) || ! standsThrough (snapshot)
+                  || hasASecond (document.findById (snapshot.cue)) || listOf (snapshot.cue) != listId)
                 continue;
 
             const auto stillPlanned = std::any_of (plan.runs.begin(), plan.runs.end(),
-                                              [&snapshot] (const PlannedRun& wants)
+                                              [&snapshot, anywhere] (const PlannedRun& wants)
                                               {
-                                                  return wants.cue == snapshot.cue && wants.ancestors.empty()
+                                                  return wants.cue == snapshot.cue && (anywhere || wants.ancestors.empty())
                                                            && wants.when == planned::sounding;
                                               });
 
@@ -3295,6 +3301,10 @@ namespace wfg::cue
                 if (job.run == snapshot.id)
                     job.retired = true;
         }
+
+        //  What goes on out of a scene the sweep has ended is on its own until the GO, which puts it under the new one.
+        for (const auto& kept : runFor)
+            putUnder (kept.second, {});
 
         /*  AND THE HOLD BEFORE THIS ONE, whose runs the sweep has just ended. */
         holdings.erase (listId);
@@ -3347,9 +3357,11 @@ namespace wfg::cue
                 bool& flag;
             } horizon { makingForHorizon };
 
+            Held holding;
+            holding.standing = runFor;
+
             seatPlan (engine, tick, plan.runs, runFor, nextId, nullptr, &plan.trims, true);
 
-            Held holding;
             holding.cue = aim.cue;
             holding.offset = aim.offset;
             holding.plan = plan;
@@ -3429,6 +3441,8 @@ namespace wfg::cue
             scene's own run stands, its members are rebuilt under it - and how
             the groups above it are left alone. A jump hands in an empty map
             and every group is new, which is what it always did. */
+        std::set<std::string> leftAsTheyAre;
+
         for (const auto& wants : wanted)
         {
             const auto cue = document.findById (wants.cue);
@@ -3439,6 +3453,17 @@ namespace wfg::cue
             const auto standing = runFor.find (wants.cue);
             const auto madeHere = standing == runFor.end();
             auto id = madeHere ? std::string {} : standing->second;
+
+            /*  A BANK, A CLOCK OR AN ACT A PERSON STEPS THROUGH that is going is
+                left as it is, under its scene (second reading 2026-12-28): it has
+                no second, and seated again its pads were let go of. */
+            if (const auto* live = madeHere ? nullptr : std::as_const (runs).find (id);
+                live != nullptr && ! roundSolvable (cue) && live->state == runState::playing)
+            {
+                putUnder (id, wants.ancestors.empty() ? std::string {} : runFor[wants.ancestors.back()]);
+                leftAsTheyAre.insert (wants.cue);
+                continue;
+            }
 
             /*  NAMED UNDER THE PARENT IT IS MADE UNDER (RD.2), which is why the
                 parent is read first. */
@@ -3612,6 +3637,9 @@ namespace wfg::cue
 
         //----------------------------------------------------------------------
         /*  THEN THE CUES THAT MAKE A SOUND, each under the group it belongs to. */
+        std::vector<std::pair<std::string, double>> underWay;
+        std::vector<std::pair<std::string, const PlannedRun*>> pictures;
+
         for (const auto& wants : wanted)
         {
             const auto cue = document.findById (wants.cue);
@@ -3619,10 +3647,34 @@ namespace wfg::cue
             if (! cue.isValid() || cue.getType().toString() == "Group")
                 continue;
 
+            const auto parent = wants.ancestors.empty()
+                                  ? std::string {}
+                                  : runFor[wants.ancestors.back()];
+
             /*  A RUN ALREADY STANDING FOR IT - a mic cue kept sounding through
-                a jump, a sound a hold armed - is adopted as it is. */
-            if (runFor.count (wants.cue) > 0)
+                a jump, a sound a hold armed - is adopted as it is; under the run
+                its scene has now, when a seek has made that again. A picture that
+                stands goes where the fades had it, and a movie to its second. */
+            if (const auto standing = runFor.find (wants.cue); standing != runFor.end())
+            {
+                const auto standingRun = standing->second;
+
+                //  A hold leaves what goes on alone: given back, it takes nothing with it.
+                if (! hold)
+                    putUnder (standingRun, parent);
+
+                if (! hold && wants.when == planned::sounding && cue.hasType ("Video"))
+                {
+                    for (auto& job : showing)
+                        if (job.self == standingRun)
+                            placePictureMoves (job, wants, tick);
+
+                    if (hasASecond (cue))
+                        seatMovie (engine, tick, standingRun, wants);
+                }
+
                 continue;
+            }
 
             /*  HELD BACK (§117): a member still to come is made by the release,
                 with its wait counted from then; a code, a curve or a fade part
@@ -3631,16 +3683,19 @@ namespace wfg::cue
             if (heldBack (wants))
                 continue;
 
+            const auto kind = kindOfCue (cue);
+
+            //  What a seat fires, a picture, a patch, a script, a mic watched and a fade among them, is the release's too.
+            const auto comesUp = kind == "video" || isProcessLike (kind) || kind == "radio";
+            const auto fades = kind == "fade" || kind == "transport";
+
             if (hold && wants.when == planned::sounding
-                  && (cue.hasType ("Timecode") || cue.hasType ("Osc") || cue.hasType ("Midi")))
+                  && (comesUp || fades || cue.hasType ("Timecode") || cue.hasType ("Osc") || cue.hasType ("Midi")))
                 continue;
 
-            const auto parent = wants.ancestors.empty()
-                                  ? std::string {}
-                                  : runFor[wants.ancestors.back()];
             const auto id = nextId (parent, wants.cue);
 
-            createRun (id, wants.cue, kindOfCue (cue), parent);
+            createRun (id, wants.cue, kind, parent);
             runFor[wants.cue] = id;
 
             auto* run = runs.find (id);
@@ -3653,8 +3708,11 @@ namespace wfg::cue
 
             /*  ALREADY OVER. Its run exists and is `done` so that its group
                 knows it has been played - a member missing from the finished
-                end is a group that thinks it has not started. */
-            if (wants.when == planned::finished)
+                end is a group that thinks it has not started. AND SO IS A PATCH OR
+                A SCRIPT THAT HAD BEGUN BEFORE THE SECOND (second reading 2026-12-28):
+                one still running goes on, above, and one that is not would send
+                once more all it sends as it begins. */
+            if (wants.when == planned::finished || (isProcessLike (kind) && hadBegun (wants)))
             {
                 /*  AND NEVER PUBLISHED: it exists for its group's bookkeeping
                     and nothing sounded here, so the seconds a finished run is
@@ -3717,6 +3775,49 @@ namespace wfg::cue
                 seatingAt = std::max (wants.offset, 0.0);
                 fireNow (engine, tick, id);
                 seatingAt = -1.0;
+                continue;
+            }
+
+            /*  A FADE, OR A STOP THAT FADES, the instant lands inside goes on for the
+                rest of its time from where the trims have what it moves - once that
+                is made, below. Not in what a Doh! puts back: each sound there comes
+                up over a fade of its own, which this one would take (HG). */
+            if (fades)
+            {
+                run->preWaitTicks = 0;
+                run->launchRequestedAtTick = tick - ticksFor (wants.offset);
+
+                if (resume == nullptr)
+                {
+                    underWay.emplace_back (id, wants.offset);
+                }
+                else
+                {
+                    run->state = runState::done;
+                    run->endedAtTick = tick - retentionTicks - 1;
+                }
+
+                continue;
+            }
+
+            /*  A PICTURE, A PATCH, A SCRIPT, A MIC WATCHED (second reading
+                2026-12-28): fired as a follower's seat fires them - its wait
+                behind it, as old as the plan says - since none is a sound to be
+                armed. A movie then goes to its second, its sounds with it; a
+                patch and a script begin at their beginning, which is the only
+                place they have. The pictures below, once all are known. */
+            if (comesUp)
+            {
+                run->preWaitTicks = 0;
+
+                if (! hasASecond (cue))
+                    run->launchRequestedAtTick = tick - ticksFor (wants.offset);
+
+                if (kind == "video")
+                    pictures.emplace_back (id, &wants);
+                else
+                    fireNow (engine, tick, id);
+
                 continue;
             }
 
@@ -3839,11 +3940,91 @@ namespace wfg::cue
                 armMedia (engine, cue, id);
 
             /*  A mic seated where it was (D2): its output level as it was at
-                the press, after the arm has set its cue's. */
-            if (resume != nullptr && cue.hasType ("Mic"))
+                the press, after the arm has set its cue's - or as a fade before
+                the place had left it (second reading 2026-12-28). */
+            if (cue.hasType ("Mic"))
                 if (auto* mic = runs.find (id))
-                    if (const auto level = resume->levels.find (wants.cue); level != resume->levels.end())
-                        mic->ownLevel = level->second;
+                {
+                    if (const auto trim = trimFor (wants.cue); trim.has_value())
+                        mic->ownLevel = numberOf (cue, "level") + *trim;
+
+                    if (resume != nullptr)
+                        if (const auto level = resume->levels.find (wants.cue); level != resume->levels.end())
+                            mic->ownLevel = level->second;
+                }
+        }
+
+        /*  THE PICTURES, THE OLDEST FIRST (second reading 2026-12-28): of two on one
+            layer the one that came up later is on top, and in the plan's order -
+            the rows', an inner scene's after its outer's - the wrong one was. */
+        std::stable_sort (pictures.begin(), pictures.end(),
+                          [] (const auto& a, const auto& b) { return a.second->since > b.second->since; });
+
+        for (const auto& [id, wants] : pictures)
+        {
+            fireNow (engine, tick, id);
+            seatPicture (engine, tick, id, *wants, resume != nullptr ? resume->arrivalTicks : 0);
+        }
+
+        /*  AND UNDER WHAT WAS UP ALREADY AND CAME AFTER IT: a movie a scrub makes
+            again, beneath the still that had come up over it. The youngest first,
+            each just under the lowest of those that came later. */
+        const auto upAs = [this] (const std::string& id)
+        {
+            return std::find_if (showing.begin(), showing.end(),
+                                 [&id] (const VideoJob& job) { return job.self == id && ! job.removed; });
+        };
+
+        for (auto made = pictures.rbegin(); made != pictures.rend(); ++made)
+        {
+            const auto job = upAs (made->first);
+
+            if (job == showing.end())
+                continue;
+
+            for (const auto& other : wanted)
+            {
+                const auto later = other.since >= 0.0
+                                     && (other.since < made->second->since
+                                           || (! (made->second->since < other.since) && &other > made->second));
+                const auto found = later ? runFor.find (other.cue) : runFor.end();
+
+                if (found == runFor.end())
+                    continue;
+
+                if (const auto over = upAs (found->second); over != showing.end() && over->spec.order < job->spec.order)
+                    job->spec.order = over->spec.order - 1;
+            }
+        }
+
+        for (const auto& [fade, offset] : underWay)
+        {
+            seatingAt = std::max (offset, 0.0);
+            fireNow (engine, tick, fade);
+            seatingAt = -1.0;
+        }
+
+        /*  AND A SCENE SEATED AS FAR DOWN AS A FADE OF ITS OWN HAD IT is at nought
+            without that fade (second reading 2026-12-28), as `seekGroup` has it for
+            one it moves: loaded inside its closing fade and dragged out of it, it
+            played on almost silent. After the fades, which a level's own begins. */
+        for (const auto& wants : wanted)
+        {
+            const auto seated = wants.when == planned::sounding && trimFor (wants.cue).has_value() ? runFor.find (wants.cue)
+                                                                                                : runFor.end();
+
+            if (seated == runFor.end())
+                continue;
+
+            const auto fadesItself = std::any_of (wanted.begin(), wanted.end(), [this, &wants] (const PlannedRun& other)
+            {
+                const auto cue = document.findById (other.cue);
+                return (cue.hasType ("Fade") || cue.hasType ("Transport")) && textOf (cue, "target") == wants.cue
+                         && std::find (other.ancestors.begin(), other.ancestors.end(), wants.cue) != other.ancestors.end();
+            });
+
+            if (auto* scene = runs.find (seated->second); fadesItself && scene != nullptr && scene->isGroup())
+                scene->levelBeforeOwnFade = 0.0;
         }
 
         //----------------------------------------------------------------------
@@ -3867,7 +4048,7 @@ namespace wfg::cue
             release retires it and makes the scene's real job here. */
         for (const auto& wants : wanted)
         {
-            if (wants.when != planned::sounding)
+            if (wants.when != planned::sounding || leftAsTheyAre.count (wants.cue) > 0)
                 continue;
 
             const auto found = runFor.find (wants.cue);
@@ -4037,15 +4218,151 @@ namespace wfg::cue
     }
 
     //==============================================================================
+    /*  WHAT A SEAT DOES WITH WHAT IS NOT A SOUND (second reading 2026-12-28). */
+    bool Runner::hasASecond (const juce::ValueTree& cue) const
+    {
+        if (cue.hasType ("Group"))
+            return roundSolvable (cue);
+
+        if (cue.hasType ("Video"))
+            return textOf (cue, "source") == "movie";
+
+        return ! cue.hasType ("Mic") && ! cue.hasType ("Process") && ! cue.hasType ("Script") && ! cue.hasType ("Radio");
+    }
+
+    bool Runner::standsThrough (const Run& run) const
+    {
+        //  Asked for and about to open, a mic is as good as open: the two machines of a pair open it on ticks of their own.
+        const auto going = run.state == runState::playing
+                             || (run.state == runState::armed && run.launchRequestedAtTick != 0);
+
+        return going && ! run.isFinished() && ! run.stopAsked && ! run.takenBack && run.prepare.empty() && ! beingKilled (run)
+                 && (run.isGroup() || run.kind == "video" || run.kind == "mic" || run.kind == "radio" || isProcessLike (run.kind));
+    }
+
+    void Runner::putUnder (const std::string& runId, const std::string& parentRun)
+    {
+        auto* run = runs.find (runId);
+
+        if (run == nullptr || run->isFinished() || run->parent == parentRun)
+            return;
+
+        //  The old parent lets go, as one an adoption takes a run from does (`spawnChild`).
+        if (auto* previous = runs.find (run->parent))
+            std::erase (previous->children, runId);
+
+        run->parent = parentRun;
+
+        if (auto* parent = runs.find (parentRun))
+            parent->children.push_back (runId);
+    }
+
+    void Runner::seatPicture (Engine& engine, std::int64_t tick, const std::string& runId, const PlannedRun& wants,
+                              int arrivalTicks)
+    {
+        const auto job = std::find_if (showing.begin(), showing.end(),
+                                       [&runId] (const VideoJob& up) { return up.self == runId; });
+
+        if (job == showing.end())
+            return;
+
+        /*  ITS FADE-IN IS AS FAR BEHIND IT AS THE PLAN SAYS: the whole of it, or
+            on from part way up. Put back by a Doh!, it comes up over the Doh's
+            own time, as the sounds beside it do. */
+        const auto rise = job->fadeInSeconds;
+
+        if (arrivalTicks > 0)
+        {
+            job->fadeInSeconds = static_cast<double> (arrivalTicks) / static_cast<double> (TickClock::rateHz);
+        }
+        else if (wants.since >= rise)
+        {
+            job->fadeInSeconds = 0.0;
+        }
+        else if (wants.since > 0.0)
+        {
+            SeatedPicture::Value opacity;
+            opacity.property = static_cast<int> (video::Property::opacity);
+            opacity.now = job->opacity * wants.since / rise;
+            opacity.endTick = tick + ticksFor (rise - wants.since);
+            opacity.end = job->opacity;
+
+            job->seated.push_back (opacity);
+            job->seatedTick = tick;
+        }
+
+        placePictureMoves (*job, wants, tick);
+
+        if (job->movie && wants.since > 0.0)
+            seatMovie (engine, tick, runId, wants);
+    }
+
+    void Runner::seatMovie (Engine& engine, std::int64_t tick, const std::string& runId, const PlannedRun& wants)
+    {
+        const auto ranges = rangesOf (document.findById (wants.cue));
+
+        //  On the pass the plan says, which a seek inside a range keeps: the picture's, and its sounds'.
+        if (wants.range >= 0 && static_cast<std::size_t> (wants.range) < ranges.size())
+        {
+            for (auto& job : showing)
+                if (job.self == runId)
+                {
+                    job.rangeId = ranges[static_cast<std::size_t> (wants.range)].id;
+                    job.pass = std::max (wants.pass - 1, 0);
+                }
+
+            std::vector<std::string> sounds;
+
+            for (const auto* child : runs.childrenOf (runId))
+                if (! child->isFinished() && child->kind == "media")
+                    sounds.push_back (child->id);
+
+            for (const auto& id : sounds)
+                if (auto* sound = runs.find (id))
+                {
+                    sound->range = wants.range;
+                    sound->rangeIteration = std::max (wants.pass, 1);
+                }
+        }
+
+        seekMovie (engine, tick, runId, wants.offset, true);
+    }
+
+    double Runner::restOfFade (const juce::ValueTree& cue) const
+    {
+        const auto whole = numberOf (cue, "duration");
+        return seatingAt > 0.0 ? std::max (whole - seatingAt, 0.0) : whole;
+    }
+
+    double Runner::waitBehindItsClock (const Run& scene) const
+    {
+        /*  A SCENE FIRED WITH A PRE-WAIT COUNTS FROM WHEN IT ENDED, and the walk
+            counts from its entry, the wait among it (proofread 2026-12-28, 01-cues
+            5): sought where it was, it went back by the wait at every move. One a
+            load seated counts as the walk does already. */
+        const auto behind = scene.iteration >= 1 && scene.preWaitTicks > 0
+                              && scene.firstRoundAtTick - scene.launchRequestedAtTick < scene.preWaitTicks;
+
+        return behind ? static_cast<double> (scene.preWaitTicks) / static_cast<double> (TickClock::rateHz) : 0.0;
+    }
+
+    //==============================================================================
     /*  THE HOLD (namespace draft §117). */
     const Runner::Held* Runner::heldFor (const std::string& listId, const std::string& standby) const
     {
         const auto found = holdings.find (listId);
 
-        if (found == holdings.end() || found->second.cue != standby || found->second.runs.empty())
+        if (found == holdings.end() || found->second.cue != standby)
             return nullptr;
 
-        return &found->second;
+        /*  WITH NOTHING MADE READY it is still a hold where something goes on from
+            the second loaded (second reading 2026-12-28): a movie, a curve and a
+            code are fired there by the release, and none has a run until then. */
+        const auto& held = found->second;
+        const auto goesOn = std::any_of (held.plan.runs.begin(), held.plan.runs.end(), [] (const PlannedRun& wants)
+                                         { return wants.when == planned::sounding; });
+
+        return held.runs.empty() && ! goesOn ? nullptr : &held;
     }
 
     bool Runner::isHeldAt (const std::string& listId, const std::string& cueId) const
@@ -4100,6 +4417,15 @@ namespace wfg::cue
             retired; the seat makes the scenes' real jobs. */
         std::map<std::string, std::string> runFor;
 
+        /*  What the load left standing is not made again beside itself, nor brought
+            back if it has been stopped since - but for the cue loaded, which is what
+            this GO is for (second reading 2026-12-28): a mic loaded, then shut by
+            Esc, stayed shut. */
+        for (const auto& [standingCue, standingRun] : holding.standing)
+            if (const auto* stood = std::as_const (runs).find (standingRun);
+                stood != nullptr && (standingCue != holding.cue || standsThrough (*stood)))
+                runFor[standingCue] = standingRun;
+
         for (const auto& id : holding.runs)
         {
             auto* run = runs.find (id);
@@ -4147,11 +4473,15 @@ namespace wfg::cue
             it was made on; the show then stood still for as long as the hold
             did, so every kept step moves forward by that much (§13.10, the
             history is the clock) - the loaded cue's among them, which lands
-            at `offset` before now. A cue never fired gets its GO's step. */
+            at `offset` before now, and its own pre-wait before that. A cue never
+            fired gets its GO's step. */
+        const auto loaded = document.findById (holding.cue);
+        const auto waited = loaded.hasType ("Group") ? 0.0 : std::max (numberOf (loaded, "preWait"), 0.0);
+
         if (holding.plan.how == "history")
             lists.retimed (listId, holding.at, tick);
         else
-            lists.steppedAt (listId, { tick - ticksFor (holding.offset), holding.cue, 'g', serial });
+            lists.steppedAt (listId, { tick - ticksFor (waited + holding.offset), holding.cue, 'g', serial });
 
         return used;
     }
@@ -4987,6 +5317,7 @@ namespace wfg::cue
 
         std::vector<PlannedRun> wanted;
         auto sceneSeconds = seconds;
+        const auto waited = waitBehindItsClock (*run);
 
         /*  WHAT THE SCENE'S MESSAGES HAD SAID BY THE SECOND, and what its fades
             had done (namespace draft §115): a scrub of a scene puts the desk
@@ -5006,7 +5337,7 @@ namespace wfg::cue
             /*  Only the part under the scene is taken: what the solver found
                 for the rest of the list is the jump's business, and a scrub on
                 one group leaves everything beside it sounding as it was. */
-            const auto plan = solve (document, durations, mounts, { listId, sceneCue, seconds });
+            const auto plan = solve (document, durations, mounts, { listId, sceneCue, seconds + waited });
 
             if (! plan.ok)
                 return used;
@@ -5016,6 +5347,11 @@ namespace wfg::cue
                      || std::find (wants.ancestors.begin(), wants.ancestors.end(), run->cue)
                           != wants.ancestors.end())
                     wanted.push_back (wants);
+
+            //  By its own clock, which the seat dates it by.
+            for (auto& wants : wanted)
+                if (wants.cue == sceneCue)
+                    wants.offset = seconds;
 
             /*  Only the scene's own writers, and the trims on its members: what
                 the solver found for the rest of the list is the jump's business. */
@@ -5158,11 +5494,13 @@ namespace wfg::cue
             }
 
             saidMidi = inRound.midi;
+            trims = inRound.trims;
         }
 
         /*  WHAT IT HELD IS ENDED FIRST, the way a jump ends what it abandons:
             every descendant, no footer, its jobs retired and its voices and
-            slots given back in this same drain. The scene's own run stands. */
+            slots given back in this same drain. The scene's own run stands -
+            and what `standing` says. */
         std::vector<std::string> below;
 
         const auto gather = [this, &below] (const std::string& parent, auto&& self) -> void
@@ -5176,10 +5514,92 @@ namespace wfg::cue
 
         gather (runId, gather);
 
+        /*  WHAT IS GOING AND HAS NO SECOND TO BE PUT AT GOES ON (second reading
+            2026-12-28), where the second sought has it going too: a still, a live
+            input, a patch, a script, a mic watched, a bank and what its pads
+            play. Ended and fired again it blinked, or closed, or sent what it
+            sends once more at every move of the hand. A movie goes on as well,
+            sought to its second. Each is put under its scene's run by the seat. */
+        std::map<std::string, std::string> standing;
+        std::set<std::string> kept;
+
+        for (auto& wants : wanted)
+        {
+            const auto cue = document.findById (wants.cue);
+
+            if (wants.cue == sceneCue || wants.when != planned::sounding
+                  || (hasASecond (cue) && ! cue.hasType ("Video")))
+                continue;
+
+            const Run* live = nullptr;
+            const Run* newest = nullptr;
+
+            for (const auto& id : below)
+                if (const auto* child = std::as_const (runs).find (id); child != nullptr && child->cue == wants.cue)
+                {
+                    if (child->launchRequestedAtTick != 0)
+                        newest = child;
+
+                    if (! child->isFinished())
+                        live = child;
+                }
+
+            if (live != nullptr && standsThrough (*live))
+            {
+                standing[wants.cue] = live->id;
+                kept.insert (live->id);
+
+                for (const auto* under : runs.descendantsOf (live->id))
+                    kept.insert (under->id);
+            }
+
+            /*  A PATCH OR A SCRIPT THAT HAS ENDED - by itself, or somebody has
+                stopped it - is not begun again by a hand moving its scene: it would
+                send everything once more. One a seek took down is, and one not come
+                to yet, from its beginning: the hand has gone past it. */
+            else if (isProcessLike (kindOfCue (cue)))
+            {
+                if (newest != nullptr && ! newest->cutBySeek)
+                    wants.when = planned::finished;
+                else
+                    wants.offset = wants.since = 0.0;
+            }
+        }
+
+        //  What is under a bank or an act that goes on is its own.
+        std::erase_if (wanted, [&standing] (const PlannedRun& wants)
+                       {
+                           return std::any_of (wants.ancestors.begin(), wants.ancestors.end(),
+                                               [&standing] (const std::string& above) { return standing.count (above) > 0; });
+                       });
+
+        /*  WHETHER ITS OWN CLOSING FADE HAS BEGUN, by the runs and not by the jobs,
+            which a replay has more of. */
+        const auto fadesTheScene = [this, &sceneCue] (const juce::ValueTree& cue)
+        {
+            return (cue.hasType ("Fade") || (cue.hasType ("Transport") && textOf (cue, "verb") == "fade"))
+                     && textOf (cue, "target") == sceneCue;
+        };
+
+        const auto closing = std::any_of (below.begin(), below.end(), [&] (const std::string& id)
+        {
+            const auto* child = std::as_const (runs).find (id);
+            const auto cue = child != nullptr && child->state == runState::playing ? document.findById (child->cue) : juce::ValueTree {};
+            return fadesTheScene (cue) && (cue.hasType ("Transport") || textOf (cue, "stopWhenDone") == "true");
+        });
+
+        std::set<std::string> cut;
+
         for (const auto& id : below)
         {
+            if (kept.count (id) > 0)
+                continue;
+
             if (auto* child = runs.find (id); child != nullptr && ! child->isFinished())
             {
+                cut.insert (id);
+                child->cutBySeek = true;
+
                 /*  GONE AT ONCE, not kept for reading: the seconds a finished
                     run stays published are for reading what happened, and
                     what happened here is the seek - a scrub that left five
@@ -5206,8 +5626,86 @@ namespace wfg::cue
         //----------------------------------------------------------------------
         /*  THE GROUPS ABOVE IT ARE THE RUNS IT ALREADY HAS, and it is its own:
             `seatPlan` keeps what the map names and builds the rest under it. */
-        std::map<std::string, std::string> runFor;
+        std::map<std::string, std::string> runFor = standing;
         runFor[run->cue] = runId;
+
+        /*  AT THE LEVEL ITS SCENE'S FADES HAD LEFT IT AT THAT SECOND, a mic or a bank
+            that goes on; and a fade the seek has ended moves it no more. */
+        for (const auto& [standingCue, standingRun] : standing)
+            if (auto* stood = runs.find (standingRun); stood != nullptr && (stood->isGroup() || stood->kind == "mic"))
+            {
+                const auto trim = std::find_if (trims.begin(), trims.end(), [stood] (const PlannedTrim& one)
+                                                { return one.cue == stood->cue; });
+
+                stood->ownLevel = (stood->isGroup() ? 0.0 : numberOf (document.findById (standingCue), "level"))
+                                    + (trim != trims.end() ? trim->decibels : 0.0);
+            }
+
+        std::erase_if (running, [&kept, &cut] (const FadeJob& job)
+                       { return cut.count (job.self) > 0 && kept.count (job.heldRun()) > 0; });
+
+        /*  AND A FADE OF THE SCENE'S ON ITSELF IS THE SCENE'S TO TAKE BACK (second
+            reading 2026-12-28): let go of inside its closing fade and moved out of it
+            again, it went on fading and stopped. Where the second is inside that
+            fade, the seat fires it for the rest of its time. Not a stop something
+            else has asked for as well, which stands (K3's review, KT). */
+        const auto takenBack = closing && ! run->askedAgain;
+
+        if (takenBack)
+        {
+            run->stopAsked = false;
+            run->stopAskedBy = 0;
+        }
+
+        auto withoutIt = run->ownLevel;
+
+        std::erase_if (running, [&cut, &runId, &withoutIt, takenBack] (const FadeJob& job)
+        {
+            if (cut.count (job.self) == 0 || job.heldRun() != runId || (job.stopWhenDone && ! takenBack))
+                return false;
+
+            withoutIt = job.fromDb;
+            return true;
+        });
+
+        //  At the level its own fades have it at, at that second, unless something outside it is moving it.
+        std::optional<double> before;
+
+        if (std::none_of (running.begin(), running.end(), [&runId] (const FadeJob& job) { return job.heldRun() == runId; }))
+        {
+            withoutIt = run->levelBeforeOwnFade.value_or (withoutIt);
+            run->ownLevel = withoutIt;
+
+            const auto fadedHere = std::any_of (wanted.begin(), wanted.end(), [&] (const PlannedRun& wants)
+            {
+                return (wants.when == planned::finished || wants.when == planned::sounding) && fadesTheScene (document.findById (wants.cue));
+            });
+
+            for (const auto& trim : trims)
+                if (fadedHere && trim.cue == sceneCue)
+                {
+                    before = withoutIt;
+                    run->ownLevel = trim.decibels;
+                }
+        }
+
+        /*  BUT NO FADE OF THE SCENE'S ON WHAT IS NOT IN IT, a bed or a DCA: a hand
+            moving the scene leaves everything beside it as it was, and could not
+            take back what each stop of the hand had set going. Nor a second stop of
+            a scene on its way out. */
+        for (auto& wants : wanted)
+        {
+            const auto cue = document.findById (wants.cue);
+
+            if (wants.when != planned::sounding || (! cue.hasType ("Fade") && ! cue.hasType ("Transport")))
+                continue;
+
+            const auto moved = document.findById (textOf (cue, "target"));
+            const auto itself = fadesTheScene (cue) && ! run->stopAsked;
+
+            if (! itself && (! moved.isAChildOf (group) || ! textOf (cue, "dca").empty() || ! textOf (cue, "aux").empty()))
+                wants.when = planned::finished;
+        }
 
         for (auto parent = run->parent; ! parent.empty();)
         {
@@ -5233,11 +5731,14 @@ namespace wfg::cue
             run was re-seated in this tick, and its hooks' decisions in it are
             on a state that is gone). */
         if (auto* seated = runs.find (runId))
+        {
             seated->unadoptedAt = tick;
+            seated->levelBeforeOwnFade = before;
+        }
 
         /*  The scene's step follows it: fired, as far as the history is now
-            concerned, `seconds` ago. */
-        lists.refired (listId, sceneCue, tick - ticksFor (sceneSeconds));
+            concerned, `seconds` ago, and its pre-wait before that. */
+        lists.refired (listId, sceneCue, tick - ticksFor (sceneSeconds + waited));
 
         return used;
     }
@@ -5272,7 +5773,20 @@ namespace wfg::cue
         ArmRequest request;
         request.runId = run.id;
         request.track = run.track;
-        request.mediaFile = run.take.empty() ? mediaPathOf (run.media) : std::string {};
+
+        if (run.take.empty())
+        {
+            const auto found = mediaFoundAt (run.media);
+            request.mediaFile = found.path;
+
+            //  Not known in the time a tick has: the audio side looks where it opens it (04-sound 1).
+            if (! found.known)
+            {
+                request.lookFor = run.media;
+                request.lookIn = mediaFolder;
+            }
+        }
+
         request.levelDb = levelDb;
         request.routing = routing;
         request.ranges = rangesOf (cue);
@@ -6297,7 +6811,7 @@ namespace wfg::cue
 
             job.spec = pictureSpecOf (document, job.cue, mediaFolder, &played, textFields, fonts.get(), mediaLocator);
             job.spec.id = runId;
-            job.spec.order = ++videoOrder;
+            job.spec.order = videoOrder += videoOrderStep;
 
             /*  A MOVIE'S PLAYHEAD (§37): from its start offset at its speed,
                 or from its first Range's in point (WL) - `movieStartOf`, which
@@ -6368,6 +6882,19 @@ namespace wfg::cue
                 37.5, WJ): launched where it is placed, a horizon ahead. */
             if (! movieCue.empty())
                 fireLockedSounds (engine, tick, movieCue, runId);
+
+            /*  AND UNDER A FADE-OUT FIRED IN ITS PRE-WAIT (proofread 2026-12-28,
+                01-cues 10): the picture comes up part-way down it (B92), and its
+                sounds as far down as it is. They stood at full until the cut.
+                Asked of what the handlers wrote - whose cue, since when, over how
+                long - so a replay takes them down too. A seat brings the leader's
+                own fades. */
+            for (const auto& fade : videoFades)
+                if (const auto* fading = runs.find (fade.self);
+                    ! seatedSounds.has_value() && fade.target == runId && fade.stopWhenDone && ! fade.done && ! fade.putBack
+                      && tick - fade.startTick < fade.ticks && fading != nullptr && ! fading->isFinished()
+                      && fading->state != runState::stopping)
+                    takeDownSoundsOf (runId, fade, tick);
 
             /*  AND ON A STRIP, ITS CLOCK IS ITS SOUND'S (namespace draft §49,
                 ABH): the press waited for them to be ready, so they launch in
@@ -6649,9 +7176,9 @@ namespace wfg::cue
             there - on the tick thread, and a share that had stopped answering
             held the tick a second for each. The locator's answer is read; a
             file it knows is not there fails as it did, and one the disk has
-            not answered for is armed where it would be in the show's own
-            media, the audio side - which opens it on the message thread -
-            saying `media-missing` if it is not. */
+            not answered for is armed by its name (`requestArmOn`), the audio
+            side - which opens it on the message thread - looking for it there
+            and saying `media-missing` if it is nowhere. */
         const auto found = mediaFoundAt (named);
 
         //  Not known yet, at the standby: made ready again when it is found (B115).
@@ -7011,29 +7538,18 @@ namespace wfg::cue
                    .getFullPathName().toStdString();
     }
 
-    std::string Runner::mediaPathOf (const std::string& named) const
+    Runner::MediaFound Runner::mediaFoundAt (const std::string& named) const
     {
         /*  RESOLVED AGAINST THE BUNDLE. A run's copy of the file name is
             bundle-relative, which is how the document writes it and the key
             the analyser files its records under; the audio side wants the
             path on disk. */
         if (named.empty())
-            return named;
+            return { named, true, false };
 
         /*  The one resolver: own media/, then the show's around it
             (MediaInfo.h) - through the locator where there is one, which asks
             the disk on a thread of its own (audit 2026-12-24, A7). */
-        if (mediaLocator != nullptr && ! mediaFolder.empty())
-            return mediaLocator->locate (named).path;
-
-        return audio::resolveMediaPath (mediaFolder, named);
-    }
-
-    Runner::MediaFound Runner::mediaFoundAt (const std::string& named) const
-    {
-        if (named.empty())
-            return { named, true, false };
-
         if (mediaLocator != nullptr && ! mediaFolder.empty())
         {
             auto located = mediaLocator->locate (named);
@@ -7757,6 +8273,10 @@ namespace wfg::cue
         const auto toDb = drawn.points.empty() ? numberOf (cue, "level")
                                                : drawn.points.back().levelDb;
 
+        //  Part way through, the rest of it is straight on from where it was (`restOfFade`).
+        if (seatingAt > 0.0)
+            drawn.points.clear();
+
         /*  WHAT IT MOVES (namespace draft §22.6): the level unless `levelOn`
             says not, the speed when `rateOn` says so - one fade, either or both,
             QLab's shape. A fade that moves neither is a fade that moves
@@ -7795,7 +8315,7 @@ namespace wfg::cue
             beginAuxFade (tick, auxId, runId, levelOn, toDb,
                           readFadeMoves (textOf (cue, "sends"), textOf (cue, "eq"), textOf (cue, "fx"),
                                          textOf (cue, "places"), textOf (cue, "dyn")),
-                          numberOf (cue, "duration"), shapesOf (cue),
+                          restOfFade (cue), shapesOf (cue),
                           std::move (drawn.points));
             return;
         }
@@ -7807,7 +8327,7 @@ namespace wfg::cue
             speed, so `rateOn` there moves nothing (EC). */
         if (const auto dcaId = textOf (cue, "dca"); ! dcaId.empty())
         {
-            beginDcaFade (tick, dcaId, runId, toDb, numberOf (cue, "duration"),
+            beginDcaFade (tick, dcaId, runId, toDb, restOfFade (cue),
                           shapesOf (cue), std::move (drawn.points));
             return;
         }
@@ -7829,7 +8349,7 @@ namespace wfg::cue
         const auto speedMoves = rateOn
                                   && beginRateFade (tick, textOf (cue, "target"), runId,
                                                     osc::parseDouble (textOf (cue, "rate")).value_or (1.0),
-                                                    numberOf (cue, "duration"),
+                                                    restOfFade (cue),
                                                     shapesOf (cue),
                                                     stopWhenDone && ! levelOn,
                                                     ! levelOn && moves.empty());
@@ -7839,7 +8359,7 @@ namespace wfg::cue
             only when nothing else here moves either. */
         if (! moves.empty())
             beginMoveFades (tick, textOf (cue, "target"), runId, moves,
-                            numberOf (cue, "duration"), shapesOf (cue),
+                            restOfFade (cue), shapesOf (cue),
                             stopWhenDone && ! levelOn && ! speedMoves,
                             ! levelOn && ! speedMoves);
 
@@ -7847,7 +8367,7 @@ namespace wfg::cue
             beginFade (tick, textOf (cue, "target"),
                               runId,
                               toDb,
-                              numberOf (cue, "duration"),
+                              restOfFade (cue),
                               shapesOf (cue),
                               stopWhenDone,
                               std::move (drawn.points),
@@ -7858,7 +8378,7 @@ namespace wfg::cue
             stop cut them, where a stop cue's fade takes them down. */
         if (stopWhenDone)
             if (const auto* scene = runs.liveRunOf (textOf (cue, "target")); scene != nullptr && scene->isGroup())
-                takeDownPicturesOf (scene->id, runId, tick, ticksFor (numberOf (cue, "duration")), shapesOf (cue));
+                takeDownPicturesOf (scene->id, runId, tick, ticksFor (restOfFade (cue)), shapesOf (cue));
     }
 
     void Runner::takeDownPicturesOf (const std::string& sceneRun, const std::string& selfRunId, std::int64_t tick,
@@ -8154,7 +8674,7 @@ namespace wfg::cue
             cannot drift apart: the ordering, the reporting and the
             target-not-running case are written once and behave the same. */
         const auto seconds = verb == "fade"
-                               ? numberOf (cue, "duration")
+                               ? restOfFade (cue)
                                : 0.0;
 
         /*  A PICTURE HAS NO LEVEL TO FADE (BXS; audit 2026-12-26, B8): aimed at
@@ -8307,7 +8827,7 @@ namespace wfg::cue
                             const std::string& selfRunId,
                             double toDb, double seconds, const FadeShapes& curve,
                             bool stopWhenDone, std::vector<doc::FadePoint> points,
-                            int stopLagTicks)
+                            int stopLagTicks, int ticksGone)
     {
         /*  THE RUN ALREADY EXISTS, and did not before PR 3.1. Every kind's run
             is now created in one place - `armInternal` - so that a pre-wait can
@@ -8433,9 +8953,13 @@ namespace wfg::cue
         job.fromDb = fromDb;
         job.toDb = toDb;
         job.ticksTotal = ticksFor (seconds);
+        job.ticksDone = std::min (ticksGone, job.ticksTotal);
         job.curve = curve;
         job.points = std::move (points);
         job.stopWhenDone = stopWhenDone;
+
+        //  When it began: before now for a fade a sound comes up under (`takeDownSoundsOf`).
+        const auto begunAt = tick - ticksGone;
 
         /*  THE STOP THIS FADE INHERITED, if it took over from one.
 
@@ -8462,7 +8986,7 @@ namespace wfg::cue
         {
             job.stopWhenDone = true;
             job.stopsAtTick = stopWhenDone
-                                ? std::min (takeover.stopsAtTick, tick + job.ticksTotal + stopLagTicks)
+                                ? std::min (takeover.stopsAtTick, begunAt + job.ticksTotal + stopLagTicks)
                                 : takeover.stopsAtTick;
         }
         else if (stopWhenDone)
@@ -8471,7 +8995,7 @@ namespace wfg::cue
                 are the same number here and diverge only when somebody fades
                 over the top of it - or when the same fade moves the speed,
                 which is heard later (ED). */
-            job.stopsAtTick = tick + job.ticksTotal + stopLagTicks;
+            job.stopsAtTick = begunAt + job.ticksTotal + stopLagTicks;
         }
 
         /*  A MIC CUE FADED OUT IS ITS INPUT FADED (Phase 9b, namespace draft
@@ -8503,12 +9027,15 @@ namespace wfg::cue
             if (auto* stopping = runs.find (targetId))
                 stopping->askStop (goOfRun (self));
 
+        if (auto* moved = runs.find (targetId))
+            moved->levelBeforeOwnFade.reset();
+
         if (touched)
         {
             noteLevelTouch (targetId, targetId, {}, false, fromDb, job.toDb, tick, movingBefore);
 
             if (stopWhenDone)
-                noteGoStop ({ targetId, self, targetKind, tick, tick + std::max (job.ticksTotal, 1),
+                noteGoStop ({ targetId, self, targetKind, tick, begunAt + std::max (job.ticksTotal, 1),
                               job.stopsAtTick, wasStopping, wasWaiting, dueBefore, fromDb,
                               wasPostWait, job.ticksTotal > 0 },
                             targetParent);
@@ -11998,7 +12525,8 @@ namespace wfg::cue
         {
             const auto* run = runs.find (id);
 
-            if (run == nullptr || run->kind != "media" || run->launchedAtSample <= 0)
+            //  A movie's readout is its file's second from the tick it came up (`publishMoviePlayhead`).
+            if (run == nullptr || (run->kind != "video" && (run->kind != "media" || run->launchedAtSample <= 0)))
                 continue;
 
             auto range = -1;
@@ -12113,6 +12641,13 @@ namespace wfg::cue
                     else
                         wants.offset = from;
 
+                    continue;
+                }
+
+                //  A movie's, a second of its file whatever its ranges: `seatMovie` finds the one it is in.
+                if (heardCue.hasType ("Video"))
+                {
+                    wants.offset = from;
                     continue;
                 }
 
@@ -12392,6 +12927,10 @@ namespace wfg::cue
 
             const auto kind = run->kind;
 
+            //  A movie's own sound is the movie's to fire, with it (second reading 2026-12-28).
+            if (kind == "media" && followsAMovie (cueNode))
+                continue;
+
             if (kind == "media")
             {
                 if (run->isFinished() || run->state == runState::postWait)
@@ -12569,9 +13108,40 @@ namespace wfg::cue
                     keep = never();
                 }
             }
+            else if (kind == "video" || kind == "radio")
+            {
+                /*  A PICTURE THAT HAD COME UP COMES UP AGAIN, from its fade-in (VK;
+                    second reading 2026-12-28): planned over with the memos, the scene
+                    was carried on in the dark. A MOVIE WHERE IT WAS, as its scene's
+                    sounds are: by the count until the playhead arrives, its own
+                    sound with it - from its start it stayed behind the scene. */
+                if (run->isFinished() || run->state == runState::postWait)
+                {
+                    wants.when = planned::finished;
+                }
+                else if (! waiting && run->startedAtTick >= 0 && textOf (cueNode, "source") == "movie")
+                {
+                    const auto start = movieStartOf (cueNode);
+
+                    wants.when = planned::sounding;
+                    wants.since = seconds (std::max<std::int64_t> (1, tick - run->startedAtTick));
+                    wants.offset = std::max (0.0, start.seconds + start.rate * wants.since);
+                    out.heardRuns[run->id] = cueId;
+                }
+                else if (waiting || hasLaunchEvidence (*run))
+                {
+                    wants.when = planned::due;
+                    wants.startsIn = waiting ? remaining : 0.0;
+                }
+                else
+                {
+                    keep = never();
+                }
+            }
             else
             {
-                /*  A memo, and anything else that only marks time. */
+                /*  A memo, and anything else that only marks time - and a patch or a
+                    script, which would send again all it sent as it began. */
                 if (waiting)
                 {
                     wants.when = planned::due;
@@ -12641,7 +13211,8 @@ namespace wfg::cue
 
             auto* seated = rowOf (target);
 
-            if (seated == nullptr || seated->when != planned::sounding)
+            //  A picture comes up as its cue has it, and its fades are fired again.
+            if (seated == nullptr || seated->when != planned::sounding || document.findById (target).hasType ("Video"))
                 continue;
 
             if (fadeRun->isFinished())
@@ -14419,6 +14990,31 @@ namespace wfg::cue
             return std::nullopt;
         }
 
+        /*  WHAT A FADE CUE WRITES OF A PICTURE, as the picture side takes it: the
+            opacity in % (VR) as 0..1, and each held to what its row takes. */
+        std::optional<std::pair<video::Property, double>> pictureMove (const std::string& name, double value)
+        {
+            const auto property = pictureProperty (name);
+
+            if (! property.has_value())
+                return std::nullopt;
+
+            if (name == "opacity")
+                value = std::clamp (value / 100.0, 0.0, 1.0);
+            else if (name == "blur")
+                value = std::clamp (value, 0.0, 500.0);
+            else if (name == "contrast" || name == "saturation")
+                value = std::clamp (value, 0.0, 400.0);
+            else if (name == "gamma")
+                value = std::clamp (value, 0.1, 10.0);
+            else if (name == "hue")
+                value = std::clamp (value, -180.0, 180.0);
+            else if (video::isPaintChannel (*property))
+                value = std::clamp (value, 0.0, 255.0);
+
+            return std::pair<video::Property, double> { *property, value };
+        }
+
         std::string pictureName (video::Property property)
         {
             switch (property)
@@ -14702,8 +15298,15 @@ namespace wfg::cue
                 off nor put back: its clips go out as the stop has them go, and
                 its bank arms the pool again where it was (BQW) - what its next
                 press plays is what it would have played. Said. Never handed back
-                `playing`, a state a pool's run is never in. */
-            if (target->pool.on)
+                `playing`, a state a pool's run is never in.
+
+                BUT A FADE-OUT STILL ON ITS WAY has cut nothing yet (proofread
+                2026-12-28, 01-cues 7), and is called off below as a scene's is:
+                its level comes back and its clips play on. */
+            const auto poolStillFading = target->pool.on && ! target->isFinished() && stop.fades
+                                           && back.tick < stop.landsAt;
+
+            if (target->pool.on && ! poolStillFading)
             {
                 back.items.push_back (cueLabel (target->cue) + ": a pool's clips the GO stopped - not put back");
                 continue;
@@ -14727,6 +15330,7 @@ namespace wfg::cue
             {
                 target->state = stop.wasWaiting    ? runState::waiting
                               : stop.wasPostWait   ? runState::postWait
+                              : target->pool.on    ? runState::armed
                                                    : runState::playing;
                 target->stopAsked = false;
                 target->stopAskedBy = 0;
@@ -15051,10 +15655,18 @@ namespace wfg::cue
         /*  THE SECOND IT WOULD HAVE REACHED NOW, had the GO not stopped it. */
         const auto listId = listOfCue (sceneCue);
         const auto elapsed = static_cast<double> (back.tick - scene->launchRequestedAtTick)
-                               / static_cast<double> (TickClock::rateHz);
+                               / static_cast<double> (TickClock::rateHz) + waitBehindItsClock (*scene);
         const auto plan = solve (document, handlerDurations(), mounts, { listId, sceneCue, std::max (0.0, elapsed) });
 
-        if (! plan.ok || ! plan.confused.empty())
+        /*  A SOUND THAT GOES ROUND FOR EVER comes back at the start of its range,
+            as one by itself does (L1): it is in the plan, and says so, since the
+            plan has the whole of the scene (proofread 2026-12-28, 01-cues 4). A
+            patch or a script the plan does not begin again is no reason either. */
+        if (! plan.ok || std::any_of (plan.confused.begin(), plan.confused.end(), [this] (const Confusion& why)
+                                      {
+                                          return why.reason != confusion::endlessRange
+                                                   && ! isProcessLike (kindOfCue (document.findById (why.cue)));
+                                      }))
         {
             back.items.push_back (label + ": stopped by the GO - not started again (where it would be is not known)");
             return false;
@@ -15203,6 +15815,10 @@ namespace wfg::cue
 
             back.items.push_back (device + ": " + list + " - left to its operator, not sent");
         }
+
+        for (const auto& wants : wanted)
+            if (wants.when == planned::sounding && hadBegun (wants) && isProcessLike (kindOfCue (document.findById (wants.cue))))
+                back.items.push_back (cueLabel (wants.cue) + ": not started again");
 
         back.items.push_back (label + ": put back where it would be now");
         return true;
@@ -15994,6 +16610,13 @@ namespace wfg::cue
         if (run == nullptr || run->isFinished() || ! run->sampler)
             return nullptr;
 
+        /*  NOR A POOL ON ITS WAY OUT (second reading 2026-12-28, 3): what a press
+            started under its fade nobody heard, and it was cut at the fade's end
+            with its turn spent. The turn is kept for the press after, once its
+            bank has armed it again. */
+        if (run->pool.on && run->state == runState::stopping)
+            return nullptr;
+
         /*  A CLOSING GROUP LAUNCHES NOTHING NEW, and nor does a group on a strip
             another group has taken: the clip it holds may finish, and that is
             all. */
@@ -16274,10 +16897,14 @@ namespace wfg::cue
             job, so nothing else ends its members: each is ended the way the
             pool is ending - stopped, a sounding clip let ring, or killed when a
             kill is above it - and the pool ends once they all have, so its
-            bank waits for what it still sounds, as for a clip. */
+            bank waits for what it still sounds, as for a clip.
+
+            NOT WHILE A FADE-OUT HOLDS IT (proofread 2026-12-28, 01-cues 7): its
+            clips go down under the fade and are ended at its end, as a scene's
+            are (K3). They were cut on the fade's second tick. */
         for (const auto& pool : runs.current())
         {
-            if (! pool.pool.on || pool.state != runState::stopping)
+            if (! pool.pool.on || pool.state != runState::stopping || fadingToItsStop (pool))
                 continue;
 
             const auto graceful = ! pool.skipFooter && ! underAKill (pool);
@@ -18264,6 +18891,17 @@ namespace wfg::cue
         job.placed = true;
         job.placedAtTick = tick;
         job.launchSample = zeroSample >= 0 ? zeroSample : -1;
+
+        /*  AND HOW FAR AHEAD OF THE RECORD CLOCK, as a sound's launch says
+            (`recordLag`; proofread 2026-12-28, 02-pair F3): on the leader's
+            sample too, or counted on this machine's own ticks. */
+        if (auto* run = runs.find (job.self))
+        {
+            if (zeroSample < 0 || ! run->recordLagFixed)
+                run->recordLag = zeroSample < 0 ? 0.0 : recordLagSeconds (tick);
+
+            run->recordLagFixed = false;
+        }
     }
 
     std::string Runner::ltcRefusal (const TimecodeJob& job) const
@@ -19082,6 +19720,13 @@ namespace wfg::cue
                 if (done.wait == OscWait::verified && deviceAnswer() == pair::Hold::Answer::none)
                     done.wait = OscWait::sent;
 
+                /*  AND A DEVICE THAT CANNOT BE ASKED IS NOT WAITED FOR, as there
+                    too (proofread 2026-12-28, 01-cues 13): the cue fails now, not
+                    a whole timeout after its curves have ended. */
+                if (const auto* declared = mounts->declarationOf (done.mountId);
+                    done.wait == OscWait::verified && declared != nullptr && ! declared->canBeAsked())
+                    done.ticksAllowed = 0;
+
                 /*  ASKED AFRESH, each forgotten first - the verify's own rule. */
                 if (done.wait == OscWait::verified && ! done.notSent)
                 {
@@ -19293,6 +19938,7 @@ namespace wfg::cue
 
                     job.reading = false;
                     job.ticksWaited = 0;
+                    job.questions = std::max (0, job.questions - 1);     // the others may still be answered
                     writeOscNow (job);
 
                     /*  AND WHAT IT WROTE, as the tree took it (2026-10-02, K5's
@@ -19332,9 +19978,33 @@ namespace wfg::cue
                     continue;
                 }
 
-                if ((! job.asked || (asker != nullptr && asker->wentUnanswered ({ job.mountId, job.host, job.queryPort, job.address, job.typeTag })))
+                /*  ONE ASKED BY A MESSAGE IS ASKED AGAIN EVERY HALF SECOND, as a
+                    verify asks it - `askTarget` keeps that pace (proofread
+                    2026-12-28, 01-cues 14, 05-network 8). Nobody says a datagram
+                    was lost, and one lost was the whole pre-send; so was one never
+                    sent, the address having been asked for another cue just before. */
+                const auto* device = mounts != nullptr ? mounts->declarationOf (job.mountId) : nullptr;
+                const auto askedByMessage = device != nullptr
+                                              && (device->readback == "get" || device->readback == "notify");
+
+                const auto lastAsked = [this, &job]
+                {
+                    const auto found = wireAskedAt.find (job.address);
+                    return found != wireAskedAt.end() ? found->second : std::uint64_t { 0 };
+                };
+
+                const auto before = lastAsked();
+
+                if ((! job.asked || askedByMessage
+                       || (asker != nullptr && asker->wentUnanswered ({ job.mountId, job.host, job.queryPort, job.address, job.typeTag })))
                       && askTarget (job.mountId, job.host, job.queryPort, job.address, job.typeTag, false, -1))
+                {
+                    //  One that left, or another cue's a moment ago, whose answer does for this one.
+                    if (askedByMessage && (! job.asked || lastAsked() != before))
+                        ++job.questions;
+
                     job.asked = true;
+                }
 
                 continue;
             }
@@ -19456,6 +20126,19 @@ namespace wfg::cue
                     that is right: the client coerced what the target said
                     to the type the node declared, so anything that still
                     differs is a difference the device made. */
+                /*  NOT THE ANSWER TO A QUESTION PUT BEFORE THE WRITE (second reading
+                    2026-12-28, 5): what the device held then, said again, once for
+                    each question of the pre-send's still out. Passed over and
+                    asked again, so a device that did keep its old value is still
+                    found out; one given the value it had agrees at once. */
+                if (job.questions > 0 && mounts != nullptr)
+                    if (const auto* said = mounts->readbackOf (job.address); said != nullptr && *said != job.expected
+                          && selfRun != nullptr && osc::atomsOf (*said) == selfRun->restoreAtom)
+                    {
+                        --job.questions;
+                        mounts->forgetReadback (job.address);
+                    }
+
                 auto answered = 0u;
                 auto disagreed = false;
 
@@ -20620,6 +21303,26 @@ namespace wfg::cue
                     job.taken.push_back (id);
 
             return id;
+        }
+
+        /*  A PATCH OR A SCRIPT GOING ON BY ITSELF IS ENDED BY ITS SCENE'S NEXT RUN OF
+            IT (second reading 2026-12-28): a load keeps one its scene had going, out
+            of the scene it ends, and that scene's next GO begins it from its top -
+            twice at once, until now. Stopped as the pane stops one. */
+        if (isProcessLike (kind) && ! parentRun.empty())
+        {
+            std::vector<std::string> alone;
+
+            for (const auto& other : runs.current())
+                if (other.cue == cueId && other.id != id && other.parent.empty() && ! other.isFinished() && ! other.stopAsked)
+                    alone.push_back (other.id);
+
+            for (const auto& other : alone)
+                if (auto* left = runs.find (other))
+                {
+                    left->askStop (0);
+                    left->stopEndsWait = true;
+                }
         }
 
         /*  ARMED AND NOT LAUNCHED. A media member reserves its voice and asks
@@ -23032,7 +23735,9 @@ namespace wfg::cue
             same way. A snapshot that moved is a render that landed, or
             failed: the standby, when its edit is open, is made ready again -
             its arm may have failed as `rendering`, and a failed arm is not
-            retried on its own. */
+            retried on its own. A SCENE'S FIRST SOUNDS ASKED TOO (proofread
+            2026-12-28, 01-cues 9): a scene has no edit of its own, and kept the
+            failed sound its GO then took for the one played. */
         if (renderSource)
         {
             auto now = renderSource();
@@ -23042,9 +23747,19 @@ namespace wfg::cue
                 rendersHeld = std::move (now);
                 renders = rendersHeld.get();
 
-                if (const auto parked = document.findById (armedStandby);
-                    parked.isValid() && editedLengthOf (parked).has_value())
-                    armedStandby.clear();
+                if (const auto parked = document.findById (armedStandby); parked.isValid())
+                {
+                    //  Not one Load to time holds part way in (§117): made ready again from its top, beside the hold.
+                    const auto list = focus.list (document);
+                    const auto loaded = list.isValid()
+                                          && isHeldAt (list[idProperty].toString().toStdString(), armedStandby);
+                    const auto sounds = loaded ? std::vector<std::string> {} : armablesFor (parked);
+
+                    if (editedLengthOf (parked).has_value()
+                          || std::any_of (sounds.begin(), sounds.end(), [this] (const std::string& id)
+                                          { return editedLengthOf (document.findById (id)).has_value(); }))
+                        armedStandby.clear();
+                }
             }
         }
 
@@ -23971,6 +24686,72 @@ namespace wfg::cue
         job.dcaFactor = factor;
     }
 
+    void Runner::placePictureMoves (VideoJob& job, const PlannedRun& wants, std::int64_t tick)
+    {
+        /*  EACH FADE FROM WHERE THE ONE BEFORE IT HAD LEFT THE VALUE, the first from
+            the cue's row, straight, as a sound's part of a fade is reckoned
+            (`placeTrim`). What a fade or a hand has done to it since is not the
+            show at that second. */
+        std::map<video::Property, double> there;
+
+        for (const auto& move : wants.moves)
+            if (const auto moved = pictureMove (move.name, move.to); moved.has_value())
+            {
+                const auto known = there.find (moved->first);
+                const auto from = known != there.end() ? known->second : job.rowSeen[static_cast<std::size_t> (moved->first)];
+                there[moved->first] = from + (moved->second - from) * move.part;
+            }
+
+        //  Not up yet: it comes up there.
+        if (! job.placed)
+        {
+            for (const auto& value : there)
+            {
+                const auto number = static_cast<int> (value.first);
+                std::erase_if (job.seated, [number] (const SeatedPicture::Value& one) { return one.property == number; });
+
+                SeatedPicture::Value where;
+                where.property = number;
+                where.now = value.second;
+                job.seated.push_back (where);
+                job.seatedTick = tick;
+            }
+
+            return;
+        }
+
+        /*  Up, and going down with its scene, or under a fade from outside it, it is
+            that fade's to move. One of the scene's own is over with this seek. */
+        for (const auto& fade : videoFades)
+            if (const auto* fading = runs.find (fade.self);
+                fade.target == job.self && ! fade.done && fading != nullptr && ! fading->isFinished())
+                return;
+
+        const auto at = videoSampleAhead();
+
+        for (int number = 0; number < video::propertyCount; ++number)
+        {
+            const auto property = static_cast<video::Property> (number);
+
+            if (property == video::Property::time || property == video::Property::dca)
+                continue;
+
+            const auto index = static_cast<std::size_t> (number);
+            const auto& points = property == video::Property::opacity ? job.points : job.moved[index];
+            const auto last = points.empty() ? job.rowSeen[index] : points.back().value;
+            const auto found = there.find (property);
+            const auto target = found != there.end() ? found->second : job.rowSeen[index];
+
+            if (std::abs (last - target) < 1.0e-9)
+                continue;
+
+            if (at >= 0)
+                placeVideoPoint (job, property, { at, videoValueOf (job, property, at) });
+
+            placeVideoPoint (job, property, { at, target });
+        }
+    }
+
     bool Runner::fireVideoFade (const juce::ValueTree& fade, const std::string& runId, std::int64_t tick)
     {
         const auto targetCue = document.findById (textOf (fade, "target"));
@@ -23987,7 +24768,7 @@ namespace wfg::cue
         VideoFade job;
         job.self = runId;
         job.startTick = tick;
-        job.ticks = ticksFor (numberOf (fade, "duration"));
+        job.ticks = ticksFor (restOfFade (fade));
         job.shape = shapesOf (fade);
         job.stopWhenDone = textOf (fade, "stopWhenDone") == "true";
 
@@ -24004,18 +24785,10 @@ namespace wfg::cue
                 job.movesRate = true;
                 job.rateTo = std::clamp (*value, -20.0, 20.0);
             }
-            else if (name == "opacity")  job.to.push_back ({ video::Property::opacity, std::clamp (*value / 100.0, 0.0, 1.0) });
-            else if (name == "scale")    job.to.push_back ({ video::Property::scale, *value });
-            else if (name == "offsetX")  job.to.push_back ({ video::Property::offsetX, *value });
-            else if (name == "offsetY")  job.to.push_back ({ video::Property::offsetY, *value });
-            else if (name == "rotation") job.to.push_back ({ video::Property::rotation, *value });
-            else if (name == "blur")     job.to.push_back ({ video::Property::blur, std::clamp (*value, 0.0, 500.0) });
-            else if (name == "contrast")   job.to.push_back ({ video::Property::contrast, std::clamp (*value, 0.0, 400.0) });
-            else if (name == "saturation") job.to.push_back ({ video::Property::saturation, std::clamp (*value, 0.0, 400.0) });
-            else if (name == "gamma")      job.to.push_back ({ video::Property::gamma, std::clamp (*value, 0.1, 10.0) });
-            else if (name == "hue")        job.to.push_back ({ video::Property::hue, std::clamp (*value, -180.0, 180.0) });
-            else if (const auto channel = pictureProperty (name); channel.has_value() && video::isPaintChannel (*channel))
-                job.to.push_back ({ *channel, std::clamp (*value, 0.0, 255.0) });
+            else if (const auto moved = pictureMove (name, *value); moved.has_value())
+            {
+                job.to.push_back (*moved);
+            }
         }
 
         /*  THE RUN IT MOVES is the target cue's live one, found when the fade
@@ -24062,10 +24835,14 @@ namespace wfg::cue
             if (! child->isFinished() && child->kind == "media")
                 sounds.push_back (child->cue);
 
+        //  Behind the picture's fade already, for a movie that came up under it: nought for one that is up.
+        const auto gone = static_cast<int> (std::clamp<std::int64_t> (tick - job.startTick, 0, std::max (job.ticks, 0)));
+
         //  Each a fade under the cue's one report, noted for a Doh! as any fade of the GO's is.
         for (const auto& sound : sounds)
             beginFade (tick, sound, job.self, silenceDb,
-                       static_cast<double> (job.ticks) / static_cast<double> (TickClock::rateHz), job.shape, true, {});
+                       static_cast<double> (job.ticks) / static_cast<double> (TickClock::rateHz), job.shape, true, {},
+                       0, gone);
 
         /*  Told by whose they are, and not by the list having grown (audit
             2026-12-27, cue-1): a sound already fading gives its place in the
@@ -26618,6 +27395,12 @@ namespace wfg::cue
             return outgoing->launchedAtSample <= 0 && ! outgoing->isFinished() && placeable;
         }
 
+        /*  ARMED AHEAD BY A SEAT, and the member before it not sounding here yet
+            (proofread 2026-12-28, 02-pair F4): no start has been worked out, and
+            nought is not one - the next song started as the backup joined. */
+        if (! job.aheadCue.empty() && job.aheadStart == 0 && ! end.has_value() && ! outgoingGone)
+            return true;
+
         /*  THE CROSSFADE THIS BOUNDARY CAN HAVE: the length asked, no longer
             than either member - a short one would otherwise be wholly inside
             the other's fade. */
@@ -26676,6 +27459,10 @@ namespace wfg::cue
                     return true;
                 }
 
+            //  Its file missing, and tried a moment ago: once more at the boundary, not on every third tick until then.
+            if (waitsForItsFile (job.run, nextCue))
+                return false;
+
             job.aheadCue = nextCue;
             engine.submit (origin::engine, "run.spawn",
                            { osc::Value::string (job.run), osc::Value::string (nextCue) });
@@ -26690,8 +27477,21 @@ namespace wfg::cue
                       && child->launchRequestedAtTick == 0 && ! child->launchRequested)
                     job.aheadRun = child->id;
 
+            /*  OR IT IS OVER BEFORE ANYBODY SAW IT ARMED (second reading
+                2026-12-28, 1): armed by a seat and its file missing here, or no
+                voice for it, it failed while the member before it was still to
+                sound. The newest of its cue's: a round before this one had its
+                own. Waited for, it held the sequence there for good. */
             if (job.aheadRun.empty())
-                return true;
+            {
+                const Run* newest = nullptr;
+
+                for (const auto* child : runs.childrenOf (job.run))
+                    if (child->cue == job.aheadCue)
+                        newest = child;
+
+                return newest != nullptr && newest->isFinished() ? abandon() : true;
+            }
 
             /*  A CROSSFADE'S INCOMING MEMBER IS SILENT FROM ITS ARM, and rises
                 from its own launch (AOL). */

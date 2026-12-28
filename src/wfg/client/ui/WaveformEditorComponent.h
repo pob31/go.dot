@@ -164,6 +164,9 @@ namespace wfg::client::ui
         /** The reading for this pass, and the analyser's table the columns come from. */
         void show (const model::FootReading&, std::shared_ptr<const audio::MediaRecords>);
 
+        /** What was typed in the ranges' table is not all written yet: a save waits for it. */
+        bool stillWriting() const noexcept { return table != nullptr && table->stillWriting(); }
+
         /*  WHAT THE MONITOR SHOWS OF A MOVIE (namespace draft §47, AAH): the
             second an in or out point being dragged is at, and which - "in
             point", "out point", "slice" - or nothing while none is; and where

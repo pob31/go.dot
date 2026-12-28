@@ -1392,6 +1392,43 @@ namespace
     constexpr std::array<std::uint8_t, 8> redBlock { 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 };
 }
 
+TEST_CASE ("video previews: a movie whose next frame is not read yet keeps its layer's last, and no other layer's (proofread 2026-12-28, 03-pictures 7)")
+{
+    //  No device: what the monitor and the tints read from.
+    video::render::LastFrames shown;
+    const std::shared_ptr<const video::render::MovieFrame> none;
+    const std::shared_ptr<const video::render::MovieFrame> first = dxt1Frame (50, redBlock);
+    const std::shared_ptr<const video::render::MovieFrame> next = dxt1Frame (51, redBlock);
+    const std::shared_ptr<const video::render::MovieFrame> unread = std::make_shared<video::render::MovieFrame>();    // there, and not to be drawn
+    const auto held = [] (const std::string&) { return true; };
+    const auto give = [&shown] (const char* layer, const char* path, const std::shared_ptr<const video::render::MovieFrame>& now)
+    { return shown.give (layer, path, now).get(); };
+
+    CHECK (give ("L1", "movie.mov", none) == nullptr);              // has shown nothing yet
+    CHECK (give ("L1", "movie.mov", first) == first.get());
+    CHECK (give ("L1", "movie.mov", none) == first.get());          // the jump back
+    CHECK (give ("L1", "movie.mov", unread) == first.get());
+    CHECK (give ("L1", "movie.mov", next) == next.get());
+
+    CHECK (give ("L2", "movie.mov", none) == nullptr);              // another cue on the same file
+    CHECK (give ("L1", "other.mov", none) == nullptr);              // another file
+    CHECK (give ("L1", "movie.mov", none) == nullptr);
+
+    //  Kept while its file is held and somebody asks.
+    CHECK (give ("L1", "movie.mov", next) == next.get());
+    shown.trim (held);
+    CHECK (give ("L1", "movie.mov", none) == next.get());
+
+    for (std::uint64_t n = 0; n <= video::render::LastFrames::keptFor; ++n)
+        shown.trim (held);
+
+    CHECK (give ("L1", "movie.mov", none) == nullptr);
+
+    CHECK (give ("L1", "movie.mov", next) == next.get());
+    shown.trim ([] (const std::string& path) { return path != "movie.mov"; });
+    CHECK (give ("L1", "movie.mov", none) == nullptr);
+}
+
 TEST_CASE ("video gpu: a movie whose next frame is not read yet goes on showing its last, on the canvas and through an insert at its own size (audit 2026-12-27, gpu-1, gpu-9)")
 {
     Device device;

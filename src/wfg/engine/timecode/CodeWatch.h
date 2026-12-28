@@ -44,7 +44,7 @@
       - `stopped`: nothing heard for four frames beyond when the next was due,
         plus `grace` for how late a frame reaches the tick (AIR's freewheel -
         the detector's: chasers keep playing, AIG). A dropout shorter than four
-        frames is invisible.
+        frames is invisible. The frame before said over again is nothing heard.
       - `running`: the line as it is now differs from the line LAST WRITTEN by
         more than half a millisecond for LTC, a millisecond for MTC (AIO) - a
         code drifting against Go.dot's clock, or one whose speed changed - or
@@ -105,6 +105,7 @@
 #include <wfg/engine/timecode/MtcReader.h>
 #include <wfg/engine/timecode/Timecode.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -225,7 +226,8 @@ namespace wfg::timecode
             a new generation is a line started again: forgotten first); an MTC
             observation as the reader made it; and the sample any piece of code
             last arrived on, which keeps a code that is still coming alive while
-            its cycles are being put together. */
+            its cycles are being put together - but not one that only repeats
+            the place it is parked at. */
         void hear (const LtcHeard& frame);
         void hear (const MtcObservation& observation);
         void heardAt (std::int64_t sample) noexcept;
@@ -299,6 +301,14 @@ namespace wfg::timecode
             std::int64_t latency = 0;
         };
 
+        /*  A CODE THAT GOES ON SAYING THE ONE FRAME IT IS PARKED ON (proofread
+            2026-12-28, 04-sound 6) - some generators, a camera that waits to
+            record - is not running, whatever arrives: it was never silent, so
+            it never stopped, and what was due after that place was started.
+            `every` places are said before one can come again: one for LTC, a
+            frame each time; a cycle's eight for MTC. */
+        void noteStanding (std::int64_t where, std::size_t every) noexcept;
+
         void restartCounting (Rate counting) noexcept;
         void noteField (int field, bool rightAfter) noexcept;
         std::optional<double> previousStart;        ///< where the last LTC frame began
@@ -360,6 +370,11 @@ namespace wfg::timecode
         std::vector<Point> candidates;
         Line live;
         Written written;
+
+        //  The last places said, and whether the newest was one of them said again.
+        std::array<std::int64_t, 8> places {};
+        std::size_t placesHeard = 0;
+        bool standing = false;
 
         //  The sample a piece of the code was last heard whole on, and the last point believed.
         std::int64_t lastHeard = -1;

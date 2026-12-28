@@ -56,8 +56,10 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace wfg::video::region
@@ -66,7 +68,7 @@ namespace wfg::video::region
     constexpr std::uint32_t magic = 0x56746f47u;
 
     /** Bumped whenever the structure below changes shape. */
-    constexpr std::uint32_t version = 28;
+    constexpr std::uint32_t version = 29;
 
     constexpr int idChars = 16;
     constexpr int nameChars = 160;
@@ -477,6 +479,13 @@ namespace wfg::video::region
         char outputId[idChars];
         std::atomic<std::uint32_t> bound;
         char problem[textChars];
+
+        /*  WHICH DISPLAY IS ITS OWN, and the name it was asked for by: read by
+            nobody but the next renderer, when this one has died in the middle of
+            a show (second reading, 2026-12-28). */
+        char display[nameChars];
+        char unit[nameChars];
+
         std::atomic<std::uint64_t> framesPresented;
         std::atomic<std::uint64_t> framesLate;
         std::atomic<float> jitterMs;
@@ -1050,6 +1059,46 @@ namespace wfg::video::region
         return true;
     }
 
+    /*  A SLOT AS ONE READER GOES ON SEEING IT: the last layer it read there whole,
+        while the engine is writing the slot (proofread 2026-12-28, 03-pictures 6;
+        the settings have had it since B124). A reading that fell inside a write
+        was taken for no layer, and a still whose colour a hand was dragging was
+        let go of, black until its file had been read again.
+
+        THE SAME CUE'S ALONE. A slot let go of has no identifier left
+        (`RegionSink::letGo`), so one that another cue is being written into, of
+        this show or the next, is never taken for the one that was there; and it
+        is forgotten once it is seen free. One a reader's thread, and a renderer
+        started again starts with none. */
+    class LayerKeeper
+    {
+    public:
+        /** The layer there now, or null: a free slot, or one being written that holds nothing known. */
+        const LayerReading* read (const Layer& slot)
+        {
+            if (slot.used.load (std::memory_order_acquire) != 0)
+            {
+                if (spare == nullptr)
+                    spare = std::make_unique<LayerReading>();
+
+                if (readLayer (slot, *spare))
+                {
+                    std::swap (last, spare);
+                    return last.get();
+                }
+
+                if (last != nullptr && slot.used.load (std::memory_order_acquire) != 0 && readText (slot.id) == last->id)
+                    return last.get();
+            }
+
+            last.reset();
+            return nullptr;
+        }
+
+    private:
+        std::unique_ptr<LayerReading> last, spare;
+    };
+
     //==============================================================================
     /*  THE CONFIGURATION AS THE RENDERER COPIES IT. */
     struct CanvasReading
@@ -1158,13 +1207,16 @@ namespace wfg::video::region
     }
 
     /*  And the renderer's: the list, and the `preparedSeq` it was read under -
-        what the answer below names as its question. */
-    inline std::vector<Preload> readPrepared (const Region& r, std::uint32_t* readUnder = nullptr)
+        what the answer below names as its question. False where every try fell
+        inside a write, and then both are left as they were, to be asked again
+        (proofread 2026-12-28, 03-pictures 6): taken for an empty list, it had
+        everything read ahead let go of. */
+    inline bool readPrepared (const Region& r, std::vector<Preload>& items, std::uint32_t& readUnder)
     {
         std::vector<Preload> out;
         std::uint32_t under = 0;
 
-        readConsistent (r.preparedSeq, [&]
+        const auto whole = readConsistent (r.preparedSeq, [&]
         {
             out.clear();
             under = r.preparedSeq.load (std::memory_order_relaxed);
@@ -1182,10 +1234,25 @@ namespace wfg::video::region
             }
         });
 
+        if (! whole)
+            return false;
+
+        items = std::move (out);
+        readUnder = under;
+        return true;
+    }
+
+    /** The same, empty where it could not be read. */
+    inline std::vector<Preload> readPrepared (const Region& r, std::uint32_t* readUnder = nullptr)
+    {
+        std::vector<Preload> items;
+        std::uint32_t under = 0;
+        readPrepared (r, items, under);
+
         if (readUnder != nullptr)
             *readUnder = under;
 
-        return out;
+        return items;
     }
 
     /*  WHAT THE RENDERER HOLDS (namespace draft §48), both sides: a path, its

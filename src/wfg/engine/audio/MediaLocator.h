@@ -63,7 +63,9 @@ namespace wfg::audio
           - A name still not known when the wait is over is answered with its
             place in the show's own `media/` and `known` false. The caller
             goes on with that: it is where most files are, and whoever opens
-            it says if it is not.
+            it says if it is not. A sound's arm takes the name along as well
+            (`cue::ArmRequest::lookFor`), and is looked for where it is opened:
+            a performance's sounds are in the `media/` around its own.
 
         THE LOCK is held for a look-up in a map, never across a question to
         the disk; the tick thread may take it as it takes the arm queue's

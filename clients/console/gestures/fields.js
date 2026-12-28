@@ -19,9 +19,12 @@
     slider lets go. Wired when this module is loaded; `pointer` is shared with
     gestures/keys.js, which reads and clears it. */
 
-import { setNode } from "../plumbing/link.js";
+import { setNode, silence } from "../plumbing/link.js";
+import { tree } from "../plumbing/tree.js";
 import { dbl, str } from "../plumbing/osc.js";
 import { gesture } from "./table.js";
+import { typedTime } from "../model/time.js";
+import { numberShown, typedNumber } from "../model/number.js";
 import { commitText } from "../views/values.js";
 import { aimHere, aimIsLoaded } from "../views/aim.js";
 
@@ -52,23 +55,19 @@ document.addEventListener("focusin", (event) => {
   }
 });
 
-/*  AND A BOX THE BROWSER CANNOT READ IS LET GO OF WHEN THE HAND LEAVES IT.
+/*  AND A BOX IS LET GO OF WHEN THE HAND LEAVES IT.
 
-    A number box holding `1e` or `-` has an empty value and raw text the
-    sanitiser kept, so no `change` is fired when the focus goes: the field
-    stayed marked as holding an uncommitted edit for ever, and `refreshFields`
-    skips exactly those - so that one box never took another value from the
-    engine again, silently, for the rest of the session. The mark goes here,
-    and the text nobody can read goes with it, which lets the next reply put
-    the engine's own value back. */
+    Typed in and put back by hand, a box fires no `change` as the focus goes:
+    the field stayed marked as holding an uncommitted edit for ever, and
+    `refreshFields` skips exactly those - so that one box never took another
+    value from the engine again, silently, for the rest of the session. The
+    mark goes here. */
 document.addEventListener("focusout", (event) => {
   const target = event.target;
 
   if (! target || ! target.dataset || ! target.dataset.set || target.type === "checkbox") return;
 
   target.dataset.dirty = "";
-
-  if (target.validity && target.validity.badInput) target.value = "";
 });
 
 /*  A MENU PICKED WITH THE MOUSE LETS GO OF THE KEYBOARD once it has been
@@ -153,24 +152,38 @@ document.addEventListener("change", (event) => {
       return;
     }
 
-    const seconds = Number(target.value);
+    const seconds = typedTime(target.value);
 
-    if (target.value !== "" && Number.isFinite(seconds) && seconds >= 0)
-      gesture("seek", [str(target.dataset.seek), dbl(seconds)]);
+    if (Number.isFinite(seconds)) gesture("seek", [str(target.dataset.seek), dbl(seconds)]);
+    //  Nothing goes to the engine to be refused, so the page says it (W12); the box keeps what was typed.
+    else if (target.value.trim() !== "")
+      silence.refuse("seek to \u201c" + target.value.trim().slice(0, 20) + "\u201d", performance.now());
 
     target.blur();
     return;
   }
 
-  const address = target && target.dataset ? target.dataset.set : null;
-
-  if (!address) return;
+  if (!target || !target.dataset || !target.dataset.set) return;
 
   /*  ESCAPE NEVER WRITES. The Escape branch below marks the field while it
       takes the focus away, and a `change` that leaving fires is not an edit
       anybody made. */
   if (target.dataset.abandoning === "yes") return;
 
+  /*  NOR WHAT IS WRITTEN ALREADY: a box whose value went ahead of a GO on
+      Space (gestures/keys.js) is told of it again as the focus leaves. */
+  if (target.type !== "checkbox" && target.dataset.dirty !== "yes" && target.value === target.dataset.before) return;
+
+  commitField(target);
+
+  if (target === pointer.menu) {
+    pointer.menu = null;
+    target.blur();
+  }
+});
+
+//  What a field says now, written to the node or the nodes it stands for.
+function commitField(target) {
   const sent = commitText(target);
 
   /*  ONE EDIT OVER SEVERAL CUES IS ONE COMMAND (namespace draft §30.11; audit
@@ -182,7 +195,10 @@ document.addEventListener("change", (event) => {
   const all = target.dataset.all ? String(target.dataset.all).split(" ").filter(Boolean) : [];
 
   if (all.length > 1) gesture("set-all", allWrites(all, sent));
-  else setNode(address, sent);
+  else setNode(target.dataset.set, sent);
+
+  //  How the number was read, at once and in the reader's own sign: -3,5 typed is -3.5, or -3,5.
+  if (target.dataset.number === "yes" && Number.isFinite(typedNumber(sent))) target.value = numberShown(sent);
 
   /*  WHAT THIS BOX SAYS NOW, until the engine says it too (views/values.js).
       The refresh skips a box whose last commit the tree has not caught up
@@ -200,12 +216,31 @@ document.addEventListener("change", (event) => {
       counts as a change since the Enter: Edge sent that older value as an
       edit, and Escape had written to the show. */
   if (target.type !== "checkbox") target.dataset.before = target.value;
+}
 
-  if (target === pointer.menu) {
-    pointer.menu = null;
-    target.blur();
-  }
-});
+/*  A NUMBER STEPPED BY ITS ARROWS (proofread 2026-12-28, W12), as its box did
+    while it was the browser's: one up or one down, kept in the row's range and
+    written at each step, as long as the key is held. A box over cues that do
+    not agree, or one holding what is no number, has nothing to step from and
+    keeps what it says: the browser counted from nought there, +1 dB to all. */
+function stepNumber(box, way) {
+  const value = typedNumber(box.value);
+
+  if (!Number.isFinite(value)) return;
+
+  const node = tree.node(box.dataset.set);
+  const range = node && Array.isArray(node.RANGE) && node.RANGE.length ? node.RANGE[0] : {};
+  const low = Number.isFinite(range.MIN) ? range.MIN : -Infinity;
+  const high = Number.isFinite(range.MAX) ? range.MAX : Infinity;
+
+  //  Twelve figures, so 2.3 less one is 1.3 and not 1.2999999999999998.
+  const next = Number(Math.min(Math.max(value + way, low), high).toPrecision(12));
+
+  if (next === value) return;
+
+  box.value = numberShown(next);
+  commitField(box);
+}
 
 /*  `node.setMany`'s arguments for one value written to every address:
     address, value, address, value. */
@@ -217,4 +252,4 @@ function allWrites(addresses, text) {
   return writes;
 }
 
-export { pointer, SLIDER_STEPS, allWrites };
+export { pointer, SLIDER_STEPS, allWrites, commitField, stepNumber };

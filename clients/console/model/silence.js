@@ -28,13 +28,25 @@
 
     WHAT STOPS, HOLDS OR LETS GO IS SENT ALL THE SAME. Late, it is still what
     the hand meant, and a page that would not even try to stop the show is the
-    worse of the two. Everything else is refused, and said. */
+    worse of the two. Everything else is refused, and said.
+
+    ON A CLOSED SOCKET NOTHING CAN GO, a stop no more than the rest, and that is
+    said too (proofread 2026-12-28, W7; plumbing/link.js calls `refuse`): PANIC
+    pressed while a restarted engine was still being reached looked as if it
+    had stopped the show. */
 
 const SILENT_MS = 2000;
 
 const SENT_ANYWAY = new Set(["run.stopAll", "run.killAll", "run.stop", "run.kill", "run.pauseAll",
                              "watch.stop", "record.stop", "cue.release", "strip.release",
                              "trigger.release", "node.release"]);
+
+/*  What a hand has to know did not go, in the page's own words; and nothing
+    lesser takes its place on the line while it is said - a box written as the
+    finger leaves PANIC, a key let go. */
+const SAID = { "go": "GO", "go.doh": "Doh!", "run.pauseAll": "Pause", "run.playAll": "Play", "run.stopAll": "stop all",
+               "run.killAll": "KILL ALL", "run.stop": "stop", "run.kill": "kill" };
+const SAID_FOR_MS = 5000;
 
 class Silence {
   constructor() {
@@ -52,15 +64,24 @@ class Silence {
   takes(what, now) {
     if (this.lasting(now) < SILENT_MS || SENT_ANYWAY.has(what)) return true;
 
-    this.refused = what;
-    this.refusedAt = now;
+    this.refuse(what, now);
     return false;
   }
+
+  /*  `what` was asked and did not go. */
+  refuse(what, now) {
+    if (this.saying(now) && SAID[this.refused] && !SAID[what]) return;
+
+    this.refused = what;
+    this.refusedAt = now;
+  }
+
+  saying(now) { return now - this.refusedAt < SAID_FOR_MS; }
 
   /*  For the link line, while it lasts and five seconds on: a press that went
       nowhere must not have to be guessed. */
   words(now) {
-    return now - this.refusedAt < 5000 ? " · NOT SENT: " + (this.refused === "go" ? "GO" : this.refused) : "";
+    return this.saying(now) ? " · NOT SENT: " + (SAID[this.refused] || this.refused) : "";
   }
 }
 

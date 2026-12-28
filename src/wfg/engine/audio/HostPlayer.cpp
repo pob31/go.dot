@@ -18,6 +18,7 @@
 
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/audio/Looper.h>
+#include <wfg/engine/audio/MediaInfo.h>
 
 #include <cmath>
 
@@ -135,6 +136,14 @@ namespace wfg::audio
         for (const auto& range : request.ranges)
             ranges.push_back ({ range.in, range.out, range.loops, range.toEnd });
 
+        /*  A FILE THE DISK HAD NOT PLACED IN THE TIME A TICK HAS is looked for
+            here, where it is opened (proofread 2026-12-28, 04-sound 1). Armed in
+            the show's own `media/`, a performance's sounds - which are in the one
+            around it - came up `media-missing` on a slow disk, all but the few it
+            had answered for, and a GO played those. */
+        const auto mediaFile = request.lookFor.empty() ? request.mediaFile
+                                                       : resolveMediaPath (request.lookIn, request.lookFor);
+
         /*  A LIVE INPUT HAS NO FILE (Phase 9b): its source is which logical
             inputs its channel's stage takes, two atomics, and nothing about the
             graph moves - the gate stays shut until the launch. */
@@ -154,7 +163,7 @@ namespace wfg::audio
                 return;
             }
         }
-        else if (! audioHost.setTrackRanges (request.track, request.mediaFile, ranges,
+        else if (! audioHost.setTrackRanges (request.track, mediaFile, ranges,
                                              request.startOffset, request.stretch,
                                              request.startSlot, request.sliceOffset))
         {

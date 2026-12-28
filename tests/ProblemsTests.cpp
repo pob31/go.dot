@@ -361,6 +361,65 @@ TEST_CASE ("problems: a cue that needs a missing thing is marked, and a shut gro
                                model::machineProblems (snapshot, index)).count ("MID1") == 0);
 }
 
+TEST_CASE ("problems: a MIDI port that has lost its input alone is said, and marks who listens there and nobody who sends (proofread 2026-12-28, 05-network 5)")
+{
+    /*  One port, a footswitch in and the lights out, the footswitch unplugged:
+        `bound` is the output's word and stands, the sentence is the input's. */
+    const auto showWith = [] (Value bound)
+    {
+        return snapshotOf ({
+            { "/godot/audio/status", word ("running") },
+            { "/godot/port/PT1/name", word ("Lights") },
+            { "/godot/port/PT1/bound", std::move (bound) },
+            { "/godot/port/PT1/problem", word ("no input called Footswitch on this machine") },
+            { "/godot/sync/mtcOut", word ("PT1") },
+            { "/godot/sync/mtcIn", word ("PT1") },
+
+            { "/godot/cue/MID1/kind", word ("midi") },
+            { "/godot/cue/MID1/port", word ("PT1") },
+            { "/godot/cue/MTC1/kind", word ("timecode") },
+            { "/godot/cue/MTC1/format", word ("mtc") },
+            { "/godot/cue/SCR1/kind", word ("script") },
+            { "/godot/cue/SCR1/midiOut", word ("PT1") },
+
+            { "/godot/cue/SCR2/kind", word ("script") },
+            { "/godot/cue/SCR2/midiIn", word ("PT1") },
+            { "/godot/cue/GRP1/kind", word ("group") },
+            { "/godot/cue/GRP1/timeSource", word ("mtc") },
+        });
+    };
+
+    auto chasing = cueRow ("GRP1", "group");
+    chasing.isGroup = true;
+    chasing.mode = "time";
+
+    const std::vector<model::Row> rows { cueRow ("MID1", "midi"), cueRow ("MTC1", "timecode"), cueRow ("SCR1", "script"),
+                                         cueRow ("SCR2", "script"), chasing };
+
+    const auto marksOf = [&rows] (const tree::TreeSnapshot& snapshot)
+    {
+        const auto index = model::indexObjects (snapshot);
+        const auto problems = model::machineProblems (snapshot, index);
+
+        //  Said on the MIDI page once, whichever side is away.
+        CHECK (anySays (problems, "MIDI port Lights: no input called Footswitch on this machine - Show settings, MIDI."));
+        CHECK (problems.size() == 1u);
+
+        std::vector<std::string> marked;
+
+        for (const auto& [cue, mark] : model::cueProblems (model::needsOf (snapshot, rows, index), problems))
+            marked.push_back (cue + " " + mark.text);
+
+        return marked;
+    };
+
+    CHECK (marksOf (showWith (yes())) == std::vector<std::string> { "GRP1 no port", "SCR2 no port" });
+
+    //  The output away: everybody on it, as before.
+    CHECK (marksOf (showWith (no())) == std::vector<std::string> { "GRP1 no port", "MID1 no port", "MTC1 no port",
+                                                                   "SCR1 no port", "SCR2 no port" });
+}
+
 TEST_CASE ("problems: a file looked for and not there marks its cue, and a problem wins over ready (§64)")
 {
     const auto snapshot = snapshotOf ({
@@ -857,36 +916,66 @@ TEST_CASE ("problems: a cue that waits for an answer nobody can give is marked, 
 
 TEST_CASE ("problems: a thousand sounds without their files are read in a moment, each problem on its cue (audit 2026-12-27, window-8)")
 {
-    std::map<std::string, osc::Value> show { { "/godot/audio/status", word ("running") } };
-    std::vector<model::Row> rows;
-
-    for (int n = 0; n < 1000; ++n)
+    /*  AGAINST ITSELF AND NOT A CLOCK (proofread 2026-12-28, 09-window W14): twenty
+        milliseconds were enough for the old loop on a quick machine. The same
+        thousand missing files are read in a show of theirs alone and in one with
+        ten thousand cues more, which have no file and nothing wrong. Looked up,
+        each problem's cue costs the two the same; looked for, among every cue's
+        needs, the second took ten times the first or more. */
+    const auto showWith = [] (int others)
     {
-        const auto id = "SND" + std::to_string (10000 + n);
-        show["/godot/cue/" + id + "/kind"] = word ("media");
-        show["/godot/cue/" + id + "/file"] = osc::Value::string ("rain " + std::to_string (n) + ".wav");
-        show["/godot/cue/" + id + "/missing"] = osc::Value::boolean (true);
-        rows.push_back (cueRow (id, "media"));
-    }
+        std::map<std::string, osc::Value> show { { "/godot/audio/status", word ("running") } };
+        std::vector<model::Row> rows;
 
-    const auto snapshot = snapshotOf (show);
-    const auto needs = model::needsOf (snapshot, rows, model::indexObjects (snapshot));
-    const auto began = std::chrono::steady_clock::now();
+        for (int n = 0; n < others; ++n)
+        {
+            const auto id = "MIC" + std::to_string (10000 + n);
+            show["/godot/cue/" + id + "/kind"] = word ("mic");
+            show["/godot/cue/" + id + "/input"] = word ("IN000001");
+            rows.push_back (cueRow (id, "mic"));
+        }
+
+        for (int n = 0; n < 1000; ++n)
+        {
+            const auto id = "SND" + std::to_string (10000 + n);
+            show["/godot/cue/" + id + "/kind"] = word ("media");
+            show["/godot/cue/" + id + "/file"] = osc::Value::string ("rain " + std::to_string (n) + ".wav");
+            show["/godot/cue/" + id + "/missing"] = osc::Value::boolean (true);
+            rows.push_back (cueRow (id, "media"));
+        }
+
+        return std::make_pair (snapshotOf (std::move (show)), std::move (rows));
+    };
+
+    const auto alone = showWith (0);
+    const auto among = showWith (10000);
+    const auto aloneNeeds = model::needsOf (alone.first, alone.second, model::indexObjects (alone.first));
+    const auto amongNeeds = model::needsOf (among.first, among.second, model::indexObjects (among.first));
+    REQUIRE (amongNeeds.keysOf.size() == 11000u);
+
     std::vector<model::Problem> problems;
 
-    for (int pass = 0; pass < 20; ++pass)
+    //  The quickest of several, the two by turns: whatever else the machine does then is in neither.
+    const auto quicker = [&problems] (double best, const tree::TreeSnapshot& snapshot, const model::CueNeeds& needs)
+    {
+        const auto began = std::chrono::steady_clock::now();
         problems = model::fileProblems (snapshot, needs);
+        return std::min (best, std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - began).count());
+    };
 
-    const auto took = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - began).count() / 20.0;
+    auto aloneTook = 1.0e9, amongTook = 1.0e9;
+
+    for (int pass = 0; pass < 10; ++pass)
+    {
+        aloneTook = quicker (aloneTook, alone.first, aloneNeeds);
+        amongTook = quicker (amongTook, among.first, amongNeeds);
+    }
+
     REQUIRE (problems.size() == 1000u);
     CHECK (problems[0].cue == "SND10000");
     CHECK (problems[999].cue == "SND10999");
-    INFO ("a pass took " << took << " ms");
-   #if ! JUCE_DEBUG
-    CHECK (took < 20.0);
-   #else
-    CHECK (took < 200.0);
-   #endif
+    INFO ("a pass took " << aloneTook << " ms alone and " << amongTook << " ms among ten thousand others");
+    CHECK (amongTook < 4.0 * aloneTook);
 }
 
 TEST_CASE ("problems: the warning for cues counts and names every cue that needs something, not missing files alone (audit 2026-12-26, B158)")

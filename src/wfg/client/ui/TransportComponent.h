@@ -49,6 +49,7 @@
 #include <wfg/client/model/Transport.h>
 #include <wfg/client/ui/Icons.h>
 #include <wfg/client/ui/KeyOnce.h>
+#include <wfg/client/ui/PressButton.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -90,6 +91,10 @@ namespace wfg::client::ui
             std::function<void (bool hold)> pause;
             std::function<void()> undo;
             std::function<void()> redo;
+
+            /*  THE SAVE KEY, while the show is not locked: whether anything is
+                there to be written is the window's to say, which knows what is
+                typed in a box and not yet in the show. */
             std::function<void()> save;
             std::function<void()> revert;
             std::function<void()> recover;
@@ -230,8 +235,8 @@ namespace wfg::client::ui
         /*  GO and PANIC, and the banner's two. Save, revert, undo, redo and
             the lock left for the menu (author, 2026-09-18: "we can remove the
             redundant buttons"); their keys stay, and ask the reading. */
-        juce::TextButton goButton { "GO" }, panicButton { "PANIC" },
-                        recoverButton { "recover" }, discardButton { "discard" };
+        PressButton goButton { "GO" }, panicButton { "PANIC" };
+        juce::TextButton recoverButton { "recover" }, discardButton { "discard" };
 
         /*  DOH! (PRD §3.32; the author, 2026-09-30): to the left of PANIC on
             GO's row - the third level beside the other two, and as far from GO
@@ -239,14 +244,14 @@ namespace wfg::client::ui
             author: "to avoid a total disaster"). It names the GO it would take
             back while the show's window is open, in its own colour, fading as
             the window runs out, and is disabled once it is over (`dressDoh`). */
-        juce::TextButton dohButton { "Doh!" };
+        PressButton dohButton { "Doh!" };
 
         /*  PAUSE / PLAY (PRD §3.34; the author, 2026-10-25: "Next to Doh, can
             we add a pause button to hold all actions until toggled back to
             play?"): left of Doh!, the same height, its word the state's -
             "Pause" while the show runs, "Play" while it is held - and its
             ground a colour of its own while held, the word carrying it (§4.8). */
-        juce::TextButton pauseButton { "Pause" };
+        PressButton pauseButton { "Pause" };
 
         /*  SPACE'S LATCH, and F8's and F9's, shared with the cue list, which answers Space too (audit
             2026-12-24, A49): a held Space is one GO, whichever of the two

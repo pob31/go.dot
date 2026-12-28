@@ -4328,6 +4328,195 @@ TEST_CASE ("go.doh: a stop cue aimed at a pool's clip, or at the pool, is said a
     }
 }
 
+/*  A POOL FADED OUT (proofread 2026-12-28, 01-cues 7): its clips go down under the
+    fade and end with it, as a scene's do; they were cut on its second tick, and
+    the cue went on fading nothing. */
+TEST_CASE ("sampler: a pool a cue fades out goes down over the fade, its clips with it, and is armed again where it was (proofread 2026-12-28, 01-cues 7)")
+{
+    for (const auto* kind : { "a stop cue", "a fade cue that stops" })
+    {
+        CAPTURE (std::string (kind));
+        const auto byFade = std::string (kind) == "a fade cue that stops";
+
+        Rig rig;
+        rig.runner.setMediaDurations (&poolLengths);
+        PoolBank pool { rig, 3 };
+
+        const auto out = byFade ? rig.document.createCue (rig.listId, 4, "fade", "Out").id
+                                : stopAfterPool (rig, pool.id);
+
+        rig.set ("/godot/cue/" + out + "/target", pool.id);
+        rig.set ("/godot/cue/" + out + "/duration", "2");
+
+        if (byFade)
+        {
+            rig.set ("/godot/cue/" + out + "/level", "-60");
+            rig.set ("/godot/cue/" + out + "/stopWhenDone", "true");
+        }
+        else
+        {
+            rig.set ("/godot/cue/" + out + "/verb", "fade");
+        }
+
+        armPoolByGo (rig, pool);
+        pool.press();
+        rig.sound (pool.members[0]);
+        pool.press();
+        rig.sound (pool.members[1]);
+
+        const auto poolRun = pool.run()->id;
+        const auto first = pool.member (0)->id;
+        const auto second = pool.member (1)->id;
+
+        goOn (rig, out);
+
+        //  Half way: both clips sounding, going down.
+        for (int n = 0; n < 50; ++n)
+            rig.tickOnce();
+
+        for (const auto& clip : { first, second })
+        {
+            CHECK (rig.runs.find (clip)->state == cue::runState::playing);
+            CHECK (rig.runs.find (clip)->level < -3.0);
+            CHECK (rig.audio.isPlaying (rig.runs.find (clip)->track));
+        }
+
+        CHECK_FALSE (rig.runs.find (poolRun)->isFinished());
+        CHECK (rig.liveRunOf (out) != nullptr);
+
+        //  At the fade's end they are stopped, the cue is over, and the bank arms the pool again where it was.
+        REQUIRE (rig.tickUntil ([&] { return rig.runs.find (poolRun)->isFinished(); }, 100));
+        CHECK (rig.runs.find (first)->isFinished());
+        CHECK (rig.runs.find (second)->isFinished());
+        CHECK (rig.liveRunOf (out) == nullptr);
+        REQUIRE (rig.tickUntil ([&] { return pool.run() != nullptr && rig.holds (pool.run(), pool.strip); }));
+        CHECK (pool.run()->pool.next == 2u);
+
+        replaysTheSame (rig, poolLengths);
+    }
+}
+
+TEST_CASE ("sampler: a pool being faded out takes no press, on its pad or on a clip of its by name, and keeps its turn for the one after (second reading 2026-12-28, 3)")
+{
+    /*  WHAT A PRESS STARTED THERE began far down the fade and was cut at its end:
+        nobody heard it, and the press after it played the clip after that. */
+    Rig rig;
+    rig.runner.setMediaDurations (&poolLengths);
+    PoolBank pool { rig, 3 };
+    const auto stop = stopAfterPool (rig, pool.id);
+    rig.set ("/godot/cue/" + stop + "/verb", "fade");
+    rig.set ("/godot/cue/" + stop + "/duration", "2");
+    armPoolByGo (rig, pool);
+
+    pool.press();
+    rig.sound (pool.members[0]);
+    const auto poolRun = pool.run()->id;
+    goOn (rig, stop);
+
+    for (int n = 0; n < 30; ++n)
+        rig.tickOnce();
+
+    REQUIRE (rig.runs.find (poolRun)->state == cue::runState::stopping);
+    const auto launched = rig.audio.launched.size();
+
+    //  Applied each of them, and nothing comes of it: the strip goes on saying what sounds.
+    for (int n = 0; n < 3; ++n)
+    {
+        CHECK (pool.press().rejected == 0);
+        rig.tickOnce();
+    }
+
+    CHECK (rig.send ("cue.fire", { osc::Value::string (pool.members[2]) }).rejected == 0);
+    rig.tickOnce();
+    rig.tickOnce();
+
+    for (std::size_t n = 1; n < pool.members.size(); ++n)
+    {
+        CHECK_FALSE (pool.asked (n));
+        CHECK (pool.member (n)->state == cue::runState::armed);
+    }
+
+    CHECK (rig.audio.launched.size() == launched);
+    CHECK (rig.runs.find (poolRun)->pool.next == 1u);
+    CHECK (rig.published ("/godot/slot/" + pool.strip + "/word") == "playing");
+
+    //  Down, and armed again: the first press plays the clip whose turn it was.
+    REQUIRE (rig.tickUntil ([&] { return rig.runs.find (poolRun)->isFinished(); }, 150));
+    REQUIRE (rig.tickUntil ([&]
+                            {
+                                return pool.run() != nullptr && rig.holds (pool.run(), pool.strip) && pool.member (0) != nullptr
+                                         && pool.member (1) != nullptr && pool.member (2) != nullptr;
+                            }));
+    rig.audio.completeArms (rig.engine);
+    rig.tickOnce();
+    rig.tickOnce();
+    pool.press();
+    CHECK (pool.asked (1));
+    CHECK_FALSE (pool.asked (2));
+    CHECK (pool.run()->pool.next == 2u);
+
+    replaysTheSame (rig, poolLengths);
+}
+
+TEST_CASE ("sampler: a pool being faded out goes at once under a stop of its bank or a kill, and a Doh! calls the fade off (proofread 2026-12-28, 01-cues 7)")
+{
+    Rig rig;
+    rig.runner.setMediaDurations (&poolLengths);
+    rig.set ("/godot/audio/panicFade", "0.2");
+    PoolBank pool { rig, 3 };
+    const auto stop = stopAfterPool (rig, pool.id);
+    rig.set ("/godot/cue/" + stop + "/verb", "fade");
+    rig.set ("/godot/cue/" + stop + "/duration", "20");
+    armPoolByGo (rig, pool);
+
+    pool.press();
+    rig.sound (pool.members[0]);
+    const auto poolRun = pool.run()->id;
+    const auto clip = pool.member (0)->id;
+
+    goOn (rig, stop);
+
+    for (int n = 0; n < 50; ++n)
+        rig.tickOnce();
+
+    REQUIRE_FALSE (rig.runs.find (clip)->isFinished());
+
+    SUBCASE ("its bank's run stopped")
+    {
+        rig.send ("run.stop", { osc::Value::string (liveIdOf (rig, pool.bank)) });
+        CHECK (rig.tickUntil ([&] { return rig.runs.find (clip)->isFinished() && rig.runs.find (poolRun)->isFinished(); }, 25));
+    }
+
+    SUBCASE ("a double Esc")
+    {
+        rig.send ("run.killAll");
+        CHECK (rig.tickUntil ([&] { return rig.runs.find (clip)->isFinished() && rig.runs.find (poolRun)->isFinished(); }, 25));
+    }
+
+    SUBCASE ("Doh!")
+    {
+        REQUIRE (rig.runs.find (clip)->level < -1.0);
+        REQUIRE (rig.send ("go.doh").rejected == 0);
+
+        for (int n = 0; n < 40; ++n)
+            rig.tickOnce();
+
+        INFO (reportOf (rig));
+        CHECK_FALSE (says (reportOf (rig), "not put back"));
+        CHECK (rig.runs.find (poolRun)->state == cue::runState::armed);
+        CHECK (rig.runs.find (clip)->state == cue::runState::playing);
+        CHECK (rig.runs.find (clip)->level == doctest::Approx (0.0).epsilon (0.01));
+
+        //  And the stop does not land after all: twenty seconds from the GO are gone.
+        for (int n = 0; n < 1000; ++n)
+            rig.tickOnce();
+
+        CHECK_FALSE (rig.runs.find (clip)->isFinished());
+
+        replaysTheSame (rig, poolLengths);
+    }
+}
+
 TEST_CASE ("sampler: a pool is not pressed while the show is paused, and is where it was when Play lets go (§168, PRD §3.34)")
 {
     Rig rig;

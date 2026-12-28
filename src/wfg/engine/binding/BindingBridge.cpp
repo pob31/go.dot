@@ -308,6 +308,7 @@ namespace wfg::binding
         struct Held
         {
             Pickup pickup;
+            std::string movedFrom;          ///< absolute: the MIDI port its last place came in on, empty for none
             double deflection = 0.0;        ///< rate: the push it is held at, minus one to one
             bool heldOver = false;          ///< rate: pushed through a double Esc, not yet back at rest
             std::string pushedFrom;         ///< rate: the MIDI port the push came in on, empty for none
@@ -924,7 +925,10 @@ namespace wfg::binding
                 what it shows, so it is not sent back (ARC). */
             if (now != nullptr && now->input.has_value() && binding.source == Source::midi
                   && binding.control == Control::absolute)
+            {
                 state.sent = midiValueOf (binding.type, *now->input);
+                state.movedFrom = now->port;
+            }
 
             //  Nothing heard moves nothing, but a rate control pushed and held.
             if (now == nullptr && (binding.control != Control::rate || std::abs (state.deflection) < nothing))
@@ -1061,6 +1065,15 @@ namespace wfg::binding
             {
                 state.down = false;
                 state.pressedFrom.clear();
+            }
+
+            /*  AND WHAT A FADER HAD PICKED UP IS PICKED UP AGAIN (proofread
+                2026-12-28, 06-surfaces 4): moved while its cable was out, it
+                pulled the value to wherever it stood at its first touch. */
+            if (state.movedFrom == portId)
+            {
+                state.pickup.reset();
+                state.movedFrom.clear();
             }
 
             if (state.pushedFrom != portId)

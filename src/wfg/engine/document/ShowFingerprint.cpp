@@ -21,6 +21,7 @@
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/video/Movie.h>
+#include <wfg/engine/video/ShowFonts.h>
 
 #include <juce_cryptography/juce_cryptography.h>
 
@@ -309,16 +310,13 @@ namespace wfg::doc
             visit (show);
 
         /*  AND THE FONTS IT CARRIES (ALC), which nothing in the show names by
-            file: whatever is in `fonts/`. */
+            file: whatever is in `fonts/`, by the list the words are drawn from. */
         const auto besideMedia = juce::File::isAbsolutePath (juce::String (mediaFolder))
                                    ? juce::File (juce::String (mediaFolder)).getParentDirectory() : juce::File();
 
-        if (const auto fonts = besideMedia.getChildFile ("fonts"); besideMedia != juce::File() && fonts.isDirectory())
-            for (const auto& font : fonts.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false,
-                                                          "*.ttf;*.otf;*.ttc"))
-                //  Nor the twin a Mac leaves beside one, hidden by its name and listed on Windows (audit 2026-12-27, document-10).
-                if (! Bundle::leftByASystem (font.getFileName()))
-                    named.emplace ("fonts/" + font.getFileName().toStdString(), "font");
+        if (besideMedia != juce::File())
+            for (const auto& font : video::fontFilesIn (video::fontsFolderOf (besideMedia)))
+                named.emplace ("fonts/" + font.getFileName().toStdString(), "font");
 
         std::vector<MediaEntry> entries;
         entries.reserve (named.size());

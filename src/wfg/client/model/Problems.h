@@ -60,7 +60,8 @@ namespace wfg::client::model
 {
     /*  ONE THING MISSING OR FAILED. `page` is the Show settings page it is put
         right on (model/SettingsPages.h), empty for a cue's own file; `key` is
-        what a cue's needs name it by - "audio", "port:<id>", "plugin:<id>",
+        what a cue's needs name it by - "audio", "port:<id>" ("portIn:<id>" for
+        one that has lost its input and still sends), "plugin:<id>",
         "videoOutput:<id>", "file:<cue>", "slices:<cue>" and the like; `word`
         is what a cue row says in a few letters; `sentence` says what is wrong
         and where it is put right, whole, for a tooltip. */

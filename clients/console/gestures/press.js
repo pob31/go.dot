@@ -24,7 +24,11 @@
 
     THE CLICK THAT FOLLOWS IS THAT SAME PRESS and is passed over; a click from
     the keyboard, which says `detail` 0 and has no pointer behind it, is a
-    press of its own whenever it comes.
+    press of its own whenever it comes. HOWEVER LATE THE PAGE HEARS IT
+    (proofread 2026-12-28, W9): a finger's click is a task of its own, and a
+    tree read and drawn between the two kept it waiting past any time counted
+    by the clock - a second GO, or a stop become the one that skips the
+    footers. So the wait is counted by the page (`onceThePageHasHad`).
 
     A HAND IS ONE PRESS (audit 2026-12-27, window-3). Two fingers landing on
     PANIC are two pointers a few milliseconds apart, and read as two presses
@@ -49,6 +53,21 @@ import { DOUBLE_PRESS_MS } from "../model/touch.js";
 
 const CLICK_AFTER_MS = 700;
 
+/*  A WHILE THE PAGE HAS HAD, and not only the clock: `then`, once `ms` have gone
+    by and whatever was waiting behind the page's work has been heard. A timer
+    that fell due during that work runs as soon as it is over, and may run ahead
+    of a click that waited as long; going round once more lets the click by. */
+function onceThePageHasHad(ms, then, later = (what, wait) => setTimeout(what, wait)) {
+  later(() => later(then, 0), ms);
+}
+
+/*  WHEN A HAND PRESSED, which on a page busy drawing is not when it hears of it
+    (W9): two presses of PANIC a second apart, heard together, are not the
+    second level. The event's own time, unless a browser gives one that cannot be. */
+function pressedAt(event, now = performance.now()) {
+  return event && event.timeStamp > 0 && event.timeStamp < now ? event.timeStamp : now;
+}
+
 function insideOf(button, event) {
   const rect = button.getBoundingClientRect();
 
@@ -63,10 +82,10 @@ function letGoOfTheField(button) {
     field.blur();
 }
 
-function onPress(button, act, { asItComesDown = false, now = () => performance.now() } = {}) {
+function onPress(button, act, { asItComesDown = false, now = () => performance.now(), later } = {}) {
   const down = new Map();          // every pointer on it, and when it landed
   let pointer = null;              // the one whose release is the press
-  let ended = -Infinity;
+  let justEnded = 0;               // presses whose click may still be on its way
 
   function gone(event) {
     down.delete(event.pointerId);
@@ -94,7 +113,9 @@ function onPress(button, act, { asItComesDown = false, now = () => performance.n
     gone(event);
     if (!itsOwn) return;
 
-    ended = now();
+    justEnded += 1;
+    onceThePageHasHad(CLICK_AFTER_MS, () => { justEnded -= 1; }, later);
+
     if (asItComesDown || event.button > 0 || button.disabled || !insideOf(button, event)) return;
 
     letGoOfTheField(button);
@@ -105,9 +126,9 @@ function onPress(button, act, { asItComesDown = false, now = () => performance.n
   button.addEventListener("lostpointercapture", gone);
 
   button.addEventListener("click", (event) => {
-    if (button.disabled || (event.detail !== 0 && now() - ended < CLICK_AFTER_MS)) return;
+    if (button.disabled || (event.detail !== 0 && justEnded > 0)) return;
     act(event);
   });
 }
 
-export { onPress, CLICK_AFTER_MS };
+export { onPress, onceThePageHasHad, pressedAt, CLICK_AFTER_MS };

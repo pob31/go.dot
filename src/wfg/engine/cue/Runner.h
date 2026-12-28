@@ -283,6 +283,15 @@ namespace wfg::cue
         int track = -1;
         std::string mediaFile;
 
+        /*  THE FILE BY ITS NAME, when the disk had not said where it is by the
+            time the arm was made (proofread 2026-12-28, 04-sound 1): `mediaFile`
+            is then only its place in the show's own `media/`, and the sounds of a
+            performance are in the one around it. Looked for in `lookIn` by the
+            audio side, on the message thread, where the file is opened anyway.
+            Both empty when the place is known. */
+        std::string lookFor;
+        std::string lookIn;
+
         /** The cue's authored level, in dB. Not what a fade will write. */
         double levelDb = 0.0;
 
@@ -1390,6 +1399,11 @@ namespace wfg::cue
             double offset = -1.0;
             Plan plan;
             std::vector<std::string> runs;
+
+            /*  WHAT WAS GOING, HAS NO SECOND, AND GOES ON THROUGH THE LOAD - a
+                mic, a backdrop, a patch - by cue. Not the hold's: given back or
+                released, it is left as it is. */
+            std::map<std::string, std::string> standing;
 
             /** The tick the hold was made on: the history stood still from then. */
             std::int64_t at = 0;
@@ -2943,13 +2957,11 @@ namespace wfg::cue
         void requestArmOn (Engine& engine, const juce::ValueTree& cue, Run& run,
                            double levelDb, int liveFirstInput = -1, int liveWidth = 1);
 
-        /** A bundle-relative file name as the path the audio side opens. */
-        std::string mediaPathOf (const std::string& named) const;
-
-        /*  THE SAME, AND WHETHER THE FILE IS THERE (A7). `known` false is the
-            locator's "the disk has not answered": the caller goes on with the
-            path and leaves the verdict to whoever opens the file. Without a
-            locator the disk is asked here and the answer is always known. */
+        /*  A BUNDLE-RELATIVE FILE NAME AS THE PATH THE AUDIO SIDE OPENS, AND
+            WHETHER THE FILE IS THERE (A7). `known` false is the locator's "the
+            disk has not answered": the caller goes on with the path and leaves
+            the verdict to whoever opens the file. Without a locator the disk is
+            asked here and the answer is always known. */
         struct MediaFound
         {
             std::string path;
@@ -2977,15 +2989,39 @@ namespace wfg::cue
                        const std::vector<PlannedTrim>* trims = nullptr,
                        bool hold = false);
 
+        /*  WHAT A SEAT DOES WITH WHAT IS NOT A SOUND (second reading 2026-12-28).
+            `hasASecond`: whether a cue can be put at one - not a still, a live
+            input, a patch, a script, a mic watched, a bank or an act a person
+            steps through, which are simply up. `standsThrough`: whether such a
+            run, or a movie's, is going now, and may go on as it is through a jump
+            or a seek; from handler state, so a replay keeps the same ones.
+            `putUnder`: under the run its scene has now. `seatPicture`: one just
+            fired, its fade-in as far behind it as the plan says, a movie at its
+            second; `seatMovie`: a movie to its second, on its pass. */
+        bool hasASecond (const juce::ValueTree& cue) const;
+        bool standsThrough (const Run& run) const;
+        void putUnder (const std::string& runId, const std::string& parentRun);
+        void seatPicture (Engine& engine, std::int64_t tick, const std::string& runId, const PlannedRun& wants,
+                          int arrivalTicks);
+        void seatMovie (Engine& engine, std::int64_t tick, const std::string& runId, const PlannedRun& wants);
+
+        /*  The pre-wait of a scene whose own clock began after it, in seconds, for
+            the solver, which counts a scene from its entry; nought otherwise. */
+        double waitBehindItsClock (const Run& scene) const;
+
         /** The holds, by list (namespace draft §117). */
         std::map<std::string, Held> holdings;
 
         /*  THE SECOND A SEAT FIRES A MESSAGE CUE AT (namespace draft §115),
             while `seatPlan` fires one the instant landed inside: an OSC cue's
             curves write their value there and run on from it, a MIDI fade is
-            dated back by it. -1 for every other fire - a GO, a scene's spawn -
-            which starts at its top. */
+            dated back by it - and a fade or a stop that fades takes what is left
+            of its time (`restOfFade`; second reading 2026-12-28). -1 for every
+            other fire - a GO, a scene's spawn - which starts at its top. */
         double seatingAt = -1.0;
+
+        /** A fade's length, or a fading stop's: what is left of it, while a seat fires it part way. */
+        double restOfFade (const juce::ValueTree& cue) const;
 
         /*  The slots a cue's `Feed` and `Insert` children name, claimed for its
             run (PRD §3.9b, §3.9e).
@@ -3048,13 +3084,14 @@ namespace wfg::cue
             been heard too (§22.6, ED). `targetCueId` is the cue whose level
             moves; `selfRunId` is the fade or stop cue's own run, made already
             by `armInternal` - a run says which cue it instantiates, and the
-            fade's is not its target's. */
+            fade's is not its target's. `ticksGone` is how much of the fade is
+            behind it already, for a sound that comes up under it. */
         void beginFade (std::int64_t tick,
                         const std::string& targetCueId,
                         const std::string& selfRunId,
                         double toDb, double seconds, const FadeShapes&, bool stopWhenDone,
                         std::vector<doc::FadePoint> points,
-                        int stopLagTicks = 0);
+                        int stopLagTicks = 0, int ticksGone = 0);
 
         /*  A FADE ON A SPEED (namespace draft §22.6): the target's own speed,
             from wherever it stands to `toRate`, straight or S in the ratio. A
@@ -4212,6 +4249,11 @@ namespace wfg::cue
         //  The picture a run shows, if it is up (§69, GJ.6).
         const VideoJob* showingJobOf (const std::string& runId) const;
 
+        /*  A PICTURE WHERE THE PLAN'S FADES HAD LEFT IT (second reading 2026-12-28):
+            one about to come up, there; one that goes on through a seek or a load,
+            stepped there a horizon ahead. */
+        void placePictureMoves (VideoJob& job, const PlannedRun& wants, std::int64_t tick);
+
         /*  A FADE CUE MOVING A PICTURE (§36, VS): the values it moves and
             where to, from where they were when it began, over its ticks and
             along its curve - a point a tick, a horizon ahead. */
@@ -4346,7 +4388,10 @@ namespace wfg::cue
             the seconds since its GO. */
         bool isMovieRun (const std::string& runId) const noexcept;
 
+        /*  Which picture came up later, for two on one layer - a step apart, so that
+            one a scrub makes again goes under what had come up over it (`seatPlan`). */
         std::uint64_t videoOrder = 0;
+        static constexpr std::uint64_t videoOrderStep = 1024;
 
         tree::MountTable* mounts = nullptr;
         tree::MountSender* sender_ = nullptr;

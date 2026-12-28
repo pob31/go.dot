@@ -61,6 +61,22 @@ namespace wfg::video
     juce::File fontsFolderOf (const juce::File& showFolder);
     juce::File fontsFolderAround (const juce::File& showFolder);
 
+    /*  THE FONT FILES DIRECTLY IN A FOLDER, by name, so a reading is the same on
+        every machine: any file named as a font, whatever the case of its name,
+        and none a system left beside one, a Mac's `._Futura.ttf` (`Bundle::
+        leftByASystem`). THE ONE LIST OF THEM: what draws the show's words and
+        what two machines compare (document/ShowFingerprint.h) each had a rule,
+        and a backup with every font was told one was missing (proofread
+        2026-12-28, 07-document 7). */
+    juce::Array<juce::File> fontFilesIn (const juce::File& folder);
+
+    /*  THE FILES OF SOME FAMILIES, copied from one fonts/ folder into another:
+        each that holds a face the other folder has not got. One it has, under
+        whatever file name, is left as it is - what else is drawn with it stays
+        as it was - and a file name another font has there is not taken from it.
+        The caller's thread: files are read and written. */
+    void bringFonts (const juce::File& from, const juce::File& into, const std::vector<std::string>& families);
+
     struct CarriedFace
     {
         std::string file;           ///< the font file's absolute path

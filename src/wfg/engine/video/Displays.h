@@ -116,6 +116,15 @@ namespace wfg::video
     int findDisplay (const std::vector<DisplayInfo>& displays, const std::string& name,
                      const std::string& id, std::string& why);
 
+    /*  How the reason begins when an output is kept dark because its own display has
+        gone and the one its name points to now is another: published as the output's
+        `problem`, and what tells the window that the name is no guide to it. */
+    inline constexpr const char* ownDisplayGone = "its display is gone";
+
+    /*  And one that is lit, on its own display, when another has taken that one's
+        name: what follows is the name it has now, up to " now;". */
+    inline constexpr const char* ownDisplayRenamed = "it is on the ";
+
     /*  WHICH DISPLAY EACH OUTPUT IS ON, from one look to the next (audit
         2026-12-26, B36, and 2026-12-27, gpu-2; the author, the same day: an
         output whose projector is gone "stays dark and says so").
@@ -143,11 +152,16 @@ namespace wfg::video
         struct Seat
         {
             int display = -1;
-            std::string why;        ///< for a person, when there is none
+            std::string why;        ///< for a person, when there is none; or that its display has another name now
+            std::string unit;       ///< its own, by `DisplayInfo::self`, there or away: what `remember` is told
         };
 
         //  One for each wish, in their order.
         std::vector<Seat> seat (const std::vector<Wish>& wishes, const std::vector<DisplayInfo>& displays);
+
+        /*  WHAT ANOTHER OF THESE KNEW, before the first `seat`: a renderer started
+            again in the middle of a show goes on where the one before it was. */
+        void remember (const std::string& output, const std::string& name, const std::string& unit);
 
     private:
         struct Last
@@ -156,6 +170,10 @@ namespace wfg::video
             std::string unit;               ///< the display it got, by `DisplayInfo::self`
             std::set<std::string> beside;   ///< and the others of its model ever there with it
             bool guessed = false;
+            bool told = false;              ///< by `remember`: what was beside it is not known yet
+            bool overDesktop = false;       ///< it was the main display when it was found
+            bool dark = false;              ///< its own was gone at the last look
+            bool askedAgain = false;        ///< and it was switched off since: on again, any that is free will do
         };
 
         std::map<std::string, Last> known;  ///< by output

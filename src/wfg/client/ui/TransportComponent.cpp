@@ -1090,9 +1090,13 @@ namespace wfg::client::ui
             return true;
         }
 
+        /*  BUT NOT WHETHER THERE IS ANYTHING TO SAVE (proofread 2026-12-28,
+            09-window W1): what is typed in a box is in no reading yet, and on a
+            show with nothing else unsaved the key wrote neither the words nor
+            the show. The window asks that, once it has written them. */
         if (key == juce::KeyPress ('s', mod, 0))
         {
-            if (last.mayOfferSave() && last.hasSomethingToSave() && actions.save) actions.save();
+            if (last.mayOfferSave() && actions.save) actions.save();
             return true;
         }
 

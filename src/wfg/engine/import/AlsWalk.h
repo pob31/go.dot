@@ -61,6 +61,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wfg::import::als
@@ -261,8 +262,9 @@ namespace wfg::import::als
     };
 
     /*  A FADE: a carrier launched without its sound, on the sound its track is
-        hearing (QI). `points` are t from 0 to 1 and an absolute level in dB; the
-        sends and EQ rows are moved once, to where the carrier left them. */
+        hearing (QI). `points` are t from 0 to 1 and an absolute level in dB; a
+        send has a fade for each way its curve goes, and the EQ rows are moved
+        once, to where the carrier left them. */
     struct FadeOut
     {
         std::string key;            ///< "fade:<scene id>:<carrier track id>"
@@ -292,6 +294,11 @@ namespace wfg::import::als
             alone (proofread 2026-12-28, B5): written all the same, it took a
             fade-out begun meanwhile back up. */
         bool levelMoves = true;
+
+        /*  HOW ITS SENDS GO THERE, where that is no straight line: (time, how far), both
+            fractions of the fade - Go.dot's custom shape (namespace draft §158). A
+            level has a drawing of its own, `points`. */
+        std::vector<std::pair<double, double>> along;
 
         /*  A SPEED FADE (namespace draft §121, BDR): a warped sound still playing
             when a scene changes the tempo is re-stretched to its new rate, as
@@ -356,7 +363,12 @@ namespace wfg::import::als
         double tempo = 0.0;
         int beatsPerBar = 0;
 
-        bool empty() const noexcept { return sounds.empty() && fades.empty() && stops.empty() && midi.empty(); }
+        /*  A GO THAT CHANGES NOTHING HEARD (proofread 2026-12-28): its clips move
+            what plays, and leave all of it where it was. The night has a press for
+            it in Live, and has one here: a cue that does nothing. */
+        bool still = false;
+
+        bool empty() const noexcept { return ! still && sounds.empty() && fades.empty() && stops.empty() && midi.empty(); }
     };
 
     /*  A HAND: a control, what it moved in Live, and what in Go.dot does the

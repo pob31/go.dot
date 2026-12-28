@@ -281,6 +281,10 @@ namespace wfg::client::model
             if (! value.has_value() || *value < 0.0)
                 return std::nullopt;
 
+            //  -0:05 is below nought too, its first place a nought with a minus: it read as five seconds in (09-window W13).
+            if (parts.size() > 1 && std::signbit (*value))
+                return std::nullopt;
+
             //  Every place but the first counts below sixty.
             if (at > 0 && *value >= 60.0)
                 return std::nullopt;

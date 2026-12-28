@@ -16,11 +16,14 @@
 
 #include <wfg/engine/midi/PortBinder.h>
 
+#include <wfg/engine/command/Command.h>
+#include <wfg/engine/command/CommandRegistry.h>
 #include <wfg/engine/midi/MidiInputs.h>
 #include <wfg/engine/midi/MidiSender.h>
 #include <wfg/engine/midi/MidiService.h>
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 namespace wfg::midi
@@ -31,7 +34,7 @@ namespace wfg::midi
     }
 
     //==========================================================================
-    PortBound PortBinder::bindOne (const PortWish& wish, const PortWish& named)
+    PortBound PortBinder::bindOne (const LookedFor& wish)
     {
         PortBound out;
         out.id = wish.id;
@@ -42,9 +45,9 @@ namespace wfg::midi
             2026-12-27, process-1): said by the name the show has for it. With the
             name taken off it was not asked for at all, and a port whose cable
             had come out had nothing to say. */
-        const auto sayWhich = [&troubles] (const std::string& name, const std::string& lookedFor, const std::string& why)
+        const auto sayWhich = [&troubles] (const std::string& others, const std::string& why)
         {
-            troubles.push_back (name.empty() || ! lookedFor.empty() ? why : PortTable::anotherIsHere (name));
+            troubles.push_back (others.empty() ? why : others);
         };
 
         /*  THE INPUT SIDE, AND IT IS OPENED AS THE PORT: what arrives is
@@ -63,7 +66,7 @@ namespace wfg::midi
             else
             {
                 out.inputMatched.clear();       // found and would not open: nothing to write down
-                sayWhich (named.inputDevice, wish.inputDevice, why);
+                sayWhich (wish.inputWhy, why);
             }
         }
 
@@ -82,7 +85,7 @@ namespace wfg::midi
             {
                 out.binding.bound = false;
                 out.outputMatched.clear();
-                sayWhich (named.outputDevice, wish.outputDevice, why);
+                sayWhich (wish.outputWhy, why);
             }
         }
 
@@ -139,20 +142,28 @@ namespace wfg::midi
 
     bool PortBinder::want (std::vector<PortWish> wishes)
     {
-        if (wishes == handed)
+        if (wishes == handed && pickedNow.empty())
             return false;
 
         handed = wishes;
 
         const std::lock_guard<std::mutex> lock { mailbox };
         wanted = std::move (wishes);
+        wantedAgain.insert (pickedNow.begin(), pickedNow.end());
+        pickedNow.clear();
         ++wantedSeq;
         return true;
+    }
+
+    void PortBinder::picked (const std::string& portId, bool output)
+    {
+        pickedNow.insert ({ portId, output });
     }
 
     void PortBinder::rebind()
     {
         std::vector<PortWish> target;
+        Sides again;
 
         {
             const std::lock_guard<std::mutex> lock { mailbox };
@@ -161,6 +172,7 @@ namespace wfg::midi
                 return;
 
             target = wanted;
+            again = std::exchange (wantedAgain, {});
             appliedSeq = wantedSeq;
         }
 
@@ -168,6 +180,17 @@ namespace wfg::midi
         {
             return std::find_if (in.begin(), in.end(),
                                  [&id] (const PortWish& wish) { return wish.id == id; });
+        };
+
+        //  A side put on another device, or on nothing and picked again (`picked`).
+        const auto isAnew = [this, &again] (const PortWish& was, const PortWish& now, bool output)
+        {
+            const auto& sides = output ? lastOutputBound : lastInputOpen;
+            const auto state = sides.find (now.id);
+            const auto same = output ? was.outputDevice == now.outputDevice && was.outputDeviceId == now.outputDeviceId
+                                     : was.inputDevice == now.inputDevice && was.inputDeviceId == now.inputDeviceId;
+
+            return ! same || (again.count ({ now.id, output }) > 0 && (state == sides.end() || ! state->second));
         };
 
         std::vector<PortBound> results;
@@ -187,9 +210,20 @@ namespace wfg::midi
                 forgotten.gone = true;
                 results.push_back (std::move (forgotten));
             }
-            else if (! now->sameDevices (was))
+            else
             {
-                release (was.id);
+                const auto inputAnew = isAnew (was, *now, false);
+                const auto outputAnew = isAnew (was, *now, true);
+
+                if (inputAnew || outputAnew)
+                    release (was.id);
+
+                //  What such a side was on says nothing of what it is to be on.
+                if (inputAnew)
+                    lastInputId.erase (was.id);
+
+                if (outputAnew)
+                    lastOutputId.erase (was.id);
             }
         }
 
@@ -201,11 +235,11 @@ namespace wfg::midi
 
             const auto was = find (applied, wish.id);
 
-            if (was == applied.end() || ! was->sameDevices (wish))
+            if (was == applied.end() || isAnew (*was, wish, false) || isAnew (*was, wish, true))
                 opening.push_back (wish);
         }
 
-        for (auto& result : bindThese (target, opening))
+        for (auto& result : bindThese (asOpen (target), opening))
             results.push_back (std::move (result));
 
         applied = std::move (target);
@@ -242,69 +276,65 @@ namespace wfg::midi
                 lastBound[result.id] = result.binding.bound;
                 lastInputOpen[result.id] = result.inputOpen;
                 lastOutputBound[result.id] = result.outputBound;
-                lastInputId[result.id] = result.inputMatched;
-                lastOutputId[result.id] = result.outputMatched;
+
+                //  One that found nothing leaves what it was on, which is what it is looked for by.
+                if (! result.inputMatched.empty())
+                    lastInputId[result.id] = result.inputMatched;
+
+                if (! result.outputMatched.empty())
+                    lastOutputId[result.id] = result.outputMatched;
             }
         }
     }
 
-    std::vector<PortWish> PortBinder::appliedAsOpen() const
+    std::vector<PortWish> PortBinder::asOpen (std::vector<PortWish> ports) const
     {
-        auto out = applied;
-
-        for (auto& wish : out)
+        for (auto& wish : ports)
         {
-            if (const auto on = lastInputId.find (wish.id); on != lastInputId.end() && ! on->second.empty())
+            if (const auto on = lastInputId.find (wish.id); on != lastInputId.end())
                 wish.inputDeviceId = on->second;
 
-            if (const auto on = lastOutputId.find (wish.id); on != lastOutputId.end() && ! on->second.empty())
+            if (const auto on = lastOutputId.find (wish.id); on != lastOutputId.end())
                 wish.outputDeviceId = on->second;
         }
 
-        return out;
+        return ports;
     }
 
     //==========================================================================
     namespace
     {
-       #if defined (__linux__)
-        constexpr bool identifiersArePlaces = true;
-       #else
-        constexpr bool identifiersArePlaces = false;
-       #endif
-
-        /*  TWO OF A MAKE. By one name, but on Windows, where JUCE numbers them as
-            it lists them: "X", "X-2", "X-3" - never "X-1". */
-        bool sameMake (const std::string& one, const std::string& other)
+        /*  WHICH PORTS ARE LOOKED FOR FIRST: those that know their devices, and then
+            those that go by a name alone (second reading, 2026-12-28). Two ports put
+            on one device on purpose, one of them picked again since and its
+            identifier not written down yet: opened first, by the name, it made the
+            device another port's for the one whose identifier was an old one, and
+            that one stayed dead. */
+        bool knowsItsDevices (const PortWish& wish)
         {
-           #if defined (_WIN32)
-            const auto bare = [] (const std::string& name)
-            {
-                auto digits = name.size();
+            return (wish.inputDevice.empty() || ! wish.inputDeviceId.empty())
+                && (wish.outputDevice.empty() || ! wish.outputDeviceId.empty());
+        }
 
-                while (digits > 0 && name[digits - 1] >= '0' && name[digits - 1] <= '9')
-                    --digits;
-
-                const auto number = name.substr (digits);
-                return digits > 1 && name[digits - 1] == '-' && ! number.empty() && number[0] != '0' && number != "1"
-                         ? name.substr (0, digits - 1) : name;
-            };
-
-            return bare (one) == bare (other);
-           #else
-            return one == other;
-           #endif
+        std::vector<PortWish> knownFirst (std::vector<PortWish> ports)
+        {
+            std::stable_partition (ports.begin(), ports.end(), knowsItsDevices);
+            return ports;
         }
     }
 
-    PortWish PortBinder::lookedForBy (const std::vector<PortWish>& all, PortWish wish, const std::vector<Device>& inputs,
-                                      const std::vector<Device>& outputs, const Beside& beside)
+    LookedFor PortBinder::lookedForBy (const std::vector<PortWish>& all, PortWish asked, const std::vector<Device>& inputs,
+                                       const std::vector<Device>& outputs, const Beside& beside, bool places)
     {
-        const auto side = [&all, &wish] (std::string PortWish::* name, std::string PortWish::* id, const std::vector<Device>& devices,
-                                         const std::map<std::string, std::vector<std::string>>& others)
+        LookedFor wish { std::move (asked), {}, {} };
+
+        const auto side = [&all, &wish, places] (std::string PortWish::* name, std::string PortWish::* id, std::string& why,
+                                                 const std::vector<Device>& devices,
+                                                 const std::map<std::string, std::vector<std::string>>& others)
         {
             if ((wish.*name).empty() || (wish.*id).empty()
-                  || std::any_of (devices.begin(), devices.end(), [&] (const Device& device) { return device.identifier == wish.*id; }))
+                  || std::any_of (devices.begin(), devices.end(), [&] (const Device& device)
+                                  { return PortTable::isIts (device, wish.*name, wish.*id, places); }))
                 return;
 
             const auto known = others.find (wish.id);
@@ -312,23 +342,27 @@ namespace wfg::midi
             const auto anotherUnit = [&] (const Device& device)
             {
                 return std::any_of (all.begin(), all.end(), [&] (const PortWish& other)
-                                    { return other.id != wish.id && other.*id == device.identifier; })
+                                    { return other.id != wish.id && PortTable::isIts (device, other.*name, other.*id, places); })
                          || (known != others.end()
                                && std::find (known->second.begin(), known->second.end(), device.identifier) != known->second.end());
             };
 
             const auto named = [&] (const Device& device) { return device.name == wish.*name; };
 
+            const auto nameHere = std::any_of (devices.begin(), devices.end(), named);
+
             //  By its name, unless that is another unit's, or nobody's now that they are numbered anew.
-            if (std::any_of (devices.begin(), devices.end(), named)
+            if (nameHere
                   && std::none_of (devices.begin(), devices.end(), [&] (const Device& device) { return named (device) && anotherUnit (device); }))
                 return;
 
             /*  ITS OWN IN ANOTHER SOCKET, where that can be known (proofread
                 2026-12-28, C1): the one of its make that was not there beside
                 it. Windows numbers two of a make as it lists them, "X" and
-                "X-2", so its own can come back under the other's name. */
-            if (known != others.end())
+                "X-2", so its own can come back under the other's name. Or, its
+                own not seen since Go.dot started, the only one of its make that
+                is no other port's (05-network 6): it was left dead beside it. */
+            if (known != others.end() || nameHere)
             {
                 const Device* own = nullptr;
                 auto several = false;
@@ -347,42 +381,119 @@ namespace wfg::midi
                 }
             }
 
-            if (std::any_of (devices.begin(), devices.end(), named))
-                (wish.*name).clear();
+            if (! nameHere)
+                return;
+
+            /*  WHAT IS HERE OF ITS NAME IS SAID, and whether picking it again would
+                put the port there (second reading 2026-12-28): not where another
+                port is on it, nor where there are several. */
+            const auto isOn = [&] (const PortWish& other)
+            {
+                return other.id != wish.id && std::any_of (devices.begin(), devices.end(), [&] (const Device& device)
+                                                           { return named (device) && PortTable::isIts (device, other.*name, other.*id, places); });
+            };
+
+            const auto user = std::find_if (all.begin(), all.end(), isOn);
+
+            if (user != all.end())
+                why = PortTable::othersAreHere (wish.*name, user->label.empty() ? user->id : user->label);
+            else if (std::count_if (devices.begin(), devices.end(), named) > 1)
+                why = PortTable::othersAreHere (wish.*name, {});
+            else
+                why = PortTable::anotherIsHere (wish.*name);
+
+            (wish.*name).clear();
+
+            //  By its identifier alone, then; but not by a place that another device has taken.
+            if (std::any_of (devices.begin(), devices.end(), [&] (const Device& device) { return device.identifier == wish.*id; }))
+                wish.*id = "-";
         };
 
-        side (&PortWish::inputDevice, &PortWish::inputDeviceId, inputs, beside.inputs);
-        side (&PortWish::outputDevice, &PortWish::outputDeviceId, outputs, beside.outputs);
+        side (&PortWish::inputDevice, &PortWish::inputDeviceId, wish.inputWhy, inputs, beside.inputs);
+        side (&PortWish::outputDevice, &PortWish::outputDeviceId, wish.outputWhy, outputs, beside.outputs);
         return wish;
     }
 
     std::vector<PortBound> PortBinder::bindThese (const std::vector<PortWish>& all, const std::vector<PortWish>& opening)
     {
-        std::vector<PortBound> results;
-
         if (opening.empty())
-            return results;
+            return {};
 
         const auto inputsNow = MidiInputs::availableDevices();
         const auto outputsNow = MidiSender::availableDevices();
-        noteBeside (all, inputsNow, outputsNow, beside);
+        auto ports = all;
+        noteBeside (ports, inputsNow, outputsNow, beside);
 
-        for (const auto& wish : opening)
-            if (! wish.id.empty())
-                results.push_back (bindOne (lookedForBy (all, wish, inputsNow, outputsNow, beside), wish));
+        auto results = openInTurn (ports, opening, inputsNow, outputsNow, beside,
+                                   [this] (const LookedFor& lookedFor) { return bindOne (lookedFor); });
+
+        /*  AND WHAT IS BESIDE EACH NOW THAT IT IS ON ITS DEVICE (second reading
+            2026-12-28): one just chosen had no identifier to be known by before,
+            and pulled out before the next look, it went onto its twin. */
+        noteBeside (ports, inputsNow, outputsNow, beside);
+        return results;
+    }
+
+    std::vector<PortBound> PortBinder::openInTurn (std::vector<PortWish>& ports, const std::vector<PortWish>& opening,
+                                                   const std::vector<Device>& inputs, const std::vector<Device>& outputs, const Beside& beside,
+                                                   const std::function<PortBound (const LookedFor&)>& openOne, bool places)
+    {
+        std::vector<PortBound> results;
+
+        //  As `ports` has them: the identifier a port was last on is there, and not in what the show says.
+        std::vector<PortWish> inTurn;
+
+        for (const auto& asked : opening)
+            for (const auto& wish : ports)
+                if (! wish.id.empty() && wish.id == asked.id)
+                {
+                    inTurn.push_back (wish);
+                    break;
+                }
+
+        for (const auto& asked : knownFirst (std::move (inTurn)))
+            for (const auto& wish : ports)
+                if (wish.id == asked.id)
+                {
+                    results.push_back (openOne (lookedForBy (ports, wish, inputs, outputs, beside, places)));
+                    nowOn (ports, results.back());
+                    break;
+                }
 
         return results;
     }
 
-    void PortBinder::noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputsNow,
-                                 const std::vector<Device>& outputsNow, Beside& beside)
+    void PortBinder::nowOn (std::vector<PortWish>& all, const PortBound& found)
     {
-        const auto side = [] (const std::string& port, const std::string& id, const std::vector<Device>& devices,
-                              std::map<std::string, std::vector<std::string>>& into)
+        const auto side = [&all, &found] (std::string PortWish::* id, const std::string& matched)
         {
-            const auto own = std::find_if (devices.begin(), devices.end(), [&id] (const Device& device) { return device.identifier == id; });
+            const auto own = std::find_if (all.begin(), all.end(), [&found] (const PortWish& wish) { return wish.id == found.id; });
 
-            if (id.empty() || own == devices.end())
+            if (matched.empty() || own == all.end())
+                return;
+
+            //  Two ports put on one device move with it together: neither is another's to the other.
+            const auto before = (*own).*id;
+
+            for (auto& wish : all)
+                if (wish.id == found.id || (! before.empty() && wish.*id == before))
+                    wish.*id = matched;
+        };
+
+        side (&PortWish::inputDeviceId, found.inputMatched);
+        side (&PortWish::outputDeviceId, found.outputMatched);
+    }
+
+    void PortBinder::noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputsNow,
+                                 const std::vector<Device>& outputsNow, Beside& beside, bool places)
+    {
+        const auto side = [places] (const std::string& port, const std::string& name, const std::string& id,
+                                    const std::vector<Device>& devices, std::map<std::string, std::vector<std::string>>& into)
+        {
+            const auto own = std::find_if (devices.begin(), devices.end(),
+                                           [&] (const Device& device) { return PortTable::isIts (device, name, id, places); });
+
+            if (own == devices.end())
                 return;
 
             auto& seen = into[port];
@@ -390,8 +501,9 @@ namespace wfg::midi
             /*  KEPT FROM ONE LOOK TO THE NEXT (proofread 2026-12-28, C1): a twin
                 away while this one is there is still another unit when it is back.
                 On Linux an identifier is a place, which the next device to come
-                takes, so there only the last look counts. */
-            if (identifiersArePlaces)
+                takes, so there only the last look counts, and only those of its
+                name, which nothing numbers anew there. */
+            if (places)
                 seen.clear();
 
             std::erase (seen, id);
@@ -400,14 +512,15 @@ namespace wfg::midi
                 only, Windows never had one - its twin is "X-2" there - and the
                 port of an interface pulled out went onto the other. */
             for (const auto& device : devices)
-                if (device.identifier != id && std::find (seen.begin(), seen.end(), device.identifier) == seen.end())
+                if (device.identifier != id && (! places || device.name == own->name)
+                      && std::find (seen.begin(), seen.end(), device.identifier) == seen.end())
                     seen.push_back (device.identifier);
         };
 
         for (const auto& wish : all)
         {
-            side (wish.id, wish.inputDeviceId, inputsNow, beside.inputs);
-            side (wish.id, wish.outputDeviceId, outputsNow, beside.outputs);
+            side (wish.id, wish.inputDevice, wish.inputDeviceId, inputsNow, beside.inputs);
+            side (wish.id, wish.outputDevice, wish.outputDeviceId, outputsNow, beside.outputs);
         }
     }
 
@@ -437,13 +550,13 @@ namespace wfg::midi
             name only where it has none. By either, a twin - one the show uses or
             one it does not - answered for the interface unplugged, whose port
             kept a dead handle and was not opened again when it came back. */
-        bool there (const PortWish& wish, bool input, const std::vector<Device>& devices)
+        bool there (const PortWish& wish, bool input, const std::vector<Device>& devices, bool places = identifiersArePlaces)
         {
             const auto& id = input ? wish.inputDeviceId : wish.outputDeviceId;
             const auto& name = input ? wish.inputDevice : wish.outputDevice;
 
             return std::any_of (devices.begin(), devices.end(), [&] (const Device& device)
-                                { return id.empty() ? ! name.empty() && device.name == name : device.identifier == id; });
+                                { return id.empty() ? ! name.empty() && device.name == name : PortTable::isIts (device, name, id, places); });
         }
     }
 
@@ -451,9 +564,8 @@ namespace wfg::midi
                                                        const std::map<std::string, bool>& bound,
                                                        const std::vector<Device>& inputs,
                                                        const std::vector<Device>& outputs,
-                                                       const std::map<std::string, bool>& inputOpen)
+                                                       const std::map<std::string, bool>& inputOpen, bool places)
     {
-
         std::vector<std::string> out;
 
         for (const auto& wish : applied)
@@ -473,8 +585,8 @@ namespace wfg::midi
                 continue;
             }
 
-            const auto inputGone = namesInput && ! there (wish, true, inputs);
-            const auto outputGone = namesOutput && ! there (wish, false, outputs);
+            const auto inputGone = namesInput && ! there (wish, true, inputs, places);
+            const auto outputGone = namesOutput && ! there (wish, false, outputs, places);
 
             /*  AND A BOUND PORT WHOSE INPUT IS BACK (proofread 2026-12-02): bound
                 is the output's word, so a port that kept its output while its
@@ -519,7 +631,7 @@ namespace wfg::midi
     {
         lastLook = std::make_pair (found.inputs, found.outputs);
         std::vector<PortBound> results;
-        const auto held = appliedAsOpen();
+        auto held = asOpen (applied);
         noteBeside (held, found.inputs, found.outputs, beside);
 
         const auto was = [] (const std::map<std::string, bool>& kept, const std::string& id)
@@ -528,7 +640,14 @@ namespace wfg::midi
             return remembered != kept.end() && remembered->second;
         };
 
-        for (const auto& id : portsToRetry (held, lastBound, found.inputs, found.outputs, lastInputOpen))
+        const auto retry = portsToRetry (held, lastBound, found.inputs, found.outputs, lastInputOpen);
+        std::vector<std::string> inTurn;
+
+        for (const auto& wish : knownFirst (held))
+            if (std::find (retry.begin(), retry.end(), wish.id) != retry.end())
+                inTurn.push_back (wish.id);
+
+        for (const auto& id : inTurn)
             for (const auto& wish : held)
                 if (wish.id == id)
                 {
@@ -568,7 +687,7 @@ namespace wfg::midi
                             outputs.unbind (id);
                         }
 
-                        auto result = bindOne (half, wish);
+                        auto result = bindOne (half);
 
                         if (keptOutput)
                         {
@@ -585,14 +704,18 @@ namespace wfg::midi
                             result.inputOpen = true;
                         }
 
+                        nowOn (held, result);
                         results.push_back (std::move (result));
                         continue;
                     }
 
                     release (id);
-                    results.push_back (bindOne (lookedFor, wish));
+                    results.push_back (bindOne (lookedFor));
+                    nowOn (held, results.back());
                 }
 
+        //  And what is beside each now, as `bindThese` has it: two of a model come on together at one look.
+        noteBeside (held, found.inputs, found.outputs, beside);
         remember (results);
 
         {
@@ -604,10 +727,11 @@ namespace wfg::midi
             scanned = std::move (found);
         }
 
+        //  The lists first: what a port says (`stuckFor` in tree/ParameterTree.cpp) is read against them.
+        anyScanned.store (true, std::memory_order_release);
+
         if (! results.empty())
             anyFinished.store (true, std::memory_order_release);
-
-        anyScanned.store (true, std::memory_order_release);
     }
 
     std::optional<PortBinder::DeviceLists> PortBinder::takeDevices()
@@ -626,5 +750,37 @@ namespace wfg::midi
 
         const std::lock_guard<std::mutex> lock { mailbox };
         return std::exchange (finished, {});
+    }
+
+    //==========================================================================
+    void hearPicks (CommandRegistry& registry, PortBinder& binder)
+    {
+        const auto* plain = registry.find ("node.set");
+
+        if (plain == nullptr)
+            return;
+
+        auto wrapped = *plain;
+        wrapped.handler = [&binder, before = plain->handler] (CommandContext& context, const std::vector<osc::Value>& args)
+        {
+            auto outcome = before (context, args);
+
+            constexpr std::string_view prefix = "/godot/port/";
+
+            if (outcome.applied && args.size() > 1 && args[0].isString() && args[1].isString() && ! args[1].getString().empty()
+                  && args[0].getString().rfind (prefix, 0) == 0)
+            {
+                const std::string_view rest = std::string_view (args[0].getString()).substr (prefix.size());
+                const auto slash = rest.find ('/');
+                const auto row = slash == std::string_view::npos ? std::string_view {} : rest.substr (slash + 1);
+
+                if (row == "inputDevice" || row == "outputDevice")
+                    binder.picked (std::string (rest.substr (0, slash)), row == "outputDevice");
+            }
+
+            return outcome;
+        };
+
+        registry.add (std::move (wrapped));
     }
 }

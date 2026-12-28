@@ -64,6 +64,7 @@
 #include <wfg/engine/timecode/LtcGenerator.h>
 #include <wfg/engine/timecode/Timecode.h>
 
+#include "HeldDisk.h"
 #include "LtcReader.h"
 #include "TestSupport.h"
 
@@ -6853,6 +6854,9 @@ namespace
 
         double sweepTo = 0.0;
 
+        //  How many sounds it can hold at once: the one, unless a case says.
+        int voices = 1;
+
         bool open (double hertz, int seconds, const char* speed, const char* mode)
         {
             audio::HostSettings settings;
@@ -6861,7 +6865,7 @@ namespace
             settings.outputChannels = 2;
 
             audio::EditSpec spec;
-            spec.tracks = 1;
+            spec.tracks = voices;
             spec.channelsPerTrack = 1;
 
             if (! rig.host.start (settings) || ! rig.host.buildEdit (spec))
@@ -6888,7 +6892,7 @@ namespace
                 return false;
 
             auto audioNode = document.root().getChildWithName ("Audio");
-            audioNode.setProperty (juce::Identifier ("tracks"), 1, nullptr);
+            audioNode.setProperty (juce::Identifier ("tracks"), voices, nullptr);
 
             juce::ValueTree bus { "Bus" };
             bus.setProperty (juce::Identifier ("id"), "J3MT5XYA", nullptr);
@@ -6999,6 +7003,83 @@ namespace
             return runs.all().front();
         }
     };
+}
+
+/*  A PERFORMANCE'S SCENE ON A SLOW DISK (proofread 2026-12-28, 04-sound 1): its
+    sounds are in the `media/` around its own, and one the disk had not placed in
+    the time a tick has was armed in its own, where it is not - `media-missing`
+    beside the file, silent under GO. The last of them really is nowhere, which is
+    the one the runner used to wait for before it asked for the others again. */
+TEST_CASE ("audio host: a performance's sounds the disk has not placed yet are found where they are opened, at the standby and under a cold fire (proofread 2026-12-28, 04-sound 1)")
+{
+    for (const bool cold : { false, true })
+    {
+        CAPTURE (cold);
+
+        SpeedShow show;
+        show.voices = 4;
+        REQUIRE (show.open (1000.0, 1, "1", "varispeed"));
+
+        const auto piece = show.rig.storage.folder.getChildFile ("Show");
+        const auto around = piece.getChildFile ("media");
+        const auto own = piece.getChildFile ("Tonight").getChildFile ("media");
+        REQUIRE (around.createDirectory());
+        REQUIRE (own.createDirectory());
+
+        for (const auto* name : { "one.wav", "two.wav" })
+            REQUIRE (show.rig.storage.folder.getChildFile ("sine.wav").copyFileTo (around.getChildFile (name)));
+
+        //  The disk as a tick finds it: no answer.
+        wfgtest::HeldDisk disk;
+        audio::MediaLocator locator { disk.settings() };
+        const wfgtest::HeldDisk::Release release { disk };
+        locator.setFolder (own.getFullPathName().toStdString());
+        show.runner.setMediaFolder (own.getFullPathName().toStdString());
+        show.runner.setMediaLocator (&locator);
+
+        const auto scene = show.document.createCue (show.listId, 1, "group", "Storm").id;
+        REQUIRE (show.document.setAttribute ("/godot/cue/" + scene + "/mode", "timeline").ok);
+        std::vector<std::string> members;
+
+        for (const auto* name : { "one.wav", "two.wav", "gone.wav" })
+        {
+            members.push_back (show.document.createCue (scene, static_cast<int> (members.size()), "media", name).id);
+            REQUIRE (show.document.setAttribute ("/godot/cue/" + members.back() + "/file", name).ok);
+        }
+
+        if (cold)
+            REQUIRE (show.fire (scene));
+        else
+            REQUIRE (show.document.setAttribute (cue::standbyAddressOf (show.listId), scene).ok);
+
+        show.ticks (12);
+
+        const auto newestOf = [&show] (const std::string& id)
+        {
+            const cue::Run* newest = nullptr;
+
+            for (const auto& run : show.runs.all())
+                if (run.cue == id)
+                    newest = &run;
+
+            return newest;
+        };
+
+        for (std::size_t n = 0; n < 2; ++n)
+        {
+            CAPTURE (n);
+            const auto* run = newestOf (members[n]);
+            REQUIRE (run != nullptr);
+            CHECK (run->error.empty());
+            CHECK (run->armConfirmed);
+        }
+
+        //  And one that is in neither folder is still said.
+        REQUIRE (newestOf (members[2]) != nullptr);
+        CHECK (newestOf (members[2])->error == cue::runError::mediaMissing);
+
+        show.runner.setMediaLocator (nullptr);
+    }
 }
 
 TEST_CASE ("audio host: a cue's speed from the show to the speaker - the document's rate, the Runner's clock, the voice's")

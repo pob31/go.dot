@@ -653,6 +653,14 @@ namespace wfg::client::ui
 
         if (scriptEditor != nullptr)
             scriptEditor->commit();
+
+        if (channels != nullptr)
+            channels->commitTyping();
+    }
+
+    bool FootPanelComponent::stillWriting() const noexcept
+    {
+        return (waveform != nullptr && waveform->stillWriting()) || (sends != nullptr && sends->stillWriting());
     }
 
     void FootPanelComponent::show (const model::FootReading& reading,

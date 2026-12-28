@@ -106,6 +106,15 @@ namespace wfg::client::ui
             return said.trim().trimCharactersAtEnd (".").trim().toStdString();
         }
 
+        /*  WHY A WRITE FAILED: the system's words, or the likeliest reason where it
+            gave none - macOS and Linux take a part of the last piece on a disk that
+            fills up, and call that no error. */
+        std::string whyNotWritten (const juce::Result& said)
+        {
+            const auto words = tail (said.getErrorMessage());
+            return words.empty() ? "the disk would not take the whole of it - it may be full" : words;
+        }
+
         model::MediaWork failed (std::string why)
         {
             model::MediaWork work;
@@ -138,6 +147,7 @@ namespace wfg::client::ui
 
             const auto replacing = target.existsAsFile();
             const juce::TemporaryFile part (target, juce::TemporaryFile::useHiddenFile);
+            juce::int64 taken = 0;
 
             {
                 juce::FileOutputStream out (part.getFile());
@@ -162,14 +172,23 @@ namespace wfg::client::ui
                         break;
 
                     if (! out.write (buffer.get(), static_cast<std::size_t> (got)))
-                        return failed (tail (out.getStatus().getErrorMessage()));
+                        return failed (whyNotWritten (out.getStatus()));
+
+                    taken += got;
                 }
 
                 out.flush();
 
                 if (out.getStatus().failed())
-                    return failed (tail (out.getStatus().getErrorMessage()));
+                    return failed (whyNotWritten (out.getStatus()));
             }
+
+            /*  AND THE LENGTH, READ BACK OFF THE DISK once the file is shut, as a
+                show's own is (Bundle.cpp): `flush` drops what came of its last piece,
+                and a sound cut short under its own name plays on to a silence
+                nobody was told of (proofread 2026-12-28, 04-sound 4). */
+            if (part.getFile().getSize() != taken)
+                return failed (whyNotWritten (juce::Result::ok()));
 
             /*  A REPLACE THAT CANNOT MOVE OVER THE OLD FILE leaves it where it
                 was, and says the likeliest reason: on Windows a file a cue has

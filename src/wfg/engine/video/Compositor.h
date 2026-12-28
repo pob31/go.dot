@@ -166,6 +166,15 @@ namespace wfg::video
         virtual bool movieColourAt (const std::string&, double, double, double,
                                     double&, double&, double&, double&) const  { return false; }
 
+        /*  The same of the layer playing it, for a sampler that keeps what each
+            layer showed last (proofread 2026-12-28, 03-pictures 7). By the file
+            alone by default. */
+        virtual bool movieOfLayer (const region::LayerReading& layer, double seconds, double u, double v,
+                                   double& red, double& green, double& blue, double& alpha) const
+        {
+            return movieColourAt (layer.file, seconds, u, v, red, green, blue, alpha);
+        }
+
         /*  AND A TEXT CUE'S WORDS (namespace draft 61, AKJ): the colour of the
             layer's drawing at (u, v) of the canvas's frame, 0..1 from its
             bottom-left, straight 0..255 and its alpha - false where no word is,
@@ -259,7 +268,7 @@ namespace wfg::video
             const auto seconds = valueOf (layer, Property::time, sample, 0.0);
 
             if (! place.toTexture (x, y, u, v)
-                  || ! pictures->movieColourAt (layer.file, seconds, u, v, r, g, b, alpha))
+                  || ! pictures->movieOfLayer (layer, seconds, u, v, r, g, b, alpha))
                 return false;
         }
         else if (layer.source == region::Source::text)

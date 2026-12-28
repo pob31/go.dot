@@ -34,6 +34,7 @@ import { tree } from "../plumbing/tree.js";
 import { gesture } from "./table.js";
 import { swipeKills, SLOP_PX, LONG_PRESS_MS, SWIPE_BACK_MS, Scrub, outside, rateText, EDGE_PX,
          LevelDrag, DialDrag, isLevel, numberText, aimMoved, WRITE_EVERY_MS } from "../model/touch.js";
+import { typedNumber, numberShown } from "../model/number.js";
 import { setNode } from "../plumbing/link.js";
 import { runsHold, runSheet, spanOf } from "../views/gogo.js";
 import { cueSheet } from "../views/didi.js";
@@ -384,7 +385,7 @@ function rangeOf(address) {
 document.addEventListener("pointerdown", (event) => {
   if (event.button > 0 || !event.target.closest) return;
 
-  const box = event.target.closest('input[type="number"][data-set]');
+  const box = event.target.closest('input[data-number][data-set]');
 
   /*  A NUMBER IN HAND STAYS IN IT (B83): another box touched meanwhile is not
       dragged, or the first would never be let go. */
@@ -400,12 +401,12 @@ document.addEventListener("pointerdown", (event) => {
   if (!box || box.disabled || box.readOnly || box.dataset.all || box === document.activeElement) return;
 
   const range = rangeOf(box.dataset.set);
-  const start = Number(box.value);
+  const start = typedNumber(box.value);
 
   if (!range || !Number.isFinite(start)) return;
 
   numberPress = { pointer: event.pointerId, box, range, start, x: event.clientX, y: event.clientY,
-                  dragging: false, drag: null, lastX: event.clientX, sentAt: 0, sent: "", mouse: event.pointerType === "mouse" };
+                  dragging: false, drag: null, lastX: event.clientX, sentAt: 0, sent: "", text: "", mouse: event.pointerType === "mouse" };
 
   //  A mouse puts its caret in the box at once; held back until the press is known to be no drag.
   if (numberPress.mouse) event.preventDefault();
@@ -440,7 +441,8 @@ document.addEventListener("pointermove", (event) => {
   held.lastX = event.clientX;
 
   const text = numberText(value, held.range.integer);
-  held.box.value = text;
+  held.text = text;
+  held.box.value = numberShown(text);
 
   const now = performance.now();
   if (text !== held.sent && now - held.sentAt >= WRITE_EVERY_MS) {
@@ -467,13 +469,12 @@ function letGoOfNumber(event, typed) {
     return;
   }
 
-  const text = held.box.value;
-  if (text !== held.sent) setNode(held.box.dataset.set, text);
+  if (held.text !== held.sent) setNode(held.box.dataset.set, held.text);
   gesture("let-go-number", [str(held.box.dataset.set)]);
 
   delete held.box.dataset.dirty;
   delete held.box.dataset.dragging;
-  held.box.dataset.sent = text;
+  held.box.dataset.sent = held.box.value;
   held.box.dataset.sentAt = String(Date.now());
   swallowNextClick(held.box);
 }

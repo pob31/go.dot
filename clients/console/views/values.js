@@ -24,6 +24,7 @@
 
 import { tree } from "../plumbing/tree.js";
 import { clockShown, clockTime, typedAsClock, typedTime } from "../model/time.js";
+import { numberShown, typedNumber } from "../model/number.js";
 
 /*  A LIST NODE - a route's `gains`, a fade's `points` - carries one type tag
     per element, so its TYPE is as long as its value (§14.6). */
@@ -62,6 +63,9 @@ function shownValue(node, element) {
         && value !== "" && Number.isFinite(Number(value)))
     return clockTime(Number(value), 3, true);
 
+  //  A number in a box, with the reader's own decimal sign (model/number.js).
+  if (element && element.dataset && element.dataset.number === "yes") return numberShown(value);
+
   return value;
 }
 
@@ -73,25 +77,26 @@ function shownValue(node, element) {
     cannot read, so the page taught a gesture and then unsaid it, with a red
     banner about a box somebody had emptied on purpose.
 
-    AN UNREADABLE BOX IS NOT AN EMPTY ONE. A number box holding `1e` or `-`
-    reports its value as "" as well - the HTML value sanitiser keeps the raw
-    text and says `badInput` - and that is not a nought anybody typed. It is
-    sent as it stands and refused as it deserves, which is the honest answer
-    and the one a red banner is for. */
+    AN UNREADABLE BOX IS NOT AN EMPTY ONE. `1e` or `-` is not a nought anybody
+    typed. It is sent as it stands and refused as it deserves, which is the
+    honest answer and the one a red banner is for: the box keeps what was typed
+    until the refusal is there to say why (`refreshFields` below). */
 function commitText(element) {
   if (element.type === "checkbox") return element.checked ? "true" : "false";
 
-  const unreadable = !!(element.validity && element.validity.badInput);
-
-  if (element.value === "" && ! unreadable
-        && element.dataset && element.dataset.blankZero === "yes")
-    return "0";
+  if (element.value === "" && element.dataset && element.dataset.blankZero === "yes") return "0";
 
   /*  A TIME TYPED AS A CLOCK is written as its seconds (§151, BKM); one that
       is not a time is sent as typed, and refused as it deserves. */
   if (element.dataset && element.dataset.time === "yes" && typedAsClock(element.value)) {
     const seconds = typedTime(element.value);
     if (Number.isFinite(seconds)) return String(seconds);
+  }
+
+  //  A number, its comma or its point, as the engine reads one (W12); what is not one, as typed.
+  if (element.dataset && element.dataset.number === "yes") {
+    const number = typedNumber(element.value);
+    if (Number.isFinite(number)) return String(number);
   }
 
   return element.value;

@@ -22,6 +22,7 @@
 import { tree } from "../plumbing/tree.js";
 import { morph, rowElement } from "./reconcile.js";
 import { clockShown, clockTime } from "../model/time.js";
+import { keypadFor, numberShown } from "../model/number.js";
 import { str } from "../plumbing/osc.js";
 import { panel } from "../model/remember.js";
 import { selection } from "../model/selection.js";
@@ -651,10 +652,6 @@ function controlFor(field) {
   }
 
   if ("ifdh".indexOf(node.TYPE) >= 0) {
-    const step = "ih".indexOf(node.TYPE) >= 0 ? "1" : "any";
-    const min = range && range.MIN !== undefined ? ' min="' + esc(range.MIN) + '"' : "";
-    const max = range && range.MAX !== undefined ? ' max="' + esc(range.MAX) + '"' : "";
-
     /*  A TIME IN SECONDS, AS A CLOCK when the show says so (§151, BKM): a text
         box, `1:23.5`, read back to seconds when committed (views/values.js). */
     const seconds = Array.isArray(node.UNIT) && node.UNIT[0] === "s";
@@ -665,8 +662,13 @@ function controlFor(field) {
              ' value="' + esc(clockShown() && value !== "" && Number.isFinite(Number(value))
                                 ? clockTime(Number(value), 3, true) : value) + '">';
 
-    return '<input type="number" step="' + step + '"' + min + max + set + all +
-           ' value="' + esc(value) + '">';
+    /*  ANY OTHER NUMBER, A TEXT BOX TOO (proofread 2026-12-28, W12): a number
+        box goes by the browser's language, and an English one made -3,5 dB
+        -35. Read by model/number.js; its arrows step it, within the row's
+        range, as a number box's did (gestures/fields.js). */
+    return '<input type="text" data-number="yes" inputmode="' + keypadFor(range) + '"' +
+           ' autocomplete="off" spellcheck="false"' + set + all +
+           ' value="' + esc(numberShown(value)) + '">';
   }
 
   return '<input type="text"' + set + all + ' value="' + esc(value) + '">';

@@ -17,7 +17,8 @@
 /*  THE KEYBOARD: GO, the standby, undo and save, each a key the gesture table
     (commands.json) names a command for. Wired when this module is loaded. */
 
-import { pointer, SLIDER_STEPS } from "./fields.js";
+import { pointer, SLIDER_STEPS, commitField, stepNumber } from "./fields.js";
+import { pressedAt } from "./press.js";
 import { gesture, press } from "./table.js";
 import { chordOf } from "../model/chords.js";
 import { shownList } from "../model/lists.js";
@@ -201,7 +202,10 @@ document.addEventListener("keydown", (event) => {
         a checkbox has nothing half-typed to abandon, so Esc over one lets go
         of it AND stops; only what `wantsTheKeys` calls a field is spared. */
     if (!held || held === document.body || typeof held.blur !== "function" || !wantsTheKeys(held)) {
-      const now = Date.now();
+      /*  BY WHEN THE KEY WENT DOWN, as PANIC's is (second reading, 2026-12-28):
+          two a second apart, heard together by a page busy drawing, were the
+          stop that skips the footers. */
+      const now = pressedAt(event);
       const second = now - lastEscape <= DOUBLE_ESCAPE_MS;
 
       lastEscape = now;
@@ -232,28 +236,47 @@ document.addEventListener("keydown", (event) => {
 
   const menuAccelerator = (event.metaKey || event.ctrlKey) && !!held && held.tagName === "SELECT";
 
+  /*  ENTER HELD ON A BUTTON IS ONE PRESS (proofread 2026-12-28, W5), as Space
+      is one GO: a mouse leaves the focus on the button it pressed, and a
+      browser clicks it again at each repeat of a held Enter - GO after GO, a
+      PANIC that became the second level, an Undo of everything. */
+  if (event.key === "Enter" && event.repeat && !!held && held.tagName === "BUTTON") {
+    event.preventDefault();
+    return;
+  }
+
   /*  SPACE IS GO, EVEN FROM A NUMBER BOX, and that is not a compromise: a
-      number box CANNOT hold a space - the HTML value sanitiser drops it, so
-      the keystroke does nothing at all there - and a space pressed over a cue
-      list means one thing. Didi's time columns put three such boxes on every
-      row, so without this a click on a pre-wait left the transport deaf with
-      nothing on screen to say so: exactly the failure this file records for
-      the aim slider, on the pane where GO lives.
+      number has no space in it, so the key means nothing there, and a space
+      pressed over a cue list means one thing. Didi's time columns put three
+      such boxes on every row, so without this a click on a pre-wait left the
+      transport deaf with nothing on screen to say so: exactly the failure this
+      file records for the aim slider, on the pane where GO lives.
 
       THE ARROWS STAY WITH THE BOX, because stepping a number is what a number
-      box is for and an operator typing a wait wants them. So do the
+      box is for and an operator typing one wants them. So do the
       accelerators. What says which is which is the transport, in words, for
-      as long as a box holds the keys (views/transport.js). */
-  /*  AND A TIME BOX WRITTEN AS A CLOCK (§151, BKM) is a text box only so it can
-      hold a colon; a time has no space in it either, so Space is GO there too. */
-  const numberBox = !!held && held.tagName === "INPUT"
-                      && (String(held.type || "").toLowerCase() === "number"
-                            || (held.dataset && held.dataset.time === "yes"));
+      as long as a box holds the keys (views/transport.js).
 
-  const spaceIsGo = numberBox && event.code === "Space"
-                      && !event.ctrlKey && !event.metaKey && !event.altKey;
+      BY WHAT THE BOX SAYS IT HOLDS and not by its type: every one of them is a
+      text box, a time so it can hold a colon (§151, BKM) and a number so its
+      comma is read (proofread 2026-12-28, W12). A name's box says neither, and
+      a space typed in it is a space. */
+  const box = !!held && held.tagName === "INPUT" && held.dataset ? held.dataset : {};
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+  const spaceIsGo = plain && event.code === "Space" && (box.number === "yes" || box.time === "yes");
+
+  if (box.number === "yes" && plain && !event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    event.preventDefault();
+    stepNumber(held, event.key === "ArrowUp" ? 1 : -1);
+    return;
+  }
 
   if (wantsTheKeys(held) && !menuAccelerator && !spaceIsGo) return;
+
+  /*  WHAT WAS BEING TYPED GOES FIRST, as it does when GO is pressed with a hand
+      (gestures/press.js, A11): -20 typed and Space, and the cue started at the
+      level it had. The box keeps the keyboard. */
+  if (spaceIsGo && !event.repeat && box.dirty === "yes") commitField(held);
 
   if (event.code === "Space" && !!held && held.type === "checkbox" &&
       !event.ctrlKey && !event.metaKey && !event.altKey) return;

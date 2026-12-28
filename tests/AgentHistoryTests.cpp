@@ -425,6 +425,74 @@ TEST_CASE ("agent history: an undo or a redo of what the operator wrote over the
     CHECK_FALSE (document.agentSteps().empty());
 }
 
+TEST_CASE ("agent history: the step an undo or a redo moves is known though it moves no value, or began before the agent wrote (proofread 2026-12-28, 07-document 5)")
+{
+    Rig rig;
+    const auto cue = rig.makeCue (person, 0, "First");
+    const auto other = rig.makeCue (person, 1, "Other");
+    auto& document = rig.document;
+    const auto undo = [&] { REQUIRE (document.undo (doc::UndoDomain::document).has_value()); return rig.nameOf (cue); };
+    const auto redo = [&] { REQUIRE (document.redo (doc::UndoDomain::document).has_value()); return rig.nameOf (cue); };
+
+    //  Long enough for the next write to be a step of its own.
+    const auto later = [&]
+    {
+        for (int n = 0; n < 200; ++n)
+            rig.engine.processTick (++rig.tick);
+    };
+
+    SUBCASE ("a gesture that goes away and comes back to the agent's value")
+    {
+        rig.rename (person, cue, "Mine");
+        rig.rename (agent, cue, "Agent's");
+        later();
+        rig.rename (person, cue, "Away");
+        rig.rename (person, cue, "Agent's");
+
+        CHECK (undo() == "Agent's");            // the gesture, which moves nothing
+        CHECK (undo() == "Agent's");            // and the one from before the agent's
+        CHECK (redo() == "Agent's");
+        CHECK (redo() == "Agent's");
+    }
+
+    SUBCASE ("an agent's value that is what was there before the operator's")
+    {
+        rig.rename (person, cue, "Mine");
+        rig.rename (agent, cue, "First");
+        later();
+        rig.rename (person, cue, "Over it");
+
+        CHECK (undo() == "First");
+        CHECK (undo() == "First");              // moves nothing: the agent wrote what it finds
+        CHECK (redo() == "First");
+        CHECK (redo() == "Over it");
+    }
+
+    SUBCASE ("two hands in one step, the second landing on what the agent has just written")
+    {
+        const auto hold = [&] (const std::string& id, const std::string& name)
+        {
+            const auto address = "/godot/cue/" + id + "/name";
+            document.beginTransaction ("node.set", ++rig.tick, person, { Rig::text (address), Rig::text (name) }, true);
+            REQUIRE (document.setAttribute (address, name).ok);
+            document.endCommand();
+        };
+
+        later();
+        hold (other, "One hand");
+        rig.rename (agent, cue, "Agent's");
+        hold (cue, "The other");
+
+        CHECK (undo() == "Agent's");
+        CHECK (rig.nameOf (other) == "Other");
+        CHECK (redo() == "The other");
+        CHECK (rig.nameOf (other) == "One hand");
+        CHECK (undo() == "Agent's");
+    }
+
+    CHECK_FALSE (document.agentSteps().empty());
+}
+
 TEST_CASE ("agent history: an undo leaves a show that opens, whatever the agent wrote against what it unmakes (audit 2026-12-27, document-2)")
 {
     Rig rig;
@@ -514,6 +582,416 @@ TEST_CASE ("agent history: an undo leaves a show that opens, whatever the agent 
         REQUIRE (document.undo (doc::UndoDomain::document).has_value());
         CHECK (rig.nameOf (cue) == "Agent's");
         opens();
+    }
+}
+
+TEST_CASE ("agent history: what the agent made and then wrote on goes together when an undo leaves it nothing to stand on (proofread 2026-12-28, B9)")
+{
+    Rig rig;
+    auto& document = rig.document;
+    const auto set = [&] (const std::string& from, const std::string& address, const std::string& value)
+    {
+        const auto done = rig.apply (from, "node.set", { Rig::text (address), Rig::text (value) });
+        INFO (address << " = " << value << ": " << rig.engine.lastError());
+        REQUIRE (done.applied == 1);
+    };
+    const auto opens = [&]
+    {
+        doc::ShowDocument again;
+        const auto read = doc::CanonicalXml::read (doc::CanonicalXml::write (document), again);
+        INFO ((read.problems.empty() ? std::string() : read.problems.front()));
+        CHECK (read.ok);
+    };
+    const auto standing = [&]
+    {
+        std::vector<bool> out;
+
+        for (const auto& step : document.agentSteps())
+            out.push_back (! step.undone);
+
+        return out;
+    };
+
+    const auto desk = document.createMount ("/wfs", "");
+    REQUIRE (desk.ok);
+    const auto cue = document.createCue (mainList, 0, "memo", "Rain").id;
+    const auto own = document.createSlot (desk.id, "/wfs/input/1");
+    REQUIRE (own.ok);
+
+    const auto makeInput = [&] (const std::string& address)
+    {
+        document.beginTransaction ("slot.create", rig.tick += 100, agent, {});
+        const auto slot = document.createSlot (desk.id, address);
+        document.endCommand();
+        REQUIRE (slot.ok);
+        return slot.id;
+    };
+
+    SUBCASE ("an input made, then aimed")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        document.clearHistory();
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        const auto slot = makeInput ("/wfs2/input/5");
+        set (agent, "/godot/slot/" + slot + "/address", "/wfs2/input/6");
+        opens();
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (document.getAttribute ("/godot/mount/" + desk.id + "/prefix") == "/wfs");
+        opens();
+        CHECK (standing() == std::vector<bool> { false, false });
+    }
+
+    SUBCASE ("a value of the operator's the agent wrote twice")
+    {
+        const auto bus = document.createBus ("direct", 2);
+        REQUIRE (bus.ok);
+        const auto route = document.createRoute (document.createCue (mainList, 1, "media", "Waves").id, bus.id);
+        REQUIRE (route.ok);
+        document.clearHistory();
+
+        REQUIRE (rig.apply (person, "bus.width", { Rig::text (bus.id), osc::Value::int32 (3) }).applied == 1);
+        set (agent, "/godot/route/" + route.id + "/gains", "1 1 1");
+        set (agent, "/godot/route/" + route.id + "/gains", "1 0 1");
+        opens();
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (document.getAttribute ("/godot/bus/" + bus.id + "/width") == "2");
+        opens();
+        CHECK (standing() == std::vector<bool> { false, false });
+    }
+
+    SUBCASE ("and the rest of the agent's work stands, before it, between and after, however much there is")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        document.clearHistory();
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        set (agent, "/godot/cue/" + cue + "/name", "Wind");
+        const auto slot = makeInput ("/wfs2/input/5");
+        const auto made = rig.makeCue (agent, 1, "Thunder");
+        set (agent, "/godot/slot/" + slot + "/address", "/wfs2/input/6");
+
+        for (int n = 0; n < 30; ++n)
+            set (agent, "/godot/cue/" + made + "/notes", "note " + std::to_string (n));
+
+        opens();
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+
+        auto expected = std::vector<bool> (34, true);
+        expected[1] = expected[3] = false;
+        CHECK (standing() == expected);
+        CHECK (document.getAttribute ("/godot/cue/" + cue + "/name") == "Wind");
+        CHECK (document.getAttribute ("/godot/cue/" + made + "/name") == "Thunder");
+        CHECK (document.getAttribute ("/godot/cue/" + made + "/notes") == "note 29");
+
+        //  And the last of those given back can still be taken back by hand: nobody has written since.
+        CHECK (document.undoAgentStep (rig.lastAgentStep()).ok);
+        CHECK (document.getAttribute ("/godot/cue/" + made + "/notes") == "note 28");
+    }
+
+    /*  WHAT IS OLDER THAN THE UNDONE STEP IS NOT TOUCHED (second reading,
+        2026-12-28): the show opened with it, and what the operator put on it
+        since is theirs. */
+    const auto wide = [&]
+    {
+        const auto bus = document.createBus ("direct", 2);
+        REQUIRE (bus.ok);
+        const auto route = document.createRoute (document.createCue (mainList, 1, "media", "Waves").id, bus.id);
+        REQUIRE (route.ok);
+        return std::pair { bus.id, route.id };
+    };
+
+    SUBCASE ("an older step the operator's own work stands on stays where it is")
+    {
+        const auto [bus, route] = wide();
+        REQUIRE (document.remove (own.id).ok);
+        document.clearHistory();
+
+        REQUIRE (rig.apply (agent, "bus.width", { Rig::text (bus), osc::Value::int32 (3) }).applied == 1);
+        set (person, "/godot/route/" + route + "/gains", "1 1 1");
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        const auto slot = makeInput ("/wfs2/input/5");
+        set (agent, "/godot/cue/" + cue + "/name", "Wind");
+        opens();
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+        CHECK (standing() == std::vector<bool> { true, false, true });
+        CHECK (document.getAttribute ("/godot/bus/" + bus + "/width") == "3");
+        CHECK_FALSE (document.findById (slot).isValid());
+    }
+
+    SUBCASE ("a group the agent made keeps the cue the operator has put in it")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        const auto second = document.createCue (mainList, 1, "memo", "Hail").id;
+        document.clearHistory();
+
+        REQUIRE (rig.apply (agent, "group.wrap", { Rig::text (cue + " " + second) }).applied == 1);
+        const auto group = document.findById (cue).getParent()[juce::Identifier ("id")].toString().toStdString();
+        REQUIRE (rig.apply (person, "cue.create", { Rig::text (group), osc::Value::int32 (0), Rig::text ("memo"), Rig::text ("Mine") }).applied == 1);
+        const auto mine = rig.lastArg (4);
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        makeInput ("/wfs2/input/5");
+        set (agent, "/godot/cue/" + cue + "/name", "Wind");
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+        CHECK (standing() == std::vector<bool> { true, false, true });
+        CHECK (document.findById (mine).getParent() == document.findById (group));
+        CHECK (document.findById (cue).getParent() == document.findById (group));
+    }
+
+    SUBCASE ("a cue the agent dragged into a group since is there still")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        const auto group = document.createCue (mainList, 1, "group", "Act").id;
+        document.clearHistory();
+
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        makeInput ("/wfs2/input/5");
+        REQUIRE (rig.apply (agent, "object.move", { Rig::text (cue), Rig::text (group), osc::Value::int32 (0) }).applied == 1);
+        set (agent, "/godot/cue/" + cue + "/name", "Wind");
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+        CHECK (standing() == std::vector<bool> { false, true, true });
+        CHECK (document.findById (cue).getParent() == document.findById (group));
+        CHECK (document.getAttribute ("/godot/cue/" + cue + "/name") == "Wind");
+    }
+
+    SUBCASE ("several inputs, and a great deal besides")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        document.clearHistory();
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+
+        for (int n = 0; n < 8; ++n)
+            makeInput ("/wfs2/input/" + std::to_string (n + 1));
+
+        for (int n = 0; n < 20; ++n)
+            set (agent, "/godot/cue/" + cue + "/notes", "note " + std::to_string (n));
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+
+        auto expected = std::vector<bool> (28, true);
+        std::fill (expected.begin(), expected.begin() + 8, false);
+        CHECK (standing() == expected);
+    }
+
+    SUBCASE ("a dozen of them, each made and named, and the rest of its work")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        document.clearHistory();
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+
+        for (int n = 0; n < 12; ++n)
+        {
+            const auto slot = makeInput ("/wfs2/input/" + std::to_string (n + 1));
+            set (agent, "/godot/slot/" + slot + "/address", "/wfs2/other/" + std::to_string (n + 1));
+        }
+
+        for (int n = 0; n < 20; ++n)
+            set (agent, "/godot/cue/" + cue + "/notes", "note " + std::to_string (n));
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+        CHECK (document.getAttribute ("/godot/cue/" + cue + "/notes") == "note 19");
+    }
+
+    /*  AND WHERE NOTHING OF THE AGENT'S CAN BE TAKEN BACK THAT WOULD MEND IT, the
+        key does nothing and says why (second reading): what did it may be off the
+        list, which holds a hundred. */
+    SUBCASE ("an input whose step is off the list: nothing moves, and nothing of the agent's is lost")
+    {
+        REQUIRE (document.remove (own.id).ok);
+        document.clearHistory();
+        set (person, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        makeInput ("/wfs2/input/5");
+
+        for (int n = 0; n < 101; ++n)
+            set (agent, "/godot/cue/" + cue + "/notes", "note " + std::to_string (n));
+
+        const auto before = doc::CanonicalXml::write (document);
+        const auto stood = standing();
+        const auto refused = rig.apply (person, "undo");
+        CHECK (refused.applied == 0);
+        CHECK (rig.lastRecord().reason == "changed-since");
+        CHECK (doc::CanonicalXml::write (document) == before);
+        CHECK (standing() == stood);
+        opens();
+
+        //  The show is still there to be worked on, and what is done after is undone as ever.
+        set (person, "/godot/cue/" + cue + "/name", "Sleet");
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (document.getAttribute ("/godot/cue/" + cue + "/name") == "Rain");
+    }
+
+    SUBCASE ("what the operator built on a step that has been taken back by hand does not come back without it")
+    {
+        const auto [bus, route] = wide();
+        document.clearHistory();
+        REQUIRE (rig.apply (agent, "bus.width", { Rig::text (bus), osc::Value::int32 (3) }).applied == 1);
+        const auto widened = rig.lastAgentStep();
+        set (person, "/godot/route/" + route + "/gains", "1 1 1");
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        REQUIRE (document.undoAgentStep (widened).ok);
+
+        const auto before = doc::CanonicalXml::write (document);
+        CHECK_FALSE (document.redo (doc::UndoDomain::document).has_value());
+        CHECK_FALSE (document.historyRefusal().empty());
+        CHECK (doc::CanonicalXml::write (document) == before);
+        opens();
+
+        //  And comes back once there is what it stands on.
+        REQUIRE (document.resizeBus (bus, 3).ok);
+    }
+
+    SUBCASE ("an input the operator deleted comes back to a root the agent has moved since: the root goes back")
+    {
+        document.clearHistory();
+        REQUIRE (rig.apply (person, "object.delete", { Rig::text (own.id) }).applied == 1);
+        const auto second = document.createSlot (desk.id, "/wfs/input/2");
+        REQUIRE (second.ok);
+        set (agent, "/godot/mount/" + desk.id + "/prefix", "/wfs2");
+        opens();
+
+        while (document.undo (doc::UndoDomain::document).has_value())
+            opens();
+
+        CHECK (document.findById (own.id).isValid());
+        CHECK (document.getAttribute ("/godot/mount/" + desk.id + "/prefix") == "/wfs");
+        CHECK (standing() == std::vector<bool> { false });
+    }
+
+    SUBCASE ("a cue dragged out of a group the agent has deleted since goes back into the group, and both are there")
+    {
+        const auto group = document.createCue (mainList, 1, "group", "Act").id;
+        const auto inner = document.createCue (group, 0, "memo", "Inside").id;
+        document.clearHistory();
+        REQUIRE (rig.apply (person, "object.move", { Rig::text (inner), Rig::text (mainList), osc::Value::int32 (0) }).applied == 1);
+        REQUIRE (rig.apply (agent, "object.delete", { Rig::text (group) }).applied == 1);
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        REQUIRE (document.findById (inner).isValid());
+        CHECK (document.findById (inner).getParent() == document.findById (group));
+        CHECK (standing() == std::vector<bool> { false });
+    }
+
+    SUBCASE ("a cue deleted from a group the agent has deleted since comes back in its group")
+    {
+        const auto group = document.createCue (mainList, 1, "group", "Act").id;
+        const auto inner = document.createCue (group, 0, "memo", "Inside").id;
+        document.clearHistory();
+        REQUIRE (rig.apply (person, "object.delete", { Rig::text (inner) }).applied == 1);
+        REQUIRE (rig.apply (agent, "object.delete", { Rig::text (group) }).applied == 1);
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        REQUIRE (document.findById (inner).isValid());
+        CHECK (document.findById (inner).getParent() == document.findById (group));
+        CHECK (standing() == std::vector<bool> { false });
+    }
+
+    SUBCASE ("a group the agent has put into the one that came out of it: neither is lost")
+    {
+        const auto outer = document.createCue (mainList, 1, "group", "Act").id;
+        const auto inner = document.createCue (outer, 0, "group", "Scene").id;
+        document.clearHistory();
+        REQUIRE (rig.apply (person, "object.move", { Rig::text (inner), Rig::text (mainList), osc::Value::int32 (0) }).applied == 1);
+        REQUIRE (rig.apply (agent, "object.move", { Rig::text (outer), Rig::text (inner), osc::Value::int32 (0) }).applied == 1);
+
+        const auto before = doc::CanonicalXml::write (document);
+        CHECK_FALSE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK_FALSE (document.historyRefusal().empty());
+        CHECK (doc::CanonicalXml::write (document) == before);
+        CHECK (standing() == std::vector<bool> { true });
+    }
+
+    SUBCASE ("what it did later to what one of the steps involved had made is there still")
+    {
+        const auto [bus, route] = wide();
+        document.clearHistory();
+        const auto waves = document.findById (route).getParent()[juce::Identifier ("id")].toString().toStdString();
+
+        REQUIRE (rig.apply (person, "bus.width", { Rig::text (bus), osc::Value::int32 (3) }).applied == 1);
+        set (agent, "/godot/route/" + route + "/gains", "1 1 1");
+        REQUIRE (rig.apply (agent, "group.wrap", { Rig::text (waves) }).applied == 1);
+        const auto group = document.findById (waves).getParent()[juce::Identifier ("id")].toString().toStdString();
+        set (agent, "/godot/cue/" + group + "/name", "Storm");
+        REQUIRE (rig.apply (agent, "cue.create", { Rig::text (group), osc::Value::int32 (0), Rig::text ("memo"), Rig::text ("Thunder") }).applied == 1);
+        const auto thunder = rig.lastArg (4);
+        opens();
+
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        opens();
+        CHECK (standing() == std::vector<bool> { false, true, true, true });
+        CHECK (document.getAttribute ("/godot/cue/" + group + "/name") == "Storm");
+        CHECK (document.findById (thunder).getParent() == document.findById (group));
+        CHECK (document.findById (waves).getParent() == document.findById (group));
+    }
+
+    SUBCASE ("a step refused once keeps what the operator has done since in sight")
+    {
+        document.clearHistory();
+        REQUIRE (rig.apply (agent, "bus.create", { Rig::text ("direct"), osc::Value::int32 (2), osc::Value::int32 (-1) }).applied == 1);
+        const auto making = rig.lastAgentStep();
+        juce::ValueTree bus;
+
+        for (const auto& child : document.root().getChildWithName ("Audio"))
+            if (child.hasType ("Bus"))
+                bus = child;
+
+        REQUIRE (bus.isValid());
+        const auto id = bus[juce::Identifier ("id")].toString().toStdString();
+        REQUIRE (rig.apply (agent, "bus.width", { Rig::text (id), osc::Value::int32 (3) }).applied == 1);
+        const auto widening = rig.lastAgentStep();
+
+        set (person, "/godot/bus/" + id + "/name", "Main hall");
+        const auto route = document.createRoute (document.createCue (mainList, 1, "media", "Waves").id, id);
+        REQUIRE (route.ok);
+        REQUIRE (document.setAttribute ("/godot/route/" + route.id + "/gains", "1 1 1").ok);
+        CHECK_FALSE (document.undoAgentStep (widening).ok);     // the gains need it
+        REQUIRE (document.remove (route.id).ok);
+        CHECK (document.undoAgentStep (widening).ok);
+        CHECK_FALSE (document.undoAgentStep (making).ok);
+        CHECK (document.getAttribute ("/godot/bus/" + id + "/name") == "Main hall");
+    }
+
+    SUBCASE ("taken back by hand, newest first: what the step after it wrote is nobody's change")
+    {
+        document.clearHistory();
+        const auto made = rig.makeCue (agent, 1, "Thunder");
+        const auto making = rig.lastAgentStep();
+        set (agent, "/godot/cue/" + made + "/name", "Lightning");
+        CHECK_FALSE (document.undoAgentStep (making).ok);
+        CHECK (document.undoAgentStep (rig.lastAgentStep()).ok);
+        CHECK (document.undoAgentStep (making).ok);
+        CHECK_FALSE (document.findById (made).isValid());
+
+        //  A person's is still a change.
+        const auto other = rig.makeCue (agent, 1, "Fog");
+        const auto makingIt = rig.lastAgentStep();
+        set (agent, "/godot/cue/" + other + "/name", "Mist");
+        const auto naming = rig.lastAgentStep();
+        set (person, "/godot/cue/" + other + "/notes", "slowly");
+        CHECK (document.undoAgentStep (naming).ok);
+        CHECK (document.undoAgentStep (makingIt).reason == "changed-since");
+    }
+
+    SUBCASE ("a cue taken out of a group that is gone since does not go back into nothing")
+    {
+        const auto group = document.createCue (mainList, 1, "group", "Act").id;
+        const auto inner = document.createCue (group, 0, "memo", "Inside").id;
+        document.clearHistory();
+        REQUIRE (rig.apply (agent, "object.move", { Rig::text (inner), Rig::text (mainList), osc::Value::int32 (0) }).applied == 1);
+        const auto step = rig.lastAgentStep();
+        REQUIRE (document.remove (group).ok);
+
+        const auto taken = document.undoAgentStep (step);
+        CHECK_FALSE (taken.ok);
+        CHECK (taken.reason == "changed-since");
+        CHECK (document.findById (inner).isValid());
     }
 }
 

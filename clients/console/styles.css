@@ -1260,7 +1260,7 @@ button:disabled { color: var(--ink-off); cursor: default; }
 .field .ro { font-size: var(--t-12); color: var(--ink-faint); overflow: hidden;
              text-overflow: ellipsis; white-space: nowrap; }
 
-.field input[type=text], .field input[type=number], .field select {
+.field input[type=text], .field select {
   font: inherit; font-size: var(--t-12); width: 100%;
   color: var(--ink); background: var(--ground);
   border: 1px solid var(--rule); border-radius: 3px; padding: 2px 6px;
@@ -1463,7 +1463,9 @@ button, .row, .run, .gutter, .list-tab, .band, input, select, a { touch-action: 
 .sheet .head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
 .sheet .head .title { font-size: var(--t-14, 1.2em); font-weight: 600; color: var(--ink); }
 .sheet .head .sub { color: var(--ink-faint); }
-.sheet button { min-height: 48px; font-size: var(--t-12); text-align: left; padding: 10px 16px; }
+/*  touch-action: a tall sheet still scrolls under the finger, and two hands on
+    the glass are no zoom that takes the press away (proofread 2026-12-28, W8). */
+.sheet button { min-height: 48px; font-size: var(--t-12); text-align: left; padding: 10px 16px; touch-action: pan-y; }
 .sheet button[data-tone="stop"] { background: var(--stopping, var(--panel-high)); border-color: var(--stopping, var(--rule)); }
 .sheet button[data-tone="kill"] { background: var(--failed); color: #1b0606; border-color: var(--failed); font-weight: 600; }
 .sheet button[data-air="yes"] { margin-top: 24px; }
@@ -1485,6 +1487,6 @@ button, .row, .run, .gutter, .list-tab, .band, input, select, a { touch-action: 
 /*  A NUMBER BOX IS DRAGGED SIDEWAYS (namespace draft §75, WT.7): up and down
     stay the pane's scroll; held, the box says so. The aim's slider moves from
     the finger, and is wholly the page's to drag. */
-input[type="number"][data-set] { touch-action: pan-y pinch-zoom; }
-input[type="number"][data-dragging="yes"] { outline: 2px solid var(--standby); cursor: ew-resize; }
+input[data-number][data-set] { touch-action: pan-y pinch-zoom; }
+input[data-number][data-dragging="yes"] { outline: 2px solid var(--standby); cursor: ew-resize; }
 #aim-offset { touch-action: none; }

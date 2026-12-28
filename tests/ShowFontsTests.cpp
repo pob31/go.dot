@@ -154,6 +154,18 @@ TEST_CASE ("show fonts: a family matched by the name Windows groups four styles 
     CHECK (fonts.carries ("Stage Sans Semibold"));
 }
 
+TEST_CASE ("show fonts: the twin a Mac leaves beside a font is no font of the show's, and nothing is said of it (proofread 2026-12-28, 07-document 7)")
+{
+    Folder place;
+    const auto show = place.file.getChildFile ("Show");
+    write (show.getChildFile ("fonts/Stage.ttf"), plain ("Stage Sans", "Regular").bytes());
+    write (show.getChildFile ("fonts/._Stage.ttf"), { 0, 5, 22, 7 });
+
+    const auto fonts = video::ShowFonts::scan (show);
+    CHECK (fonts.faces().size() == 1);
+    CHECK (fonts.unreadable().empty());
+}
+
 TEST_CASE ("font shelf: a file added, a restricted one asked about, a family carried and removed, each said (§62, ALA, ALB)")
 {
     Folder place;

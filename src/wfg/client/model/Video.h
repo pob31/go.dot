@@ -275,7 +275,8 @@ namespace wfg::client::model
         found as the renderer finds it (video::findDisplay: the identifier it
         was last bound to, then a name no other display shares) - so two
         monitors of one make are told apart as the renderer tells them. Sent
-        and card outputs never do. */
+        and card outputs never do, nor one the renderer says it keeps dark
+        because its own display has gone, whatever has its name now. */
     bool landsOnMainDisplay (const VideoOutputRow&, const std::vector<video::DisplayInfo>& displays);
 
     /** The outputs that do, in the show's order. */

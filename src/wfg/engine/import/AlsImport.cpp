@@ -16,6 +16,7 @@
 
 #include <wfg/engine/import/AlsImport.h>
 
+#include <wfg/engine/cue/FadeShape.h>
 #include <wfg/engine/cue/RangeEnd.h>
 #include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/document/Ids.h>
@@ -1217,9 +1218,64 @@ namespace wfg::import::als
         write ("/godot/sync/bpm", number (set.tempo > 0.0 ? set.tempo : 120.0, 3), -1);
         write ("/godot/sync/beatsPerBar", std::to_string (wholeBeatsPerBar (set.timeSignature)), -1);
 
+        /*  THE EQ ROWS A CARRIER MOVES, where the sound's EQ Eight became the cue's EQ
+            and that band became one of its rows. */
+        const auto eqRowsOf = [&eqOf] (const FadeOut& fade)
+        {
+            std::map<std::string, std::string> rows;
+            const auto fit = eqOf.find (fade.target);
+
+            if (fit == eqOf.end())
+                return rows;
+
+            for (const auto& move : fade.eq)
+            {
+                /*  THE BAND OF THAT EQ, and not of the same number of another
+                    (proofread 2026-12-28): a bus with an EQ Eight of its own
+                    moved the track's, which is the cue's. */
+                const auto row = fit->second.bandRow.find (move.band);
+
+                if (move.device != fit->second.device || row == fit->second.bandRow.end())
+                    continue;
+
+                if (row->second == "eqHpf" || row->second == "eqLpf")
+                {
+                    if (move.what == "Freq")
+                        rows[row->second + "Freq"] = number (row->second == "eqHpf" ? std::clamp (move.value, 20.0, 2000.0)
+                                                                                    : std::clamp (move.value, 1000.0, 20000.0), 2);
+                    continue;
+                }
+
+                rows[row->second + move.what] = move.what == "Freq" ? number (std::clamp (move.value, 20.0, 20000.0), 2)
+                                                                    : number (std::clamp (move.value, -24.0, 24.0), 2);
+            }
+
+            return rows;
+        };
+
+        const auto sayElsewhere = [&] (const Step& step, const FadeOut& fade)
+        {
+            const auto fit = eqOf.find (fade.target);
+
+            if (fit != eqOf.end() && std::any_of (fade.eq.begin(), fade.eq.end(), [&fit] (const FadeOut::EqMove& move)
+                                                  { return move.device != fit->second.device; }))
+                said (Note::Kind::dropped, step.scene, {}, "\"" + fade.name + "\" moves an EQ Eight that is not the "
+                                                           "one the cue has: a cue has one, and it is left out");
+        };
+
+        /*  A FADE WITH NOTHING LEFT TO MOVE IS NO CUE (proofread 2026-12-28): its band has
+            no row here, or its send no output. It was one that ended the moment it began,
+            and `wfg validate` said so of the show. */
+        const auto movesNothing = [&] (const FadeOut& fade)
+        {
+            return ! fade.levelMoves && ! fade.rate.has_value() && ! fade.stopWhenDone && eqRowsOf (fade).empty()
+                     && std::none_of (fade.sends.begin(), fade.sends.end(), [&busOf] (const auto& send) { return busOf.count (send.first) != 0; });
+        };
+
         for (const auto& step : walked.steps)
         {
-            const auto items = step.sounds.size() + step.fades.size() + step.stops.size() + step.midi.size()
+            const auto idle = static_cast<std::size_t> (std::count_if (step.fades.begin(), step.fades.end(), movesNothing));
+            const auto items = step.sounds.size() + step.fades.size() - idle + step.stops.size() + step.midi.size()
                                  + (step.tempo > 0.0 || step.beatsPerBar > 0 ? 1u : 0u);
             const auto alone = items == 1 && step.sounds.size() == 1;
             const auto numberText = std::to_string (step.number);
@@ -1241,6 +1297,33 @@ namespace wfg::import::als
                 }
 
             std::string parent = listId;
+
+            /*  A GO THAT CHANGES NOTHING HEARD (`Step::still`): a memo, which takes the press
+                the night has for it, does nothing, and says what it was in Live. */
+            if (items == 0)
+            {
+                doc::ShowDocument::Attributes attributes { { "number", numberText } };
+                attributes.push_back ({ "notes", (step.notes.empty() ? std::string() : step.notes + "\n\n")
+                                                   + "Live: its clips leave what plays as it is." });
+
+                for (const auto& fade : step.fades)
+                    sayElsewhere (step, fade);
+
+                const auto memoId = ids.of ("go:" + step.sceneId);
+                const auto made = document.createCue (listId, doc::endOfSequence, "memo",
+                                                      step.name.empty() ? "Scene " + std::to_string (step.scene + 1) : step.name,
+                                                      memoId, attributes);
+
+                if (! made.ok)
+                {
+                    said (Note::Kind::dropped, step.scene, {}, "the GO could not be made (" + made.reason + ")");
+                    continue;
+                }
+
+                built.cueOfScene[step.scene] = memoId;
+                ++built.gos;
+                continue;
+            }
 
             if (! alone)
             {
@@ -1581,6 +1664,11 @@ namespace wfg::import::als
                     continue;
                 }
 
+                sayElsewhere (step, fade);
+
+                if (movesNothing (fade))
+                    continue;
+
                 doc::ShowDocument::Attributes attributes { { "target", target->second },
                                                            { "duration", number (fade.duration, 4) },
                                                            { "level", number (std::clamp (fade.levelDb, -120.0, 12.0), 2) } };
@@ -1637,54 +1725,19 @@ namespace wfg::import::als
 
                     if (! sends.empty())
                         attributes.push_back ({ "sends", sends });
-
-                    //  Into nothing the show has - a return that reaches no output: no cue for it.
-                    else if (! fade.sends.empty() && ! fade.levelMoves && fade.eq.empty() && ! fade.stopWhenDone)
-                        continue;
                 }
 
-                /*  THE EQ ROWS THE CARRIER MOVED, where the sound's EQ Eight
-                    became the cue's EQ and that band became one of its rows. */
-                if (const auto fit = eqOf.find (fade.target); fit != eqOf.end())
+                //  The way its sends go there, where that is no straight line.
+                if (! fade.along.empty())
                 {
-                    std::map<std::string, std::string> rows;
-                    std::set<const Device*> elsewhere;
+                    attributes.push_back ({ "curve", "custom" });
+                    attributes.push_back ({ "curveShape", cue::shapePointsText (fade.along) });
+                }
 
-                    for (const auto& move : fade.eq)
-                    {
-                        /*  THE BAND OF THAT EQ, and not of the same number of another
-                            (proofread 2026-12-28): a bus with an EQ Eight of its own
-                            moved the track's, which is the cue's. */
-                        if (move.device != fit->second.device)
-                        {
-                            if (elsewhere.insert (move.device).second)
-                                said (Note::Kind::dropped, step.scene, {}, "\"" + fade.name + "\" moves an EQ Eight that is not the "
-                                                                           "one the cue has: a cue has one, and it is left out");
-                            continue;
-                        }
-
-                        const auto row = fit->second.bandRow.find (move.band);
-
-                        if (row == fit->second.bandRow.end())
-                            continue;
-
-                        if (row->second == "eqHpf" || row->second == "eqLpf")
-                        {
-                            if (move.what == "Freq")
-                                rows[row->second + "Freq"] = number (row->second == "eqHpf"
-                                                                       ? std::clamp (move.value, 20.0, 2000.0)
-                                                                       : std::clamp (move.value, 1000.0, 20000.0), 2);
-                            continue;
-                        }
-
-                        rows[row->second + move.what] = move.what == "Freq"
-                                                          ? number (std::clamp (move.value, 20.0, 20000.0), 2)
-                                                          : number (std::clamp (move.value, -24.0, 24.0), 2);
-                    }
-
+                {
                     std::string eq;
 
-                    for (const auto& [row, value] : rows)
+                    for (const auto& [row, value] : eqRowsOf (fade))
                         eq += (eq.empty() ? "" : " ") + row + ":" + value;
 
                     if (! eq.empty())

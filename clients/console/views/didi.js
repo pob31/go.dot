@@ -230,8 +230,9 @@ function timeCell(id, name) {
 
     /*  A MEDIA CUE'S LENGTH AT ITS OWN SPEED (namespace draft §22.5): its
         `duration` is the file's, and the column says how long the cue sounds -
-        for ever at nought. */
-    const speed = name === "duration" ? Number(tree.cue(id, "rate", 1)) : 1;
+        for ever at nought. Backwards it sounds as long (§41; proofread
+        2026-12-28, W6), and was said to be for ever. */
+    const speed = name === "duration" ? Math.abs(Number(tree.cue(id, "rate", 1))) : 1;
     const heard = Number.isFinite(speed) && speed > 0 ? number / speed : Infinity;
 
     const shown = value === "" || !Number.isFinite(number) || number === 0

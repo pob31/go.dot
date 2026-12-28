@@ -183,6 +183,14 @@ namespace wfg::cue
             could not be read is a value that must not be written early. */
         bool asked = false;
 
+        /*  AND HOW OFTEN, OF A DEVICE ASKED BY A MESSAGE, which is asked again
+            every half second since nobody can say a datagram was lost: one on a
+            slow network answers each of them, and the answers after the first
+            tell what it held before the write. As many are passed over by the
+            verify that follows when they say that and no more (second reading
+            2026-12-28, 5). */
+        int questions = 0;
+
         //  --- verified only ------------------------------------------------
         /** The node being watched, and what it was written with. */
         std::string address;

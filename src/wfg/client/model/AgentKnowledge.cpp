@@ -18,7 +18,11 @@
 #include <wfg/client/model/Problems.h>
 #include <wfg/client/model/Radios.h>
 #include <wfg/client/model/SettingsPages.h>
+#include <wfg/client/model/ShowModel.h>
 #include <wfg/client/model/Text.h>
+
+#include <string_view>
+#include <utility>
 
 namespace wfg::embedded
 {
@@ -139,12 +143,60 @@ namespace wfg::client::model
         };
     }
 
+    namespace
+    {
+        /** `12 "Rain"`: a cue as a person finds it. */
+        std::string cueWords (const tree::TreeSnapshot& snapshot, const std::string& cue)
+        {
+            const auto number = text (snapshot, "/godot/cue/" + cue + "/number");
+            return (number.empty() ? std::string {} : number + " ") + "\"" + shownCueName (snapshot, cue) + "\"";
+        }
+
+        /*  EVERY CUE OF THE SHOW AS A ROW, whichever list it is in and however
+            deep: what `needsOf` reads of one, and no more. */
+        std::vector<Row> everyCue (const tree::TreeSnapshot& snapshot)
+        {
+            constexpr std::string_view prefix = "/godot/cue/";
+            constexpr std::string_view kindRow = "/kind";
+            std::vector<Row> rows;
+
+            for (const auto* node : snapshot.under (prefix))
+            {
+                const std::string_view address = node->address;
+
+                if (address.size() <= prefix.size() + kindRow.size()
+                      || address.substr (address.size() - kindRow.size()) != kindRow)
+                    continue;
+
+                const auto id = std::string (address.substr (prefix.size(), address.size() - prefix.size() - kindRow.size()));
+
+                if (id.find ('/') != std::string::npos)
+                    continue;
+
+                const auto base = std::string (prefix) + id + "/";
+                Row row;
+                row.id = id;
+                row.kind = text (node);
+                row.mode = text (snapshot, base + "mode");
+                row.enabled = flag (snapshot, base + "enabled") != Flag::no;
+
+                if (const auto word = text (snapshot, base + "override"); word == "on" || word == "off")
+                    row.overridden = word;
+
+                rows.push_back (std::move (row));
+            }
+
+            return rows;
+        }
+    }
+
     std::vector<ShowProblem> agentProblems (const tree::TreeSnapshot& snapshot)
     {
         std::vector<ShowProblem> out;
+        const auto index = indexObjects (snapshot);
 
         //  The machine's and the show's own, each with its page (Problems.h).
-        for (const auto& problem : machineProblems (snapshot, indexObjects (snapshot)))
+        for (const auto& problem : machineProblems (snapshot, index))
             out.push_back ({ problem.page.empty() ? std::string {}
                                                   : problem.page == settingsPages::thisComputer
                                                       ? problem.page + " (the computer's own settings, not Go.dot's)"
@@ -154,16 +206,22 @@ namespace wfg::client::model
         /*  AND EVERY CUE WHOSE FILE IS MISSING, every list and every depth -
             what File > Find missing files in a folder... looks for. */
         for (const auto& [cue, file] : missingFilesOf (snapshot))
-        {
-            const auto number = text (snapshot, "/godot/cue/" + cue + "/number");
-            const auto name = shownCueName (snapshot, cue);
-
             out.push_back ({ "File > Find missing files in a folder..., or a file dropped on the cue",
                              "missing file",
-                             "Cue " + (number.empty() ? std::string {} : number + " ") + "\"" + name + "\" plays "
+                             "Cue " + cueWords (snapshot, cue) + " plays "
                                + file + ", which is not where the show expects it: it will not play.",
                              { cue } });
-        }
+
+        /*  AND WHAT ELSE A CUE'S OWN ROW IS MARKED FOR (proofread 2026-12-28,
+            07-document 8): an answer nobody can give, a key the show has not
+            got, a sound trigger that hears nothing, a range outside its file.
+            Asked what was wrong, the agent said nothing was, beside a marked
+            cue. In every list, where the window says it of the one it shows. */
+        for (const auto& problem : fileProblems (snapshot, needsOf (snapshot, everyCue (snapshot), index)))
+            if (problem.key.rfind ("file:", 0) != 0)        // those are the missing files, just said
+                out.push_back ({ {}, problem.word,
+                                 "Cue " + cueWords (snapshot, problem.cue) + " - " + problem.sentence + ".",
+                                 { problem.cue } });
 
         /*  AND EVERY WATCHED RADIO MIC THAT IS NOT WELL (namespace draft §161):
             what the title line's radio button and the panel say, in words. */

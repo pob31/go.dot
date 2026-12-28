@@ -275,6 +275,8 @@ namespace wfg::pair
         earliestSeen = latestSeen = clocks = 0.0;
         provisional = false;
         standingPasses = 0;
+        seatAskedAt.reset();
+        seatUnread = false;
         mappedAt.reset();
         mappedOffPasses = 0;
         moved = 0;
@@ -395,6 +397,27 @@ namespace wfg::pair
         return std::any_of (held.begin(), held.end(), [] (const Held& entry) { return entry.seat; });
     }
 
+    bool Follower::seatOverdue (LinkClock::time_point now, bool awaited) noexcept
+    {
+        if (! awaited)
+        {
+            seatAskedAt.reset();
+            return false;
+        }
+
+        if (! seatAskedAt.has_value() || seatHeld())
+        {
+            seatAskedAt = now;
+            return false;
+        }
+
+        if (seatUnread || now - *seatAskedAt < std::chrono::seconds (2))
+            return false;
+
+        seatAskedAt = now;
+        return true;
+    }
+
     void Follower::beforeTick (std::int64_t localTick, LinkClock::time_point due, double roundTripSeconds,
                                bool frozen)
     {
@@ -430,7 +453,8 @@ namespace wfg::pair
             if (! fixed && seatHeld())
                 fixForNow();
 
-            if (fixed)
+            //  Both sending, there is no position to wait for, nor a slot its commands need (02-pair F8).
+            if (fixed || bothSending)
                 submitDue (localTick, true, false);
 
             return;
@@ -481,11 +505,18 @@ namespace wfg::pair
             }
 
             /*  A POSITION WAITS AND THE LEADER'S TICK STANDS, for a second:
-                seated against it as it stands (`provisional`). */
-            standingPasses = anyBeat || fixed || ! seatHeld() ? 0 : standingPasses + 1;
+                seated against it as it stands (`provisional`). And where both
+                send, what the machine that stands is told goes in as it comes,
+                its Esc among it, until its ticks can be measured (02-pair F8). */
+            standingPasses = anyBeat || fixed || ! (seatHeld() || bothSending) ? 0 : standingPasses + 1;
 
             if (standingPasses >= 50)
-                fixForNow();
+            {
+                if (seatHeld())
+                    fixForNow();
+                else
+                    submitDue (localTick, true, false);
+            }
         }
 
         if (fixed)
@@ -552,10 +583,12 @@ namespace wfg::pair
                 if (! rebased.has_value())
                 {
                     ++droppedSeats;
+                    seatUnread = fixed;
                     continue;
                 }
 
                 ++seatCount;
+                seatUnread = false;
                 movedSinceSeat = 0;
 
                 if (submit)

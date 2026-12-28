@@ -320,9 +320,12 @@ namespace wfg::client::model
         if (text.empty() || text == "before")
             return -1.0;
 
-        //  Before the reader of times, which takes none below nought.
-        if (const auto number = typedNumber (typed); number.has_value() && *number < 0.0)
-            return -1.0;
+        /*  Before the reader of times, which takes none below nought: a minus in
+            front of any time that reads - -1:30, -90 s, -0:05 - and not of a plain
+            number alone (proofread 2026-12-28, 09-window W13). */
+        if (text.front() == '-')
+            if (const auto below = typedTime (typed.substr (typed.find ('-') + 1)); below.has_value() && *below > 0.0)
+                return -1.0;
 
         return typedTime (typed);
     }

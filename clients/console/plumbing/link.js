@@ -70,12 +70,17 @@ function openSocket() {
   socket.onerror = () => { try { socket.close(); } catch (problem) { socketUp = false; } };
 }
 
+/*  WHAT DID NOT GO IS SAID, whichever way it did not (proofread 2026-12-28, W7):
+    a link gone quiet, and a socket closed or closing - a browser throws away
+    what is written to one that is on its way down, without a word. */
 function send(address, args, name = address) {
-  if (!socket || !socketUp) return false;
-  if (!silence.takes(name, performance.now())) return false;
+  const now = performance.now();
+
+  if (!socket || !socketUp || socket.readyState > 1) { silence.refuse(name, now); return false; }
+  if (!silence.takes(name, now)) return false;
 
   try { socket.send(oscEncode(address, args)); return true; }
-  catch (problem) { return false; }
+  catch (problem) { silence.refuse(name, now); return false; }
 }
 
 /** A named command (§4.11): `standby.set` is published at /godot/cmd/standby/set. */

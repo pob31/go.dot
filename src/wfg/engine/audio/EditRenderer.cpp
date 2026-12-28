@@ -16,6 +16,7 @@
 
 #include "EditRenderer.h"
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/video/Movie.h>
 #include <wfg/engine/video/MovieEditRender.h>
 
@@ -176,10 +177,13 @@ namespace wfg::audio
         partial.deleteFile();
 
         {
-            std::unique_ptr<juce::OutputStream> stream { partial.createOutputStream() };
+            auto file = partial.createOutputStream();
 
-            if (stream == nullptr)
+            if (file == nullptr)
                 return fail ("the render folder could not be written to");
+
+            const auto* const onDisk = file.get();
+            std::unique_ptr<juce::OutputStream> stream { std::move (file) };
 
             juce::WavAudioFormat wav;
             auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
@@ -293,6 +297,16 @@ namespace wfg::audio
 
                 if (progress)
                     progress (static_cast<int> (std::min<std::int64_t> (100, (t1 * 100) / std::max<std::int64_t> (1, total))));
+            }
+
+            /*  Its last buffer is refused here or nowhere (proofread 2026-12-28,
+                04-sound 4), as a take's and a conversion's: a render short of its
+                end was found "there already" from then on. */
+            if (! writer->flush() || onDisk->getStatus().failed() || ! holdsFrames (partial, total, channels, writer->getBitsPerSample()))
+            {
+                writer.reset();
+                partial.deleteFile();
+                return fail ("the disk would not take the whole render");
             }
 
             writer.reset();

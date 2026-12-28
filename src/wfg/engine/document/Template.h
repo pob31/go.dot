@@ -79,8 +79,9 @@ namespace wfg::doc::Template
                            bool copySounds);
 
     /*  A show with no template gets one: `performance`'s cue list and
-        settings, written into the show folder as its own .wfg. Refused when
-        there is one already. */
+        settings, written into the show folder as its own .wfg, with what its
+        plugins keep and its fonts. The sounds only it has stay in it, and
+        `said` says how many. Refused when there is one already. */
     TemplateUpdate makeTemplate (const juce::File& performance);
 
     /*  One line per change, for `wfg template diff`: "+ added", "~ changed:

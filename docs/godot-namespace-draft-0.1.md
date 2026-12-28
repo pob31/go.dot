@@ -34652,7 +34652,7 @@ Mine *(proposed)*:
   FFmpeg's to take out (§37.5).
 - **BCU** **Decoded by JUCE's basic formats**, the ones the analyser reads with, so a sound whose waveform
   was drawn converts: MP3 and WMA through Media Foundation on Windows; MP3, AAC, M4A and CAF through Core
-  Audio on the Mac; FLAC and Ogg everywhere. Nothing reads MP3 on Linux, and such a drop fails as a file
+  Audio on the Mac; FLAC and Ogg everywhere. *(Corrected in §207.1: MP3 is JUCE's own on Windows and on Linux.)* Nothing reads MP3 on Linux, and such a drop fails as a file
   that cannot be read. **Written as 32-bit float** at the file's own rate and width: a decoder's output
   can pass full scale between samples, and 24 bits would clip it. A five-minute stereo MP3 makes a WAV of about 110 MB.
 - **BCV** **A drop that meets its own WAV is asked about**: the MP3 and the WAV are different bytes, so it
@@ -41875,7 +41875,7 @@ Windows and the importers' come next. The decisions BYU to BYX are the implement
 
 - A cue fading a scene out ends when another cue takes the scene from it, once the pictures it was taking down are gone. It ran
   until Esc, and an act with it in never reached its footer (cue-1's mend).
-- **BYU** *(proposed)* **A scene with a picture, a patch or a script in it that has no end of its own is left as it is by a scrub**
+- **BYU** *(proposed; replaced the same day by BZT, §207.4: it held only for a scene with no sound that ends)* **A scene with a picture, a patch or a script in it that has no end of its own is left as it is by a scrub**
   (cue-5's mend). There is no way to put one of those back at a second, so it was taken down, and a scene of nothing but
   pictures ended there and then. Loaded part way, such a scene begins from its top. A scene that loops, shuffles or has a
   header goes on as §23.18 has it.
@@ -41891,10 +41891,10 @@ Windows and the importers' come next. The decisions BYU to BYX are the implement
   cable was out).
 - A second projector of the model, given to a new output, is that output's, though the names have moved round (since B36). Two
   outputs on one projector go together when it moves.
-- **BYW** *(proposed)* **An output switched off forgets which display it was on.** On again, it goes by its name: the way to put an
+- **BYW** *(proposed; replaced the same day by BZG, §207.3)* **An output switched off forgets which display it was on.** On again, it goes by its name: the way to put an
   output whose own projector is gone on the one that is left. It had none but *(none)* and the name again, and the sentence
   says it now, *mine*: "its display is gone; the EPSON PJ that is here is another one - to use it, switch this output off and on".
-- **BYX** *(proposed)* An output that opened over the desktop, because its own monitor was off and the main one is of the same
+- **BYX** *(proposed; only one found there, §207.3)* An output that opened over the desktop, because its own monitor was off and the main one is of the same
   model, goes to its own when that is on.
 
 ### 203.4 The web page on a touch screen
@@ -41954,7 +41954,7 @@ rule for each case, and what no rule was for was lost, or counted twice. What is
 
 ### 206.1 One rule
 
-- **BZA** *(proposed; replaces import-5's rule and part of B61's and import-7's)* **A sound's send to a mix is what Live's mixer makes
+- **BZA** *(proposed; replaces import-5's rule and part of B61's and import-7's; the level too since §207.7)* **A sound's send to a mix is what Live's mixer makes
   of it**, at every moment of the curves of the scene: the sum of all the paths there, through every fader, send and switch
   on them, less the faders the cue's level already contains. All the clips of the scene are read together, and the difference
   from where the send is becomes its fades, one for each way it goes, each at its second. So:
@@ -41992,3 +41992,183 @@ the same to the byte, and so is one of the nineteen. In the others sends move on
 where one move took them to the end over the length of the level's. All 23 shows pass `wfg validate`. **Not heard**: nothing was
 played beside Live. Live's own rules (a switch and a send before the fader, a replaced clip's curve) are from knowledge of
 Live. A set imported before today keeps what it has; import it again for these.
+
+## 207. The fixes of the three audits, read again: the rest, and a second reading
+
+*The author, 2026-12-28: "Yes, carry on with those five, starting with the MP3s"; then, of what was left on the list, "If there
+are other pending fixes, do them before you tag a release"; and "double check your fixes before publication".* So §203 to
+§206 were read again by people who had not written them, before anything else was added. That reading found faults of the
+same day's making, and they are mended here with the rest. What is decided is the implementer's *(proposed)*, and the author's
+to change.
+
+### 207.1 An MP3 is brought in whole
+
+- **BZE** *(proposed)* **An MP3 is as long as its own frames say.** On Windows and Linux the length was a guess: the size of the file
+  divided by its first frame. Right where every frame is one size. A variable-rate MP3 with no table in front was cut short,
+  and said to be converted: of a minute, 15 to 20 seconds. And an MP3 at 24 kHz or under was refused, always, since it was
+  taken for twice as long as it is. The frames are counted now, as the file is brought in. The Mac had both right.
+- A file with a hole in it, or with its end missing, is refused with the second it stops at, and not brought in as the part before.
+  A fiftieth of it, two seconds at the most, is still taken for its end.
+- Bytes after the last frame are no part of the sound. Sixty thousand of them made a good file a damaged one.
+- Corrected in §118's account: the MP3 reader on Windows and Linux is JUCE's own, not Media Foundation, and Linux reads them.
+
+### 207.2 Undo beside the agent
+
+- **BZF** *(proposed; document-2's rule, finished)* **The agent's steps that an Undo leaves with nothing to stand on are taken back together**,
+  as many as it takes for the show to open, and the others stay. One at a time was tried before, and an input the agent made
+  and then aimed is two: neither helps alone, and the show was saved in a state that does not open. Only steps made since the
+  undone one are looked at. What the operator has put on an older one is theirs and stays.
+- **BZS** *(proposed)* **An Undo or a Redo that would leave a show that does not open does nothing, and says so**: "Undo did nothing: the
+  show would not open again - ", and what is in the way. It is what is left where no step of the agent's can be taken back that would
+  mend it: the step is off the list of a hundred, or was taken back by hand. What lies under it in the history waits until the
+  agent, or a hand on the row it names, has made room.
+- A cue the operator had dragged out of a group, or deleted from it, comes back in its group when the agent has deleted that since. It
+  was in no list, and nothing said so.
+- Taken back by hand, newest first, the agent's steps no longer stop at the one that made the object: what a later step of the
+  agent's had written on it counted as somebody's change after it was gone. A cue is not put back into a group deleted since.
+- An Undo of a gesture that ended where it began, and a Redo after two hands on a surface, take the right side (07-document 5).
+- On a backup that joined after the agent had begun, `agent.undo` takes back the step that was named, not another. The position
+  carries the count as a line an older version reads and passes over.
+
+### 207.3 An output and its projector
+
+- **BZG** *(proposed; replaces BYW, and the last sentence of BYX)* **An output switched off and on has its own display again.** BYW made it
+  forget where it was, and it could open on another output's projector, or over the desktop, once its own was unplugged. Now
+  only one left dark, and then switched off, takes another of the model that is there, and never one another output is on nor
+  the one the desktop is on. The sentence offers it only where it would do something.
+- An output is not moved off its projector because the desk's monitor went off and the system calls the projector the main display.
+- **BZH** *(proposed)* **An output says when its display has another's name now**: *it is on the EPSON PJ #2 now; choose that one for it,
+  or it goes to the EPSON PJ the next time the show is opened*. With two of a model the names go with the sockets, and the
+  show holds the name. The pictures changed places at the next start and nobody had been told. In the list of problems too, as
+  *renamed*, and no cue is marked for it. A renderer started again in the middle of a show goes on where the one before it was.
+- The note about the main display (2026-12-17) goes by what the renderer has done, not by the name alone.
+
+### 207.4 Cues
+
+- **Load to time, a scrub and Doh! put back what a run from the top has going at that second** *(replaces the last lines of §203.2)*. The
+  plan asks one thing of every cue now: how long before that second did it begin. In a scene of any shape, one scene further
+  in too, with a header, rounds or a shuffle, whether the scene has been fired tonight or not.
+  - **BZT** *(proposed)* A picture is up, as bright and placed as its fades had it, and over or under the others as it was; a movie is at
+    its second with its own sound; a sound that goes round for ever and a microphone are there. A scene with one of these and a
+    song lost it at a scrub or a load, and never ended. The GO after a Doh! brings a scene's pictures back too.
+  - What the scene has stopped by then is stopped, and a stop or a fade under way goes on for the rest of its time. A stop cue that
+    fades has stopped nothing before its fade is over.
+  - A scene loaded with another scene inside it ends. It waited for ever for the inner one, sounds alone too. Older than these audits.
+  - An inner scene is moved to its second by a scrub, not begun again at each step of the drag with its messages sent once more.
+  - **BZU** *(proposed)* A load leaves up what an earlier GO put there, and in a show just opened the GO after it brings up the pictures,
+    the endless sounds and the microphones the steps before would have left. **A patch or a script that is running goes on, and
+    a load starts none**: what it sends as it begins would go out twice. The load says which, as *not started again*. A scrub
+    starts one the hand passes for the first time.
+  - A scene scrubbed into its own closing fade goes down, and comes back if the hand moves out of the fade again.
+  - Still so: a range that goes round for ever begins at its start (§3.24). The end of a fade of a speed, a send, an EQ, a plugin or
+    a DCA before that second is not worked out. A manual act inside a timed scene is given its first member alone. Esc is not known
+    to a load: it puts the show where it would have been without it.
+- **A fade-out aimed at a pool goes down over its fade** (§168). It cut the clips a tick after its GO. A Doh! in the middle of it
+  brings them back; a stop of the bank, Esc and a kill still take them at once. **BZV** *(proposed)* A press on a pool that is going down
+  does nothing, and keeps its turn.
+- **BZI** *(proposed)* **A movie whose fade-out was fired during its pre-wait comes up with its sound as far down as its picture.** The
+  sound came up at full and was cut at the end.
+- A scene on standby whose first sound was still being rendered is made ready again when the render lands. A GO played it silent.
+- A cue with a curve that waits for a device nobody can ask fails as its curve ends, not five seconds later.
+- A value to be sent ahead is asked for again every half second of a device asked by a message, as of one asked over HTTP.
+- A GO given by a cue's own key is not pushed out by a flood of messages.
+- **A performance's sounds are found on a slow disk.** Those the disk had not placed in the time a tick has were looked for in the
+  wrong folder and marked missing. The name goes with the arm now, and the file is looked for where it is opened. A picture
+  fired in the first moments after opening from such a disk has the same fault still.
+
+### 207.5 A backup and its main
+
+- **BZJ** *(proposed)* **Realign moves what the check calls out, and leaves the rest.** The two did not count alike: a sound three ticks
+  behind was left, with the alarm on, and one in step was stopped and started again, at every seat when the cable was slow.
+- A backup seated in the last two seconds of a song does not play the next one twice; and goes on past one it cannot play.
+- **A backup that joins while a pad plays plays it too**, a pool the clip the main is at, and *Realign* brings in a clip whose press it
+  missed. It had the bank ready beside it, and answered the next press with another clip.
+- A sound fading out on the main is fading out on the backup. A picture that came up inside its scene's fade goes on rising. A
+  film played backwards, or round a range, is seated where it is on the main. One joined inside its own *Delay* comes up after it.
+- **BZK** *(proposed)* **With both machines sending and one paused, what somebody does on one reaches the other at once.** It waited for Play.
+- A position asked for and lost on the way is asked for again every two seconds.
+- The position is what it was on the wire: a machine at 0.2.14 and one at 0.2.15 follow each other.
+
+### 207.6 Equipment
+
+- **BZL** *(proposed)* **A MIDI port says "pick it again" only when that would work.** With two units of a model in use and one pulled out, its
+  port sent somebody to the unit the other port has. It names that port now. And on a Windows with the MIDI service, the port
+  was told to restart the service, which cuts every MIDI device.
+- What one port opens is taken for the next, in one look; a port whose device was chosen since the show was opened stays off its
+  twin; on Linux, where a MIDI device is known by its place alone, its name has to agree.
+- Still so: an interface moved to another socket while Go.dot runs is found, and the show keeps the old place until it is chosen again.
+  At the next start a spare may be taken for it.
+- Two cues that move one address of a device with a rate cap take turns. The second did not move until the first had ended. Two
+  that end together are in no order: either's last value may be the one the device keeps (BXK holds for the rest).
+- A timecode that goes on sending the frame it is parked on has stopped.
+- A fader held while another surface turns the page of the sends moves nothing until it is let go and touched again. A bound fader
+  whose cable was out picks its value up again.
+- A Spectera that has gone is noticed with *Rx* off too.
+- A plugin's change that could not be kept is not dropped when its cue is renamed, nor lost on leaving; picked again, the cue has it.
+- A render of an edit, and a file copied in, are checked against what the disk took.
+- A picture is not lost while its colour or place is dragged. The monitor holds a movie's last frame at a loop point, as the projector does.
+- The Windows uninstaller tries again before it leaves an example under another name, and the setup puts back what it left.
+
+### 207.7 A Live set
+
+*(Finishes §206, whose rule stands: a sound's level and its sends are what Live's mixer makes of them.)* The rule had been put on the
+sends alone, and the level went by rules of its own. One reckoning does both now, all the clips of a scene read together. What §206
+had brought, and is mended: a sound Live keeps silent came up at the next clip; a fade followed by a switch in one clip was a
+cut; two clips on one track lost a fade; a curve called off was taken for finished, so the next clip wrote nothing; a fade cue
+that moves nothing failed `wfg validate`.
+
+- **BZW** *(proposed)* A GO whose clips change nothing that is heard is a memo, so the night keeps its press.
+- **BZX** *(proposed)* A sound faded out is not stopped where a later clip brings it back while it plays. A microphone opened by the clip it is
+  fired with is heard.
+- A MIDI clip's curve launched with a sound is a fade. A send moved under a loop is a fade, and not a lane heard again at every pass. A send
+  goes down to -70, where Live's fader ends, and stays there.
+- Two clips moving one thing, one of them replaced, a looping clip on a bus, and a return's own fader are said in the report where the show is
+  not what Live does. Not said, and so in the show: a loop with a curve of its own, when a new clip comes on its track, leaves the fader at
+  the curve's end, where Live leaves it wherever the loop was.
+
+Checked against a model of Live's mixer, 400 random sets of a kind in eight kinds, level and sends once every curve is over: 146 to 282
+wrong before §206, 2 to 180 with it, 0 to 9 now, and the report says so of all but one. The author's 23 sets, imported three ways: none loses a cue, all pass
+`wfg validate`, and the moves reported as not there in 17 of them are there. **Not heard** beside Live.
+
+### 207.8 The window
+
+- **BZM** *(proposed)* **Ctrl/Cmd+S writes what is being typed and saves, whichever box it is in**, and leaves the box open. It did nothing
+  on a show with nothing else unsaved. It works in Show settings, the other windows and a plugin's own too. Save is lit in the
+  menu while something is typed.
+- **BZN** *(proposed)* **A hand on GO, PANIC, Doh! or Pause is one press**, as on the page (BYO).
+- A Space held in a plugin's window on the Mac or Linux is one GO.
+- *-1:30* in Load to time is before the cue, as *-90* is. The test signal's level takes a comma.
+- A MIDI cue is not marked *no port* when only the port's input is away.
+
+### 207.9 The web page
+
+- **BZO** *(proposed)* **A number is typed with a comma or a point.** In an English browser *-3,5* was sent as -35. The boxes are text boxes
+  now: the arrow keys and the sideways drag still step, the small buttons beside the number are gone. *12,000* is twelve.
+- What is typed is written before a GO from the space bar, as it is before one from a finger.
+- **BZP** *(proposed)* **What could not be sent is said**, a stop above all: *NOT SENT: stop all*. On a closed link PANIC looked as if it had gone.
+- Two Esc a second apart are two stops, on a page too busy to hear them in time as well.
+- Enter held on a button is one press; it was a GO each half second, and on PANIC the stop that skips the footers. A page too busy
+  to hear a tap in time does not take it for two. Stop now and Kill in a run's sheet work with a hand resting on the glass.
+- The time left of a cue played backwards counts the right way.
+
+### 207.10 The show and its template
+
+- **A text cue brought into the template brings its font.** *Make this the show's template* says how many sounds stay behind.
+- **BZQ** *(proposed)* **A processor's input made wider keeps the gains of what feeds it**, the new channel silent, as an output's does. It saved
+  a show that would not open.
+- The agent, asked what is wrong, is told of every cue that is marked.
+- A folder gone and back takes its message with it at the next autosave. A Mac's twin files are no fonts of the show's.
+- **BZR** **A scene that holds a cue waiting for an answer nobody can give can be pasted**, the cue marked, as a show that holds one
+  opens (BYS). The author, asked: "Yes, make paste mark the cue instead of refusing". Setting one is still refused.
+
+### 207.11 Seen, and owed
+
+Each mend has a test that fails without it, but for what no test here can make: a full disk, a Space held in a plugin's window on a Mac, the
+uninstaller, a station that goes away. The tests that could be were run on 0.2.14's sources to see them fail. Pairs of machines were
+run as two processes on one PC: a backup joined in the middle of a crossfade, of a pool's fade, of pads playing, and beside a missing song.
+The web page was driven in Edge, in English and in French.
+
+**Not seen on hardware**: two projectors of a model; two MIDI interfaces of a model, on Linux above all; a D700 beside a Mackie; a Spectera; a touch
+screen; a plugin's window on a Mac; Safari. **Older, met on the way and left**: a backup that joins in the middle of a crossfade has both songs
+at full for the rest of it; a sound played backwards is placed from its end whatever second is asked; in *Gapless*, a next song that cannot
+be armed was asked for again thirty times in two seconds, and is once more at the boundary now.

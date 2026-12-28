@@ -199,6 +199,8 @@ namespace wfg::timecode
         lastHeard = -1;
         lastPoint = {};
         havePoint = false;
+        placesHeard = 0;
+        standing = false;
     }
 
     //==========================================================================
@@ -217,6 +219,7 @@ namespace wfg::timecode
         window.clear();
         candidates.clear();
         live = {};
+        placesHeard = 0;
     }
 
     void CodeWatch::noteField (int field, bool rightAfter) noexcept
@@ -326,9 +329,16 @@ namespace wfg::timecode
             bit's end, eighty bits on; backwards its start is its last edge. */
         const auto start = static_cast<double> (frame.startSample) + static_cast<double> (frame.startFraction);
         const auto whole = frame.reverse ? start : start + 80.0 * frame.bitPeriod;
+        const auto named = frameOf (frame.label, countingRate);
 
+        /*  THE FRAME BEFORE IT SAID AGAIN is a code parked on it: nothing on
+            the line it ran on. With no line it waits as any frame does, so that
+            the one after it, when it runs again, is the second of two. */
+        noteStanding (named, 1);
         heardAt (static_cast<std::int64_t> (std::ceil (whole)));
-        place (start, static_cast<double> (frameOf (frame.label, countingRate)));
+
+        if (! standing || ! locked)
+            place (start, static_cast<double> (named));
     }
 
     void CodeWatch::hear (const MtcObservation& observation)
@@ -342,9 +352,13 @@ namespace wfg::timecode
         /*  NOR THAT IT STILL RUNS (audit 2026-12-27, audio-4): a DAW that says
             where it is parked ten times a second kept the code it had stopped
             going, and what was due two seconds on was started. Only a quarter
-            frame counts as the code heard. */
+            frame counts as the code heard - and not one of a cycle that says
+            the frame of the cycle before it over again. */
         if (! observation.locate)
+        {
+            noteStanding (observation.frame * 4 + observation.quarter, places.size());
             heardAt (observation.sample);
+        }
 
         /*  A LOCATE SAYS WHERE A CODE STANDS, AND NEVER THAT IT RUNS (audit
             2026-12-26, B27): two clicks along a stopped DAW's timeline, far
@@ -354,8 +368,12 @@ namespace wfg::timecode
         if (observation.locate)
         {
             candidates.clear();
+            placesHeard = 0;
             return;
         }
+
+        if (standing)
+            return;
 
         place (static_cast<double> (observation.sample),
                static_cast<double> (observation.frame) + static_cast<double> (observation.quarter) / 4.0);
@@ -363,7 +381,16 @@ namespace wfg::timecode
 
     void CodeWatch::heardAt (std::int64_t sample) noexcept
     {
-        lastHeard = std::max (lastHeard, sample);
+        if (! standing)
+            lastHeard = std::max (lastHeard, sample);
+    }
+
+    void CodeWatch::noteStanding (std::int64_t where, std::size_t every) noexcept
+    {
+        auto& before = places[placesHeard % every];
+        standing = placesHeard >= every && before == where;
+        before = where;
+        ++placesHeard;
     }
 
     //==========================================================================

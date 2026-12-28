@@ -66,6 +66,7 @@
 */
 
 #include <wfg/client/ui/MenuHold.h>
+#include <wfg/client/ui/TypedBox.h>
 #include <wfg/client/model/Foot.h>
 #include <wfg/client/model/Picture.h>
 #include <wfg/client/model/Theme.h>
@@ -135,6 +136,7 @@ namespace wfg::client::ui
         public:
             std::function<bool (const juce::KeyPress&)> onArrow;
             std::function<void()> onFocusChange;
+            typedBox::Answer<double> answer;    ///< what the show says while its box is open
 
             bool keyPressed (const juce::KeyPress& key) override { return onArrow != nullptr && onArrow (key); }
             void focusGained (FocusChangeType) override { if (onFocusChange != nullptr) onFocusChange(); }

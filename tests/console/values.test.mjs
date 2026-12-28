@@ -33,6 +33,7 @@ const document = installDocument();
 const { tree } = await import("../../clients/console/plumbing/tree.js");
 const { isList, shownValue, commitText, refreshFields } =
   await import("../../clients/console/views/values.js");
+const { reader } = await import("../../clients/console/model/number.js");
 
 /*  A leaf as the engine serves one. `access` 3 is read-write. */
 function leaf(path, value, type = "d", access = 3) {
@@ -49,7 +50,7 @@ function serve(nodes) {
 function box(address, value, blankZero) {
   const input = new FakeElement("input");
 
-  input.type = "number";
+  input.type = "text";
   input.value = value;
   input.dataset.set = address;
 
@@ -167,12 +168,10 @@ test("a box that blanks its nought commits one, and an unreadable box commits wh
   asking.value = "1.5";
   assert.equal(commitText(asking), "1.5");
 
-  /*  A BOX NOBODY CAN READ IS NOT AN EMPTY ONE. `1e` and `-` leave a number
-      box with an empty value and `badInput` set: that is not a nought
-      somebody typed, so it goes as it stands and is refused as it deserves. */
-  const unreadable = box("/godot/cue/A/preWait", "", true);
-  unreadable.validity = { badInput: true };
-  assert.equal(commitText(unreadable), "");
+  /*  A BOX NOBODY CAN READ IS NOT AN EMPTY ONE. `1e` and `-` are not a nought
+      somebody typed, so they go as they stand and are refused as they deserve. */
+  const unreadable = box("/godot/cue/A/preWait", "-", true);
+  assert.equal(commitText(unreadable), "-");
 
   /*  A box that never asked for the rule says what it holds. */
   const plain = box("/godot/cue/A/preWait", "", false);
@@ -216,6 +215,36 @@ test("a refresh leaves a just-committed box alone until the engine agrees, and n
 
   refreshFields(pane([input]));
   assert.equal(input.value, 2);
+});
+
+test("a number's box shows the reader's own decimal sign, commits a point, and is let be until the engine agrees", () => {
+  //  Proofread 2026-12-28, W12: -3,5 typed in a level was sent as -35 by an English browser.
+  const level = box("/godot/cue/A/level", "-3,5", false);
+  level.dataset.number = "yes";
+  assert.equal(commitText(level), "-3.5");
+
+  for (const text of ["", "-", "1e", "1,234.5"]) {
+    level.value = text;
+    assert.equal(commitText(level), text, "what is no number goes as it stands");
+  }
+
+  const atFirst = reader.sign;
+  reader.sign = ",";
+
+  try {
+    serve([leaf("/godot/cue/A/level", -6.25)]);
+    refreshFields(pane([level]));
+    assert.equal(level.value, "-6,25");
+
+    //  Committed, as gestures/fields.js leaves it, and the engine has it: the mark goes at once.
+    level.value = level.dataset.sent = "-3,5";
+    level.dataset.sentAt = String(Date.now());
+    serve([leaf("/godot/cue/A/level", -3.5)]);
+    refreshFields(pane([level]));
+    assert.equal(level.dataset.sent, undefined);
+    assert.equal(level.value, "-3,5");
+  }
+  finally { reader.sign = atFirst; }
 });
 
 test("a time typed with a decimal comma commits with a point, as the engine reads a number", () => {

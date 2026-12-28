@@ -133,21 +133,70 @@ begin
     Result := ExpandConstant ('{app}\Untitled');
 end;
 
+function KeptFolder (Which: Integer): String;
+begin
+  Result := ExampleFolder (Which) + '.kept';
+end;
+
+{ TRIED FOR TWO SECONDS (proofread 2026-12-28, 06-surfaces 3): an antivirus, or the
+  indexer, holds for a moment a folder it has just seen move. }
+function MoveFolder (const OldName, NewName: String): Boolean;
+var
+  Tries: Integer;
+begin
+  Result := RenameFile (OldName, NewName);
+  Tries := 0;
+
+  while (not Result) and (Tries < 20) do
+  begin
+    Sleep (100);
+    Result := RenameFile (OldName, NewName);
+    Tries := Tries + 1;
+  end;
+end;
+
+{ A folder an uninstaller could not give its name back stayed out of sight, under the
+  one name this script has for it: the next uninstall stopped on it for ever, and said
+  that a show was open. The setup puts it back too, before it lays its own examples.
+  Where there are others already, it goes beside them under a name that is seen. }
 procedure PutExamplesBack;
 var
-  Which: Integer;
+  Which, Number: Integer;
+  Beside: String;
 begin
   for Which := 0 to 1 do
-    if DirExists (ExampleFolder (Which) + '.kept') then
+    if DirExists (KeptFolder (Which)) then
     begin
       RemoveDir (ExampleFolder (Which));
-      RenameFile (ExampleFolder (Which) + '.kept', ExampleFolder (Which));
+
+      if not DirExists (ExampleFolder (Which)) then
+        MoveFolder (KeptFolder (Which), ExampleFolder (Which))
+      else
+      begin
+        Number := 1;
+
+        while DirExists (ExampleFolder (Which) + ' (kept ' + IntToStr (Number) + ')') do
+          Number := Number + 1;
+
+        Beside := ExampleFolder (Which) + ' (kept ' + IntToStr (Number) + ')';
+
+        if MoveFolder (KeptFolder (Which), Beside) then
+          SuppressibleMsgBox ('The shows that were in ' + ExampleFolder (Which) + ' when Go.dot was last uninstalled are in ' + Beside + '.',
+                              mbInformation, MB_OK, IDOK);
+      end;
     end;
+end;
+
+procedure CurStepChanged (CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    PutExamplesBack;
 end;
 
 procedure CurUninstallStepChanged (CurUninstallStep: TUninstallStep);
 var
   Which: Integer;
+  InUse: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
@@ -155,15 +204,27 @@ begin
 
     for Which := 0 to 1 do
       if DirExists (ExampleFolder (Which)) then
-        if not RenameFile (ExampleFolder (Which), ExampleFolder (Which) + '.kept') then
+        if not MoveFolder (ExampleFolder (Which), KeptFolder (Which)) then
         begin
+          InUse := ExampleFolder (Which);
+
+          if DirExists (KeptFolder (Which)) then
+            InUse := KeptFolder (Which);
+
           PutExamplesBack;
-          SuppressibleMsgBox ('Go.dot was not uninstalled: ' + ExampleFolder (Which) + ' is in use. Close the show or the window that has it open, and try again.',
+          SuppressibleMsgBox ('Go.dot was not uninstalled: ' + InUse + ' is in use. Close the show or the window that has it open, and try again.',
                               mbError, MB_OK, IDOK);
           Abort;
         end;
   end;
 
   if CurUninstallStep = usPostUninstall then
+  begin
     PutExamplesBack;
+
+    for Which := 0 to 1 do
+      if DirExists (KeptFolder (Which)) then
+        SuppressibleMsgBox ('The shows that were in ' + ExampleFolder (Which) + ' are in ' + KeptFolder (Which) + ': the folder could not be given its name back.',
+                            mbInformation, MB_OK, IDOK);
+  end;
 end;

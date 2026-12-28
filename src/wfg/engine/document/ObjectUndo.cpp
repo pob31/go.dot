@@ -76,12 +76,26 @@ namespace wfg::doc::undoable
             return std::clamp (place.index, 0, parent.getNumChildren() - 1);
         }
 
+        thread_local PutBackWatch* watching = nullptr;
+
         void putBack (juce::ValueTree& parent, const juce::ValueTree& child, const Place& place)
         {
             if (child.getParent().isValid())
                 return;
 
+            //  Its parent is inside it now: there is no putting it back.
+            if (parent == child || parent.isAChildOf (child))
+            {
+                if (watching != nullptr)
+                    watching->leftOut = true;
+
+                return;
+            }
+
             parent.addChild (child, insertionFor (parent, place), nullptr);
+
+            if (watching != nullptr)
+                watching->placed.push_back (child);
         }
 
         void takeOut (const juce::ValueTree& child)
@@ -260,4 +274,7 @@ namespace wfg::doc::undoable
 
         history->perform (new ChildMoved (parent, parent.getChild (from), to));
     }
+
+    PutBackWatch::PutBackWatch()  { watching = this; }
+    PutBackWatch::~PutBackWatch() { watching = nullptr; }
 }

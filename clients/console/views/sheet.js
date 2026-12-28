@@ -20,17 +20,23 @@
     Close. Over the page; a tap outside it is Close. Built as it opens, from
     what the tree said then; an action closes it as it is sent.
 
+    ITS BUTTONS ARE PRESSED AS THE TRANSPORT'S ARE (proofread 2026-12-28, W8),
+    on the pointer and not on the click a browser makes only of a lone finger:
+    with a forearm on the glass, Stop now, Kill and Close did nothing.
+
     NOT ESC'S. Esc is PANIC's first level everywhere on this page (§4.4), so a
     sheet is closed by a tap and never by the key that stops the show. */
 
 import { el, esc } from "./common.js";
+import { onPress, onceThePageHasHad } from "../gestures/press.js";
 
 let shown = null;
 
 /*  A TAP'S OWN CLICK IS NOT A CHOICE. iOS sends the click a tap makes to what
     is under the finger after the tap's handlers ran - and the sheet that tap
-    opened is now there - so a click within this long of the opening is the
-    opening tap's, and closes nothing and sends nothing. */
+    opened is now there - so whatever comes within this long of the opening is
+    the opening tap's, or the second of a quick two, and closes nothing and
+    sends nothing. Counted by the page, which may be busy drawing (W9). */
 const GHOST_CLICK_MS = 400;
 
 /*  `actions` are { words, tone, air, run }: `tone` is "stop" or "kill" or
@@ -54,24 +60,30 @@ function openSheet({ title, sub = "", actions = [] }) {
   back.id = "sheet";
   back.className = "sheet-back";
   back.innerHTML = sheetHtml(title, sub, actions);
-  const openedAt = performance.now();
 
-  back.addEventListener("click", (event) => {
-    if (performance.now() - openedAt < GHOST_CLICK_MS) return;
+  let settled = false;
+  onceThePageHasHad(GHOST_CLICK_MS, () => { settled = true; });
 
-    const which = event.target.closest && event.target.closest("[data-sheet]");
+  for (const button of back.querySelectorAll("[data-sheet]")) {
+    const action = actions[Number(button.dataset.sheet)];    // none for Close
 
-    if (event.target === back || (which && which.dataset.sheet === "close")) {
+    //  Once: a second finger, on this button or another, finds the sheet gone.
+    onPress(button, () => {
+      if (!settled || shown !== back) return;
+
       closeSheet();
-      return;
-    }
+      if (action && action.run) action.run();
+    });
 
-    if (!which) return;
+    /*  AND THE SHEET'S OWN LAST TAP PICKS NOTHING UNDER IT: the sheet is gone as
+        the finger lifts, and the click a browser would make of that finger
+        would land on the row behind. It is asked not to make one. */
+    button.addEventListener("touchend", (event) => {
+      if (shown !== back && event.cancelable) event.preventDefault();
+    });
+  }
 
-    const action = actions[Number(which.dataset.sheet)];
-    closeSheet();
-    if (action && action.run) action.run();
-  });
+  back.addEventListener("click", (event) => { if (settled && event.target === back) closeSheet(); });
 
   document.body.appendChild(back);
   shown = back;

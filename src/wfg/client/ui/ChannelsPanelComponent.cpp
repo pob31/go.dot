@@ -171,11 +171,20 @@ namespace wfg::client::ui
                 return;
             }
 
+            open (row, side, wordAt (row, side));
+        }
+
+        //  A cell's level as it is typed: its number alone, without the unit.
+        juce::String wordAt (int row, int side) const
+        {
+            return juce::String (model::gainWord (levelAt (row, side))).upToFirstOccurrenceOf (" ", false, false);
+        }
+
+        void open (int row, int side, const juce::String& word)
+        {
             editingRow = row;
             editingSide = side;
-
-            const auto word = model::gainWord (levelAt (row, side));
-            openedWith = juce::String (word).upToFirstOccurrenceOf (" ", false, false);
+            openedWith = word;
 
             editor.setFont (Look::font (owner.theme, 12.0f));
             editor.setColour (juce::Label::backgroundColourId, Look::colour (owner.theme, "panel-in"));
@@ -214,6 +223,30 @@ namespace wfg::client::ui
         int editingRow = -1;
         int editingSide = 0;
     };
+
+    /*  Closed as Return closes it, which writes it, and opened again on what it
+        wrote: a cell of this grid is put away with its words, so it is not one the
+        window's own rule can leave open (ui/TypedBox.h). */
+    void ChannelsPanelComponent::commitTyping()
+    {
+        const auto* box = grid->editor.getCurrentTextEditor();
+        const auto row = grid->editingRow;
+        const auto side = grid->editingSide;
+
+        if (box == nullptr || row < 0 || static_cast<std::size_t> (row) >= reading.channels.rows.size()
+              || box->getText() == grid->openedWith)
+            return;
+
+        const auto typed = box->getText();
+        const auto picked = box->getHighlightedRegion();
+        const auto reads = model::gainTyped (typed.toStdString(), grid->levelAt (row, side)).has_value();
+
+        static_cast<juce::Component&> (grid->editor).inputAttemptWhenModal();
+        grid->open (row, side, reads ? typed : grid->wordAt (row, side));
+
+        if (auto* again = grid->editor.getCurrentTextEditor())
+            again->setHighlightedRegion (picked);
+    }
 
     //==============================================================================
     /*  THE GRAPH: seen from above, the front at the top, the listener in the
@@ -434,6 +467,7 @@ namespace wfg::client::ui
                           " next, and so on.");
         start.onValueChange = [this]
         {
+            startAnswer.wrote();
             write ("matrixStart", std::to_string (static_cast<int> (std::lround (start.getValue()))));
         };
         addAndMakeVisible (start);
@@ -639,8 +673,8 @@ namespace wfg::client::ui
             start.setRange (1.0, static_cast<double> (std::max (outputs, 2)), 1.0);
 
         if (! start.isMouseButtonDown (true))
-            start.setValue (static_cast<double> (std::clamp (channels.matrixStart, 1, std::max (outputs, 2))),
-                            juce::dontSendNotification);
+            typedBox::follow (start, static_cast<double> (std::clamp (channels.matrixStart, 1, std::max (outputs, 2))),
+                              startAnswer);
 
         saying.setText (juce::String::fromUTF8 (channels.says.c_str()), juce::dontSendNotification);
 

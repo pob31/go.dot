@@ -6,6 +6,7 @@
 #include <wfg/engine/osc/OscValue.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -25,6 +26,8 @@ namespace wfg::client::ui
         bool standing = false;
 
         juce::Label name, in, out, length, count;
+
+        std::array<juce::Label*, 4> boxes() noexcept { return { &name, &in, &out, &count }; }
 
         /*  FOR EVER IS NOT A NUMBER, which is what makes a loop count unlike
             every other count in the show: nought means it never stops. A box
@@ -303,13 +306,44 @@ namespace wfg::client::ui
 
         if (shape != drawnShape || reading.subject.objectId != drawnCue)
         {
+            //  A box open on the same cue's rows is open after it (second reading 2026-12-28).
+            const auto open = reading.subject.objectId == drawnCue ? openBox() : std::nullopt;
+
             drawnShape = shape;
             drawnCue = reading.subject.objectId;
             rebuild();
+
+            if (open.has_value())
+                openAgain (*open);
+
             return;
         }
 
         refresh();
+    }
+
+    std::optional<RangeTableComponent::OpenBox> RangeTableComponent::openBox() const
+    {
+        for (const auto& row : rows)
+        {
+            const auto boxes = row->boxes();
+
+            for (std::size_t at = 0; at < boxes.size(); ++at)
+                if (const auto kept = typedBox::keep (*boxes[at]))
+                    return OpenBox { row->range.id, at, *kept };
+        }
+
+        return std::nullopt;
+    }
+
+    void RangeTableComponent::openAgain (const OpenBox& open)
+    {
+        for (auto& row : rows)
+            if (row->range.id == open.rangeId || (open.rangeId.empty() && rows.size() == 1))
+            {
+                typedBox::open (*row->boxes()[open.box], open.kept);
+                return;
+            }
     }
 
     void RangeTableComponent::rebuild()

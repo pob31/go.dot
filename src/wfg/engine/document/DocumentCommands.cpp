@@ -33,6 +33,18 @@ namespace wfg::doc
 {
     namespace
     {
+        /*  An `undo` or a `redo` that moved nothing: there was nothing, or the show
+            would not have opened again and it was left as it is, which is said. */
+        Outcome notMoved (const ShowDocument& document, const char* nothing)
+        {
+            if (document.historyRefusal().empty())
+                return Outcome::rejected (nothing);
+
+            auto refused = Outcome::rejected (reason::changedSince);
+            refused.detail = document.historyRefusal();
+            return refused;
+        }
+
         /*  A STATE FILE'S NAME, as the editing helper writes one: `state/`,
             then letters, digits, hyphens and underscores, then `.state`.
             Nothing that could climb out of plugins/ or name a file elsewhere. */
@@ -1820,7 +1832,7 @@ namespace wfg::doc
                             const auto undone = document.undo (*domain);
 
                             if (! undone.has_value())
-                                return Outcome::rejected (reason::nothingToUndo);
+                                return notMoved (document, reason::nothingToUndo);
 
                             return Outcome::ok (
                                 { osc::Value::string (std::string (undoDomainWord (*domain))),
@@ -1849,7 +1861,7 @@ namespace wfg::doc
                             const auto redone = document.redo (*domain);
 
                             if (! redone.has_value())
-                                return Outcome::rejected (reason::nothingToRedo);
+                                return notMoved (document, reason::nothingToRedo);
 
                             return Outcome::ok (
                                 { osc::Value::string (std::string (undoDomainWord (*domain))),

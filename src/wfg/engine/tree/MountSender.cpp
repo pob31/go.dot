@@ -82,7 +82,7 @@ namespace wfg::tree
                                       const std::string& owner, const std::string& line)
     {
         const auto ticket = nextTicket++;
-        Message fresh { ticket, mountId, destination, address, values, owner, false, line };
+        Message fresh { ticket, mountId, destination, address, values, owner, false, line, flushes };
         const auto key = keyOf (fresh);
 
         /*  LAST WRITE WINS, IN THE FIRST WRITE'S PLACE. Two things are being
@@ -148,7 +148,7 @@ namespace wfg::tree
 
         queuedAt[key] = queued.size();
         newestAt[key] = queued.size();
-        queued.push_back (Message { ticket, mountId, destination, address, {}, {}, true, {} });
+        queued.push_back (Message { ticket, mountId, destination, address, {}, {}, true, {}, flushes });
         return ticket;
     }
 
@@ -232,10 +232,10 @@ namespace wfg::tree
         std::set<std::string> cappedInBundle;
 
         /*  SEVERAL LINES ON ONE CAPPED ADDRESS TAKE TURNS (audit 2026-12-26,
-            B96): the one that left longest ago goes, the one never sent first.
-            In the queue's order the same one was always in front, two curves
-            being written every tick in the same order, and the other left once,
-            when both had ended. */
+            B96), whichever cues they are of (proofread 2026-12-28, 05-network 4):
+            the one that has waited longest goes. In the queue's order the same
+            one was always in front, two curves being written every tick in the
+            same order, and the other left once, when both had ended. */
         std::map<std::string, std::size_t> turnOf;
 
         for (std::size_t index = 0; index < queued.size(); ++index)
@@ -243,19 +243,24 @@ namespace wfg::tree
             if (queued[index].line.empty() || intervalFor (queued[index].destination.rateCap) <= 1)
                 continue;
 
-            const auto sentAt = [this] (std::size_t which)
-            {
-                const auto found = lineSentAt.find (keyOf (queued[which]));
-                return found == lineSentAt.end() ? std::uint64_t { 0 } : found->second + 1;
-            };
-
-            /*  OF ONE RUN'S LINES ALONE (audit 2026-12-27, osc-6). Another run's
-                goes in the order written, the newest last: a cue that set a level
-                just after a fade there had ended was "never sent", went ahead of
-                the fade's last value, and the desk stayed at the fade's. */
             const auto [held, first] = turnOf.emplace (capKeyOf (queued[index]), index);
 
-            if (! first && queued[index].owner == queued[held->second].owner && sentAt (index) < sentAt (held->second))
+            if (first)
+                continue;
+
+            /*  AND ONLY A LINE THAT HAS LEFT BEFORE IS PASSED (audit 2026-12-27,
+                osc-6). The queue's order is the order they were last written in,
+                so what is behind is newer: a level some cue set once, passed by a
+                fade written since, would leave after the fade's last value and the
+                desk would stay at the level. The other way round nothing passes: a
+                level set behind a fade has not waited as long as it has.
+
+                TWO THAT MOVE, and end within one turn of each other, are in no order
+                any more: either's end may be the last to leave (namespace draft
+                §207; BXK holds for the rest). */
+            const auto& ahead = queued[held->second];
+
+            if (lineSentAt.count (keyOf (ahead)) > 0 && queued[index].waitingSince < ahead.waitingSince)
                 held->second = index;
         }
 

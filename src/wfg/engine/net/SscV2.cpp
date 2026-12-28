@@ -388,6 +388,36 @@ namespace wfg::net
             keep ("error", path, "the device's connection went away");
         }
 
+        /*  WITH RX OFF AND NOTHING TO SEND, WHETHER IT IS STILL THERE (proofread
+            2026-12-28, 05-network 7). Nothing else reads the requests' connection
+            then, so a station gone since the last command read as open until the
+            next, which was taken, reported sent and thrown away. Its end is no
+            proof - a station may close one left idle - so it is dialled again at
+            once, and what is asked meanwhile goes out on the new one. Bytes
+            nobody asked for are an end too: they would be read as the next
+            answer. */
+        void stayReachable()
+        {
+            std::string unasked;
+
+            if (requests == nullptr || requests->read (unasked, 0) == 0)
+            {
+                waitFor (std::chrono::milliseconds (50));
+                return;
+            }
+
+            std::string problem;
+            requests = openTrusted (problem);
+            requestBuffer.clear();
+
+            if (requests != nullptr)
+                return;
+
+            reachable = false;
+            setState ("retrying", problem);
+            forgetOutgoing();
+        }
+
         void run()
         {
             auto pause = firstPause;
@@ -481,7 +511,7 @@ namespace wfg::net
                 if (! next.empty())
                     send (next);
                 else if (stream == nullptr)
-                    waitFor (std::chrono::milliseconds (50));
+                    stayReachable();
             }
 
             stream.reset();

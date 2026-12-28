@@ -35,6 +35,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wfg::video
@@ -388,6 +389,18 @@ namespace wfg::video
         }
     }
 
+    void DisplaySeats::remember (const std::string& output, const std::string& name, const std::string& unit)
+    {
+        if (output.empty() || unit.empty())
+            return;
+
+        Last last;
+        last.name = name;
+        last.unit = unit;
+        last.told = true;
+        known[output] = std::move (last);
+    }
+
     std::vector<DisplaySeats::Seat> DisplaySeats::seat (const std::vector<Wish>& wishes, const std::vector<DisplayInfo>& displays)
     {
         std::vector<Seat> seats (wishes.size());
@@ -417,6 +430,7 @@ namespace wfg::video
         {
             last.unit = displays[static_cast<std::size_t> (display)].self();
             last.beside.erase (last.unit);
+            last.told = last.dark = last.askedAgain = false;
 
             //  Once beside it, always another one: it may be away when this one goes.
 
@@ -435,6 +449,20 @@ namespace wfg::video
             return holder != held.end() && holder->second != name;
         };
 
+        const auto anew = [] (const std::string& name)
+        {
+            Last last;
+            last.name = name;
+            return last;
+        };
+
+        //  And one an output may be given in place of its own: nobody's, and not the one the desktop is on.
+        const auto spare = [&] (std::size_t display, const std::string& model, const std::string& name)
+        {
+            return modelOf (displays[display].name) == model && ! displays[display].isMain
+                && ! anothers (static_cast<int> (display), name);
+        };
+
         //  Those whose own is there, first: nobody else is given one of theirs.
         std::vector<bool> done (wishes.size(), false);
 
@@ -443,19 +471,34 @@ namespace wfg::video
             const auto& wish = wishes[n];
             auto& last = known[wish.output];
 
-            /*  SWITCHED OFF, AN OUTPUT FORGETS where it was (proofread 2026-12-28,
-                A9): on again, it goes by its name. One left dark could not be
-                given the projector that was there - its name was the one it had. */
-            if (last.name != wish.name || ! wish.on)
-                last = { wish.name, {}, {}, false };
+            if (last.name != wish.name)
+                last = anew (wish.name);
+
+            /*  LEFT DARK AND THEN SWITCHED OFF, somebody has said to use what is
+                here (proofread 2026-12-28, A9): it could not be given the projector
+                that was there, its name being the one it had. Switched off while it
+                was lit, it says nothing of the kind, and has its own when it is on
+                again: to forget it put it on another output's projector, or over
+                the desktop, once its own was unplugged (second reading, the same
+                day). */
+            if (! wish.on)
+                last.askedAgain = last.askedAgain || last.dark;
 
             if (! wish.on || ! wish.id.empty())
                 continue;
 
             const auto model = modelOf (wish.name);
 
+            /*  But not onto the display the desktop is on, from one it is lit on: that
+                name went to the desk's monitor as another unit was plugged in. */
             if (last.guessed && settled (model))
-                last = { wish.name, {}, {}, false };
+            {
+                std::string why;
+                const auto own = findDisplay (displays, wish.name, {}, why);
+
+                if (own < 0 || at (last.unit) < 0 || last.overDesktop || ! displays[static_cast<std::size_t> (own)].isMain)
+                    last = anew (wish.name);
+            }
 
             const auto display = at (last.unit);
 
@@ -463,17 +506,29 @@ namespace wfg::video
                 continue;
 
             /*  OVER THE DESKTOP only while nothing else has its name: found on the
-                main display with its own switched off, it goes to its own. */
-            if (displays[static_cast<std::size_t> (display)].isMain)
+                main display with its own switched off, it goes to its own. Found
+                there: one the system has made the main one since, the desk's
+                monitor being off, is its own and it stays. */
+            if (last.overDesktop && displays[static_cast<std::size_t> (display)].isMain)
             {
                 std::string why;
 
                 if (const auto own = findDisplay (displays, wish.name, {}, why);
                     own >= 0 && own != display && ! displays[static_cast<std::size_t> (own)].isMain)
                 {
-                    last = { wish.name, {}, {}, false };
+                    last = anew (wish.name);
                     continue;
                 }
+            }
+
+            /*  ANOTHER WAS GIVEN IT while this one was switched off, its own being gone
+                and somebody having said to use this one: never one picture over
+                another. It has it again when the other has its own. */
+            if (anothers (display, wish.name))
+            {
+                seats[n].why = "the " + displays[static_cast<std::size_t> (display)].name + " has another output on it";
+                done[n] = true;
+                continue;
             }
 
             /*  STILL ITS OWN, and no more of a guess for its twin being away (A7):
@@ -508,14 +563,25 @@ namespace wfg::video
 
                 /*  NOT ONE ANOTHER OUTPUT IS ON BY ANOTHER NAME (A8): the names
                     moved when a second of the model was plugged in, and the output
-                    stayed (B36), so the new one's name was the other's projector. */
+                    stayed (B36), so the new one's name was the other's projector.
+                    A spare of the model, or none: never one picture over another. */
                 if (wish.id.empty() && anothers (seat.display, wish.name))
-                    for (std::size_t d = 0; d < displays.size(); ++d)
-                        if (modelOf (displays[d].name) == model && held.count (displays[d].self()) == 0)
-                        {
-                            seat.display = static_cast<int> (d);
-                            break;
-                        }
+                {
+                    auto free = -1;
+
+                    for (std::size_t d = 0; d < displays.size() && free < 0; ++d)
+                        if (spare (d, model, wish.name) && held.count (displays[d].self()) == 0)
+                            free = static_cast<int> (d);
+
+                    if (free < 0)
+                    {
+                        seat.why = "the " + displays[static_cast<std::size_t> (seat.display)].name + " has another output on it";
+                        seat.display = -1;
+                        continue;
+                    }
+
+                    seat.display = free;
+                }
 
                 held.emplace (displays[static_cast<std::size_t> (seat.display)].self(), wish.name);
 
@@ -523,16 +589,24 @@ namespace wfg::video
                 {
                     take (last, model, seat.display);
                     last.guessed = ! settled (model);
+                    last.overDesktop = displays[static_cast<std::size_t> (seat.display)].isMain;
                 }
 
                 continue;
             }
 
             /*  ITS OWN HAS GONE. The one of its model that was not there beside it,
-                by its name among several. */
+                by its name among several; or one that was, when asked again. */
             const auto model = modelOf (wish.name);
             std::vector<int> fresh;
             auto namesake = false;
+            auto offered = false;
+
+            //  Known by hearsay, it has to take what is here for what was beside it.
+            if (std::exchange (last.told, false))
+                for (const auto& display : displays)
+                    if (modelOf (display.name) == model)
+                        last.beside.insert (display.self());
 
             for (std::size_t d = 0; d < displays.size(); ++d)
             {
@@ -541,7 +615,15 @@ namespace wfg::video
 
                 namesake = true;
 
-                if (last.beside.count (displays[d].self()) == 0 && ! anothers (static_cast<int> (d), wish.name))
+                const auto free = spare (d, model, wish.name);
+                offered = offered || free;
+
+                /*  One not seen beside it before; the main display only where it was on
+                    that, or a monitor of the model switched on later had the picture
+                    over the desktop. */
+                if ((last.beside.count (displays[d].self()) == 0 && ! anothers (static_cast<int> (d), wish.name)
+                       && (! displays[d].isMain || last.overDesktop))
+                      || (last.askedAgain && free))
                     fresh.push_back (static_cast<int> (d));
             }
 
@@ -549,18 +631,52 @@ namespace wfg::video
                 if (fresh.size() == 1 || displays[static_cast<std::size_t> (d)].name == wish.name)
                     seat.display = d;
 
+            //  Asked again, with several free and none of its name: one of them, or the sentence offers nothing.
+            if (seat.display < 0 && last.askedAgain && ! fresh.empty())
+                seat.display = fresh.front();
+
             if (seat.display >= 0)
             {
                 take (last, model, seat.display);
                 last.guessed = ! settled (model);
+                last.overDesktop = displays[static_cast<std::size_t> (seat.display)].isMain;
                 held.emplace (last.unit, wish.name);
             }
             else
             {
-                seat.why = namesake ? "its display is gone; the " + model + " that is here is another one"
-                                        " - to use it, switch this output off and on"
+                last.dark = true;
+                last.askedAgain = false;
+                seat.why = namesake ? std::string (ownDisplayGone) + "; the " + model + " that is here is another one"
                                     : "no display called " + wish.name + " on this machine";
+
+                //  Said only where it does something: not of another output's, nor of the one Go.dot's window is on.
+                if (offered)
+                    seat.why += " - to use it, switch this output off and on";
             }
+        }
+
+        for (std::size_t n = 0; n < wishes.size(); ++n)
+        {
+            const auto& wish = wishes[n];
+
+            if (! wish.id.empty())
+                continue;
+
+            auto& seat = seats[n];
+            seat.unit = known[wish.output].unit;
+
+            if (seat.display < 0)
+                continue;
+
+            /*  ON ITS OWN, WHICH HAS THE OTHER'S NAME NOW: one of the model was
+                plugged in, or moved to another socket, and the names went with the
+                sockets. The show holds the name, so the pictures would change
+                places the next time it is opened, and nobody would have been told
+                (second reading, 2026-12-28). */
+            if (const auto& now = displays[static_cast<std::size_t> (seat.display)].name;
+                now != wish.name && named (wish.name))
+                seat.why = std::string (ownDisplayRenamed) + now + " now; choose that one for it, or it goes to the " + wish.name
+                             + " the next time the show is opened";
         }
 
         return seats;

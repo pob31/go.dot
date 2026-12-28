@@ -385,6 +385,10 @@ namespace wfg::tree
 
             /** What tells it from another of its address (namespace draft §195). */
             std::string line;
+
+            /*  THE FLUSH IT HAS WAITED SINCE: when it was first written after it
+                last left, a newer value leaving it as it is. */
+            std::uint64_t waitingSince = 0;
         };
 
         /*  What a newer message has to match to replace one waiting; and what

@@ -600,13 +600,14 @@ namespace wfg::surface
 
             /*  A HAND ON A FLIPPED FADER WHEN THE FADERS FLIPPED BACK
                 (2026-10-02, the review of K4, namespace draft §23.15, §34):
-                `onLane` while the hand is down on a strip riding a lane's node;
-                `deaf` once that target went from under it - a double Esc flips
-                the faders back in its own drain - until the hand lifts. Deaf,
-                the fader's positions write nothing: the hand was riding a lane,
-                and its next move would otherwise be a write to the DCA or clip
-                the strip rides again, at the lane's level. */
-            bool onLane = false;
+                `onLane`, while the hand is down on a strip riding a lane, is
+                that lane's node; `deaf` once that target went from under it - a
+                double Esc flips the faders back in its own drain, another
+                surface's arrow moves the sends along - until the hand lifts.
+                Deaf, the fader's positions write nothing: the hand was riding a
+                lane, and its next move would otherwise be a write to what the
+                strip rides now, at that lane's level. */
+            std::string onLane;
             bool deaf = false;
             bool gateDown = false;          // a V-Pot press held on a sampler strip
             int padOrder = 0;               // midiPads: when this pad went down; 0 while it is up
@@ -681,7 +682,8 @@ namespace wfg::surface
             /*  Nothing of a hand on it is left; what it held is its caller's to say. */
             void letGo()
             {
-                gateDown = handDown = onLane = deaf = false;
+                gateDown = handDown = deaf = false;
+                onLane.clear();
                 padOrder = 0;
                 touched.clear();
                 pending = Write {};
@@ -1870,19 +1872,21 @@ namespace wfg::surface
                         faders flip back under it (see `Strip::deaf`): what the
                         strip rides now never hears that hand, which has to
                         lift and land again to move it. Whatever it asked this
-                        tick before the target moved is dropped. */
+                        tick before the target moved is dropped. THE SAME WHERE
+                        IT IS ANOTHER LANE THAT CAME (proofread 2026-12-28,
+                        06-surfaces 2): the arrows wait for a hand on their own
+                        surface, and move the sends of every one. */
                     if (strip.handDown)
                     {
-                        if (isLaneRide (targetOf (strip)))
+                        const auto& target = targetOf (strip);
+
+                        if (! strip.onLane.empty() && target != strip.onLane)
                         {
-                            strip.onLane = true;
-                        }
-                        else if (strip.onLane)
-                        {
-                            strip.onLane = false;
                             strip.deaf = true;
                             strip.pending = Write {};
                         }
+
+                        strip.onLane = isLaneRide (target) ? target : std::string {};
                     }
 
                     if (! strip.handDown || strip.touched.empty() || targetOf (strip) == strip.touched)
@@ -2112,7 +2116,7 @@ namespace wfg::surface
 
                 strip.handDown = true;
 
-                strip.onLane = isLaneRide (targetOf (strip));
+                strip.onLane = isLaneRide (targetOf (strip)) ? targetOf (strip) : std::string {};
 
                 if (const auto& target = targetOf (strip); ! target.empty())
                 {
@@ -2127,7 +2131,7 @@ namespace wfg::surface
                 return;
 
             strip.handDown = false;
-            strip.onLane = false;
+            strip.onLane.clear();
             strip.deaf = false;
 
             /*  What was TOUCHED is what is released, which is not always the

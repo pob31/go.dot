@@ -3,6 +3,7 @@
 #include <wfg/client/ui/ShowSettingsWindow.h>
 #include <wfg/client/ui/ShowKeys.h>
 #include <wfg/client/ui/PointerKeys.h>
+#include <wfg/client/ui/TypedBox.h>
 
 #include <wfg/client/model/DeckPresses.h>
 #include <wfg/client/ui/Look.h>
@@ -34,6 +35,7 @@
 #include <wfg/engine/video/Mapping.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 #include <wfg/engine/process/ScriptText.h>
+#include <spatcore/ui/TypedValue.h>
 #include <spatcore/ui/patch/PatchMatrixComponent.h>
 #include <spatcore/io/TestSignalGenerator.h>
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -177,6 +179,17 @@ namespace wfg::client::ui
                     frequency.setTextValueSuffix (" Hz"); frequency.setSliderStyle (juce::Slider::LinearHorizontal);
                     frequency.setTextBoxStyle (juce::Slider::TextBoxRight, false, 95, 24);
                     frequency.setEnabled (false);
+
+                    /*  TYPED AS THE DYNAMICS' ARE (audit 2026-12-26, B72; proofread
+                        2026-12-28, 09-window W11): a comma is a decimal point. JUCE's
+                        own reader stopped at it, and -12,5 dB went out as -12. */
+                    for (auto* slider : { &level, &frequency })
+                        slider->valueFromTextFunction = [slider] (const juce::String& typed)
+                        {
+                            const auto number = spatcore::ui::typed::number (typed);
+                            return number.has_value() ? static_cast<double> (*number) : slider->getValue();
+                        };
+
                     frequency.onValueChange = [this] { testDraft.setFrequency (static_cast<float> (frequency.getValue())); publishTest(); };
                     hint.setText ("Choose a signal, then press an output. Hold latches it. Tests replace audio on that output.", juce::dontSendNotification);
                 }
@@ -529,6 +542,17 @@ namespace wfg::client::ui
                 nameEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 nameEditor.onEditorHide = [this] { commitName(); };
 
+                //  A save writes it and leaves it over the same cell (second reading 2026-12-28).
+                nameEditor.stay = [this]
+                {
+                    return [this, id = editing, trim = editingTrim, output = editingOutput]
+                    {
+                        editing = id;
+                        editingTrim = trim;
+                        editingOutput = output;
+                    };
+                };
+
                 addAndMakeVisible (regime);
                 addAndMakeVisible (summary);
                 addAndMakeVisible (dcaNote);
@@ -688,6 +712,7 @@ namespace wfg::client::ui
                     polyphony.setText (juce::String (tracks), juce::dontSendNotification);
 
                 polyphony.setEnabled (editable);
+                tracksShown = tracks;
 
                 if (const auto matrix = juce::String (model::matrixOutputCount (rows));
                     ! matrixCount.hasKeyboardFocus (true) && matrixCount.getText() != matrix)
@@ -1068,7 +1093,8 @@ namespace wfg::client::ui
             {
                 const auto wanted = polyphony.getText().trim();
 
-                if (! send || wanted.isEmpty())
+                //  Unchanged is not a write: a save asked again was a save each time (second reading 2026-12-28).
+                if (! send || wanted.isEmpty() || wanted.getIntValue() == tracksShown)
                     return;
 
                 send (gesture::setNode ("/godot/audio/tracks",
@@ -1112,7 +1138,7 @@ namespace wfg::client::ui
                 editingOutput = -1;
                 nameEditor.setVisible (false);
 
-                if (id.empty() || typed.empty() || send == nullptr)
+                if (id.empty() || typed.empty() || nameEditor.untouched() || send == nullptr)
                     return;
 
                 if (trim)
@@ -1146,7 +1172,7 @@ namespace wfg::client::ui
                              addMonoMix { "+ mono mix" }, addStereoMix { "+ stereo mix" };
             /*  The one floating name editor, and which output it is over.
                 Empty when nothing is being typed into. */
-            juce::Label nameEditor;
+            typedBox::CellLabel nameEditor;
             std::string editing;
             bool editingTrim = false;
 
@@ -1162,6 +1188,7 @@ namespace wfg::client::ui
 
             juce::Label regime, summary, polyphonyLabel, dcaNote, matrixLabel, matrixNote;
             juce::TextEditor polyphony, matrixCount;
+            int tracksShown = -1;
         };
 
         /*  THE INPUT LIST (Phase 9b, namespace draft §18.2): the show's named
@@ -1201,6 +1228,12 @@ namespace wfg::client::ui
                 nameEditor.setColour (juce::Label::backgroundColourId, Look::colour (themeToUse, "panel-in"));
                 nameEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 nameEditor.onEditorHide = [this] { commitName(); };
+
+                //  A save writes it and leaves it over the same name (second reading 2026-12-28).
+                nameEditor.stay = [this]
+                {
+                    return [this, id = editing] { editing = id; };
+                };
 
                 addAndMakeVisible (regime);
                 addAndMakeVisible (summary);
@@ -1503,7 +1536,7 @@ namespace wfg::client::ui
                 editing.clear();
                 nameEditor.setVisible (false);
 
-                if (id.empty() || typed.empty() || send == nullptr)
+                if (id.empty() || typed.empty() || nameEditor.untouched() || send == nullptr)
                     return;
 
                 send (gesture::setNode ("/godot/input/" + id + "/name", typed));
@@ -1516,7 +1549,7 @@ namespace wfg::client::ui
             int dropRow = -1;
             juce::ListBox list;
             juce::TextButton addMono { "+ mono input" }, addStereo { "+ stereo input" };
-            juce::Label nameEditor;
+            typedBox::CellLabel nameEditor;
             std::string editing;
             juce::Label regime, summary;
         };
@@ -1574,6 +1607,12 @@ namespace wfg::client::ui
                                       Look::colour (themeToUse, "panel-in"));
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitName(); };
+
+                //  A save writes it and leaves it over the same cell (second reading 2026-12-28).
+                cellEditor.stay = [this]
+                {
+                    return [this, id = editing] { editing = id; };
+                };
 
                 /*  ONE MENU, MOVED TO WHICHEVER CELL WAS CLICKED, for the
                     reason the editor above is one: a list of ports is a
@@ -2024,7 +2063,7 @@ namespace wfg::client::ui
                 editing.clear();
                 cellEditor.setVisible (false);
 
-                if (id.empty() || ! send)
+                if (id.empty() || cellEditor.untouched() || ! send)
                     return;
 
                 const auto typed = cellEditor.getText().trim();
@@ -2114,7 +2153,7 @@ namespace wfg::client::ui
             juce::TextButton restartService { "Restart Windows' MIDI service" };
             model::MidiService service;
 
-            juce::Label cellEditor;
+            typedBox::CellLabel cellEditor;
             CellChooser chooser;
             std::string editing, choosing;
             bool choosingOutput = true;
@@ -2176,6 +2215,12 @@ namespace wfg::client::ui
                 cellEditor.setColour (juce::Label::backgroundColourId, Look::colour (themeToUse, "panel-in"));
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitName(); };
+
+                //  A save writes it and leaves it over the same name (second reading 2026-12-28).
+                cellEditor.stay = [this]
+                {
+                    return [this, id = editing] { editing = id; };
+                };
 
                 addChildComponent (chooser);
                 chooser.onChange = [this] { commitChoice(); };
@@ -2505,7 +2550,7 @@ namespace wfg::client::ui
                 editing.clear();
                 cellEditor.setVisible (false);
 
-                if (id.empty() || ! send)
+                if (id.empty() || cellEditor.untouched() || ! send)
                     return;
 
                 const auto typed = cellEditor.getText().trim();
@@ -2556,7 +2601,7 @@ namespace wfg::client::ui
             juce::Label summary;
             juce::Rectangle<int> heading;
 
-            juce::Label cellEditor;
+            typedBox::CellLabel cellEditor;
             CellChooser chooser;
             std::string editing, choosing;
             bool choosingWhere = true;
@@ -2628,6 +2673,12 @@ namespace wfg::client::ui
                 cellEditor.setColour (juce::Label::backgroundColourId, Look::colour (themeToUse, "panel-in"));
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitText(); };
+
+                //  A save writes it and leaves it over the same cell (second reading 2026-12-28).
+                cellEditor.stay = [this]
+                {
+                    return [this, id = editing] { editing = id; };
+                };
 
                 setUpScaling (themeToUse);
 
@@ -2991,7 +3042,7 @@ namespace wfg::client::ui
                 const auto id = std::exchange (editing, {});
                 cellEditor.setVisible (false);
 
-                if (id.empty() || ! send)
+                if (id.empty() || cellEditor.untouched() || ! send)
                     return;
 
                 const auto typed = cellEditor.getText().trim().toStdString();
@@ -3191,7 +3242,7 @@ namespace wfg::client::ui
             juce::Label summary;
             juce::Rectangle<int> heading;
 
-            juce::Label cellEditor;
+            typedBox::CellLabel cellEditor;
             std::string editing, editingRow;
 
             std::vector<Shown> rows;
@@ -3304,6 +3355,12 @@ namespace wfg::client::ui
                                       Look::colour (themeToUse, "panel-in"));
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitCell(); };
+
+                //  A save writes it and leaves it over the same cell (second reading 2026-12-28).
+                cellEditor.stay = [this]
+                {
+                    return [this, id = editing] { editing = id; };
+                };
 
                 addAndMakeVisible (filter);
                 filter.setTooltip ("Filter incoming OSC: accept every sender, or only the devices"
@@ -4232,7 +4289,7 @@ namespace wfg::client::ui
                 editing.clear();
                 cellEditor.setVisible (false);
 
-                if (id.empty() || ! send)
+                if (id.empty() || cellEditor.untouched() || ! send)
                     return;
 
                 const auto typed = cellEditor.getText().trim();
@@ -4435,7 +4492,7 @@ namespace wfg::client::ui
             juce::Label summary;
             juce::Rectangle<int> heading;
 
-            juce::Label cellEditor;
+            typedBox::CellLabel cellEditor;
             std::string editing;
             Cell editingCell = Cell::name;
 
@@ -4537,8 +4594,11 @@ namespace wfg::client::ui
                 brightness.setTooltip ("How bright the deck's keys are.");
                 brightness.onDragEnd = [this]
                 {
-                    if (! quiet)
-                        write ("brightness", std::to_string (static_cast<int> (brightness.getValue())));
+                    if (quiet)
+                        return;
+
+                    brightnessAnswer.wrote();
+                    write ("brightness", std::to_string (static_cast<int> (brightness.getValue())));
                 };
                 addAndMakeVisible (brightness);
 
@@ -4594,7 +4654,7 @@ namespace wfg::client::ui
                 showKeysButton.setToggleState (deck.showKeys, juce::dontSendNotification);
 
                 if (! brightness.isMouseButtonDown())
-                    brightness.setValue (deck.brightness, juce::dontSendNotification);
+                    typedBox::follow (brightness, static_cast<double> (deck.brightness), brightnessAnswer);
 
                 for (juce::Component* control : { static_cast<juce::Component*> (&deckBox),
                                                   static_cast<juce::Component*> (&cartBox),
@@ -4723,6 +4783,7 @@ namespace wfg::client::ui
             juce::ToggleButton showKeysButton { "Show keys" };
             juce::Label brightnessLabel;
             juce::Slider brightness;
+            typedBox::Answer<double> brightnessAnswer;
             juce::TextButton closeAppButton { "Close Elgato's app..." };
 
             std::string surfaceId;
@@ -4924,6 +4985,16 @@ namespace wfg::client::ui
                                       Look::colour (themeToUse, "panel-in"));
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitText(); };
+
+                //  A save writes it and leaves it over the same cell (second reading 2026-12-28).
+                cellEditor.stay = [this]
+                {
+                    return [this, field = editing, id = editingId]
+                    {
+                        editing = field;
+                        editingId = id;
+                    };
+                };
 
                 addChildComponent (chooser);
                 chooser.onChange = [this] { commitChoice(); };
@@ -6022,7 +6093,7 @@ namespace wfg::client::ui
                 editingId.clear();
                 cellEditor.setVisible (false);
 
-                if (id.empty() || ! send || locked)
+                if (id.empty() || cellEditor.untouched() || ! send || locked)
                     return;
 
                 const auto typed = cellEditor.getText().trim().toStdString();
@@ -6414,7 +6485,7 @@ namespace wfg::client::ui
 
             juce::Rectangle<int> titles[3], headings[3];
 
-            juce::Label cellEditor;
+            typedBox::CellLabel cellEditor;
             Field editing = Field::none;
             std::string editingId;
 
@@ -6997,6 +7068,12 @@ namespace wfg::client::ui
                 nameEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 nameEditor.onEditorHide = [this] { commitName(); };
 
+                //  A save writes it and leaves it over the same name (second reading 2026-12-28).
+                nameEditor.stay = [this]
+                {
+                    return [this, id = editingId] { editingId = id; };
+                };
+
                 for (auto* button : { &addMono, &addWide, &addStereo, &addMonoAux, &addStereoAux, &addPlugin,
                                       &presetButton, &restartButton, &loadButton })
                     addAndMakeVisible (*button);
@@ -7564,7 +7641,7 @@ namespace wfg::client::ui
                 editingId.clear();
                 nameEditor.setVisible (false);
 
-                if (id.empty() || typed.empty() || ! send)
+                if (id.empty() || typed.empty() || nameEditor.untouched() || ! send)
                     return;
 
                 send (gesture::setNode ("/godot/slot/" + id + "/name", typed));
@@ -7885,7 +7962,8 @@ namespace wfg::client::ui
             int dropRow = -1;
             Lister channelLister, chainLister;
             juce::ListBox channelList, chainList;
-            juce::Label channelHeading, chainHeading, budgetLabel, budgetUnit, said, nameEditor;
+            juce::Label channelHeading, chainHeading, budgetLabel, budgetUnit, said;
+            typedBox::CellLabel nameEditor;
             juce::TextEditor budget;
             juce::TextButton addMono { "+ Mono" }, addWide { "+ Mono to stereo" }, addStereo { "+ Stereo" },
                              addMonoAux { "+ Mono aux" }, addStereoAux { "+ Stereo aux" },
@@ -8022,6 +8100,17 @@ namespace wfg::client::ui
                 cellEditor.setColour (juce::Label::backgroundColourId, Look::colour (themeToUse, "panel-in"));
                 cellEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 cellEditor.onEditorHide = [this] { commitCell(); };
+
+                /*  A save writes it and leaves it over the same cell (second reading
+                    2026-12-28), what it wrote being what the cell was from then on. */
+                cellEditor.stay = [this]
+                {
+                    return [this, address = editingAddress]
+                    {
+                        editingAddress = address;
+                        editingWas = cellEditor.getText().trim().toStdString();
+                    };
+                };
 
                 addChildComponent (chooser);
                 chooser.onChange = [this] { commitChoice(); };
@@ -8513,7 +8602,9 @@ namespace wfg::client::ui
 
                     g.setColour (Look::colour (page.theme, showing || ! entry.enabled ? "ink-dim" : "failed"));
                     g.drawText (showing ? shown
-                                        : juce::String (entry.problem.empty() ? std::string ("not showing") : entry.problem),
+                                        : juce::String (entry.problem.empty() ? std::string ("not showing")
+                                                        : entry.bound         ? "showing - " + entry.problem
+                                                                              : entry.problem),
                                 cells[5], juce::Justification::centredLeft, true);
 
                     if (! page.locked)
@@ -9167,7 +9258,7 @@ namespace wfg::client::ui
                       row == "level" || row == "width" || row == "height" || row == "frameRate" || row == "dcaCurve")
                     typed = model::withPoint (typed);
 
-                if (address.empty() || typed.empty() || typed == editingWas || ! send)
+                if (address.empty() || typed.empty() || cellEditor.untouched() || typed == editingWas || ! send)
                     return;
 
                 send (gesture::setNode (address, typed));
@@ -9372,7 +9463,7 @@ namespace wfg::client::ui
             juce::Label summary;
             juce::Rectangle<int> canvasHeading, outputHeading, inputHeading, insertHeading;
 
-            juce::Label cellEditor;
+            typedBox::CellLabel cellEditor;
             CellChooser chooser;
             std::string editingAddress, editingWas, choosingOutput;
             bool choosingDisplay = false;
@@ -9458,6 +9549,12 @@ namespace wfg::client::ui
                 nameEditor.setColour (juce::Label::backgroundColourId, Look::colour (themeToUse, "panel-in"));
                 nameEditor.setColour (juce::Label::textColourId, Look::colour (themeToUse, "ink"));
                 nameEditor.onEditorHide = [this] { commitName(); };
+
+                //  A save writes it and leaves it over the same name (second reading 2026-12-28).
+                nameEditor.stay = [this]
+                {
+                    return [this, id = editing] { editing = id; };
+                };
 
                 addAndMakeVisible (explanation);
                 explanation.setJustificationType (juce::Justification::topLeft);
@@ -9584,7 +9681,7 @@ namespace wfg::client::ui
                 editing.clear();
                 nameEditor.setVisible (false);
 
-                if (id.empty() || typed.empty() || ! send)
+                if (id.empty() || typed.empty() || nameEditor.untouched() || ! send)
                     return;
 
                 send (gesture::setNode ("/godot/cueTemplate/" + id + "/name", typed));
@@ -9595,7 +9692,8 @@ namespace wfg::client::ui
             std::vector<model::CueTemplateRow> rows;
             bool locked = false;
             juce::ListBox list;
-            juce::Label nameEditor, explanation;
+            typedBox::CellLabel nameEditor;
+            juce::Label explanation;
             juce::Rectangle<int> heading;
             std::string editing;
         };

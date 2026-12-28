@@ -1972,7 +1972,10 @@ namespace wfg::cue
 
                         const std::vector<std::string> rest (supplied.begin() + static_cast<std::ptrdiff_t> (std::min (taken, supplied.size())),
                                                              supplied.end());
-                        const auto made = seekGroup (engine, tick, playingRuns.back(), seconds, rest);
+                        //  A seek is by the scene's own clock; the code's seconds count its pre-wait.
+                        const auto* playing = std::as_const (runs).find (playingRuns.back());
+                        const auto waited = playing != nullptr ? waitBehindItsClock (*playing) : 0.0;
+                        const auto made = seekGroup (engine, tick, playingRuns.back(), seconds - waited, rest);
 
                         taken += made.size();
                         used.insert (used.end(), made.begin(), made.end());
@@ -1980,7 +1983,11 @@ namespace wfg::cue
                         for (const auto& id : made)
                             placeSeated (id);
 
-                        if (! made.empty())
+                        /*  SOUGHT, though it made nothing (second reading 2026-12-28): a
+                            scene of stills has them all still up. */
+                        const auto* sought = std::as_const (runs).find (playingRuns.back());
+
+                        if (! made.empty() || (sought != nullptr && ! sought->isFinished() && sought->unadoptedAt == tick))
                         {
                             cutAsked();
                             continue;
@@ -2019,7 +2026,7 @@ namespace wfg::cue
                     }
 
                     const auto from = used.size();
-                    seatPlan (engine, tick, wanted, runFor, nextId);
+                    seatPlan (engine, tick, wanted, runFor, nextId, nullptr, &inRound.trims);
 
                     for (auto index = from; index < used.size(); ++index)
                         placeSeated (used[index]);

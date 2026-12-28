@@ -47,6 +47,7 @@
 
 #include <map>
 #include <functional>
+#include <set>
 #include <initializer_list>
 #include <cctype>
 #include <cstddef>
@@ -629,13 +630,15 @@ namespace wfg::doc
         /*  WHAT A REOPEN REFUSES ABOUT TWO OBJECTS AT ONCE, ASKED AT THE DOOR
             (audit 2026-12-24, A9; namespace draft §183). `validate()` refuses
             the FILE for an OSC trigger listening under /godot or under a
-            device's prefix, and for a cue that waits to be verified by a device
-            nobody can ask. The door took both, a save wrote them, and the show
-            did not open again. These say `validate()`'s sentences in its own
-            words - the same `under`, the same owner (the last device whose
-            prefix the address sits below), the same three things a device must
-            declare to be asked - and DoorTests holds the two together: whatever
-            these let through is saved and read back. */
+            device's prefix. The door took one, a save wrote it, and the show did
+            not open again. A CUE THAT WAITS TO BE VERIFIED BY A DEVICE NOBODY CAN
+            ASK is refused at the door alone (§202, BYS): a show that holds one
+            opens, and `warnings()` says so of the cue. These say their
+            sentences in the same words - the same `under`, the same owner (the
+            last device whose prefix the address sits below), the same three
+            things a device must declare to be asked - and DocumentTests' `door:`
+            cases hold them together: whatever these let through is saved and
+            read back. */
         bool addressUnder (const std::string& address, const std::string& prefix)
         {
             return address == prefix || address.rfind (prefix + "/", 0) == 0;
@@ -784,6 +787,9 @@ namespace wfg::doc
             return false;
         }
 
+        //  The most channels a processor's input is given: many more than any has.
+        constexpr int widestSlot = 1024;
+
         /*  A PROCESSOR'S INPUT as `validate()` judges one (audit 2026-12-26,
             B104): under its device's own root, and inside its bus. */
         bool slotRefused (const juce::ValueTree& show, const juce::ValueTree& mount, const juce::ValueTree& slot)
@@ -849,21 +855,21 @@ namespace wfg::doc
 
         /*  THE SAME OF A WHOLE BRANCH ARRIVING, a paste's (audit 2026-12-26,
             B13), and with it the widths a route's or a feed's gains are
-            shaped for: what is wrong in it, in words, or nothing. */
+            shaped for: what is wrong in it, in words, or nothing.
+
+            BUT NOT A CUE THAT WAITS FOR AN ANSWER NOBODY HERE CAN GIVE (the
+            author, 2026-12-28: "make paste mark the cue instead of refusing").
+            A show that holds one opens with the cue marked (`warnings`), and a
+            scene copied from it, or into a show without that desk, comes in the
+            same way: one cue of twenty kept the other nineteen out. */
         std::string branchReopenRefuses (const ShowDocument& document, const juce::ValueTree& show,
                                          const juce::ValueTree& node)
         {
             const auto type = node.getType().toString().toStdString();
 
-            if (reopenRefuses (show, node))
-            {
-                const auto address = node[juce::Identifier ("address")].toString().toStdString();
-
-                return type == "Osc" ? "a cue waits to be verified at " + address
-                                         + ", and no device here can be asked"
-                                     : "an OSC trigger listens at " + address
-                                         + ", where Go.dot or a device of this show answers";
-            }
+            if (type != "Osc" && reopenRefuses (show, node))
+                return "an OSC trigger listens at " + node[juce::Identifier ("address")].toString().toStdString()
+                         + ", where Go.dot or a device of this show answers";
 
             if ((type == "Route" || type == "Feed")
                   && ! coefficientsFit (countTokens (node[juce::Identifier ("gains")].toString().toStdString()),
@@ -1476,20 +1482,48 @@ namespace wfg::doc
     {
         for (auto& step : agentHistory)
             for (auto& value : step.values)
-            {
-                //  A write empties what a redo would have made again.
-                value.undoneSince = value.undoneBefore = 0;
+                if (value.node == node && value.property == property
+                      && (value.since.empty() || value.since.back() != sharedStep))
+                    value.since.push_back (sharedStep);
+    }
 
-                if (value.node == node && value.property == property && value.lastWriter != sharedStep)
-                {
-                    value.lastWriter = sharedStep;
-                    ++value.doneSince;
-                }
-            }
+    void ShowDocument::noteSharedStep()
+    {
+        //  Nothing of the agent's to tell the steps apart for: they are not kept.
+        if (agentHistory.empty())
+        {
+            sharedDone.clear();
+            sharedUndone.clear();
+            return;
+        }
+
+        //  The history's own word on whether there is a step: one that wrote nothing is none to undo.
+        if (histories[static_cast<std::size_t> (UndoDomain::document)]->getNumActionsInCurrentTransaction() == 0)
+            return;
+
+        sharedDone.push_back (sharedStep);
+        sharedUndone.clear();
     }
 
     std::vector<ShowDocument::AgentStep::Value> ShowDocument::standingThrough (Move move, const std::vector<AgentStep::Value>& standing)
     {
+        /*  WHICH STEP IT WAS, and not which rows moved (proofread 2026-12-28,
+            07-document 5): a gesture that ended where it began moves none, and
+            counted by its rows it was never seen to go. Nought is one from
+            before the agent's first, which wrote over nothing of the agent's. */
+        auto& from = move == Move::undo ? sharedDone : sharedUndone;
+        auto& to = move == Move::undo ? sharedUndone : sharedDone;
+        std::uint64_t moved = 0;
+
+        if (! from.empty())
+        {
+            moved = from.back();
+            from.pop_back();
+        }
+
+        to.push_back (moved);
+        ++sharedStep;           // what is written next is a step of its own, as the history has it
+
         std::vector<AgentStep::Value> out;
         std::vector<std::pair<juce::ValueTree, juce::Identifier>> seen;
 
@@ -1499,34 +1533,23 @@ namespace wfg::doc
                 continue;
 
             seen.push_back (row);
-            auto newest = true;
 
+            //  The last thing the agent left there is what stands, or does not.
             for (auto step = agentHistory.rbegin(); step != agentHistory.rend(); ++step)
-                for (auto& value : step->values)
-                {
-                    if (value.node != row.first || value.property != row.second)
-                        continue;
+            {
+                const auto value = std::find_if (step->values.begin(), step->values.end(), [&row] (const AgentStep::Value& v)
+                                                 { return v.node == row.first && v.property == row.second; });
 
-                    //  Steps are taken back newest first, and made again oldest first.
-                    const auto itsOwn = move == Move::undo ? value.doneSince > 0
-                                                           : value.undoneBefore == 0 && value.undoneSince > 0;
+                if (step->undone || value == step->values.end())
+                    continue;
 
-                    if (move == Move::undo)
-                    {
-                        if (itsOwn) { --value.doneSince; ++value.undoneSince; }
-                        else        { ++value.undoneBefore; }
-                    }
-                    else if (itsOwn) { --value.undoneSince; ++value.doneSince; }
-                    else             { value.undoneBefore = std::max (0, value.undoneBefore - 1); }
-
-                    //  The last thing the agent left there is what stands, or does not.
-                    if (step->undone || ! std::exchange (newest, false) || itsOwn)
-                        continue;
-
+                if (std::find (value->since.begin(), value->since.end(), moved) == value->since.end())
                     for (const auto& was : standing)
-                        if (was.node == value.node && was.property == value.property)
+                        if (was.node == value->node && was.property == value->property)
                             out.push_back (was);
-                }
+
+                break;
+            }
         }
 
         movedRows.clear();
@@ -1540,7 +1563,14 @@ namespace wfg::doc
         for (auto at = node; at.isValid(); at = at.getParent())
             if (at.hasProperty (idKey))
             {
-                lastShowWrite[at[idKey].toString().toStdString()] = showChangeCount;
+                const auto id = at[idKey].toString().toStdString();
+                auto& stamp = lastShowWrite[id];
+
+                //  What an agent's step wrote over, for when it is taken back.
+                if (recordingAgent())
+                    agentHistory.back().stampsBefore.try_emplace (id, stamp);
+
+                stamp = showChangeCount;
                 return;
             }
     }
@@ -1567,14 +1597,11 @@ namespace wfg::doc
     {
         stampShowWrite (parent);
 
-        //  And a structural write empties what a redo would have made again, as a value's does.
-        if (! historyMoving && ! agentStepOpen && undoSuppressions == 0 && ! machineEditing)
-            for (auto& step : agentHistory)
-                for (auto& value : step.values)
-                    value.undoneSince = value.undoneBefore = 0;
-
         if (historyMoving && change == ChildChange::added && child.isValid())
             broughtBack.push_back (child);
+
+        if (historyMoving && change == ChildChange::removed && child.isValid())
+            takenOut.push_back (child);
 
         if (! recordingAgent() || ! child.isValid())
             return;
@@ -1583,7 +1610,14 @@ namespace wfg::doc
         auto& list = change == ChildChange::added   ? step.added
                    : change == ChildChange::removed ? step.removed
                                                     : step.moved;
-        list.push_back ({ parent, child });
+        /*  AND WHERE ONE CAME FROM that the step takes from its place to put it in
+            another: not where the step itself had put it. */
+        const auto its = [&child] (const AgentStep::Child& c) { return c.child == child; };
+        const auto origin = change == ChildChange::removed
+                              && std::none_of (step.added.begin(), step.added.end(), its)
+                              && std::none_of (step.removed.begin(), step.removed.end(), its);
+
+        list.push_back ({ parent, child, origin ? parent : juce::ValueTree() });
     }
 
     void ShowDocument::openAgentStep (const std::string& commandName, std::int64_t tick)
@@ -1591,6 +1625,7 @@ namespace wfg::doc
         AgentStep step;
         step.command = commandName;
         step.tick = tick;
+        step.beside = sharedStep;
         step.history = std::make_unique<juce::UndoManager>();
         step.history->beginNewTransaction (juce::String (commandName));
 
@@ -1628,7 +1663,7 @@ namespace wfg::doc
             if (std::none_of (values.begin(), values.end(), [&] (const AgentStep::Value& v)
                               { return v.node == written.node && v.property == written.property; }))
                 values.push_back ({ written.node, written.property,
-                                    written.node.getProperty (written.property), sharedStep });
+                                    written.node.getProperty (written.property) });
 
         step.values = std::move (values);
 
@@ -1644,6 +1679,12 @@ namespace wfg::doc
 
             list = std::move (kept);
         };
+
+        //  One brought from elsewhere in the show, and from where.
+        for (auto& made : step.added)
+            for (const auto& left : step.removed)
+                if (left.child == made.child && left.from.isValid())
+                    made.from = left.from;
 
         settle (step.added,   [] (const AgentStep::Child& c) { return c.child.getParent() == c.parent; });
         settle (step.removed, [] (const AgentStep::Child& c) { return ! c.child.getParent().isValid(); });
@@ -1667,6 +1708,16 @@ namespace wfg::doc
                 out.push_back ({ step.number, step.command, step.tick, step.undone });
 
         return out;
+    }
+
+    void ShowDocument::seatAgentSteps (std::uint64_t numbered)
+    {
+        closeAgentStep();
+        nextAgentStep = numbered + 1;
+
+        //  The last of them the last numbered; one the leader never counted has no number, and is in no list.
+        for (auto step = agentHistory.rbegin(); step != agentHistory.rend(); ++step)
+            step->number = numbered > 0 ? numbered-- : 0;
     }
 
     namespace
@@ -1695,7 +1746,7 @@ namespace wfg::doc
         }
     }
 
-    std::string ShowDocument::whatDiffers (const AgentStep& step) const
+    std::string ShowDocument::whatDiffers (const AgentStep& step, Since writtenSince) const
     {
         for (const auto& value : step.values)
         {
@@ -1705,7 +1756,13 @@ namespace wfg::doc
                 continue;
 
             if (! isInShow (value.node))
+            {
+                //  Gone with the operator's own step, it says nothing for or against what else the step wrote.
+                if (writtenSince == Since::ignored)
+                    continue;
+
                 return described (value.node) + " was deleted since";
+            }
 
             const auto now = value.node.getProperty (value.property);
             const auto same = value.after.isVoid() ? ! value.node.hasProperty (value.property)
@@ -1722,8 +1779,14 @@ namespace wfg::doc
             if (made.child.getParent() != made.parent || ! isInShow (made.child))
                 return described (made.child) + " was moved or deleted since";
 
-            if (lastWriteInside (made.child) > step.closedAt)
+            if (writtenSince == Since::counts && lastWriteInside (made.child) > step.closedAt)
                 return described (made.child) + " was changed since";
+
+            //  Brought from somewhere that is no longer there, it would go back into nothing.
+            if (made.from.isValid() && ! isInShow (made.from)
+                  && std::none_of (step.removed.begin(), step.removed.end(),
+                                   [&] (const AgentStep::Child& r) { return inside (made.from, r.child); }))
+                return "the place " + described (made.child) + " came from was deleted since";
         }
 
         for (const auto& gone : step.removed)
@@ -1740,6 +1803,53 @@ namespace wfg::doc
                 return described (moved.child) + " was moved since";
 
         return {};
+    }
+
+    /*  ONE OF THE AGENT'S STEPS TAKEN BACK, OR MADE AGAIN: its writes on no
+        history, and none of them somebody's since. An object it had written on
+        has the stamp from before it again, or the step that made that object was
+        "changed since" for ever by one that has been taken back; and a step made
+        again as it was left is closed again now (second reading, 2026-12-28). */
+    bool ShowDocument::moveAgentStep (AgentStep& step, Move move)
+    {
+        std::vector<std::pair<std::string, std::uint64_t>> stamps;
+
+        if (move == Move::undo)
+        {
+            step.untouched = std::all_of (step.added.begin(), step.added.end(), [&] (const AgentStep::Child& made)
+                                          { return lastWriteInside (made.child) <= step.closedAt; })
+                          && std::all_of (step.stampsBefore.begin(), step.stampsBefore.end(), [&] (const auto& before)
+                                          {
+                                              const auto now = lastShowWrite.find (before.first);
+                                              return now == lastShowWrite.end() || now->second <= step.closedAt;
+                                          });
+
+            for (const auto& before : step.stampsBefore)
+                if (const auto now = lastShowWrite.find (before.first); now != lastShowWrite.end() && now->second <= step.closedAt)
+                    stamps.push_back (before);
+        }
+
+        //  Not a write of the operator's on an older step's row.
+        historyMoving = true;
+        const auto moved = move == Move::undo ? step.history->undo() : step.history->redo();
+        historyMoving = false;
+        movedRows.clear();
+
+        if (! moved)
+            return false;
+
+        step.undone = move == Move::undo;
+
+        for (const auto& [id, stamp] : stamps)
+            lastShowWrite[id] = stamp;
+
+        if (move == Move::undo)
+            for (auto& value : step.values)
+                value.under = value.node.getProperty (value.property);
+        else if (step.untouched)
+            step.closedAt = showChangeCount;
+
+        return true;
     }
 
     ShowDocument::AgentUndo ShowDocument::undoAgentStep (std::uint64_t number)
@@ -1762,17 +1872,9 @@ namespace wfg::doc
         const auto standbys = watchStandbys (showNode);
         const auto problems = validate().size();
 
-        //  Not a write of the operator's on an older step's row.
-        historyMoving = true;
-        const auto takenBack = found->history->undo();
-        historyMoving = false;
-        movedRows.clear();
-
-        if (! takenBack)
+        if (! moveAgentStep (*found, Move::undo))
             return { false, reason::nothingToUndo,
                      "agent step " + std::to_string (number) + " could not be taken back", {} };
-
-        found->undone = true;
 
         //  As `undo` does: a delete taken back gives its identifiers back to the show.
         rebuildRegistry();
@@ -1783,11 +1885,7 @@ namespace wfg::doc
             the agent made three wide. */
         if (const auto wrong = validate(); wrong.size() > problems)
         {
-            historyMoving = true;
-            found->history->redo();
-            historyMoving = false;
-            movedRows.clear();
-            found->undone = false;
+            moveAgentStep (*found, Move::redo);
             rebuildRegistry();
             settleTwins();
             return { false, reason::changedSince, "what was written since needs it: " + wrong.back(), {} };
@@ -2233,6 +2331,8 @@ namespace wfg::doc
                 on a history the command turns out not to touch costs nothing:
                 `beginNewTransaction` sets a flag and a name and allocates
                 nothing at all. An empty transaction never becomes a step. */
+            noteSharedStep();
+
             for (auto& domain : histories)
                 domain->beginNewTransaction (juce::String (commandName));
 
@@ -2358,97 +2458,340 @@ namespace wfg::doc
         movedRows.clear();
     }
 
-    std::size_t ShowDocument::problemsBesideAgent() const
+    std::vector<std::string> ShowDocument::problemsBesideAgent() const
     {
-        return std::any_of (agentHistory.begin(), agentHistory.end(), [] (const AgentStep& step) { return ! step.undone; })
-                 ? validate().size()
-                 : std::size_t { 0 };
+        return agentHistory.empty() ? std::vector<std::string> {} : validate();
     }
 
-    void ShowDocument::takeBackWhatNoLongerFits (std::size_t problemsBefore)
+    /*  Whether a step of the agent's that was taken back can be made again: what
+        it wrote on holds what it held once the step was gone, and what it moved
+        about is where it was then. One that wrote over another
+        that stays taken back has nothing under it, and taking it back once more
+        would bring that one's value. */
+    bool ShowDocument::canComeAgain (const AgentStep& step) const
     {
-        auto wrong = problemsBesideAgent();
-        auto tried = 0;
-
-        for (auto step = agentHistory.rbegin(); step != agentHistory.rend() && wrong > problemsBefore && tried < mostTried; ++step)
+        const auto within = [] (const std::vector<AgentStep::Child>& children, const juce::ValueTree& node)
         {
-            if (step->undone || ! undoAgentStep (step->number).ok)
-                continue;
+            return std::any_of (children.begin(), children.end(),
+                                [&node] (const AgentStep::Child& c) { return inside (node, c.child); });
+        };
 
-            ++tried;
+        const auto stands = [&] (const juce::ValueTree& node) { return isInShow (node) || within (step.added, node); };
 
-            if (const auto now = validate().size(); now < wrong)
-            {
-                wrong = now;
-                continue;
-            }
+        //  Written on an object that went with another of the agent's steps, it goes with it too.
+        const auto wentWithAnother = [&] (const juce::ValueTree& node)
+        {
+            return ! stands (node) && std::any_of (agentHistory.begin(), agentHistory.end(), [&] (const AgentStep& other)
+                                                   { return &other != &step && other.undone && within (other.added, node); });
+        };
 
-            //  Not that one.
-            historyMoving = true;
-            step->history->redo();
-            historyMoving = false;
-            movedRows.clear();
-            step->undone = false;
-            rebuildRegistry();
-            settleTwins();
+        return std::all_of (step.values.begin(), step.values.end(), [&] (const AgentStep::Value& value)
+                            { return ! wentWithAnother (value.node)
+                                  && value.node.getProperty (value.property).equalsWithSameType (value.under); })
+            && std::all_of (step.added.begin(), step.added.end(), [&] (const AgentStep::Child& made)
+                            { return made.child.getParent() == made.from && stands (made.parent); })
+            && std::all_of (step.removed.begin(), step.removed.end(), [&] (const AgentStep::Child& gone)
+                            { return gone.child.getParent() == gone.parent && isInShow (gone.parent); })
+            && std::all_of (step.moved.begin(), step.moved.end(), [&] (const AgentStep::Child& moved)
+                            { return isInShow (moved.child) && stands (moved.parent); });
+    }
+
+    namespace
+    {
+        //  The objects a list of problems names, each in square brackets as `validate` has it.
+        std::set<std::string> namedIn (const std::vector<std::string>& problems, const std::vector<std::string>& but)
+        {
+            std::set<std::string> out;
+
+            for (const auto& problem : problems)
+                if (std::find (but.begin(), but.end(), problem) == but.end())
+                    for (auto open = problem.find ('['); open != std::string::npos; open = problem.find ('[', open + 1))
+                        if (const auto close = problem.find (']', open); close != std::string::npos)
+                            out.insert (problem.substr (open + 1, close - open - 1));
+
+            return out;
+        }
+
+        bool isNamed (const juce::ValueTree& node, const std::set<std::string>& names)
+        {
+            static const juce::Identifier idKey { "id" };
+            return node.hasProperty (idKey) && names.count (node[idKey].toString().toStdString()) > 0;
+        }
+
+        bool isOnNamed (const juce::ValueTree& node, const std::set<std::string>& names)
+        {
+            for (auto at = node; at.isValid(); at = at.getParent())
+                if (isNamed (at, names))
+                    return true;
+
+            return false;
+        }
+
+        void nameAll (const juce::ValueTree& node, std::set<std::string>& names)
+        {
+            static const juce::Identifier idKey { "id" };
+
+            if (node.hasProperty (idKey))
+                names.insert (node[idKey].toString().toStdString());
+
+            for (const auto& child : node)
+                nameAll (child, names);
+        }
+
+        bool holdsNamed (const juce::ValueTree& node, const std::set<std::string>& names)
+        {
+            return isNamed (node, names)
+                || std::any_of (node.begin(), node.end(), [&names] (const juce::ValueTree& child) { return holdsNamed (child, names); });
         }
     }
 
-    std::optional<std::string> ShowDocument::undo (UndoDomain domain)
+    /*  THE AGENT'S STEPS TAKEN BACK TOGETHER, newest first, until the show says
+        no more against itself than it did, and then those given back that were
+        not what it was about (proofread 2026-12-28, B9). One at a time was not
+        enough: an input the agent made and then aimed is two steps, and the
+        show opens only once both are gone.
+
+        ONLY THOSE MADE SINCE THE STEP THAT MOVED, `sharedMoved`: the show opened
+        before it with every older one in place, so none of them is what does not
+        fit now, and what the operator has put on an older one is not to go with
+        it. Of the newer ones, the operator's own writes on them are undone
+        already, theirs being a history taken back from its end.
+
+        FALSE WHERE NOTHING HELPS, and then not one of them has moved. */
+    bool ShowDocument::takeBackWhatNoLongerFits (const std::vector<std::string>& problemsBefore, std::uint64_t sharedMoved)
+    {
+        const auto found = problemsBesideAgent();
+        const auto allowed = problemsBefore.size();
+
+        if (found.size() <= allowed)
+            return true;
+
+        auto wrong = found.size();
+
+        const auto problems = [this]
+        {
+            rebuildRegistry();
+            settleTwins();
+            return validate().size();
+        };
+
+        //  One, then two, then four: a hundred steps are seven readings.
+        std::vector<AgentStep*> taken;
+        auto next = agentHistory.rbegin();
+
+        for (std::size_t many = 1; wrong > allowed && next != agentHistory.rend() && next->beside >= sharedMoved; many *= 2)
+        {
+            for (std::size_t n = 0; n < many && next != agentHistory.rend() && next->beside >= sharedMoved; ++next)
+                if (! next->undone && whatDiffers (*next, Since::ignored).empty() && moveAgentStep (*next, Move::undo))
+                {
+                    taken.push_back (&*next);
+                    ++n;
+                }
+
+            wrong = problems();
+        }
+
+        std::reverse (taken.begin(), taken.end());
+
+        if (wrong > allowed)
+        {
+            for (auto* step : taken)
+                moveAgentStep (*step, Move::redo);
+
+            rebuildRegistry();
+            settleTwins();
+
+            //  The first of what is new against it, for whoever pressed the key.
+            for (const auto& problem : found)
+                if (std::find (problemsBefore.begin(), problemsBefore.end(), problem) == problemsBefore.end())
+                {
+                    historyRefused = "the show would not open again - " + problem;
+                    break;
+                }
+
+            return false;
+        }
+
+        /*  GIVEN BACK, oldest first: at once those that never touched what the show
+            complained of, and then the others, a half at a time, and of a half that
+            does not fit, its own halves. A step that finds nothing to stand on costs
+            no reading, and out of readings the rest stay taken back: they are among
+            those that did. */
+        auto readings = mostTried;
+        std::set<const AgentStep*> triedAlone;
+
+        const std::function<void (const std::vector<AgentStep*>&)> giveBack = [&] (const std::vector<AgentStep*>& steps)
+        {
+            if (steps.empty() || readings <= 0)
+                return;
+
+            std::vector<AgentStep*> again;
+
+            for (auto* step : steps)
+                if (canComeAgain (*step) && moveAgentStep (*step, Move::redo))
+                    again.push_back (step);
+
+            if (again.empty())
+                return;
+
+            --readings;
+
+            if (problems() <= allowed)
+                return;
+
+            for (auto step = again.rbegin(); step != again.rend(); ++step)
+                moveAgentStep (**step, Move::undo);
+
+            rebuildRegistry();
+            settleTwins();
+
+            if (again.size() == 1)
+            {
+                triedAlone.insert (again.front());
+                return;
+            }
+
+            const auto middle = steps.begin() + static_cast<std::ptrdiff_t> (steps.size() / 2);
+            giveBack ({ steps.begin(), middle });
+            giveBack ({ middle, steps.end() });
+        };
+
+        auto names = namedIn (found, problemsBefore);
+
+        const auto touchesThem = [&names] (const AgentStep* step)
+        {
+            const auto child = [&names] (const AgentStep::Child& c) { return holdsNamed (c.child, names) || isOnNamed (c.parent, names); };
+
+            return std::any_of (step->values.begin(), step->values.end(),
+                                [&names] (const AgentStep::Value& value) { return isOnNamed (value.node, names); })
+                || std::any_of (step->added.begin(), step->added.end(), child)
+                || std::any_of (step->removed.begin(), step->removed.end(), child);
+        };
+
+        std::vector<AgentStep*> besides, involved, rest;
+
+        for (auto* step : taken)
+        {
+            if (! touchesThem (step))
+            {
+                besides.push_back (step);
+                continue;
+            }
+
+            involved.push_back (step);
+
+            /*  AND WHAT A LATER STEP DID TO WHAT THIS ONE MADE comes after it: the
+                name of a group, a cue put into it. Asked before the group was back
+                they had nothing to stand on, and were not asked again (second
+                reading, 2026-12-28). */
+            for (const auto& made : step->added)
+                nameAll (made.child, names);
+        }
+
+        giveBack (besides);
+        giveBack (involved);
+
+        for (auto* step : taken)
+            if (step->undone && triedAlone.count (step) == 0)
+                rest.push_back (step);
+
+        giveBack (rest);
+        return true;
+    }
+
+    /*  WHAT THE MOVE PUT SOMEWHERE THAT IS NOT IN THE SHOW (second reading,
+        2026-12-28): a cue the operator had dragged out of a group, back into it
+        by their Undo, when the agent had deleted the group since. It was in no
+        list and nothing said so. The agent's step that took the place away goes
+        back with it. False where that cannot be. The same of a cue they had
+        deleted from it, put back into a group that is nowhere. */
+    bool ShowDocument::bringBackItsPlace (const std::vector<juce::ValueTree>& gone)
+    {
+        for (const auto& child : gone)
+        {
+            if (! child.getParent().isValid() || isInShow (child))
+                continue;
+
+            const auto step = std::find_if (agentHistory.rbegin(), agentHistory.rend(), [&child] (const AgentStep& s)
+            {
+                return ! s.undone && std::any_of (s.removed.begin(), s.removed.end(),
+                                                  [&child] (const AgentStep::Child& r) { return inside (child, r.child); });
+            });
+
+            //  Not the agent's doing: the operator's own step, moved as it always was.
+            if (step == agentHistory.rend())
+                continue;
+
+            if (! whatDiffers (*step, Since::ignored).empty() || ! moveAgentStep (*step, Move::undo) || ! isInShow (child))
+                return false;
+
+            rebuildRegistry();
+            settleTwins();
+        }
+
+        return true;
+    }
+
+    std::optional<std::string> ShowDocument::undo (UndoDomain domain) { return moveHistory (domain, Move::undo); }
+    std::optional<std::string> ShowDocument::redo (UndoDomain domain) { return moveHistory (domain, Move::redo); }
+
+    std::optional<std::string> ShowDocument::moveHistory (UndoDomain domain, Move way)
     {
         closeAgentStep();
+        historyRefused.clear();
         auto& manager = *histories[static_cast<std::size_t> (domain)];
 
-        if (! manager.canUndo())
+        if (way == Move::undo ? ! manager.canUndo() : ! manager.canRedo())
             return std::nullopt;
+
+        if (way == Move::undo)
+            noteSharedStep();
 
         /*  READ BEFORE IT IS POPPED, because afterwards it names the transaction
             BEFORE the one that was taken back - and what the record has to carry
             is the name of the one this command actually unmade. */
-        const auto name = manager.getUndoDescription().toStdString();
+        const auto name = (way == Move::undo ? manager.getUndoDescription() : manager.getRedoDescription()).toStdString();
         const auto standbys = watchStandbys (showNode);
         const auto agents = agentValuesStanding();
         const auto problems = problemsBesideAgent();
 
-        historyMoving = true;
-        const auto undone = manager.undo();
-        historyMoving = false;
+        /*  AND WHAT THE AGENT'S ROWS HOLD, whoever wrote it, with which of its steps
+            stand: a move that is refused has to leave them so, and the history's own
+            way back brings what a step found when it was made. */
+        std::vector<AgentStep::Value> rows;
+        std::vector<AgentStep*> stood;
 
-        if (! undone)
-            return std::nullopt;
+        for (auto& step : agentHistory)
+        {
+            for (const auto& value : step.values)
+                rows.push_back ({ value.node, value.property, value.node.getProperty (value.property) });
 
-        rebuildRegistry();
-        settleTwins();
-        putAgentValuesBack (standingThrough (Move::undo, agents));
-        takeBackWhatNoLongerFits (problems);
-        forgetCoalescing();
+            if (! step.undone)
+                stood.push_back (&step);
+        }
 
-        //  A pointer whose cue the step unmade goes to the next that stands (A11).
-        for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
-            setAttribute ("/godot/list/" + list + "/standby", goesTo);
+        const auto move = [this, &manager] (Move to)
+        {
+            historyMoving = true;
+            const auto moved = to == Move::undo ? manager.undo() : manager.redo();
+            historyMoving = false;
+            return moved;
+        };
 
-        return name;
-    }
+        takenOut.clear();
+        std::vector<juce::ValueTree> gone;
+        auto leftOut = false;
 
-    std::optional<std::string> ShowDocument::redo (UndoDomain domain)
-    {
-        closeAgentStep();
-        auto& manager = *histories[static_cast<std::size_t> (domain)];
+        {
+            undoable::PutBackWatch watch;
 
-        if (! manager.canRedo())
-            return std::nullopt;
+            if (! move (way))
+                return std::nullopt;
 
-        const auto name = manager.getRedoDescription().toStdString();
-        const auto standbys = watchStandbys (showNode);
-        const auto agents = agentValuesStanding();
-        const auto problems = problemsBesideAgent();
-
-        historyMoving = true;
-        const auto redone = manager.redo();
-        historyMoving = false;
-
-        if (! redone)
-            return std::nullopt;
+            gone = std::exchange (takenOut, {});
+            gone.insert (gone.end(), watch.placed.begin(), watch.placed.end());
+            leftOut = watch.leftOut;
+        }
 
         /*  A REDO REBUILDS THE REGISTRY TOO, and for the mirrored reason: redoing
             a delete takes a subtree out again, and the identifiers under it have
@@ -2456,11 +2799,50 @@ namespace wfg::doc
             allowed to draw. */
         rebuildRegistry();
         settleTwins();
-        putAgentValuesBack (standingThrough (Move::redo, agents));
-        takeBackWhatNoLongerFits (problems);
+        putAgentValuesBack (standingThrough (way, agents));
+
+        auto& came = way == Move::undo ? sharedUndone : sharedDone;
+
+        /*  REFUSED WHERE THE SHOW WOULD NOT OPEN and nothing of the agent's can be
+            taken back that would mend it (second reading, 2026-12-28): what the
+            operator built on a step of the agent's that is gone since has nothing to
+            come back to. Everything is as it was before the key. */
+        const auto placeless = leftOut || ! bringBackItsPlace (gone);
+
+        if (placeless || ! takeBackWhatNoLongerFits (problems, came.back()))
+        {
+            if (placeless)
+                historyRefused = "the agent has moved or deleted the place it goes back to since";
+
+            for (auto* step : stood)
+                if (step->undone)
+                    moveAgentStep (*step, Move::redo);
+
+            move (way == Move::undo ? Move::redo : Move::undo);
+            historyMoving = true;
+
+            for (auto& was : rows)
+            {
+                if (was.after.isVoid())
+                    was.node.removeProperty (was.property, nullptr);
+                else if (! was.node.getProperty (was.property).equalsWithSameType (was.after))
+                    was.node.setProperty (was.property, was.after, nullptr);
+            }
+
+            historyMoving = false;
+            movedRows.clear();
+            (way == Move::undo ? sharedDone : sharedUndone).push_back (came.back());
+            came.pop_back();
+            rebuildRegistry();
+            settleTwins();
+            forgetCoalescing();
+            return std::nullopt;
+        }
+
         forgetCoalescing();
 
-        //  And a delete done again takes its cue from under the pointer again (A11).
+        /*  A pointer whose cue the step unmade goes to the next that stands (A11);
+            and a delete done again takes its cue from under the pointer again. */
         for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
             setAttribute ("/godot/list/" + list + "/standby", goesTo);
 
@@ -3247,6 +3629,10 @@ namespace wfg::doc
 
                 if (slotRefused (showNode, target.node.getParent(), after))
                     return EditResult::failed (reason::badValue);
+
+                //  Nor wider than any input is: the gains that feed it are written out again as wide (`reshapeGains`).
+                if (name == "width" && value.getInteger() > widestSlot)
+                    return EditResult::failed (reason::badValue);
             }
 
             /*  A ROUTE OR A FEED POINTED AT A DESTINATION OF ANOTHER WIDTH with
@@ -3301,6 +3687,14 @@ namespace wfg::doc
                     }
                 }
         }
+
+        /*  AND AN INPUT MADE WIDER OR NARROWER, THE GAINS THAT FEED IT (proofread
+            2026-12-28, 07-document 9), in the same step, as an output's routes
+            go with it (BVD): one gain into an input two wide was saved, and did
+            not open again. */
+        if (target.node.hasType ("Slot") && target.attribute->name() == "width")
+            reshapeGains ("Feed", "slot", target.node[idProperty].toString().toStdString(),
+                          static_cast<int> (target.node.getProperty (property, 1)), static_cast<int> (toVar (value)));
 
         keepBefore (target.node, property, onto);
         target.node.setProperty (property, toVar (value), onto);
@@ -4359,6 +4753,59 @@ namespace wfg::doc
         return inputs;
     }
 
+    /*  THE GAINS INTO SOMETHING MADE WIDER OR NARROWER, an output's routes
+        (`Route`, `bus`) or a processor's input's feeds (`Feed`, `slot`). Each
+        row keeps the coefficients of the channels that stay and gains a nought
+        for each new one - a channel nobody has routed anything to receives
+        nothing. A list that was no whole number of rows before is left as it
+        was found. */
+    void ShowDocument::reshapeGains (const char* element, const char* target, const std::string& id, int was, int now)
+    {
+        was = std::max (1, was);
+        now = std::max (1, now);
+
+        const juce::Identifier type { element }, targetRow { target }, gains { "gains" };
+        const auto* gainsRow = Schema::instance().attribute (element, "gains");
+
+        if (was == now || gainsRow == nullptr)
+            return;
+
+        const std::function<void (const juce::ValueTree&)> reshape = [&] (const juce::ValueTree& node)
+        {
+            for (auto child : node)
+            {
+                if (child.hasType (type) && child[targetRow].toString().toStdString() == id)
+                {
+                    juce::StringArray old;
+                    old.addTokens (child[gains].toString(), " ", {});
+                    old.removeEmptyStrings();
+
+                    if (old.isEmpty() || old.size() % was != 0)
+                        continue;
+
+                    juce::StringArray rows;
+
+                    for (int row = 0; row < old.size() / was; ++row)
+                        for (int column = 0; column < now; ++column)
+                            rows.add (column < was ? old[row * was + column] : juce::String ("0"));
+
+                    std::string canonical;
+
+                    if (Schema::parseList (*gainsRow, rows.joinIntoString (" ").toStdString(), canonical).ok)
+                    {
+                        auto* const onto = historyFor (*gainsRow);
+                        keepBefore (child, gains, onto);
+                        child.setProperty (gains, juce::String (canonical), onto);
+                    }
+                }
+
+                reshape (child);
+            }
+        };
+
+        reshape (showNode);
+    }
+
     EditResult ShowDocument::applyLayout (const LayoutEdit& asked, const std::string& id,
                                           const std::string& kind, LayoutSide side)
     {
@@ -4729,54 +5176,16 @@ namespace wfg::doc
             as wide as their output, so a list written for the old width did
             not divide into the new one, and `validate()` refused the saved
             show: a stereo out made three wide was a show that did not open.
-            Each row keeps the coefficients of the channels that stay and gains
-            a nought for each new one - a channel nobody has routed anything to
-            receives nothing - in the resize's own step of undo. A list that
-            was no whole number of rows before is left as it was found. */
+            In the resize's own step of undo. */
         if (outputs && edit.kind == LayoutEdit::Kind::resize)
         {
             auto was = 1;
 
             for (const auto& shape : before)
                 if (shape.id == id)
-                    was = std::max (1, shape.width);
+                    was = shape.width;
 
-            const auto now = std::max (1, edit.width);
-            const auto* gainsRow = Schema::instance().attribute ("Route", "gains");
-
-            const std::function<void (const juce::ValueTree&)> reshape = [&] (const juce::ValueTree& node)
-            {
-                for (auto child : node)
-                {
-                    if (child.getType().toString() == "Route"
-                          && child[juce::Identifier ("bus")].toString().toStdString() == id)
-                    {
-                        juce::StringArray old;
-                        old.addTokens (child[juce::Identifier ("gains")].toString(), " ", {});
-                        old.removeEmptyStrings();
-
-                        if (old.isEmpty() || old.size() % was != 0)
-                            continue;
-
-                        juce::StringArray rows;
-
-                        for (int row = 0; row < old.size() / was; ++row)
-                            for (int column = 0; column < now; ++column)
-                                rows.add (column < was ? old[row * was + column] : juce::String ("0"));
-
-                        std::string canonical;
-
-                        if (Schema::parseList (*gainsRow, rows.joinIntoString (" ").toStdString(), canonical).ok)
-                            child.setProperty (juce::Identifier ("gains"), juce::String (canonical),
-                                               historyFor (*gainsRow));
-                    }
-
-                    reshape (child);
-                }
-            };
-
-            if (was != now && gainsRow != nullptr)
-                reshape (showNode);
+            reshapeGains ("Route", "bus", id, was, edit.width);
         }
 
         /*  AND THE PATCH LAST. `patchChanged` is false in the two cases that

@@ -418,7 +418,16 @@ namespace wfg::plugin
             {
                 if (key == juce::KeyPress (juce::KeyPress::spaceKey))
                 {
-                    if (onKey) onKey (editor::Key::space);
+                    /*  A SPACE HELD IS ONE GO (proofread 2026-12-28, 09-window W4).
+                        The system repeats a held key and each repeat was handed on:
+                        Go.dot's window asks its own keys whether one is only
+                        repeating, and on macOS and Linux a key held here is not
+                        down there, so each was a press. Told apart here, where the
+                        key is. Esc goes each time it comes: held, it is Esc Esc. */
+                    const auto down = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
+                    const auto repeated = std::exchange (spaceHeld, down) && down;
+
+                    if (! repeated && onKey) onKey (editor::Key::space);
                     return true;
                 }
 
@@ -428,11 +437,32 @@ namespace wfg::plugin
                     return true;
                 }
 
+                if (key == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0))
+                {
+                    if (onKey) onKey (editor::Key::save);
+                    return true;
+                }
+
+                return false;
+            }
+
+            /*  The Space let go of: looked for as a key moves and once a pass, so
+                that one let go of elsewhere never keeps the next press back. */
+            void lookAtTheSpace()
+            {
+                if (spaceHeld && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey))
+                    spaceHeld = false;
+            }
+
+            bool keyStateChanged (bool) override
+            {
+                lookAtTheSpace();
                 return false;
             }
 
             std::unique_ptr<juce::AudioProcessorEditor> view;
             std::function<void (editor::Key)> onKey;
+            bool spaceHeld = false;
             juce::String heading, reason;
             bool laying = false;
             juce::Point<int> kept;
@@ -525,10 +555,7 @@ namespace wfg::plugin
                                                                           ? made
                                                                           : new juce::GenericAudioProcessorEditor (processor));
 
-                    auto content = std::make_unique<Holder> (std::move (view), [this] (editor::Key key)
-                    {
-                        editor::push (region, editor::EventKind::key, static_cast<std::uint32_t> (key), 0.0f, taken);
-                    });
+                    auto content = std::make_unique<Holder> (std::move (view), [this] (editor::Key key) { showKey (key); });
 
                     holder = content.get();
                     holder->show (name, {});
@@ -583,7 +610,15 @@ namespace wfg::plugin
                     if (! mailboxFree() && ++exitWaits < 50)
                         return;
 
+                    //  Each of them, one at a time as the parent takes them, until one will not be written (proofread 2026-12-28, 04-sound 5).
+                    const auto before = owed.size();
                     keepOwed (true);
+
+                    if (! owed.empty() && owed.size() < before)
+                    {
+                        exitWaits = 0;
+                        return;
+                    }
                 }
 
                 if (leaving != 0 || orphaned)
@@ -610,7 +645,10 @@ namespace wfg::plugin
                 place();
 
                 if (holder != nullptr)
+                {
                     holder->settle (juce::Time::getMillisecondCounter());
+                    holder->lookAtTheSpace();
+                }
 
                 hear();
 
@@ -723,6 +761,7 @@ namespace wfg::plugin
                 juce::String title, name;
                 juce::MemoryBlock state;
                 std::vector<float> values;
+                std::string from, kept;     ///< the files the cue could say when it was left: another since is a newer state
             };
 
             juce::String nameOf (const std::string& hash) const
@@ -807,7 +846,10 @@ namespace wfg::plugin
 
                 if (hash == cleanHash)
                 {
+                    //  Taken back by the hand: nothing is owed for it either (proofread 2026-12-28, 04-sound 5).
                     dirty = false;
+                    unkept = false;
+                    showTitle();
                     return true;
                 }
 
@@ -857,18 +899,18 @@ namespace wfg::plugin
                 hand. A file that is not there is the preset, and says so. */
             void loadState (const std::string& path)
             {
-                watcher.muted.store (true, std::memory_order_release);
-
                 juce::MemoryBlock bytes;
                 const juce::File file { juce::String::fromUTF8 (path.c_str()) };
 
-                if (path.empty() || ! file.loadFileAsData (bytes))
-                    processor.setStateInformation (initialState.getData(), static_cast<int> (initialState.getSize()));
-                else
-                    processor.setStateInformation (bytes.getData(), static_cast<int> (bytes.getSize()));
-
-                watcher.muted.store (false, std::memory_order_release);
+                putState (path.empty() || ! file.loadFileAsData (bytes) ? initialState : bytes);
                 loadedStatePath = path;
+            }
+
+            void putState (const juce::MemoryBlock& bytes)
+            {
+                watcher.muted.store (true, std::memory_order_release);
+                processor.setStateInformation (bytes.getData(), static_cast<int> (bytes.getSize()));
+                watcher.muted.store (false, std::memory_order_release);
             }
 
             void takeSubject()
@@ -895,20 +937,29 @@ namespace wfg::plugin
                     left.title = subjectTitle;
                     left.name = nameOf (stateOf (left.state));
                     left.values = valuesNow();
+                    left.from = loadedStatePath;
+                    left.kept = lastCapturedPath;
                     std::erase_if (owed, [this] (const Owed& one) { return one.fxId == fxId; });
                     owed.push_back (std::move (left));
+                    owedAt = juce::Time::getMillisecondCounter();
 
                     if (owed.size() > 16)
                         owed.pop_front();
                 }
-
-                unkept = false;
 
                 const auto title = juce::String::fromUTF8 (textOf (s.title).c_str());
                 const auto reason = juce::String::fromUTF8 (textOf (s.reason).c_str());
                 const auto nextFx = textOf (s.fxId);
                 const auto nextState = textOf (s.statePath);
                 greyed = s.greyed.load (std::memory_order_relaxed) != 0;
+
+                const auto loads = nextFx != fxId || (nextState != loadedStatePath && nextState != lastCapturedPath);
+
+                /*  THE SAME INSERT SAID AGAIN - its cue renamed, its line changed -
+                    still has what could not be kept (proofread 2026-12-28, 04-sound
+                    3): taken there for the cue's own state, it was dropped, and the
+                    warning with it. */
+                unkept = unkept && ! greyed && ! loads;
 
                 if (! greyed)
                 {
@@ -917,8 +968,27 @@ namespace wfg::plugin
                         when the cue now names a file this helper did not just
                         write itself (an undo): the file it just kept is what
                         the plugin already has. */
-                    if (nextFx != fxId || (nextState != loadedStatePath && nextState != lastCapturedPath))
+                    if (loads)
+                    {
                         loadState (nextState);
+
+                        /*  AND WHAT IS OWED TO IT COMES BACK WITH IT (04-sound 5),
+                            still to be kept: left on the list, it was written over
+                            whatever was done to the cue here meanwhile. Not where
+                            the cue has another state since - an undo. */
+                        if (const auto left = std::find_if (owed.begin(), owed.end(), [&nextFx] (const Owed& one) { return one.fxId == nextFx; });
+                            left != owed.end())
+                        {
+                            if (nextState == left->from || (! left->kept.empty() && nextState == left->kept))
+                            {
+                                putState (left->state);
+                                unkept = true;
+                                lastChangeAt = juce::Time::getMillisecondCounter();
+                            }
+
+                            owed.erase (left);
+                        }
+                    }
                     else
                         loadedStatePath = nextState;
 
@@ -930,11 +1000,14 @@ namespace wfg::plugin
                         return i < given ? s.values[i].load (std::memory_order_relaxed) : editor::restsAtPreset;
                     });
 
-                    cleanHash = hashOfState();
+                    if (! unkept)
+                        cleanHash = hashOfState();
+                    else if (loads)
+                        cleanHash.clear();      // the cue's own was not asked: whatever this holds is a change
                 }
 
                 fxId = greyed ? std::string() : nextFx;
-                dirty = false;
+                dirty = unkept;
 
                 //  Its tap starts with what arrives from now (§146): nothing the last cue's voice gave.
                 tapPrimed = false;
@@ -956,6 +1029,26 @@ namespace wfg::plugin
                 showTitle();
             }
 
+            /*  A KEY OF THE SHOW'S, pressed here and handed on. A SAVE HAS WHAT THE
+                HAND HAS JUST DONE (second reading 2026-12-28), its last turn and the
+                whole state with it, as leaving does: kept now and not a second and a
+                half later. */
+            void showKey (editor::Key key)
+            {
+                if (key == editor::Key::save)
+                {
+                    collect();
+
+                    if (watcher.stateChanged.exchange (false, std::memory_order_acq_rel))
+                        changedByHand();
+
+                    if (dirty && canCapture())
+                        captureNow();
+                }
+
+                editor::push (region, editor::EventKind::key, static_cast<std::uint32_t> (key), 0.0f, taken);
+            }
+
             /*  THE TEST'S HAND: what a click on the plugin's own window does,
                 gesture and all, so the parent hears it the way it would hear
                 a person. */
@@ -973,6 +1066,12 @@ namespace wfg::plugin
                 if (index == -2)
                 {
                     closePressed();
+                    return;
+                }
+
+                if (index == -3)
+                {
+                    showKey (editor::Key::save);
                     return;
                 }
 

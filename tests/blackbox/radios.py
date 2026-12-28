@@ -441,6 +441,17 @@ def run() -> int:
                 report.check(wait_for(lambda: "refused the login" in read(spec + "linkProblem"), seconds=12.0),
                              "a wrong password is said", f"{read(spec + 'linkProblem')!r}")
 
+                #  With Rx off there is no subscription to end (proofread 2026-12-28, 05-network 7).
+                send("node.set", [spec + "login", "api mockpass"])
+                send("node.set", [spec + "rx", "false"])
+                report.check(settle(spec + "link", "open", seconds=12.0),
+                             "with Rx off, the base station reached reads open",
+                             f"link {read(spec + 'link')!r}, {read(spec + 'linkProblem')!r}")
+                bs.stop()
+                report.check(settle(spec + "link", "retrying", seconds=20.0),
+                             "gone, it says so though no command was sent",
+                             f"link {read(spec + 'link')!r}, {read(spec + 'linkProblem')!r}")
+
         #  WFG_KEEP_RADIOS_LOG=<file> keeps the session's log for a look after a red run.
         if os.environ.get("WFG_KEEP_RADIOS_LOG") and log.is_file():
             shutil.copyfile(log, os.environ["WFG_KEEP_RADIOS_LOG"])

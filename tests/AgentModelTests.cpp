@@ -177,6 +177,56 @@ TEST_CASE ("agent model: a missing file and a page's problem, each said with whe
     CHECK (missing->where.find ("Find missing files") != std::string::npos);
 }
 
+TEST_CASE ("agent model: what a cue's own row is marked for is a problem godot_check lists, in any list, once (proofread 2026-12-28, 07-document 8)")
+{
+    const auto s = [] (const char* v) { return osc::Value::string (v); };
+    auto snapshot = snapshotOf ({
+        { "/godot/document/warnings", s ("/Show/.../Osc[OSC1]: it waits to be verified at /desk/scene, and no device of this show has that address\n"
+                                         "/Show/.../Osc[OSC2]: it waits to be verified at /desk/other, and no device of this show has that address") },
+        { "/godot/cue/OSC1/kind", s ("osc") }, { "/godot/cue/OSC1/address", s ("/desk/scene") },
+        { "/godot/cue/OSC1/number", s ("7") }, { "/godot/cue/OSC1/name", s ("Scene change") },
+        { "/godot/cue/OSC2/kind", s ("osc") }, { "/godot/cue/OSC2/address", s ("/desk/other") },
+        { "/godot/cue/OSC2/enabled", osc::Value::boolean (false) },
+        { "/godot/cue/SND1/kind", s ("media") }, { "/godot/cue/SND1/fx", s ("FX1") },
+        { "/godot/fx/FX1/plugin", s ("PL1") }, { "/godot/fx/FX1/name", s ("Ducker") }, { "/godot/fx/FX1/key", s ("GONE0001") },
+        { "/godot/cue/SND2/kind", s ("media") }, { "/godot/cue/SND2/file", s ("short.wav") }, { "/godot/cue/SND2/duration", s ("10") },
+        { "/godot/range/RNG1/cue", s ("SND2") }, { "/godot/range/RNG1/in", s ("12") }, { "/godot/range/RNG1/out", s ("14") },
+        { "/godot/cue/SND3/kind", s ("media") }, { "/godot/cue/SND3/file", s ("rain.wav") },
+        { "/godot/cue/SND3/missing", osc::Value::boolean (true) } });
+
+    const auto problems = model::agentProblems (snapshot);
+    const auto about = [&problems] (const char* cue)
+    {
+        std::vector<ShowProblem> out;
+
+        for (const auto& problem : problems)
+            if (problem.cues == std::vector<std::string> { cue })
+                out.push_back (problem);
+
+        return out;
+    };
+
+    const auto waits = about ("OSC1");
+    REQUIRE (waits.size() == 1);
+    CHECK (waits[0].word == "no answer");
+    CHECK (waits[0].where.empty());                 // the cue itself
+    CHECK (waits[0].sentence.find ("Cue 7 \"Scene change\" - No answer: it waits to be verified at /desk/scene") == 0);
+
+    const auto listens = about ("SND1");
+    REQUIRE (listens.size() == 1);
+    CHECK (listens[0].word == "no key");
+
+    const auto outside = about ("SND2");
+    REQUIRE (outside.size() == 1);
+    CHECK (outside[0].word == "outside the file");
+
+    //  A missing file is said once, in the words it had; a cue switched off is not marked, and not said.
+    const auto missing = about ("SND3");
+    REQUIRE (missing.size() == 1);
+    CHECK (missing[0].word == "missing file");
+    CHECK (about ("OSC2").empty());
+}
+
 TEST_CASE ("agent model: a watched radio mic that is not well is a problem godot_check lists, with its cue (161)")
 {
     const auto s = [] (const char* v) { return osc::Value::string (v); };

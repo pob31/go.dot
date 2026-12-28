@@ -1133,6 +1133,64 @@ TEST_CASE ("code watch: a DAW stopped and saying where it is parked has stopped 
             CHECK (said.tick < 330);
 }
 
+TEST_CASE ("code watch: a code that goes on saying the one frame it is parked on has stopped there, and runs again from its second frame (proofread 2026-12-28, 04-sound 6)")
+{
+    SUBCASE ("LTC")
+    {
+        LtcLine line;
+        line.first = frameNamed ("01:00:00:00", Rate::fps25);
+        const auto first = line.first;
+        line.frameFor = [first] (std::int64_t k) { return k < 100 ? first + k : k < 300 ? first + 100 : first + k - 200; };
+
+        Watching watching { CodeWatch::Kind::ltc };
+        watching.run (line, 1, 800);
+
+        INFO (watching.spelled());
+        REQUIRE (watching.heard.size() == 3u);
+        const auto& stop = watching.heard[1];
+        const auto& back = watching.heard[2];
+
+        //  As if the line had gone quiet once the frame was heard whole.
+        CHECK (stop.said.what == CodeTurn::stopped);
+        CHECK (stop.said.map.frame == first + 100);
+        CHECK (stop.said.map.sample == static_cast<std::int64_t> (std::ceil (line.startOf (100))));
+        const auto parkedFrom = line.heardWholeAt (100);
+        CHECK (static_cast<double> (stop.tick * perTick) > parkedFrom + 5.0 * line.period());
+        CHECK (static_cast<double> (stop.tick * perTick) <= parkedFrom + 5.0 * line.period() + 2.0 * perTick);
+
+        CHECK (back.said.what == CodeTurn::jumped);
+        CHECK (back.said.map.frame == first + 101);
+        CHECK (std::abs (static_cast<double> (back.said.map.sample) - std::ceil (line.startOf (301))) <= 1.0);
+        CHECK (exactlyOne (back.said.map.speed));
+    }
+
+    SUBCASE ("MTC's quarter frames, one cycle over and over")
+    {
+        Watching watching { CodeWatch::Kind::mtc };
+        MtcLine line;
+        line.first = frameNamed ("01:00:00:00", Rate::fps25);
+        line.zero = 10.0 * perTick;
+        watching.run (line, 10, 300);
+        REQUIRE (watching.count (CodeTurn::jumped) == 1);
+
+        const auto parked = line.first + 2 * line.nextCycle;
+
+        for (std::int64_t n = 300; n < 800; ++n)
+        {
+            line.first = parked - 2 * line.nextCycle;
+            line.feed (watching.watch, n * perTick);
+            watching.watch.heardAt (n * perTick);       // its pieces go on arriving
+            watching.sayAt (n);
+        }
+
+        INFO (watching.spelled());
+        CHECK (watching.count (CodeTurn::jumped) == 1);
+        REQUIRE (watching.count (CodeTurn::stopped) == 1);
+        CHECK (watching.heard.back().said.map.frame == parked + 1);
+        CHECK (watching.heard.back().tick < 330);
+    }
+}
+
 TEST_CASE ("code watch: a stopped DAW's locates never run a code, and one that plays after them does (audit 2026-12-26, B27)")
 {
     const auto located = [] (std::int64_t frame, std::int64_t sample)

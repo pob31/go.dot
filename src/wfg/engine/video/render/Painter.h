@@ -45,9 +45,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wfg::video::render
@@ -65,6 +67,66 @@ namespace wfg::video::render
         std::vector<std::uint8_t> rgba;
 
         bool drawable() const noexcept  { return texture != hap::Texture::none || ! rgba.empty(); }
+    };
+
+    /*  THE LAST FRAME EACH LAYER WAS GIVEN, for the monitor and the tints
+        (proofread 2026-12-28, 03-pictures 7): what the Painter does for the
+        projector (audits 2026-12-26, B35, and 2026-12-27, gpu-1). At the jump
+        back to a range's in point nothing read is at or before the new frame,
+        and a preview drawn just then showed the movie gone. By the layer, which
+        is a run's: another's last frame is never shown, nor its own of another
+        file. Under its owner's lock. */
+    class LastFrames
+    {
+    public:
+        using Frame = std::shared_ptr<const MovieFrame>;
+
+        /** What `layer` shows of the movie at `path`: `now`, or its last where there is none; null when it has shown nothing. */
+        Frame give (const std::string& layer, const std::string& path, Frame now)
+        {
+            auto& last = given[layer];
+            last.asked = passes;
+
+            if (now != nullptr && now->drawable())
+            {
+                if (last.frame != now)
+                {
+                    last.path = path;
+                    last.frame = std::move (now);
+                }
+            }
+            else if (last.path != path)
+            {
+                last.path = path;
+                last.frame = nullptr;
+            }
+
+            return last.frame;
+        }
+
+        /*  Once a pass: a layer nobody has asked about for `keptFor` of them is
+            let go of, and one whose file `isHeld` says is held no longer. */
+        template <typename IsHeld>
+        void trim (IsHeld isHeld)
+        {
+            ++passes;
+
+            for (auto at = given.begin(); at != given.end();)
+                at = passes - at->second.asked > keptFor || ! isHeld (at->second.path) ? given.erase (at) : std::next (at);
+        }
+
+        static constexpr std::uint64_t keptFor = 200;
+
+    private:
+        struct Given
+        {
+            std::string path;
+            Frame frame;
+            std::uint64_t asked = 0;
+        };
+
+        std::map<std::string, Given> given;
+        std::uint64_t passes = 0;
     };
 
     /*  WHERE THE PICTURES COME FROM: the renderer's stores, or a test's own. */

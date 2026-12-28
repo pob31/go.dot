@@ -46,9 +46,12 @@
     the value, whatever moved around it.
 
     Nothing here refuses. An undo whose parent has gone puts the child back
-    into a parent no longer in the show, which is harmless and invisible; a
-    child already back somewhere is left where it is. The agent's own history
-    refuses before it gets here (BNY), with a reason a person can read.
+    into a parent no longer in the show; a child already back somewhere is left
+    where it is; and one whose parent has been put inside it since stays out.
+    WHOEVER MOVES THE HISTORY IS TOLD (`PutBackWatch`): a cue that went into a
+    group the agent had deleted was in no list, and nothing said so (second
+    reading, 2026-12-28). The agent's own history refuses before it gets here
+    (BNY), with a reason a person can read.
 
     Each function behaves as the JUCE call of the same name does with a null
     history, and as JUCE's does with one - the same clamps, the same no-ops -
@@ -56,6 +59,8 @@
 */
 
 #include <juce_data_structures/juce_data_structures.h>
+
+#include <vector>
 
 namespace wfg::doc::undoable
 {
@@ -71,4 +76,20 @@ namespace wfg::doc::undoable
     /** `parent.moveChild (from, to, history)`, its undo keyed on the child and
         its neighbours. */
     void moveChild (juce::ValueTree parent, int from, int to, juce::UndoManager* history);
+
+    /*  WHAT IS PUT BACK while one of these stands, on its own thread: each child,
+        whether or not its parent is in any show; and whether one could not be.
+        One at a time. */
+    class PutBackWatch
+    {
+    public:
+        PutBackWatch();
+        ~PutBackWatch();
+
+        PutBackWatch (const PutBackWatch&) = delete;
+        PutBackWatch& operator= (const PutBackWatch&) = delete;
+
+        std::vector<juce::ValueTree> placed;
+        bool leftOut = false;
+    };
 }

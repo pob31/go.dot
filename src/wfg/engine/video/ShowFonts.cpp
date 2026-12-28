@@ -17,6 +17,7 @@
 #include <wfg/engine/video/ShowFonts.h>
 
 #include <wfg/engine/command/CommandRegistry.h>
+#include <wfg/engine/document/Bundle.h>
 
 #include <algorithm>
 
@@ -40,24 +41,44 @@ namespace wfg::video
             return fontfile::read (static_cast<const std::uint8_t*> (data.getData()), data.getSize());
         }
 
-        /** The font files directly in `folder`, by name, so a reading is the same on every machine. */
-        juce::Array<juce::File> fontFilesIn (const juce::File& folder)
-        {
-            juce::Array<juce::File> files;
-            if (! folder.isDirectory())
-                return files;
-
-            for (const auto& file : folder.findChildFiles (juce::File::findFiles, false))
-                if (fontfile::isFontFileName (file.getFileName().toStdString()))
-                    files.add (file);
-
-            files.sort();
-            return files;
-        }
-
         bool ofFamily (const fontfile::Face& face, std::string_view family)
         {
             return fontfile::sameFamily (face.family, family) || fontfile::sameFamily (face.legacyFamily, family);
+        }
+
+        /** A face's family and style: what makes two files the same font. */
+        std::string cutOf (const fontfile::Face& face)
+        {
+            return face.family + "|" + face.style;
+        }
+
+        /*  WHERE A FONT FILE GOES IN A fonts/ FOLDER: under its own name, or with
+            a number after it when a file of that name holds another font (audit
+            2026-12-26, B127) - two fonts of one maker are often both
+            `Regular.ttf`, and the second took the first out of the show. What is
+            there already under the name given is the file itself, or another file
+            of the same family and style. */
+        juce::File placeFor (const juce::File& source, const juce::File& folder)
+        {
+            auto target = folder.getChildFile (source.getFileName());
+
+            if (target != source && target.existsAsFile() && ! target.hasIdenticalContentTo (source))
+            {
+                const auto fontOf = [] (const juce::File& file)
+                {
+                    const auto reading = readFontFile (file);
+                    return reading.faces.empty() ? std::string {} : cutOf (reading.faces.front());
+                };
+
+                const auto mine = fontOf (source);
+
+                for (int n = 2; n < 1000 && target.existsAsFile() && ! target.hasIdenticalContentTo (source)
+                                  && fontOf (target) != mine; ++n)
+                    target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n)
+                                                    + source.getFileExtension());
+            }
+
+            return target;
         }
 
         std::string plain (std::string text)
@@ -85,6 +106,53 @@ namespace wfg::video
     juce::File fontsFolderAround (const juce::File& showFolder)
     {
         return showFolder.getParentDirectory().getChildFile ("fonts");
+    }
+
+    juce::Array<juce::File> fontFilesIn (const juce::File& folder)
+    {
+        juce::Array<juce::File> files;
+        if (! folder.isDirectory())
+            return files;
+
+        for (const auto& file : folder.findChildFiles (juce::File::findFiles, false))
+            if (fontfile::isFontFileName (file.getFileName().toStdString()) && ! doc::Bundle::leftByASystem (file.getFileName()))
+                files.add (file);
+
+        files.sort();
+        return files;
+    }
+
+    void bringFonts (const juce::File& from, const juce::File& into, const std::vector<std::string>& families)
+    {
+        if (families.empty())
+            return;
+
+        std::vector<std::string> carried;
+
+        for (const auto& file : fontFilesIn (into))
+        {
+            const auto reading = readFontFile (file);
+
+            for (const auto& face : reading.faces)
+                carried.push_back (cutOf (face));
+        }
+
+        for (const auto& file : fontFilesIn (from))
+        {
+            const auto reading = readFontFile (file);
+            const auto wanted = std::any_of (reading.faces.begin(), reading.faces.end(), [&] (const fontfile::Face& face)
+            {
+                return std::any_of (families.begin(), families.end(),
+                                    [&face] (const std::string& family) { return ofFamily (face, family); })
+                    && std::find (carried.begin(), carried.end(), cutOf (face)) == carried.end();
+            });
+
+            if (! wanted)
+                continue;
+
+            if (const auto target = placeFor (file, into); ! target.existsAsFile() && into.createDirectory())
+                file.copyFileTo (target);
+        }
     }
 
     //==============================================================================
@@ -376,31 +444,11 @@ namespace wfg::video
 
         for (const auto& source : sources)
         {
-            /*  A FILE OF THAT NAME HOLDING ANOTHER FAMILY KEEPS IT (audit 2026-12-26,
-                B127), and this one goes in beside it: two fonts of one maker are
-                often both `Regular.ttf`, and the second took the first out of the
-                show. The same family and style is another file of the same font,
-                and is replaced on a yes (§62). */
-            auto target = folder.getChildFile (source.getFileName());
+            const auto target = placeFor (source, folder);
 
+            //  Another file of the same font: replaced on a yes (§62).
             if (target != source && target.existsAsFile() && ! target.hasIdenticalContentTo (source))
-            {
-                const auto familyOf = [] (const juce::File& file)
-                {
-                    const auto reading = readFontFile (file);
-                    return reading.faces.empty() ? std::string {} : reading.faces.front().family + "|" + reading.faces.front().style;
-                };
-
-                const auto mine = familyOf (source);
-
-                for (int n = 2; n < 1000 && target.existsAsFile() && ! target.hasIdenticalContentTo (source)
-                                  && familyOf (target) != mine; ++n)
-                    target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n)
-                                                    + source.getFileExtension());
-
-                if (target.existsAsFile() && ! target.hasIdenticalContentTo (source))
-                    replaced.push_back (target.getFileName().toStdString());
-            }
+                replaced.push_back (target.getFileName().toStdString());
 
             targets.push_back (target);
         }

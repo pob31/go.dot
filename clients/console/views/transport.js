@@ -21,10 +21,10 @@
 import { tree } from "../plumbing/tree.js";
 import { command, send } from "../plumbing/link.js";
 import { gesture } from "../gestures/table.js";
-import { onPress } from "../gestures/press.js";
+import { onPress, pressedAt } from "../gestures/press.js";
 import { wantsTheKeys } from "../gestures/keys.js";
 import { readPair, paired, seatWords, seatSentence, buttonWords, offer, banner, peerLines } from "../model/pair.js";
-import { Panic, DOUBLE_PRESS_MS } from "../model/touch.js";
+import { Panic } from "../model/touch.js";
 import { el } from "./common.js";
 import { askSheet } from "./sheet.js";
 
@@ -47,14 +47,15 @@ function sayPanicNext() {
 }
 
 //  As the finger comes down: a stop does not wait for the finger to leave.
-onPress(el("panic"), () => {
-  const which = panic.press(performance.now());
+onPress(el("panic"), (event) => {
+  const which = panic.press(pressedAt(event));
 
   gesture(which === "run.killAll" ? "panic-kill" : "panic-stop", []);
   sayPanicNext();
 
+  //  For as long as the next press would be that, counted from the hand's own press and not from when it was heard.
   clearTimeout(panicBack);
-  panicBack = setTimeout(sayPanicNext, DOUBLE_PRESS_MS + 10);
+  panicBack = setTimeout(sayPanicNext, Math.max(0, panic.armedUntil() - performance.now()) + 10);
 }, { asItComesDown: true });
 
 onPress(el("doh"), () => gesture("doh", []));

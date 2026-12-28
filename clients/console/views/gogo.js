@@ -206,7 +206,7 @@ function runRow(id, depth, out) {
     /*  AND WHAT IS LEFT, as the window's running cues say it (§151, BKO):
         through the file, at the speed it plays. Its ranges are the window's to
         count; a run with ranges says no more than it did. */
-    const rate = Math.abs(Number(tree.run(id, "rate", 1)));
+    const rate = Number(tree.run(id, "rate", 1));
     /*  `run/range` reads -1 where a run has no ranges (audit 2026-12-24, A72):
         asked whether it was a number at all, every run had some, and the time
         left never showed. The same test the Advance action below makes. */
@@ -214,9 +214,13 @@ function runRow(id, depth, out) {
 
     /*  NOT FOR A MOVIE: whether it plays ranges is not something the tree
         tells this page - `run/range` is a sound's - and a time left that a
-        loop makes wrong is worse than none. */
-    if (timed && !movie && !ranged && rate > 0 && position <= length)
-      bits.push("−" + clockOrSeconds((length - position) / rate) + " left");
+        loop makes wrong is worse than none. BACKWARDS IT STARTS AT THE END, as
+        the window counts it (B160; proofread 2026-12-28, W6): what is left is
+        what is below the playhead, and it grew as the sound went. */
+    const ahead = rate < 0 ? position : length - position;
+
+    if (timed && !movie && !ranged && Math.abs(rate) > 0 && position <= length)
+      bits.push("−" + clockOrSeconds(ahead / Math.abs(rate)) + " left");
   }
 
   /*  AND A TIMECODE CUE, by the code's own label and never its seconds - what
@@ -330,7 +334,9 @@ function runRow(id, depth, out) {
       (gestures/fields.js): for a scene, the scene's own second since it
       started, across its rounds - which the row's clock (`sceneClock`, K9's
       review) shows - and the engine takes it within the round the scene is in.
-      Before the review the row had no such clock. */
+      Before the review the row had no such clock. A TIME LIKE THE OTHERS
+      (proofread 2026-12-28, W12): a text box, so its comma, its clock and its
+      units are read (model/time.js) whatever the browser's language is. */
   const seekable = offersSeek(id);
 
   /*  NO PILLS FOR A POOL: its round is a readout of what its presses play next,
@@ -356,8 +362,8 @@ function runRow(id, depth, out) {
         /*  SAID IN WORDS (BIX): "seek", the box, "s" - a bare box with an "s"
             in it read as a stray field. */
         (seekable
-           ? '<label class="seek-wrap">seek <input type="number" class="seek" data-seek="' + id +
-             '" min="0" step="0.1" title="seek: type a second ' +
+           ? '<label class="seek-wrap">seek <input type="text" class="seek" data-time="yes" data-seek="' + id +
+             '" inputmode="decimal" autocomplete="off" spellcheck="false" title="seek: type a second ' +
              (kind === "group" ? "of this scene" : kind === "timecode" ? "past this code's start" : "of this file") +
              ' and press Enter"> s</label>'
            : "") +

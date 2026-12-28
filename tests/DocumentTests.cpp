@@ -4489,22 +4489,37 @@ TEST_CASE ("door: a paste is asked what a reopen would ask, whole, before anythi
     REQUIRE (into.createMount ("/stage", "").ok);
     const auto before = CanonicalXml::write (into);
 
-    const auto cue = into.paste (here.id, 0, from.fragmentOf ({ scene.id }), {});
-    CHECK_FALSE (cue.ok);
-    CHECK (cue.reason == reason::badValue);
-    CHECK (cue.detail.find ("/desk/scene") != std::string::npos);
-
     const auto trigger = into.paste (here.id, 0, from.fragmentOf ({ memo.id }), {});
     CHECK_FALSE (trigger.ok);
     CHECK (trigger.detail.find ("/stage/go") != std::string::npos);
     CHECK (CanonicalXml::write (into) == before);
 
-    //  With the device there, and the wait gone, both go in - and every one opens again.
+    //  With the device there, both go in - and it opens again.
     CHECK (from.paste (there.id, 0, from.fragmentOf ({ scene.id, memo.id }), {}).ok);
     CHECK (reopenSays (from) == "");
-    REQUIRE (from.setAttribute ("/godot/cue/" + verified.id + "/wait", "sent").ok);
+
+    /*  A cue that waits for an answer nobody here can give comes in with its
+        scene, marked, as it does when a show that holds one is opened (the
+        author, 2026-12-28). Setting one is still refused. */
+    const auto quiet = into.warnings().size();
     CHECK (into.paste (here.id, 0, from.fragmentOf ({ scene.id }), {}).ok);
     CHECK (reopenSays (into) == "");
+    const auto marks = into.warnings();
+    CHECK (marks.size() == quiet + 1);
+    CHECK (std::any_of (marks.begin(), marks.end(), [] (const std::string& mark)
+                        { return mark.find ("it waits to be verified at /desk/scene, and no device of this show has that address") != std::string::npos; }));
+
+    const auto pasted = into.findById (here.id).getChild (0).getChild (0);
+    REQUIRE (pasted.hasType ("Osc"));
+    const auto cue = "/godot/cue/" + pasted[juce::Identifier ("id")].toString().toStdString();
+    CHECK (into.setAttribute (cue + "/wait", "sent").ok);
+    CHECK (into.warnings().size() == quiet);
+    CHECK_FALSE (into.setAttribute (cue + "/wait", "verified").ok);
+
+    //  And once more in its own show, whose desk has been told not to answer since.
+    REQUIRE (from.setAttribute ("/godot/mount/" + desk.id + "/readback", "none").ok);
+    CHECK (from.paste (there.id, 0, from.fragmentOf ({ scene.id }), {}).ok);
+    CHECK (reopenSays (from) == "");
 
     //  A route copied, then its output made wider.
     const auto sound = into.createCue (here.id, 0, "media", "Thunder");
@@ -4663,6 +4678,62 @@ TEST_CASE ("door: an output made wider or narrower keeps each route's rows, and 
     REQUIRE (document.setAttribute (gains, "").ok);
     CHECK (document.setAttribute ("/godot/route/" + route.id + "/bus", triple.id).ok);
     CHECK (reopenSays (document) == "");
+}
+
+TEST_CASE ("door: a processor's input made wider or narrower keeps each feed's rows, in one step of undo (proofread 2026-12-28, 07-document 9)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    ShowDocument document;
+    REQUIRE (document.startNewShow (8).ok);
+
+    const auto list = document.createList ("Main");
+    REQUIRE (list.ok);
+    const auto cue = document.createCue (list.id, 0, "media", "Thunder");
+    REQUIRE (cue.ok);
+    const auto processor = document.createMount ("/wfs", "");
+    REQUIRE (processor.ok);
+    const auto input = document.createSlot (processor.id, "/wfs/input/1");
+    REQUIRE (input.ok);
+    const auto feed = document.createFeed (cue.id, input.id);
+    REQUIRE (feed.ok);
+
+    const auto gains = "/godot/feed/" + feed.id + "/gains";
+    const auto width = "/godot/slot/" + input.id + "/width";
+    const auto holds = [&] (const char* gainsNow, const char* widthNow)
+    {
+        CHECK (document.getAttribute (gains) == std::optional<std::string> (gainsNow));
+        CHECK (document.getAttribute (width) == std::optional<std::string> (widthNow));
+        CHECK (reopenSays (document) == "");
+    };
+
+    //  A stereo sound folded into an input one wide, which is then made three wide.
+    REQUIRE (document.setAttribute (gains, "1 0.5").ok);
+    holds ("1 0.5", "1");
+
+    document.beginTransaction ("node.set", 100, "window", {});
+    REQUIRE (document.setAttribute (width, "3").ok);
+    holds ("1 0 0 0.5 0 0", "3");
+    REQUIRE (document.undo (UndoDomain::document).has_value());
+    holds ("1 0.5", "1");
+    REQUIRE (document.redo (UndoDomain::document).has_value());
+    holds ("1 0 0 0.5 0 0", "3");
+    REQUIRE (document.setAttribute (width, "1").ok);
+    holds ("1 0.5", "1");
+
+    //  A set of values tried and put back puts these back too.
+    {
+        ShowDocument::ScopedKeep tried { document };
+        REQUIRE (document.setAttribute (width, "2").ok);
+        tried.putBack();
+    }
+    holds ("1 0.5", "1");
+
+    //  And a width no input has is a mistake, not a list of so many noughts.
+    const auto absurd = document.setAttribute (width, "2000000000");
+    CHECK_FALSE (absurd.ok);
+    CHECK (absurd.reason == reason::badValue);
+    holds ("1 0.5", "1");
 }
 
 //==============================================================================

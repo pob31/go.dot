@@ -94,6 +94,7 @@ add_executable(wfg_tests
     CueEqTests.cpp
     CueMixdownTests.cpp
     MixdownTests.cpp
+    CompressedSoundTests.cpp
     FfmpegSoundTests.cpp
     CueDynTests.cpp
     LooperTests.cpp
@@ -270,7 +271,7 @@ endif()
 # settings panel with a live device; keep the ordinary unit runner headless.
 if(WIN32)
     add_executable(wfg_audio_ui_tests TestMain.cpp ShowSettingsUiTests.cpp RunPaneUiTests.cpp UiPump.cpp MediaCopierUiTests.cpp
-                                      UpdateCheckUiTests.cpp)
+                                      UpdateCheckUiTests.cpp TypedBoxUiTests.cpp)
     target_link_libraries(wfg_audio_ui_tests PRIVATE wfg::engine wfg::client_ui wfg::warnings)
     # The repository root, for the one window test that reads the shipped
     # presets (the Network tab's chooser, namespace draft 57, DP.4): the same
@@ -296,7 +297,7 @@ if(WIN32)
     add_test(NAME ui.show-settings.C COMMAND wfg_audio_ui_tests --wfg-locale=C "--test-case-exclude=${WFG_UI_LIVE_DEVICE}")
     add_test(NAME ui.show-settings.fr_FR COMMAND wfg_audio_ui_tests --wfg-locale=${WFG_LOCALE_FR} "--test-case-exclude=${WFG_UI_LIVE_DEVICE}")
     set_tests_properties(ui.show-settings.C ui.show-settings.fr_FR PROPERTIES
-                         RESOURCE_LOCK desktop TIMEOUT 120 COST 70)
+                         RESOURCE_LOCK desktop TIMEOUT 300 COST 150)
     add_test(NAME ui.live-device.C COMMAND wfg_audio_ui_tests --wfg-locale=C "--test-case=${WFG_UI_LIVE_DEVICE}")
     add_test(NAME ui.live-device.fr_FR COMMAND wfg_audio_ui_tests --wfg-locale=${WFG_LOCALE_FR} "--test-case=${WFG_UI_LIVE_DEVICE}")
     set_tests_properties(ui.live-device.C ui.live-device.fr_FR PROPERTIES

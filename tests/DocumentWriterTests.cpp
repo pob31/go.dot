@@ -1706,6 +1706,41 @@ TEST_CASE ("writer: an autosave of a show back to its saved bytes saves instead 
     CHECK (nameIn (Bundle::recoveryFolder (temp.folder)) == "Changed again");
 }
 
+TEST_CASE ("writer: that autosave finding its folder gone is an autosave that failed, put out by the next that lands (proofread 2026-12-28, 07-document 6)")
+{
+    TempBundle temp { "minimal" };
+    temp.copyFixture();
+
+    ShowDocument document;
+    REQUIRE (Bundle::open (temp.folder, document).ok);
+
+    DocumentSession session { temp.folder, document.showRevision() };
+    session.savedShow = Bundle::snapshotOf (document).show;
+    Wiring wiring { document, session, DocumentWriter::Mode::synchronous };
+
+    //  Back to the saved bytes, and the stick is out.
+    const auto original = document.getAttribute (houseToHalfName).value_or ("");
+    REQUIRE (document.setAttribute (houseToHalfName, "Changed").ok);
+    REQUIRE (document.setAttribute (houseToHalfName, original).ok);
+    const auto away = temp.parent.getChildFile ("away");
+    REQUIRE (temp.folder.moveFileTo (away));
+
+    REQUIRE (wiring.invoke ("document.autosave", {}, 10).applied);
+    wiring.settleNow();
+    CHECK_FALSE (temp.folder.exists());
+    CHECK (isDirty (document, session));
+    CHECK (session.writeError.find ("document.autosave at tick 10") != std::string::npos);
+    CHECK (session.writeError.find ("is no longer a folder") != std::string::npos);
+
+    //  It is in again, and the work goes on.
+    REQUIRE (away.moveFileTo (temp.folder));
+    REQUIRE (document.setAttribute (houseToHalfName, "Changed again").ok);
+    REQUIRE (wiring.invoke ("document.autosave", {}, 2000).applied);
+    wiring.settleNow();
+    CHECK (nameIn (Bundle::recoveryFolder (temp.folder)) == "Changed again");
+    CHECK (session.writeError.empty());
+}
+
 TEST_CASE ("writer: under the lock a show back to its saved bytes is autosaved as before, since no Save is offered there (§39)")
 {
     TempBundle temp { "minimal" };

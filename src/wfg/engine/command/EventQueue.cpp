@@ -43,8 +43,9 @@ namespace wfg
             if (event == nullptr)
                 return false;
 
+            //  And a cue's own key, which is a GO from that cue (proofread 2026-12-28, 01-cues 15).
             return event->origin == origin::engine
-                     || event->command == "go" || event->command == "go.doh"
+                     || event->command == "go" || event->command == "go.from" || event->command == "go.doh"
                      || event->command == "run.stopAll" || event->command == "run.killAll";
         }
 

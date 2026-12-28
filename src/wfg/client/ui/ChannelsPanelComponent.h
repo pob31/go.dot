@@ -48,6 +48,7 @@
 */
 
 #include <wfg/client/ui/MenuHold.h>
+#include <wfg/client/ui/TypedBox.h>
 #include <wfg/client/model/Foot.h>
 #include <wfg/client/model/Theme.h>
 
@@ -82,6 +83,9 @@ namespace wfg::client::ui
 
         /** The reading for this pass. */
         void show (const model::FootReading&);
+
+        /** What is typed in a cell of the grid, written to the show and the cell left open: a save asks (proofread 2026-12-28, W10). */
+        void commitTyping();
 
         void paint (juce::Graphics&) override;
         void resized() override;
@@ -129,6 +133,7 @@ namespace wfg::client::ui
         std::vector<std::string> layoutWords;
         juce::Label layoutLabel, toLabel, startLabel, saying;
         juce::Slider start { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
+        typedBox::Answer<double> startAnswer;
 
         std::unique_ptr<Grid> grid;
         std::unique_ptr<Graph> graph;

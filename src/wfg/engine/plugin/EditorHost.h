@@ -182,7 +182,7 @@ namespace wfg::plugin
         //==============================================================================
         /*  FOR TESTS: a hand on the plugin's window, which CI has none of -
             parameter `index` to `value`, gesture and all; -2 is its close
-            button - and what the helper's plugin has now. */
+            button, -3 the save key - and what the helper's plugin has now. */
         void poke (int index, float value);
         float currentValue (int index) const;
         int paramCount() const noexcept;

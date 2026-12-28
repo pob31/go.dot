@@ -210,6 +210,7 @@ namespace wfg::client::model
             else if (kind == "process" || kind == "script")
             {
                 named ("midiIn", "port:");
+                named ("midiIn", "portIn:");     // it listens: the input alone away is its problem too
                 named ("midiOut", "port:");
             }
             else if (kind == "osc")
@@ -250,7 +251,10 @@ namespace wfg::client::model
                 else if (source == "mtc")
                 {
                     if (const auto port = text (snapshot, "/godot/sync/mtcIn"); ! port.empty())
+                    {
                         addOnce (keys, "port:" + port);
+                        addOnce (keys, "portIn:" + port);
+                    }
                 }
             }
 
@@ -856,9 +860,17 @@ namespace wfg::client::model
             for (const auto& output : index.videoOutputs)
                 if (const auto why = text (snapshot, "/godot/videoOutput/" + output.id + "/problem");
                       output.enabled && ! why.empty())
-                    add (out, pageName::video, "videoOutput:" + output.id,
-                         text (snapshot, "/godot/videoOutput/" + output.id + "/kind") == "card" ? "no card" : "no screen",
+                {
+                    /*  LIT, AND SAYING SOMETHING ALL THE SAME: on its own display, which
+                        another has taken the name of (second reading, 2026-12-28). Its
+                        own key, for no cue goes without its picture tonight. */
+                    const auto lit = yes (snapshot, "/godot/videoOutput/" + output.id + "/bound");
+
+                    add (out, pageName::video, (lit ? "videoOutputName:" : "videoOutput:") + output.id,
+                         lit ? "renamed"
+                             : text (snapshot, "/godot/videoOutput/" + output.id + "/kind") == "card" ? "no card" : "no screen",
                          "Output " + output.name + ": " + why);
+                }
 
             for (const auto& input : index.videoInputs)
                 if (const auto why = text (snapshot, "/godot/videoInput/" + input.id + "/problem");
@@ -885,10 +897,14 @@ namespace wfg::client::model
                 add (out, pageName::network, "device:" + device.id, "no device", "Device " + device.name + ": " + down);
         }
 
-        //  Bound too: `bound` is the output's word, and a port may have lost its input alone (audit 2026-12-27, process-1).
+        /*  Bound too: `bound` is the output's word, and a port may have lost its input
+            alone (audit 2026-12-27, process-1). That one goes by another key, which
+            only a cue that listens there needs: a MIDI cue on it is sent all the
+            same, and was marked "no port" (proofread 2026-12-28, 05-network 5). */
         for (const auto& port : index.ports)
             if (const auto why = text (snapshot, "/godot/port/" + port.id + "/problem"); ! why.empty())
-                add (out, pageName::midi, "port:" + port.id, "no port", "MIDI port " + port.name + ": " + why);
+                add (out, pageName::midi, (yes (snapshot, "/godot/port/" + port.id + "/bound") ? "portIn:" : "port:") + port.id,
+                     "no port", "MIDI port " + port.name + ": " + why);
 
         for (const auto& surface : index.surfaces)
             if (const auto why = text (snapshot, "/godot/surface/" + surface.id + "/problem");

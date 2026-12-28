@@ -1161,9 +1161,11 @@ namespace wfg::doc
             both names on screen rather than diverging in silence.
 
             Nothing when there was nothing to take back, which the caller turns
-            into `nothing-to-undo`. */
+            into `nothing-to-undo` - or when it would have left a show that does not
+            open, `historyRefusal` saying why, and nothing has moved. */
         std::optional<std::string> undo (UndoDomain domain);
         std::optional<std::string> redo (UndoDomain domain);
+        const std::string& historyRefusal() const noexcept { return historyRefused; }
 
         /*  THE HISTORY STARTS AGAIN HERE, AND THE SHOW STAYS (namespace draft
             §58, RD.10, AFY): every domain's steps forgotten, and what the last
@@ -1218,7 +1220,9 @@ namespace wfg::doc
 
             The same on a backup that follows its main: the main's agent records
             arrive as `main:<origin>`, and `origin::isAgent` reads through that,
-            so both machines keep the same steps under the same numbers. */
+            so both machines keep the same steps under the same numbers - one
+            that began to follow after the agent did, from its main's count
+            (`seatAgentSteps`), and only those made since. */
         static constexpr std::size_t agentStepLimit = 100;
 
         struct AgentStepView
@@ -1232,6 +1236,14 @@ namespace wfg::doc
         /** The agent's steps, oldest first. Empty steps - a command that wrote
             nothing to the show - are never listed. */
         std::vector<AgentStepView> agentSteps() const;
+
+        /*  HOW MANY STEPS HAVE BEEN NUMBERED, which a follower takes from its
+            leader's position (proofread 2026-12-28, 07-document 4). A backup that
+            joined late numbered from its own first, and `agent.undo 4`, one step
+            on the main, took back another there. What it has already are the
+            leader's latest, and are numbered as such. */
+        std::uint64_t agentStepsNumbered() const noexcept { return nextAgentStep - 1; }
+        void seatAgentSteps (std::uint64_t numbered);
 
         struct AgentUndo
         {
@@ -1583,6 +1595,9 @@ namespace wfg::doc
                                 const std::string& kind,
                                 LayoutSide side = LayoutSide::outputs);
 
+        /** The gains of every `element` whose `target` names `id`, whose width goes from `was` to `now`. */
+        void reshapeGains (const char* element, const char* target, const std::string& id, int was, int now);
+
         /*  The histories, built empty. Called by the constructor and by the
             move, which is why it is a function rather than two loops that could
             drift apart. */
@@ -1860,25 +1875,35 @@ namespace wfg::doc
             std::unique_ptr<juce::UndoManager> history;
 
             /*  AND WHICH STEPS OF THE SHARED HISTORY WROTE THE ROW SINCE (audit
-                2026-12-27, document-1), counted: those done, and those an undo has
-                taken back. An undo or a redo of one of them is the operator's own
-                word on their own value; of a step from before, it is not. */
+                2026-12-27, document-1), by their numbers (`sharedStep`). An undo
+                or a redo of one of them is the operator's own word on their own
+                value; of a step from before, it is not. A step both sides of the
+                agent's write is among them once it has written the row again. */
             struct Value
             {
                 juce::ValueTree node;
                 juce::Identifier property;
                 juce::var after;
-                std::uint64_t lastWriter = 0;       ///< `sharedStep` when last counted
-                int doneSince = 0, undoneSince = 0;
-                int undoneBefore = 0;               ///< of the steps from before the agent's
+                std::vector<std::uint64_t> since {};
+                juce::var under {};     ///< what is there once the step is taken back
             };
-            struct Child { juce::ValueTree parent, child; };
+            struct Child
+            {
+                juce::ValueTree parent, child;
+                juce::ValueTree from;       ///< of one added: where in the show it came from, if it did
+            };
             std::vector<Value> values;
             std::vector<Child> added, removed, moved;
 
             /*  `showChangeCount` when the step closed: a write to the show
                 stamped later than this is a write made since. */
             std::uint64_t closedAt = 0;
+
+            std::uint64_t beside = 0;       ///< `sharedStep` when it was made
+            bool untouched = false;         ///< taken back, and nobody had written on what it made
+
+            //  The stamps (`lastShowWrite`) of the objects it wrote on, from before it did.
+            std::unordered_map<std::string, std::uint64_t> stampsBefore;
         };
 
         std::deque<AgentStep> agentHistory;
@@ -1890,24 +1915,43 @@ namespace wfg::doc
         void putAgentValuesBack (const std::vector<AgentStep::Value>& standing);
 
         /*  What the show says against itself while an agent's step stands, and
-            the newest of those steps taken back while an undo or a redo of the
-            operator's has made it more: the undone step need not have written the
-            row the agent did. */
-        std::size_t problemsBesideAgent() const;
-        void takeBackWhatNoLongerFits (std::size_t problemsBefore);
-        static constexpr int mostTried = 16;        ///< each a reading of the whole show, on the tick
+            those of its steps taken back that an undo or a redo of the operator's
+            left without what they stood on: the undone step need not have written
+            the row the agent did. */
+        std::vector<std::string> problemsBesideAgent() const;
+        bool takeBackWhatNoLongerFits (const std::vector<std::string>& problemsBefore, std::uint64_t sharedMoved);
+        bool bringBackItsPlace (const std::vector<juce::ValueTree>& gone);
+        static constexpr int mostTried = 32;        ///< each a reading of the whole show, on the tick
+        bool canComeAgain (const AgentStep& step) const;
 
         /*  What the move of the shared history now being made has touched, and the
-            step an operator's next write is part of. */
+            step an operator's next write is part of: numbered from one, a number
+            never given twice. */
         bool historyMoving = false;
         std::vector<std::pair<juce::ValueTree, juce::Identifier>> movedRows;
-        std::uint64_t sharedStep = 0;
+        std::uint64_t sharedStep = 1;
         void countOperatorsWrite (const juce::ValueTree& node, const juce::Identifier& property);
 
-        /*  Whether the agent's value stands through the move just made - and the
-            move counted, for every value the agent has left on that row. */
+        /*  THE SHARED HISTORY'S STEPS BY THOSE NUMBERS (proofread 2026-12-28,
+            07-document 5), beside JUCE's own stack, which names a transaction
+            and cannot say which one it is: done, and taken back, the next to
+            move at the end of each. Kept from the agent's first step on; one
+            from before it is not there, and reads as nought. A step is noted as
+            the next begins or is asked back, when JUCE says whether it holds
+            anything. */
+        std::vector<std::uint64_t> sharedDone, sharedUndone;
+        void noteSharedStep();
+
+        /*  Whether the agent's value stands through the move just made, and the
+            step moved from one of those lists to the other. */
         enum class Move { undo, redo };
         std::vector<AgentStep::Value> standingThrough (Move move, const std::vector<AgentStep::Value>& standing);
+        bool moveAgentStep (AgentStep& step, Move move);
+        std::optional<std::string> moveHistory (UndoDomain domain, Move way);
+        std::string historyRefused;
+
+        //  What a move of a history has just taken from its place in the show, whether or not to another.
+        std::vector<juce::ValueTree> takenOut;
 
         //  What an undo or a redo has just put into the show, and one of those renamed that has another's name (B103).
         std::vector<juce::ValueTree> broughtBack;
@@ -1928,7 +1972,11 @@ namespace wfg::doc
         bool recordingAgent() const noexcept { return agentStepOpen && undoSuppressions == 0; }
         void stampShowWrite (const juce::ValueTree& node);
         std::uint64_t lastWriteInside (const juce::ValueTree& node) const;
-        std::string whatDiffers (const AgentStep& step) const;
+        /*  Whether what was written since on an object the step made is a
+            difference: it is what a person has done to it, except where the
+            steps after it are taken back with it. */
+        enum class Since { counts, ignored };
+        std::string whatDiffers (const AgentStep& step, Since writtenSince = Since::counts) const;
 
         /*  Set by `beginMachineEdit`, cleared by `beginTransaction`: while it
             is, every write goes on no history, as inside a suppression. */

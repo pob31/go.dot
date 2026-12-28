@@ -15,6 +15,7 @@
 
 #include <wfg/engine/audio/CompressedSound.h>
 
+#include <wfg/engine/audio/MpegLength.h>
 #include <wfg/engine/audio/WholeFile.h>
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -44,10 +45,12 @@ namespace wfg::audio
                      .getFileExtension().toLowerCase();
         }
 
-        /*  A step between two looks at `stopping`, and no longer than the
-            writer's own buffer, so a step that fails has written nothing of
-            itself: a third of a second at 44.1 kHz. */
-        constexpr int step = 1 << 14;
+        /*  What is read at a time: a whole frame of an MP3 or half of one,
+            whichever its frames are, so a refusal comes between two pieces and
+            never inside one. And a step between two looks at `stopping`: a
+            third of a second at 44.1 kHz. */
+        constexpr int piece = 576;
+        constexpr int step = 28 * piece;
 
         std::string tail (const juce::String& said)
         {
@@ -112,6 +115,24 @@ namespace wfg::audio
         if (reader == nullptr || reader->numChannels == 0 || reader->sampleRate <= 0.0)
             return failed ("nothing on this machine reads it as sound", true);
 
+        /*  JUCE'S OWN MP3 READER GUESSES A LENGTH and the frames say one: cut
+            short, or refused, where the guess was out (proofread 2026-12-28,
+            B8). Core Audio's reader has another name and needs no help. */
+        auto counted = false;
+
+        if (reader->getFormatName() == juce::MP3AudioFormat().getFormatName())
+        {
+            juce::FileInputStream bytes (source);
+
+            if (bytes.openedOk())
+                if (const auto length = mpegLengthOf (bytes);
+                    length.samples > 0 && juce::approximatelyEqual (reader->sampleRate, static_cast<double> (length.sampleRate)))
+                {
+                    reader->lengthInSamples = length.samples;
+                    counted = true;
+                }
+        }
+
         const juce::TemporaryFile part (target, juce::TemporaryFile::useHiddenFile);
 
         {
@@ -139,58 +160,66 @@ namespace wfg::audio
             juce::int64 framesOut = 0;
             const auto bits = writer->getBitsPerSample();
             const auto channels = static_cast<int> (reader->numChannels);
+            juce::AudioBuffer<float> held (channels, step);
+            auto ended = false;
 
-            for (juce::int64 at = 0; at < reader->lengthInSamples; at += step)
+            while (! ended && framesOut < reader->lengthInSamples)
             {
                 if (stopping && stopping())
                     return failed ("the window was closed before it finished");
 
-                const auto count = static_cast<int> (std::min<juce::int64> (step, reader->lengthInSamples - at));
+                /*  READ IN PIECES, ONE AFTER THE OTHER, so that what comes
+                    before a refusal is kept, to the frame of the file it stopped
+                    at, and nothing is read twice: JUCE's MP3 reader finds its
+                    way back by a frame of 1152 samples, which is not the size of
+                    every file's (proofread 2026-12-28, B8). */
+                const auto wanted = static_cast<int> (std::min<juce::int64> (step, reader->lengthInSamples - framesOut));
+                auto got = 0;
 
-                if (writer->writeFromAudioReader (*reader, at, count))
+                //  A reader that has nothing more and says all is well leaves what it was given: not the step before's sound.
+                held.clear();
+
+                while (got < wanted)
                 {
-                    framesOut = at + count;
-                    continue;
+                    const auto count = std::min (piece, wanted - got);
+
+                    if (! reader->read (&held, got, count, framesOut + got, true, true))
+                    {
+                        ended = true;
+                        break;
+                    }
+
+                    got += count;
                 }
 
-                /*  A COMPRESSED FILE'S LENGTH IS A GUESS UNTIL IT IS READ
-                    (2026-12-04): an MP3 with no table of its frames is given
-                    one from its bit rate, and the reader then refuses the last
-                    of what it promised. One such MP3 of a set lent to the author was
-                    refused whole for it, and its cue played nothing. The step
-                    is read again in small pieces up to the one refused; ending
-                    within two seconds, or a fiftieth, of the length promised is
-                    the file's end, and anything earlier is still a failure,
-                    said with where it stopped. */
-                constexpr int piece = 1024;
-                auto reached = at;
-
-                while (reached < at + count
-                         && writer->writeFromAudioReader (*reader, reached,
-                                                          static_cast<int> (std::min<juce::int64> (piece, at + count - reached))))
-                    reached += piece;
-
-                reached = std::min (reached, at + count);
-                framesOut = reached;
-
-                /*  WHICH OF THE TWO REFUSED (audit 2026-12-27, audio-6): a source
-                    that still reads there has more to give, and it was the disk. */
-                const auto left = static_cast<int> (std::min<juce::int64> (piece, at + count - reached));
-                juce::AudioBuffer<float> more (channels, std::max (1, left));
-
-                if (onDisk->getStatus().failed() || (left > 0 && reader->read (&more, 0, left, reached, true, true)))
+                if (got > 0 && ! writer->writeFromAudioSampleBuffer (held, 0, got))
                     return failed ("the disk would not take the whole of it - it may be full");
 
-                const auto short_ = reader->lengthInSamples - reached;
-                const auto allowed = std::max (static_cast<juce::int64> (reader->sampleRate * 2.0), reader->lengthInSamples / 50);
+                framesOut += got;
+            }
 
-                if (reached > 0 && short_ <= allowed)
-                    break;
+            /*  A COMPRESSED FILE'S LENGTH IS A PROMISE UNTIL IT IS READ
+                (2026-12-04). One MP3 of a set lent to the author was refused
+                whole for the last of what its reader promised, and its cue
+                played nothing. Ending within two seconds, or a fiftieth, of the
+                length promised is the file's end, and anything earlier is a
+                failure, said with where it stopped. Of a length that was counted,
+                or that the file's own table gives, the smaller of the two and never
+                less than ten frames: a minute of an hour's sound is not its end,
+                nor a second of a short effect's. */
+            if (ended)
+            {
+                const auto missing = reader->lengthInSamples - framesOut;
+                const auto twoSeconds = static_cast<juce::int64> (reader->sampleRate * 2.0);
+                const auto fiftieth = reader->lengthInSamples / 50;
+                const auto allowed = counted ? std::max (std::min (twoSeconds, fiftieth), juce::int64 { 10 * 1152 })
+                                             : std::max (twoSeconds, fiftieth);
 
-                return failed ("reading it stopped at "
-                               + juce::String (static_cast<double> (reached) / reader->sampleRate, 1).toStdString() + " s of "
-                               + juce::String (static_cast<double> (reader->lengthInSamples) / reader->sampleRate, 1).toStdString()
-                               + " s");
+                if (framesOut == 0 || missing > allowed)
+                    return failed ("reading it stopped at "
+                                   + juce::String (static_cast<double> (framesOut) / reader->sampleRate, 1).toStdString() + " s of "
+                                   + juce::String (static_cast<double> (reader->lengthInSamples) / reader->sampleRate, 1).toStdString()
+                                   + " s");
             }
 
             if (! writer->flush() || onDisk->getStatus().failed() || ! holdsFrames (part.getFile(), framesOut, channels, bits))

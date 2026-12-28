@@ -5045,6 +5045,162 @@ TEST_CASE ("network cue: a verified cue at a device asked on the wire sends its 
     CHECK_FALSE (rig.runner.awaitsReadback ("HOLO0001", "/track/1/gain"));
 }
 
+/*  THE PRE-SEND'S QUESTION TO SUCH A DEVICE (proofread 2026-12-28, 01-cues 14,
+    05-network 8): asked once, one datagram lost was the whole pre-send. */
+TEST_CASE ("prepare: a device asked by a message is asked again every half second until it answers, and the pre-send goes (proofread 2026-12-28, 01-cues 14)")
+{
+    NetworkRig rig;
+
+    tree::MountDeclaration holo;
+    holo.id = "HOLO0001";
+    holo.prefix = "/track";
+    holo.namespaceFile = "namespaces/holo.json";
+    holo.transport = "tcp";
+    holo.host = "127.0.0.1";
+    holo.port = 9000;
+    holo.readback = "get";
+    holo.rx = true;
+    holo.anticipatable = true;
+    REQUIRE (rig.mounts.load (holo, R"JSON({"FULL_PATH": "/track", "GODOT": {"GET": "/get {address}"}, "CONTENTS": {"1": {"FULL_PATH": "/track/1", "CONTENTS": {"gain": {"FULL_PATH": "/track/1/gain", "TYPE": "f", "ACCESS": 3, "VALUE": [0.0]}}}}})JSON").ok);
+    rig.sender.setMounts (&rig.mounts);
+
+    //  What leaves: taken, and never answered.
+    auto questions = 0, writes = 0;
+    rig.sender.setLinkSink ([&questions, &writes] (const std::string&, const std::vector<std::uint8_t>& bytes)
+    {
+        const auto said = osc::decode (bytes.data(), bytes.size());
+        ++(said.ok && said.packet.address == "/get" ? questions : writes);
+        return true;
+    });
+
+    const auto scene = rig.document.createCue (rig.listId, rig.index++, "group", "Scene").id;
+    const auto header = rig.document.createRole (scene, "header");
+    REQUIRE (header.ok);
+    const auto cueId = rig.document.createCue (header.id, 0, "osc", "Gain").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/address", "/track/1/gain").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/value", "f:-6").ok);
+    REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), scene).ok);
+
+    const auto ticks = [&rig] (int count)
+    {
+        for (int n = 0; n < count; ++n)
+            rig.tickOnce();
+    };
+
+    ticks (15);
+    CHECK (questions == 1);
+
+    ticks (25);
+    CHECK (questions == 2);
+    CHECK (writes == 0);
+
+    //  The second is answered: kept to put back, the value written, and nothing more asked.
+    rig.mounts.noteReadback ("/track/1/gain", osc::Values { osc::Value::float32 (-3.0f) });
+    ticks (40);
+    REQUIRE (rig.runOf (cueId) != nullptr);
+    CHECK (rig.runOf (cueId)->restoreAddress == "/track/1/gain");
+    CHECK (osc::Value::fromAtom (rig.runOf (cueId)->restoreAtom) == osc::Value::float32 (-3.0f));
+    CHECK (questions == 2);
+    CHECK (writes == 1);
+}
+
+TEST_CASE ("prepare: a slow device that answers a question put before the write is not said to disagree (second reading 2026-12-28, 5)")
+{
+    /*  A ROUND TRIP ABOVE HALF A SECOND: the second question has left when the
+        first is answered, and its answer - the old value once more - comes after
+        the new one is written, to a cue that waits to be verified. */
+    auto had = -3.0f;
+    SUBCASE ("the device takes the value")               { had = -3.0f; }
+    SUBCASE ("the device keeps its own")                 { had = -4.0f; }
+    SUBCASE ("the value sent is the one it had already") { had = -6.0f; }
+
+    NetworkRig rig;
+
+    tree::MountDeclaration holo;
+    holo.id = "HOLO0001";
+    holo.prefix = "/track";
+    holo.namespaceFile = "namespaces/holo.json";
+    holo.transport = "tcp";
+    holo.host = "127.0.0.1";
+    holo.port = 9000;
+    holo.readback = "get";
+    holo.rx = true;
+    holo.anticipatable = true;
+    REQUIRE (rig.mounts.load (holo, R"JSON({"FULL_PATH": "/track", "GODOT": {"GET": "/get {address}"}, "CONTENTS": {"1": {"FULL_PATH": "/track/1", "CONTENTS": {"gain": {"FULL_PATH": "/track/1/gain", "TYPE": "f", "ACCESS": 3, "VALUE": [0.0]}}}}})JSON").ok);
+    rig.sender.setMounts (&rig.mounts);
+
+    //  And in the show, where a cue may only wait for a device that can be asked.
+    {
+        const auto declared = rig.document.createMount (holo.prefix, holo.namespaceFile);
+        REQUIRE (declared.ok);
+        REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/port", "9000").ok);
+        REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/readback", "get").ok);
+    }
+
+    auto questions = 0, writes = 0;
+    rig.sender.setLinkSink ([&questions, &writes] (const std::string&, const std::vector<std::uint8_t>& bytes)
+    {
+        const auto said = osc::decode (bytes.data(), bytes.size());
+        ++(said.ok && said.packet.address == "/get" ? questions : writes);
+        return true;
+    });
+
+    const auto scene = rig.document.createCue (rig.listId, rig.index++, "group", "Scene").id;
+    const auto header = rig.document.createRole (scene, "header");
+    REQUIRE (header.ok);
+    const auto cueId = rig.document.createCue (header.id, 0, "osc", "Gain").id;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/address", "/track/1/gain").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/value", "f:-6").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").ok);
+    REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), scene).ok);
+
+    const auto answers = [&rig] (float value, int ticks)
+    {
+        rig.mounts.noteReadback ("/track/1/gain", osc::Values { osc::Value::float32 (value) });
+
+        for (int n = 0; n < ticks; ++n)
+            rig.tickOnce();
+    };
+
+    for (int n = 0; n < 40; ++n)
+        rig.tickOnce();
+
+    REQUIRE (questions == 2);
+    answers (had, 2);
+    REQUIRE (writes == 1);
+    REQUIRE (rig.runOf (cueId) != nullptr);
+    REQUIRE_FALSE (rig.runOf (cueId)->isFinished());
+
+    //  The second answer.
+    answers (had, 3);
+
+    if (had < -5.0f)
+    {
+        CHECK (rig.runOf (cueId)->state == cue::runState::done);
+        return;
+    }
+
+    REQUIRE_FALSE (rig.runOf (cueId)->isFinished());
+
+    //  Asked again, half a second after it last was: what it says now is of the value written.
+    for (int n = 0; n < 30; ++n)
+        rig.tickOnce();
+
+    CHECK (questions >= 3);
+
+    if (had < -3.5f)
+    {
+        answers (had, 3);
+        CHECK (rig.runOf (cueId)->state == cue::runState::failed);
+        CHECK (rig.runOf (cueId)->error == cue::oscError::disagreed);
+    }
+    else
+    {
+        answers (-6.0f, 3);
+        CHECK (rig.runOf (cueId)->state == cue::runState::done);
+    }
+}
+
 //==============================================================================
 /*  RD.1: THE MACHINE'S HOLD (namespace draft §58, AGG). A held machine sends
     nothing to a device and counts every held send as sent, checked before
@@ -5576,4 +5732,89 @@ TEST_CASE ("rate cap: two lines on one address take turns, neither left to the e
 
     CHECK (heard[1] >= 4);
     CHECK (heard[2] >= 4);
+}
+
+TEST_CASE ("rate cap: two cues moving one address take turns, and a level set once is not passed by the fade over it (proofread 2026-12-28, 05-network 4)")
+{
+    tree::MountSender sender;
+    tree::MountSender::Destination desk;
+    desk.link = "DESK0001";
+
+    //  What the device is given, in its order: whose, and the value.
+    std::vector<std::pair<int, float>> given;
+
+    sender.setLinkSink ([&given] (const std::string&, const std::vector<std::uint8_t>& bytes)
+    {
+        const auto decoded = osc::decode (bytes.data(), bytes.size());
+        REQUIRE (decoded.ok);
+        REQUIRE (decoded.packet.args.size() == 2u);
+        given.push_back ({ decoded.packet.args[0].getInt32(), decoded.packet.args[1].getFloat32() });
+        return true;
+    });
+
+    const auto put = [&] (int cue, float value)
+    {
+        const auto run = "RUN0000" + std::to_string (cue);
+        sender.queue ("DESK0001", desk, "/lx/eq", osc::Values { osc::Value::int32 (cue), osc::Value::float32 (value) }, run, run + "#0");
+    };
+
+    const auto timesOf = [&given] (int cue)
+    {
+        return std::count_if (given.begin(), given.end(), [cue] (const auto& one) { return one.first == cue; });
+    };
+
+    SUBCASE ("both written on every tick")
+    {
+        desk.rateCap = 25.0;
+
+        for (int n = 0; n < 40; ++n)
+        {
+            put (1, static_cast<float> (n));
+            put (2, static_cast<float> (n));
+            sender.flush();
+        }
+
+        CHECK (timesOf (1) == 10);
+        CHECK (timesOf (2) == 10);
+    }
+
+    for (const auto phase : { 0, 1 })
+    {
+        CAPTURE (phase);
+
+        SUBCASE (phase == 0 ? "one written on the ticks a value leaves on" : "one written on the ticks between")
+        {
+            desk.rateCap = 25.0;
+
+            for (int n = 0; n < 40; ++n)
+            {
+                if (n % 2 == phase)
+                    put (1, static_cast<float> (n));
+
+                put (2, static_cast<float> (n));
+                sender.flush();
+            }
+
+            CHECK (timesOf (1) == 10);
+            CHECK (timesOf (2) == 10);
+        }
+    }
+
+    SUBCASE ("a level set during a fade that goes on past it: the fade's last value is the last")
+    {
+        desk.rateCap = 10.0;
+
+        for (int n = 0; n < 16; ++n)
+        {
+            if (n < 4)
+                put (1, static_cast<float> (n));
+
+            if (n == 2)
+                put (2, 100.0f);
+
+            sender.flush();
+        }
+
+        CHECK (given == std::vector<std::pair<int, float>> { { 1, 0.0f }, { 2, 100.0f }, { 1, 3.0f } });
+    }
 }

@@ -853,6 +853,141 @@ TEST_CASE ("follow: a machine that is itself paused as its follow begins takes t
     CHECK (follower.offset() <= stood - 5000 + 3);
 }
 
+TEST_CASE ("follow: with both machines sending and one of them standing, what the other is told goes in as it comes, Play among it (proofread 2026-12-28, 02-pair F8)")
+{
+    std::vector<std::pair<std::int64_t, Event>> submitted;
+    std::int64_t local = 900;
+    const auto dueAt = [] (std::int64_t at) { return t0 + 20ms * at; };
+    const auto taking = [&] (Event event) { submitted.emplace_back (local, std::move (event)); return true; };
+
+    SUBCASE ("both paused as the cable comes back")
+    {
+        pair::Follower follower { taking };
+        follower.start();
+        follower.setBothSending (true);
+        follower.beforeTick (local, dueAt (local), 0.0004, true);
+        CHECK (submitted.empty());
+
+        follower.record (mainRecord (5000, "run.playAll"));
+        follower.beforeTick (local, dueAt (local), 0.0004, true);
+        REQUIRE (submitted.size() == 1u);
+        CHECK (submitted.back().second.command == "run.playAll");
+        CHECK (submitted.back().second.origin == "main:cli");
+        CHECK (follower.late() == 0);
+
+        //  And playing, both of them: measured, and each command at its slot from then on.
+        for (int n = 0; n < 30; ++n)
+        {
+            ++local;
+            follower.beat (5001 + n, dueAt (local) + 5ms);
+            follower.beforeTick (local, dueAt (local), 0.0004);
+        }
+
+        REQUIRE (follower.delayFixed());
+        const auto slot = 5031 + follower.offset();
+        follower.record (mainRecord (5031, "go"));
+
+        while (submitted.size() < 2u && local < slot + 5)
+        {
+            ++local;
+            follower.beforeTick (local, dueAt (local), 0.0004);
+        }
+
+        REQUIRE (submitted.size() == 2u);
+        CHECK (submitted.back().first == slot);
+    }
+
+    SUBCASE ("the other alone paused: its Esc, and its Play, with no tick of its to measure")
+    {
+        pair::Follower follower { taking };
+        follower.start();
+        follower.setBothSending (true);
+        follower.beat (5000, dueAt (local));
+        follower.record (mainRecord (5000, "run.stopAll"));
+
+        for (int n = 0; n < 75 && submitted.empty(); ++n, ++local)
+            follower.beforeTick (local, dueAt (local), 0.0004);
+
+        REQUIRE (submitted.size() == 1u);
+        CHECK (submitted.back().second.command == "run.stopAll");
+        CHECK (submitted.back().first < 960);
+
+        //  From then on at once, for as long as it stands.
+        follower.record (mainRecord (5000, "run.playAll"));
+        follower.beforeTick (local, dueAt (local), 0.0004);
+        CHECK (submitted.size() == 2u);
+        CHECK_FALSE (follower.delayFixed());
+    }
+
+    SUBCASE ("a machine that follows still waits for where its leader is")
+    {
+        pair::Follower follower { taking };
+        follower.start();
+        follower.setBothSending (false);
+        follower.record (mainRecord (5000, "go"));
+
+        for (int n = 0; n < 100; ++n)
+            follower.beforeTick (local, dueAt (local), 0.0004, n < 50);
+
+        CHECK (submitted.empty());
+    }
+}
+
+TEST_CASE ("follow: a position asked for that never came is asked for again, and one that waits its slot or cannot be read is not (proofread 2026-12-28, 02-pair F9)")
+{
+    pair::Follower follower { [] (Event) { return true; } };
+    const auto dueAt = [] (std::int64_t at) { return t0 + 20ms * at; };
+    const auto now = [] (std::chrono::milliseconds after) { return t0 + after; };
+
+    follower.start();
+    CHECK_FALSE (follower.seatOverdue (now (0ms), false));
+    CHECK_FALSE (follower.seatOverdue (now (9000ms), false));
+
+    //  Asked for: two seconds, and two more after each time it is asked again.
+    CHECK_FALSE (follower.seatOverdue (now (10000ms), true));
+    CHECK_FALSE (follower.seatOverdue (now (11980ms), true));
+    CHECK (follower.seatOverdue (now (12000ms), true));
+    CHECK_FALSE (follower.seatOverdue (now (12020ms), true));
+    CHECK_FALSE (follower.seatOverdue (now (13980ms), true));
+    CHECK (follower.seatOverdue (now (14000ms), true));
+
+    //  Here, and waiting for the offset: nothing is overdue, however long that takes.
+    pair::Position at;
+    at.counter = 1;
+    at.tick = 5000;
+    follower.position (5000, pair::toText (at));
+    CHECK_FALSE (follower.seatOverdue (now (17000ms), true));
+    CHECK_FALSE (follower.seatOverdue (now (20000ms), true));
+
+    std::int64_t local = 900;
+
+    for (int n = 0; n < 30; ++n, ++local)
+    {
+        follower.beat (5000 + n, dueAt (local));
+        follower.beforeTick (local, dueAt (local), 0.0004);
+    }
+
+    REQUIRE (follower.seats() == 1);
+    CHECK_FALSE (follower.seatOverdue (now (20020ms), false));
+
+    //  One of a build this one cannot read: said to be on its way for as long as it was, and not asked for for ever.
+    CHECK_FALSE (follower.seatOverdue (now (30000ms), true));
+    follower.position (5030, "position i:4 h:1 h:5030\nend\n");
+
+    for (int n = 0; n < 10; ++n, ++local)
+        follower.beforeTick (local, dueAt (local), 0.0004);
+
+    REQUIRE (follower.seatsDropped() == 1);
+    CHECK_FALSE (follower.seatOverdue (now (33000ms), true));
+    CHECK_FALSE (follower.seatOverdue (now (60000ms), true));
+
+    //  Another follow asks afresh.
+    follower.stop();
+    follower.start();
+    CHECK_FALSE (follower.seatOverdue (now (61000ms), true));
+    CHECK (follower.seatOverdue (now (63000ms), true));
+}
+
 TEST_CASE ("follow: a leader that dials judges a relay by the connection it came down, not by one before it (audit 2026-12-27, pair-1)")
 {
     /*  THE MAIN'S COMPUTER REBOOTED and follows the backup that took over. The

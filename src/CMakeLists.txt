@@ -408,6 +408,8 @@ add_library(wfg_engine STATIC
     wfg/engine/audio/MediaLocator.cpp
     wfg/engine/audio/CompressedSound.h
     wfg/engine/audio/CompressedSound.cpp
+    wfg/engine/audio/MpegLength.h
+    wfg/engine/audio/MpegLength.cpp
     wfg/engine/audio/Timbre.h
     wfg/engine/audio/Timbre.cpp
     wfg/engine/audio/Peaks.h
@@ -1115,6 +1117,8 @@ add_library(wfg_client_ui STATIC
     wfg/client/ui/TimelineComponent.cpp
     wfg/client/ui/Shell.h
     wfg/client/ui/ShowKeys.h
+    wfg/client/ui/PressButton.h
+    wfg/client/ui/TypedBox.h
     wfg/client/ui/Shell.cpp
     wfg/client/ui/TransportComponent.h
     wfg/client/ui/TransportComponent.cpp)

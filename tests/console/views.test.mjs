@@ -38,6 +38,10 @@ const { timeCell, listRows, cueSheet } = await import("../../clients/console/vie
 const { runRows, stateMark, offersSeek, sceneClock, pillsOf, runSheet, spanOf, scrubbable, through } = await import("../../clients/console/views/gogo.js");
 const { selection } = await import("../../clients/console/model/selection.js");
 const { folded } = await import("../../clients/console/model/remember.js");
+const { reader } = await import("../../clients/console/model/number.js");
+
+//  A number's box is written in the reader's decimal sign, so it is said here and not asked of this machine.
+reader.sign = ".";
 
 /*  The two indexes a cue row asks for are model/index.js's, built once per
     reply out of every trigger and every slot. This file is about what a row
@@ -106,6 +110,30 @@ test("a media cue's length is read at its own speed, and at nought it is for eve
   assert.match(timeCell("A", "duration"), />15.0</);
   assert.match(timeCell("B", "duration"), />∞</);
   assert.match(timeCell("C", "duration"), />30.0</);
+
+  //  Backwards it lasts as long, as the window's list says (proofread 2026-12-28, W6).
+  tree.at["/godot/cue/A/rate"].VALUE = [-2];
+  assert.match(timeCell("A", "duration"), />15.0</);
+});
+
+test("what is left of a sound is ahead of its playhead, which backwards is what is below it", () => {
+  //  Proofread 2026-12-28, W6: a sound at speed -1 said nothing left as it started, and more and more as it went.
+  const left = (rate, position) => {
+    serve([node("/godot/cue/C1/duration", 45, 1), node("/godot/run/R1/rate", rate, 1), node("/godot/run/R1/position", position, 1),
+           { FULL_PATH: "/godot/run/order", TYPE: "s", ACCESS: 1, VALUE: ["R1"] },
+           { FULL_PATH: "/godot/run/R1/cue", TYPE: "s", ACCESS: 1, VALUE: ["C1"] },
+           { FULL_PATH: "/godot/run/R1/kind", TYPE: "s", ACCESS: 1, VALUE: ["media"] },
+           { FULL_PATH: "/godot/run/R1/state", TYPE: "s", ACCESS: 1, VALUE: ["playing"] }]);
+    const said = /<span>−([^<]+) left<\/span>/.exec(runRows()[0].html);
+    return said && said[1];
+  };
+
+  assert.equal(left(1, 5), "40.0s");
+  assert.equal(left(2, 5), "20.0s");
+  assert.equal(left(-1, 44.9), "44.9s", "at its start");
+  assert.equal(left(-1, 5), "5.0s", "near its end");
+  assert.equal(left(-0.5, 5), "10.0s");
+  assert.equal(left(0, 5), null, "standing still, nothing is ever left");
 });
 
 test("a run says playing and armed as marks, and every other state as its word", () => {
@@ -1337,6 +1365,31 @@ test("a seek box says what it is in words", () => {
   ]);
 
   assert.match(runRows()[0].html, /<label class="seek-wrap">seek <input [^>]*class="seek"[^>]*> s<\/label>/);
+
+  //  A time as the others are, so its comma is read and Space is still GO in it (proofread 2026-12-28, W12).
+  assert.match(runRows()[0].html, /<input type="text" class="seek" data-time="yes" data-seek="R1" inputmode="decimal"/);
+});
+
+test("a number in the inspector is a text box that says it is one, in the reader's own sign; a time is a time", () => {
+  serve([attr("M1", "kind", "media", "s", 1), attr("M1", "name", "3,5"),
+         { ...attr("M1", "level", -3.5, "d"), RANGE: [{ MIN: -120, MAX: 12 }] },
+         { ...attr("M1", "channels", 2, "i"), RANGE: [{ MIN: 1 }] },
+         { ...attr("M1", "preWait", 2.5, "d"), UNIT: ["s"] }]);
+  const drawn = (name) => new RegExp('<input [^>]*data-set="/godot/cue/M1/' + name + '"[^>]*>').exec(drawPanel(["M1"]).innerHTML)[0];
+
+  try {
+    for (const [sign, shown] of [[".", "-3.5"], [",", "-3,5"]]) {
+      reader.sign = sign;
+      assert.match(drawn("level"), /^<input type="text" data-number="yes" inputmode="(decimal|text)"/);
+      assert.ok(drawn("level").includes('value="' + shown + '"'), drawn("level"));
+    }
+
+    assert.match(drawn("channels"), /data-number="yes" inputmode="decimal".* value="2"/);
+    assert.match(drawn("preWait"), /data-time="yes".* value="2.5"/);
+    assert.doesNotMatch(drawn("preWait"), /data-number/);
+    assert.doesNotMatch(drawn("name"), /data-number|data-time/);
+  }
+  finally { reader.sign = "."; }
 });
 
 /*  WHAT WILL NOT PLAY IS MARKED APART FROM WHAT IS WAITING (BIY): "missing" and

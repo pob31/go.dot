@@ -548,6 +548,10 @@ TEST_CASE ("client: a row the pointer cannot stand on is not offered, and a refu
     CHECK (reading.errorLine() == "node.setMany refused: locked at /godot/cue/B3N8R5TW/level"
                                   " - none of its values was written");
 
+    //  An Undo that would leave a show that does not open (namespace draft §207, BZS): what, and why.
+    reading.lastError = "5600 31 window changed-since undo the show would not open again - /Show/Mount[A]/Slot[B]: not under /wfs";
+    CHECK (reading.errorLine() == "Undo did nothing: the show would not open again - /Show/Mount[A]/Slot[B]: not under /wfs");
+
     //  An address a client sent may hold a space: the rest of the line is the address, whole.
     reading.lastError = "5502 29 udp:10.0.0.5:9000 bad-address node.setMany /godot/cue/B3N8R5TW/my level";
     CHECK (reading.errorLine() == "node.setMany refused: bad-address at /godot/cue/B3N8R5TW/my level"
@@ -8539,6 +8543,25 @@ TEST_CASE ("client: what is typed in Load to time is seconds in, before the cue,
     CHECK_FALSE (model::typedAim ("-").has_value());
 }
 
+TEST_CASE ("client: in Load to time a minus before any time that reads is before the cue, as a clock and with its units (proofread 2026-12-28, 09-window W13)")
+{
+    for (const auto* before : { "-1:30", " - 1:30", "-90 s", "-90s", "-1m30", "-1:02:03.5", "-2,5 s" })
+    {
+        INFO (before);
+        CHECK (model::typedAim (before) == -1.0);
+    }
+
+    //  Its first place is nought, and its minus counts all the same: it read as five seconds in.
+    CHECK (model::typedAim ("-0:05") == -1.0);
+    CHECK_FALSE (model::typedTime ("-0:05").has_value());
+
+    //  A minus makes nothing read that does not without it, and nought is the cue's top.
+    CHECK_FALSE (model::typedAim ("-1:75").has_value());
+    CHECK_FALSE (model::typedAim ("--5").has_value());
+    CHECK_FALSE (model::typedAim ("-soon").has_value());
+    CHECK (model::typedAim ("-0") == 0.0);
+}
+
 //==============================================================================
 TEST_CASE ("client: the undo history is a place to stand in, and the diff is what standing elsewhere changed")
 {
@@ -14925,6 +14948,44 @@ TEST_CASE ("client: the outputs on the main display are found as the renderer fi
 
     //  None on the main display: nothing to switch.
     CHECK (model::mainDisplaySwitch ({ onLeft, sending }, displays).empty());
+}
+
+TEST_CASE ("client: an output the renderer keeps dark is not on the main display, though its name points there (proofread 2026-12-28, 03-pictures 4)")
+{
+    /*  Two monitors of one model, the desktop on the second, and the output's own
+        switched off: the one left takes the plain name, which is the output's. */
+    std::vector<video::DisplayInfo> displays (1);
+    displays[0].name = "DELL U2720Q"; displays[0].id = "right"; displays[0].isMain = true;
+
+    model::VideoOutputRow output;
+    output.id = "OUT00001"; output.name = "Front"; output.display = "DELL U2720Q";
+
+    //  The renderer's own words for it, from its own rule.
+    std::vector<video::DisplayInfo> both (2);
+    both[0].name = "DELL U2720Q";    both[0].id = "left";
+    both[1].name = "DELL U2720Q #2"; both[1].id = "right"; both[1].isMain = true;
+
+    video::DisplaySeats seats;
+    const std::vector<video::DisplaySeats::Wish> wishes { { "OUT00001", "DELL U2720Q", "" } };
+    REQUIRE (seats.seat (wishes, both)[0].display == 0);
+
+    const auto seat = seats.seat (wishes, displays)[0];
+    REQUIRE (seat.display == -1);
+
+    output.bound = false;
+    output.problem = seat.why;
+    CHECK_FALSE (model::landsOnMainDisplay (output, displays));
+    CHECK (model::outputsOnMainDisplay ({ output }, displays).empty());
+    CHECK (model::mainDisplaySwitch ({ output }, displays).empty());
+
+    //  Switched off, the renderer says nothing of where it would go: its name does, and the note with it.
+    output.enabled = false;
+    CHECK (model::landsOnMainDisplay (output, displays));
+
+    //  And dark for another reason - the renderer not up yet - it is where its name says.
+    output.enabled = true;
+    output.problem = "the renderer is not running";
+    CHECK (model::landsOnMainDisplay (output, displays));
 }
 
 TEST_CASE ("client: every warp of the show is offered to copy onto, and a copy writes the shape alone in one step (§47.12)")

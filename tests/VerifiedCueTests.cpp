@@ -947,6 +947,35 @@ TEST_CASE ("verified: a cue whose device cannot be asked any more is sent and fa
     CHECK (*rig.mounts.valueOf ("/desk/fader") == osc::Values { osc::Value::float32 (0.5f) });
 }
 
+TEST_CASE ("verified: a cue with a curve whose device cannot be asked fails as its curve ends, not a timeout later (proofread 2026-12-28, 01-cues 13)")
+{
+    VerifiedRig rig;
+    const auto id = rig.makeVerified ("f:0");
+    const auto curve = rig.document.createCurve (id, 0);
+    REQUIRE (curve.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/curve/" + curve.id + "/points", "0 0 0.2 0.75").ok);
+
+    rig.mountDeclaration.readback = "none";
+    REQUIRE (rig.mounts.load (rig.mountDeclaration, deskJson).ok);
+
+    rig.fire (id);
+
+    //  Playing its curve, a fifth of a second.
+    for (int n = 0; n < 5; ++n)
+        rig.tickOnce();
+
+    REQUIRE (rig.runOf (id) != nullptr);
+    CHECK_FALSE (rig.runOf (id)->isFinished());
+
+    for (int n = 0; n < 15; ++n)
+        rig.tickOnce();
+
+    CHECK (rig.runOf (id)->state == cue::runState::failed);
+    CHECK (rig.runOf (id)->error == cue::oscError::timeout);
+    REQUIRE (rig.mounts.valueOf ("/desk/fader") != nullptr);
+    CHECK (*rig.mounts.valueOf ("/desk/fader") == osc::Values { osc::Value::float32 (0.75f) });
+}
+
 TEST_CASE ("verified: a cue nobody gave a timeout waits five seconds rather than none")
 {
     /*  THE OTHER HALF OF A BUG THE GROUP SCHEDULER FOUND. Every one of these
@@ -3905,28 +3934,23 @@ TEST_CASE ("go.doh: a value the next scene pre-sent after the GO goes back to wh
         ticksOf (rig, 10);                                    // the step's sweep answered
     }
 
+    /*  THE DESK ANSWERS ONCE THE GO HAS WRITTEN, and not before. This is the
+        case where the pre-send comes second. A desk quick enough to answer
+        while a cold scene is still on its way to its cue has the next scene
+        pre-sent first and written over - which is another case, and handled
+        (A68) - and this one waited twenty seconds for a value that had come
+        and gone: red on CI again and again from 2026-10-14, one run in 650. */
+    rig.device.target.holding.store (true);
+
     if (cold)
         rig.engine.submit ("cli", "standby.set", { osc::Value::string (goCue) });
 
     rig.engine.submit ("cli", "go", {});
     rig.tickOnce();
 
-    /*  The desk says what it holds, as a desk does: 0.2 until the GO's write
-        reaches it, then the GO's 0.5 - which the next scene's pre-send reads,
-        if it asks after. A sweep answering before the write would otherwise
-        say 0.5 for what was there before the GO. Waited for by time, as the
-        pre-send below is (`tickUntilDeskHolds`), and required. */
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds (20);
-
-    while (rig.mounts.valueOf ("/desk/fader") == nullptr && std::chrono::steady_clock::now() < until)
-    {
-        rig.tickOnce();
-        std::this_thread::sleep_for (std::chrono::milliseconds (2));
-    }
-
-    REQUIRE (rig.mounts.valueOf ("/desk/fader") != nullptr);
-
+    REQUIRE (tickUntilDeskHolds (rig, 0.5f));
     rig.device.target.says ({ osc::Value::float32 (0.5f) });
+    rig.device.target.holding.store (false);
 
     //  The next scene pre-sent over the GO's value - REQUIRED, or the Doh! below answers a case this is not.
     REQUIRE (tickUntilDeskHolds (rig, 0.8f));

@@ -61,6 +61,39 @@ namespace wfg::midi
         std::string identifier;
     };
 
+    /*  WHERE AN IDENTIFIER IS ONLY A PLACE (proofread 2026-12-28, 05-network 9):
+        ALSA's is the sound card's number, given to whoever is plugged in first,
+        so after a restart, or a hub unplugged and back, it can be another
+        device's. On Windows and macOS it is the device's own. */
+   #if defined (__linux__)
+    inline constexpr bool identifiersArePlaces = true;
+   #else
+    inline constexpr bool identifiersArePlaces = false;
+   #endif
+
+    /*  TWO OF A MAKE. By one name, but on Windows, where JUCE numbers them as
+        it lists them: "X", "X-2", "X-3" - never "X-1". */
+    inline bool sameMake (const std::string& one, const std::string& other)
+    {
+       #if defined (_WIN32)
+        const auto bare = [] (const std::string& name)
+        {
+            auto digits = name.size();
+
+            while (digits > 0 && name[digits - 1] >= '0' && name[digits - 1] <= '9')
+                --digits;
+
+            const auto number = name.substr (digits);
+            return digits > 1 && name[digits - 1] == '-' && ! number.empty() && number[0] != '0' && number != "1"
+                     ? name.substr (0, digits - 1) : name;
+        };
+
+        return bare (one) == bare (other);
+       #else
+        return one == other;
+       #endif
+    }
+
     class PortTable
     {
     public:
@@ -163,7 +196,30 @@ namespace wfg::midi
                      " - pick it again in this port's menu to use it";
         }
 
+        /*  THE SAME WHERE PICKING IT AGAIN IS NO WAY OUT (second reading
+            2026-12-28): the one here is another port's, `usedBy`, and both would
+            play into it; or, `usedBy` empty, there are several, which a name does
+            not tell apart. */
+        static std::string othersAreHere (const std::string& name, const std::string& usedBy)
+        {
+            const auto which = usedBy.empty() ? std::string ("this machine has others of the same name")
+                                              : "the one this machine has is another of the same name, and the port \"" + usedBy + "\" is on it";
+            return "\"" + name + "\" is not here: " + which;
+        }
+
         //======================================================================
+        /*  WHETHER A DEVICE IS THE ONE A PORT HAS THE IDENTIFIER OF. Where that is
+            only a place, its name has to be the port's too, or the port has none:
+            two devices that came up the other way round each took the other's
+            port, and the lighting cues went to the keyboard. Not elsewhere:
+            Windows numbers two of a make anew at each look. */
+        static bool isIts (const Device& device, const std::string& wantedName, const std::string& wantedId,
+                           bool places = identifiersArePlaces)
+        {
+            return ! wantedId.empty() && device.identifier == wantedId
+                     && (! places || wantedName.empty() || device.name == wantedName);
+        }
+
         /*  THE MATCH, and it is the whole of the author's decision in one
             function so that both sides of the cable use the same rule and a
             test can hand it a list with no hardware in the room.
@@ -171,23 +227,24 @@ namespace wfg::midi
             The identifier first, because it is the only thing that tells two
             identical interfaces apart. Then the name, because it is the only
             thing that survives a cable moving to another socket. A name that
-            fits two devices is refused rather than guessed.
+            fits two devices is refused rather than guessed. `places` is the
+            system's rule for identifiers (`isIts`), passed in by a test.
 
             Answers the device, or nothing with `why` filled in. */
         static const Device* match (const std::vector<Device>& devices,
                                     const std::string& wantedName,
                                     const std::string& wantedId,
-                                    std::string& why)
+                                    std::string& why,
+                                    bool places = identifiersArePlaces)
         {
             why.clear();
 
             if (wantedName.empty() && wantedId.empty())
                 return nullptr;
 
-            if (! wantedId.empty())
-                for (const auto& device : devices)
-                    if (device.identifier == wantedId)
-                        return &device;
+            for (const auto& device : devices)
+                if (isIts (device, wantedName, wantedId, places))
+                    return &device;
 
             if (wantedName.empty())
             {

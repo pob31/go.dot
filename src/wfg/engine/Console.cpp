@@ -6154,6 +6154,7 @@ namespace
             the author on 2026-09-25: ports added in the MIDI tab stayed
             "unbound" until the next start). */
         wfg::midi::PortBinder portBinder { midiIn, midiOut };
+        wfg::midi::hearPicks (engine.commands(), portBinder);
 
         /*  AND A DEVICE ON A MIDI PORT (namespace draft §57, DP.9) sends through
             the same sender a MIDI cue does, in its run's name. */
@@ -8277,6 +8278,7 @@ namespace
                                                                               - theirTick);
                                              }
 
+                                         follower.setBothSending (seated.seat == wfg::pair::Seat::bothSending);
                                          follower.beforeTick (tickIndex,
                                                               now - std::chrono::duration_cast<wfg::pair::LinkClock::duration> (
                                                                         std::chrono::duration<double> (lateBy)),
@@ -8292,6 +8294,10 @@ namespace
                                              asked where it is, as Realign asks, so what plays
                                              already is put right too. */
                                          if (! seatAsked && follower.wantsSeat (inStep.inStep()))
+                                             pairing.realignAsked = true;
+
+                                         //  And one asked for that has not come, again (proofread 2026-12-28, 02-pair F9).
+                                         if (follower.seatOverdue (now, seatAsked && follower.seats() == seatsBefore))
                                              pairing.realignAsked = true;
 
                                          /*  A cleared ledger: relays the leader never
@@ -10164,6 +10170,16 @@ namespace
                                 //  Where a restart of Windows' MIDI service stands (midi.restartService).
                                 midiPorts.setRestart (midiServiceRestart.word());
 
+                                const auto rebindPorts = [&portBinder, &document]
+                                {
+                                    if (portBinder.want (portWishesOf (document)))
+                                        juce::MessageManager::callAsync ([&portBinder] { portBinder.rebind(); });
+                                };
+
+                                //  A port's own device picked again changes nothing in the show (second reading, 2026-12-28).
+                                if (showRevisionNow == showRevisionSeen && portBinder.pickWaits())
+                                    rebindPorts();
+
                                 if (showRevisionNow != showRevisionSeen)
                                 {
                                     showRevisionSeen = showRevisionNow;
@@ -10251,11 +10267,7 @@ namespace
                                     reconcileBroker (false);
                                     reconcileMqtt();
 
-                                    if (portBinder.want (portWishesOf (document)))
-                                        juce::MessageManager::callAsync ([&portBinder]
-                                                                         {
-                                                                             portBinder.rebind();
-                                                                         });
+                                    rebindPorts();
 
                                     if (declareSurfaces())
                                         parameters.markStale();

@@ -1049,6 +1049,8 @@ namespace wfg::client::ui
         //  A hand's change only: the document's own is set without a notification.
         slider.onValueChange = [this, &slider, row]
         {
+            slider.answer.wrote();
+
             if (writable (row))
                 hold (row, slider.getValue());
 
@@ -1247,6 +1249,11 @@ namespace wfg::client::ui
     {
         if (wordsBox.hasKeyboardFocus (true))
             writeWords();
+
+        //  And a blank of a text cue's, which is sent as it is left (proofread 2026-12-28, W10).
+        for (auto& row : fieldRows)
+            if (row->value.hasKeyboardFocus (true))
+                sendField (*row);
     }
 
     void PicturePanelComponent::writeWords()
@@ -1458,10 +1465,20 @@ namespace wfg::client::ui
     {
         /*  A NUMBER UNDER A HAND IS THE HAND'S: the document's catches up
             behind it, and is not pushed back into a slider being dragged. */
-        const auto setValue = [this] (juce::Slider& slider, const char* row, double value)
+        const auto setValue = [this] (NumberSlider& slider, const char* row, double value)
         {
+            /*  NOR IS ONE WHOSE BOX IS OPEN, for the answer to what a save wrote
+                from it: 12.3 typed and 12.3 read differ in their last digits, and
+                that shut the box (second reading 2026-12-28). */
+            const auto now = value;
+
             //  And a number the hand has sent is the hand's until the document has it.
             value = shown (row, value);
+
+            if (! typedBox::openIn (slider))
+                slider.answer.shut (now);
+            else if (slider.answer.isIts (now))
+                return;
 
             if (! slider.isMouseButtonDown() && ! juce::exactlyEqual (slider.getValue(), value))
                 slider.setValue (value, juce::dontSendNotification);

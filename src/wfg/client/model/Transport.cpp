@@ -223,6 +223,22 @@ namespace wfg::client::model
             return "node.setMany refused: " + fields[3] + " at " + where + " - none of its values was written";
         }
 
+        /*  AN UNDO OR A REDO THAT DID NOTHING, AND WHY (namespace draft §207, BZS):
+            its sentence is the engine's, and the record before it is no news. */
+        if (fields.size() >= 6 && fields[3] == "changed-since" && (fields[4] == "undo" || fields[4] == "redo"))
+        {
+            std::size_t at = 0;
+
+            for (int word = 0; word < 5; ++word)
+            {
+                at = lastError.find_first_not_of (' ', at);
+                at = lastError.find (' ', at);
+            }
+
+            return (fields[4] == "undo" ? "Undo did nothing: " : "Redo did nothing: ")
+                     + lastError.substr (lastError.find_first_not_of (' ', at));
+        }
+
         if (fields.size() != 5)
             return lastError;
 

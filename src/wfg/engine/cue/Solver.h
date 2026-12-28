@@ -124,6 +124,18 @@ namespace wfg::cue
         inline constexpr const char* postWait = "postWait";
     }
 
+    /*  A VALUE OF A PICTURE THAT A FADE CUE HAD MOVED by the instant (second
+        reading 2026-12-28), as the fade writes it - `opacity`, `scale`, a row's
+        own unit - and how much of the way it had gone: from where the fade before
+        it had left the value, or from the cue's row. A movie's speed is not
+        solved, as a sound's is not (§22.5, EE). */
+    struct PlannedPictureMove
+    {
+        std::string name;
+        double to = 0.0;
+        double part = 1.0;
+    };
+
     /** One cue in the plan, and where it should have got to. */
     struct PlannedRun
     {
@@ -162,7 +174,21 @@ namespace wfg::cue
             A scene placed past every round it has is `finished`. */
         int round = 1;
         double roundFrom = -1.0;
+
+        /*  HOW LONG BEFORE THE INSTANT A PICTURE BEGAN, seconds (second reading
+            2026-12-28): `offset` is a movie's second of its file, as a sound's
+            is, and the fade-in it came up over is counted from its beginning.
+            And how long before it a patch or a script did (`hadBegun`). Below
+            nought for anything else. And what the fades since then had moved of a
+            picture, in the order they began. */
+        double since = -1.0;
+        std::vector<PlannedPictureMove> moves;
     };
+
+    /*  WHETHER A PATCH OR A SCRIPT IN A PLAN HAD BEGUN BEFORE THE INSTANT, by half a
+        tick or more (second reading 2026-12-28). A load goes on with one that is
+        running and begins no other: what it sends as it begins is an event. */
+    bool hadBegun (const PlannedRun& run) noexcept;
 
     /*  One value the desk should be holding, and who put it there.
 
@@ -360,6 +386,11 @@ namespace wfg::cue
         std::vector<PlannedValue> values;
         std::vector<PlannedMidi> midi;
 
+        /*  And what its fades had done to its cues' levels by then (second reading
+            2026-12-28), as a plan's: a scrub of a scene that loops brought a sound
+            back at full that a fade had taken down. */
+        std::vector<PlannedTrim> trims;
+
         std::optional<double> length;
         std::map<std::string, double> starts;
         std::vector<Confusion> confused;
@@ -375,10 +406,6 @@ namespace wfg::cue
             `over` when it is past every round the scene has. */
         int round = 1;
         bool over = false;
-
-        /*  A member that has begun and is placed as over, for want of a way to
-            seat it: a picture, a patch, a script with no end of its own. */
-        bool losesOne = false;
     };
 
     RoundPlan solveRound (const doc::ShowDocument& document,

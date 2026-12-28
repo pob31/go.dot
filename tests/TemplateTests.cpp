@@ -28,7 +28,10 @@
 #include <wfg/engine/document/Bundle.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/document/Template.h>
+#include <wfg/engine/video/ShowFonts.h>
 #include <wfg/client/model/TemplateReview.h>
+
+#include "FontFixture.h"
 
 #include <juce_core/juce_core.h>
 
@@ -311,4 +314,64 @@ TEST_CASE ("template: what the plugins of a performance keep goes with it into i
         CHECK (there ("state/FXNW0001-abcd"));
         CHECK_FALSE (there ("hall.vstpreset"));
     }
+}
+
+TEST_CASE ("template: a text cue brought into it brings the font it is set in, and takes none from the show (proofread 2026-12-28, 07-document 2)")
+{
+    namespace fonts = wfg::test::fonts;
+
+    Tour tour;
+    const auto own = tour.performance.getChildFile ("fonts");
+    const auto shows = tour.show.getChildFile ("fonts");
+    fonts::write (own.getChildFile ("Regular.ttf"), fonts::plain ("Stage Sans", "Regular").bytes());
+    fonts::write (own.getChildFile ("Stage Sans Bold.ttf"), fonts::plain ("Stage Sans", "Bold", 700).bytes());
+    fonts::write (own.getChildFile ("Unused.ttf"), fonts::plain ("Unused", "Regular").bytes());
+
+    //  What the show has: another font under the first one's file name, and a bold of its own under another name.
+    fonts::write (shows.getChildFile ("Regular.ttf"), fonts::plain ("Another", "Regular").bytes());
+    fonts::write (shows.getChildFile ("Bold.ttf"), fonts::plain ("Stage Sans", "Bold", 700).bytes());
+
+    tour.edit ("<Fade id=\"P4FAD001\"", "<Video id=\"NWC9V201\" font=\"Stage Sans\" name=\"Title\" number=\"2.5\" source=\"text\" words=\"ACT ONE\"/>"
+                                        "<Fade id=\"P4FAD001\"");
+
+    SUBCASE ("the cue picked")
+    {
+        const auto updated = Template::update (tour.performance, { { "NWC9V201", {} } }, false);
+        REQUIRE_MESSAGE (updated.ok, updated.said);
+        CHECK (tour.templateText().contains ("ACT ONE"));
+        CHECK_FALSE (shows.getChildFile ("Unused.ttf").existsAsFile());
+        CHECK_FALSE (shows.getChildFile ("Stage Sans Bold.ttf").existsAsFile());
+    }
+
+    SUBCASE ("the performance made the template")
+    {
+        REQUIRE (tour.show.getChildFile ("Hamlet.wfg").deleteFile());
+        REQUIRE (tour.show.getChildFile ("show.xml").deleteFile());
+        const auto made = Template::makeTemplate (tour.performance);
+        REQUIRE_MESSAGE (made.ok, made.said);
+    }
+
+    const auto carried = video::ShowFonts::scan (tour.show);
+    CHECK (carried.carries ("Another"));
+    const auto drawn = carried.choose ("Stage Sans", false, false);
+    REQUIRE (drawn.has_value());
+    CHECK (juce::File (juce::String (drawn->file)).getFileName() == "Regular 2.ttf");
+    CHECK_FALSE (drawn->embolden);
+}
+
+TEST_CASE ("template: a performance made its show's template says how many of its sounds stayed behind (proofread 2026-12-28, 07-document 3)")
+{
+    Tour tour;
+    REQUIRE (tour.show.getChildFile ("Hamlet.wfg").deleteFile());
+    REQUIRE (tour.show.getChildFile ("show.xml").deleteFile());
+    tour.edit ("<Fade id=\"P4FAD001\"", "<Media id=\"NWC9E201\" file=\"announce.wav\" name=\"Announcement\"/>"
+                                        "<Media id=\"NWC9E202\" file=\"rain.wav\" name=\"Rain\"/>"
+                                        "<Fade id=\"P4FAD001\"");
+    REQUIRE (tour.performance.getChildFile ("media").getChildFile ("announce.wav").replaceWithText ("x"));
+    REQUIRE (tour.show.getChildFile ("media").getChildFile ("rain.wav").replaceWithText ("x"));
+
+    const auto made = Template::makeTemplate (tour.performance);
+    REQUIRE_MESSAGE (made.ok, made.said);
+    CHECK (made.said == "Paris is now Hamlet's template - 1 of its sounds was left in the performance");
+    CHECK_FALSE (tour.show.getChildFile ("media").getChildFile ("announce.wav").existsAsFile());
 }

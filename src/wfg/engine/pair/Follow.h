@@ -314,6 +314,24 @@ namespace wfg::pair
         /** Whether a position waits for its slot. */
         bool seatHeld() const noexcept;
 
+        /*  BOTH MACHINES SENDING (AFQ), said by serve each tick: each applies
+            the other's operators' commands and takes no position of it, so an
+            offset is there only once ticks have been measured. While one of the
+            two stands - the show paused on both as the cable comes back, or on
+            the other alone - what the other's operator does goes in as it comes
+            (proofread 2026-12-28, 02-pair F8): Play on one waited, with every GO
+            after it, for a Play pressed on this one. */
+        void setBothSending (bool both) noexcept { bothSending = both; }
+
+        /*  A POSITION ASKED FOR THAT HAS NOT COME (proofread 2026-12-28, 02-pair
+            F9), told once a tick whether one is awaited: true when it is to be
+            asked for again, two seconds after it last was. Lost with the path
+            it was coming down, it was owed by nobody - the next path goes on
+            from this machine's counter - and nothing was compared until somebody
+            pressed Realign. Not while one waits for its slot, nor once one has
+            come that this build cannot read: the next would read no better. */
+        bool seatOverdue (LinkClock::time_point now, bool awaited) noexcept;
+
         /** Seats submitted, and positions dropped unread or with no clock to read them on. */
         std::int64_t seats() const noexcept         { return seatCount; }
         std::int64_t seatsDropped() const noexcept  { return droppedSeats; }
@@ -422,6 +440,10 @@ namespace wfg::pair
             the standing tick, and measured properly once it moves. */
         bool provisional = false;
         int standingPasses = 0;
+        bool bothSending = false;           // `setBothSending`
+
+        std::optional<LinkClock::time_point> seatAskedAt;   // `seatOverdue`
+        bool seatUnread = false;            // one of this follow's did not read
 
         std::optional<double> mappedAt;     // what `tickOffsetMapped` said first
         int mappedOffPasses = 0;

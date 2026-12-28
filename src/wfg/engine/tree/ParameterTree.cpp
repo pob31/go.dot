@@ -2813,9 +2813,26 @@ namespace wfg::tree
                           || ports->isBound (port[idProperty].toString().toStdString()))
                         return std::vector<std::string> {};
 
-                    return midi::stuckAmong ({ port["inputDevice"].toString().toStdString(),
-                                              port["outputDevice"].toString().toStdString() },
-                                            ports->plugged());
+                    /*  BUT NOT A SIDE WHOSE NAME THIS MACHINE LISTS (second reading
+                        2026-12-28): the service gave it a port. Two interfaces of
+                        a make have one name, and with one of them out the other is
+                        what is plugged in: its port was told to restart the
+                        service, which cuts every MIDI device, in place of being
+                        told that another is here. By the whole name, and not by a
+                        part of it: an extender that is listed says nothing of the
+                        X-Touch beside it. */
+                    std::vector<std::string> missing;
+
+                    const auto side = [&missing] (const std::string& wanted, const auto& devices)
+                    {
+                        if (std::none_of (devices.begin(), devices.end(),
+                                          [&wanted] (const auto& device) { return midi::sameMake (device.name, wanted); }))
+                            missing.push_back (wanted);
+                    };
+
+                    side (port["inputDevice"].toString().toStdString(), ports->inputs());
+                    side (port["outputDevice"].toString().toStdString(), ports->outputs());
+                    return midi::stuckAmong (missing, ports->plugged());
                 };
 
                 {

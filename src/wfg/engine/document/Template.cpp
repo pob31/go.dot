@@ -22,11 +22,14 @@
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/Schema.h>
 #include <wfg/engine/document/ShowDocument.h>
+#include <wfg/engine/video/ShowFonts.h>
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 
 namespace wfg::doc::Template
 {
@@ -373,6 +376,30 @@ namespace wfg::doc::Template
             if (from.existsAsFile() && ! to.existsAsFile() && to.getParentDirectory().createDirectory())
                 from.copyFileTo (to);
         }
+
+        /*  AND THE FONTS ITS TEXT CUES ARE SET IN (proofread 2026-12-28,
+            07-document 2), from the performance's own `fonts/`: a title brought
+            into the template was drawn in another font in the next performance.
+            By family and not by file, since no cue names a file, and only what
+            the show has not got: its other performances are drawn with those. */
+        void bringFontsOf (const juce::ValueTree& root, const juce::File& performance, const juce::File& showFolder)
+        {
+            std::vector<std::string> families;
+
+            const std::function<void (const juce::ValueTree&)> look = [&] (const juce::ValueTree& node)
+            {
+                if (node.hasType ("Video"))
+                    if (auto family = text (node, "font"); ! family.empty()
+                          && std::find (families.begin(), families.end(), family) == families.end())
+                        families.push_back (std::move (family));
+
+                for (const auto& child : node)
+                    look (child);
+            };
+
+            look (root);
+            video::bringFonts (video::fontsFolderOf (performance), video::fontsFolderOf (showFolder), families);
+        }
     }
 
     //==========================================================================
@@ -709,6 +736,7 @@ namespace wfg::doc::Template
         };
 
         bringPluginFiles (opened.showTemplate.root());
+        bringFontsOf (opened.showTemplate.root(), performance, opened.showFolder);
 
         result.ok = true;
         result.said = std::to_string (applied) + (applied == 1 ? " change" : " changes") + " brought into "
@@ -763,8 +791,23 @@ namespace wfg::doc::Template
                 copyIfMissing (entry.getFile(), showFolder.getChildFile (folder).getChildFile (entry.getFile().getRelativePathFrom (from)));
         }
 
+        //  A font whose file name another of the show's has was passed over above.
+        bringFontsOf (document.root(), performance, showFolder);
+
+        /*  ITS SOUNDS STAY WHERE THEY ARE, AND THAT IS SAID, as `update` says it
+            (proofread 2026-12-28, 07-document 3): a file dropped into a
+            performance is in that performance's `media/`, and every new one made
+            from the template opened with those cues marked missing. */
+        std::vector<std::string> sounds;
+
+        for (const auto& list : document.root().getChildWithName ("Lists"))
+            localSoundsOf (list, performance, showFolder, sounds);
+
         result.ok = true;
-        result.said = performance.getFileName().toStdString() + " is now " + showFolder.getFileName().toStdString() + "'s template";
+        result.said = performance.getFileName().toStdString() + " is now " + showFolder.getFileName().toStdString() + "'s template"
+                        + (sounds.empty() ? std::string()
+                                          : " - " + std::to_string (sounds.size()) + (sounds.size() == 1 ? " of its sounds was" : " of its sounds were")
+                                              + " left in the performance");
         return result;
     }
 

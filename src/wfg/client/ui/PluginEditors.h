@@ -42,8 +42,8 @@
     THE LOCK CLOSES THEM ALL. Writes are refused while the show is locked, and
     a window whose knobs go nowhere is worse than none; Edit... says why.
 
-    THE SHOW'S KEYS COME BACK: Space and Esc pressed in a plugin's window (and
-    not taken by the plugin) reach the client's own key handling.
+    THE SHOW'S KEYS COME BACK: Space, Esc and Ctrl/Cmd+S pressed in a plugin's
+    window (and not taken by the plugin) reach the client's own key handling.
 
     Its own timer, at fifty hertz, drains the helpers and reads nothing from
     the tree; the one snapshot read stays in the client's pass.
@@ -83,6 +83,9 @@ namespace wfg::client::ui
 
             /** The show's key, pressed in a plugin's window: true for Esc, false for Space. */
             std::function<void (bool escape)> key;
+
+            /** The save key, pressed there (second reading 2026-12-28): after what the window did, which this pass writes. */
+            std::function<void()> save;
 
             /** The words changed: the chain should say so. */
             std::function<void()> changed;

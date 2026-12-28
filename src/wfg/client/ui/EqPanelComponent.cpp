@@ -22,6 +22,7 @@
 #include <wfg/engine/cue/FadeMoves.h>
 
 #include <wfg/client/ui/Look.h>
+#include <wfg/client/ui/TypedBox.h>
 #include <wfg/engine/osc/OscValue.h>
 
 #include <spatcore/ui/TypedValue.h>
@@ -141,9 +142,14 @@ namespace wfg::client::ui
                 const auto typed = spatcore::ui::typed::number (value.getText());
 
                 if (typed.has_value())
+                {
                     owner.writeNumber (row, static_cast<double> (*typed), decimals);
+                    answer.wrote();
+                }
                 else
+                {
                     owner.refreshControls();
+                }
             };
         }
 
@@ -180,6 +186,7 @@ namespace wfg::client::ui
         juce::String unit;
         juce::Label value;
         juce::ToggleButton moves;
+        typedBox::Answer<juce::String> answer;
     };
 
     //==============================================================================
@@ -393,12 +400,17 @@ namespace wfg::client::ui
                 const auto onTheDial = ! dialed.empty() && ! reading.subject.objectId.empty()
                                          && reading.rowAt (box->row) == dialed;
 
+                //  Nor for the answer to what a save has just written from it, whatever it says (09-window W1).
+                const auto answered = box->answer.isIts (said);
+
                 if (editor == nullptr || ! onTheDial || editor->getText() != box->value.getText()
-                    || said == box->value.getText())
+                    || said == box->value.getText() || answered)
                     continue;
 
                 box->value.hideEditor (true);
             }
+
+            box->answer.shut (juce::String (numberText (box->current(), box->decimals)));
 
             box->value.setText (juce::String (numberText (box->current(), box->decimals)),
                                 juce::dontSendNotification);

@@ -18,9 +18,12 @@
 #include <wfg/client/ui/ShowKeys.h>
 
 #include <wfg/client/ui/Look.h>
+#include <wfg/client/ui/TypedBox.h>
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
+#include <string>
 #include <utility>
 
 namespace wfg::client::ui
@@ -52,10 +55,18 @@ namespace wfg::client::ui
 
         /*  THE BOX A CELL IS TYPED IN: Enter writes, Esc takes it back - inside
             the box, so the window's Esc, which is PANIC, never hears it. */
-        class CellBox final : public juce::TextEditor
+        class CellBox final : public juce::TextEditor,
+                              public typedBox::StaysOpen
         {
         public:
-            std::function<void()> onCommit, onCancel;
+            std::function<void()> onCommit, onCancel, onSave;
+
+            //  A save writes it and leaves it open (second reading 2026-12-28).
+            void writeAndStay() override
+            {
+                if (onSave)
+                    onSave();
+            }
 
             bool keyPressed (const juce::KeyPress& key) override
             {
@@ -104,6 +115,7 @@ namespace wfg::client::ui
             box.setColour (juce::TextEditor::outlineColourId, Look::colour (theme, "standby"));
             box.onCommit = [this] { commit(); };
             box.onCancel = [this] { closeBox(); };
+            box.onSave = [this] { write(); };
             box.onFocusLost = [this] { commit(); };
         }
 
@@ -488,32 +500,37 @@ namespace wfg::client::ui
 
         void commit()
         {
+            write();
+            closeBox();
+        }
+
+        /*  What is typed in the open cell, written where it changed. Against what a
+            save last wrote from it and not the reading, which stands still while a
+            cell is open. */
+        void write()
+        {
             if (! editing.found || editingRow >= reading.rows.size())
                 return;
 
             const auto& row = reading.rows[editingRow];
             const auto typed = box.getText().toStdString();
-            const auto unchanged = typed == model::cellText (row);
-            const auto list = model::cellEdit (row, typed);
 
-            if (unchanged)
-            {
-                closeBox();
+            if (typed == written.value_or (model::cellText (row)))
                 return;
-            }
+
+            const auto list = model::cellEdit (row, typed);
 
             if (! list.has_value())
             {
                 status.setText ("\"" + box.getText() + "\" is not what " + juce::String::fromUTF8 (row.address.c_str())
                                   + " takes - its values' types are kept", juce::dontSendNotification);
-                closeBox();
                 return;
             }
 
             if (actions.set)
                 actions.set (row.valueRow(), *list);
 
-            closeBox();
+            written = typed;
         }
 
         void closeBox()
@@ -522,6 +539,7 @@ namespace wfg::client::ui
                 return;
 
             editing = {};
+            written.reset();
             box.onFocusLost = nullptr;
             grid.removeChildComponent (&box);
             box.onFocusLost = [this] { commit(); };
@@ -540,6 +558,7 @@ namespace wfg::client::ui
         CellBox box;
         CellAt editing;
         std::size_t editingRow = 0;
+        std::optional<std::string> written;         // what a save wrote from the open cell
     };
 
     //==========================================================================

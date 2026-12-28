@@ -19,10 +19,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { onPress } from "../../clients/console/gestures/press.js";
+import * as press from "../../clients/console/gestures/press.js";
 import { Silence } from "../../clients/console/model/silence.js";
 import { Panic } from "../../clients/console/model/touch.js";
 import { wholeOf } from "../../clients/console/plumbing/arriving.js";
+
+const { onPress } = press;
 
 function button() {
   const heard = {};
@@ -37,12 +39,25 @@ function button() {
   };
 }
 
+/*  `wait` is time the page had: what it asked to be called for is called. `busy`
+    is time it spent drawing: the clock moved and nothing was heard meanwhile;
+    `heard` then calls what had fallen due, once, as a page does between two
+    things that waited. */
 function rig(options = {}, act = () => {}) {
   const b = button();
   let at = 1000;
   let acted = 0;
-  onPress(b, () => { acted += 1; act(at); }, { ...options, now: () => at });
-  return { b, wait: (ms) => { at += ms; }, acted: () => acted };
+  let waiting = [];
+  const later = (then, ms) => { waiting.push({ then, due: at + ms }); };
+  const heard = () => {
+    const due = waiting.filter((one) => one.due <= at);
+    waiting = waiting.filter((one) => one.due > at);
+    for (const one of due) one.then();
+    return due.length > 0;
+  };
+
+  onPress(b, () => { acted += 1; act(at); }, { ...options, now: () => at, later });
+  return { b, wait: (ms) => { at += ms; while (heard()); }, busy: (ms) => { at += ms; }, heard, acted: () => acted };
 }
 
 function panicRig() {
@@ -70,6 +85,38 @@ test("the click a press leaves is that press; a second tap and the keyboard's ar
   wait(1000);
   b.say("click");
   assert.equal(acted(), 4, "and one with no pointer behind it");
+});
+
+//  Proofread 2026-12-28, W9: a finger's click is a task of its own, and a tree drawn meanwhile keeps it waiting.
+test("the click of a press is that press however long the page was busy between the two", () => {
+  const { b, wait, busy, heard, acted } = rig();
+  b.say("pointerdown"); b.say("pointerup");
+  busy(2500); b.say("click");
+  assert.equal(acted(), 1, "heard first");
+
+  b.say("pointerdown"); b.say("pointerup");
+  busy(2500); heard(); b.say("click");
+  assert.equal(acted(), 2, "or after what the page had asked to be called for");
+
+  wait(1000); b.say("click");
+  assert.equal(acted(), 3, "and a click with no press behind it is still a press, once the page has been free that long");
+
+  const stop = panicRig();
+  stop.b.say("pointerdown"); stop.busy(20); stop.b.say("pointerup");
+  stop.busy(720); stop.heard(); stop.b.say("click");
+  assert.deepEqual(stop.sent, ["run.stopAll"], "one tap on PANIC never skips the footers");
+});
+
+test("a press is timed by the hand, not by when a busy page hears of it", () => {
+  const panic = new Panic();
+  const heardAt = 5000;
+
+  assert.equal(panic.press(press.pressedAt({ timeStamp: 3900 }, heardAt)), "run.stopAll");
+  assert.equal(panic.press(press.pressedAt({ timeStamp: 4900 }, heardAt)), "run.stopAll", "a second apart, heard together");
+  assert.equal(panic.press(press.pressedAt({ timeStamp: 5200 }, 5201)), "run.killAll");
+
+  for (const event of [undefined, {}, { timeStamp: 0 }, { timeStamp: 1.7e12 }])
+    assert.equal(press.pressedAt(event, heardAt), heardAt, "a time that cannot be the event's is not used");
 });
 
 test("slid off, taken away or another finger's: nothing", () => {
@@ -192,6 +239,23 @@ test("on a silent link a GO is refused and said, and a stop is sent all the same
   quiet.answered();
   assert.equal(quiet.takes("go", 60000), true);
   assert.equal(quiet.words(7200), "", "said for five seconds and no longer");
+});
+
+//  Proofread 2026-12-28, W7: what a closed socket did not take, and it stays on the line.
+test("a stop that did not go is said in words, and nothing lesser takes its place while it is", () => {
+  const quiet = new Silence();
+  quiet.refuse("run.stopAll", 1000);
+  assert.match(quiet.words(1000), /NOT SENT: stop all/);
+
+  quiet.refuse("/godot/cue/A/level", 1010);          // the box, written as the finger leaves PANIC
+  quiet.refuse("trigger.release", 1020);
+  assert.match(quiet.words(1030), /NOT SENT: stop all/);
+
+  quiet.refuse("go", 2000);
+  assert.match(quiet.words(2000), /NOT SENT: GO/);
+  assert.equal(quiet.words(7000), "");
+  quiet.refuse("undo", 7100);
+  assert.match(quiet.words(7100), /NOT SENT: undo/);
 });
 
 test("a page left in the background asks nothing, and nothing is wrong when it comes back", () => {

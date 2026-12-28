@@ -272,7 +272,26 @@ namespace wfg::cue
             std::vector<Confusion>& confused;
 
             std::map<std::string, std::size_t> writtenAt, midiAt, trimmedAt;
+
+            /*  What the fades have moved of the pictures, in the order they began, and
+                how long before the instant each did (`giveMoves`). */
+            struct Moved
+            {
+                std::string cue;
+                PlannedPictureMove move;
+                double since = 0.0;
+            };
+
+            std::vector<Moved> moved;
         };
+
+        /*  A MOMENT BEFORE THE SCENE THE INSTANT IS IN, where all that is known is
+            the row: earlier than anything in the scene, and in the order of the
+            rows. */
+        double beforeItAll (int row)
+        {
+            return 1.0e9 - static_cast<double> (row);
+        }
 
         std::string midiKeyOf (const PlannedMidi& message)
         {
@@ -374,21 +393,58 @@ namespace wfg::cue
             one thing a level can be trimmed BY. A fade that leaves the level
             alone trims nothing (namespace draft §22.6): read as a level, a fade
             that moves only the speed would be a fade to its `level`'s default,
-            silence. Its speed is not solved (EE). */
+            silence. Its speed is not solved (EE).
+
+            ON A PICTURE IT IS WHAT IT MOVES OF IT (second reading 2026-12-28), by
+            the same part; `since` is how long before the instant it began, for one
+            whose time has passed. AND A STOP CUE THAT FADES IS ONE, to silence or to
+            black, while it is on its way (proofread 2026-12-28, 01-cues 11): landed,
+            what it was fading is over. */
         void placeTrim (const Reader& read, const doc::ShowDocument& document, const juce::ValueTree& fade,
-                        std::optional<double> seconds, Placing& into)
+                        std::optional<double> seconds, Placing& into, double since)
         {
-            if (into.trims == nullptr || ! read.flag (fade, "fade", "levelOn"))
+            const auto stops = fade.hasType ("Transport");
+
+            if (stops && (! seconds.has_value() || *seconds >= stopTakes (read, fade)))
                 return;
 
-            const auto targetCue = read.text (fade, "fade", "target");
+            const auto owner = stops ? "transport" : "fade";
+
+            if (const auto picture = document.findById (read.text (fade, owner, "target")); picture.hasType ("Video"))
+            {
+                const auto takes = stopTakes (read, fade);
+                const auto gone = seconds.has_value() && takes > 0.0 && *seconds < takes ? std::max (*seconds, 0.0) / takes : 1.0;
+                const auto moves = stops ? juce::String {} : juce::String (read.text (fade, "fade", "video"));
+                const auto pictureId = picture[idProperty].toString().toStdString();
+
+                for (const auto& word : juce::StringArray::fromTokens (moves, " ", ""))
+                {
+                    const auto name = word.upToFirstOccurrenceOf (":", false, false).toStdString();
+                    const auto to = osc::parseDouble (word.fromFirstOccurrenceOf (":", false, false).toStdString());
+
+                    if (to.has_value() && name != "rate")
+                        into.moved.push_back ({ pictureId, { name, *to, gone }, seconds.value_or (since) });
+                }
+
+                //  One that names nothing and stops is a fade to black (BXS).
+                if (moves.trim().isEmpty() && (stops || read.flag (fade, "fade", "stopWhenDone")))
+                    into.moved.push_back ({ pictureId, { "opacity", 0.0, gone }, seconds.value_or (since) });
+
+                return;
+            }
+
+            if (into.trims == nullptr || (! stops && ! read.flag (fade, "fade", "levelOn")))
+                return;
+
+            const auto targetCue = read.text (fade, owner, "target");
             const auto cue = document.findById (targetCue);
 
             if (targetCue.empty() || ! cue.isValid())
                 return;
 
-            const auto whole = read.number (fade, "fade", "level") - read.number (cue, "sound", "level");
-            const auto duration = read.number (fade, "fade", "duration");
+            constexpr auto silence = -120.0;
+            const auto whole = (stops ? silence : read.number (fade, "fade", "level")) - read.number (cue, "sound", "level");
+            const auto duration = read.number (fade, owner, "duration");
             const auto part = seconds.has_value() && duration > 0.0 && *seconds < duration
                                 ? std::max (*seconds, 0.0) / duration
                                 : 1.0;
@@ -430,12 +486,16 @@ namespace wfg::cue
                       && run.when != planned::postWait)
                     continue;
 
+                //  Over with its scene before it had begun.
+                if (run.offset < 0.0)
+                    continue;
+
                 const auto node = document.findById (run.cue);
 
                 if (! node.isValid())
                     continue;
 
-                if (! node.hasType ("Osc") && ! node.hasType ("Midi") && ! node.hasType ("Fade"))
+                if (! node.hasType ("Osc") && ! node.hasType ("Midi") && ! node.hasType ("Fade") && ! node.hasType ("Transport"))
                     continue;
 
                 if (! read.flag (node, "cue", "enabled"))
@@ -451,8 +511,8 @@ namespace wfg::cue
             {
                 const auto node = document.findById (run->cue);
 
-                if (node.hasType ("Fade"))
-                    placeTrim (read, document, node, run->offset, into);
+                if (node.hasType ("Fade") || node.hasType ("Transport"))
+                    placeTrim (read, document, node, run->offset, into, run->offset);
                 else
                     placeMessages (read, node, run->offset, run->when == planned::sounding, mounts, into);
             }
@@ -463,16 +523,23 @@ namespace wfg::cue
             sound's is its movie's, and no plan seats one on its own. */
         double heldBackOf (const Reader& read, const juce::ValueTree& cue)
         {
-            if (read.text (cue, "media", "delay") != "sound")
+            //  A movie's delay is its seat's to keep, for the stream that has it (§70): its second is the show's.
+            if (! cue.hasType ("Media") || read.text (cue, "media", "delay") != "sound")
                 return 0.0;
 
             return std::max (read.number (cue, "media", "delayBy"), 0.0) / 1000.0;
         }
 
+        /** Whose rows say where a cue plays in its file: a sound's, or a movie's. */
+        const char* playsBy (const juce::ValueTree& cue)
+        {
+            return cue.hasType ("Video") ? "video" : "media";
+        }
+
         double speedOf (const Reader& read, const juce::ValueTree& cue)
         {
             //  Its size (namespace draft §41): backwards takes as long as forwards.
-            const auto speed = read.number (cue, "media", "rate");
+            const auto speed = read.number (cue, playsBy (cue), "rate");
             return std::isfinite (speed) ? std::clamp (std::abs (speed), 0.0, 20.0) : 1.0;
         }
 
@@ -532,7 +599,7 @@ namespace wfg::cue
             if (! length.has_value())
                 return std::nullopt;
 
-            const auto span = *length - read.number (cue, "media", "startOffset");
+            const auto span = *length - read.number (cue, playsBy (cue), "startOffset");
             return span > 0.0 ? std::optional<double> (onTheClock (span, speedOf (read, cue)) + held) : std::nullopt;
         }
 
@@ -560,6 +627,20 @@ namespace wfg::cue
                 file has moved its own speed times as far (§22.5). */
             const auto progress = offset * speedOf (read, cue);
 
+            /*  A MOVIE'S SECOND IS WHERE ITS PICTURE IS (second reading 2026-12-28):
+                played backwards it goes from an out-point to an in-point, and on
+                the even passes of a range that bounces the other way again. A
+                sound's is counted along its passes, whichever way they go. */
+            const auto movie = cue.hasType ("Video");
+            const auto backwards = movie && read.number (cue, "video", "rate") < 0.0;
+            auto lastPoint = 0.0;
+            auto lastPass = 1;
+
+            const auto pointIn = [backwards] (double in, double span, double into, bool turned)
+            {
+                return backwards != turned ? in + span - std::max (into, 0.001) : in + into;
+            };
+
             auto index = 0;
             auto remaining = progress;
 
@@ -579,6 +660,10 @@ namespace wfg::cue
                     continue;
                 }
 
+                const auto bounces = movie && read.flag (child, "range", "pingPong");
+                lastPoint = pointIn (in, span, span - 0.001, bounces && passes % 2 == 0);
+                lastPass = std::max (passes, 1);
+
                 if (passes <= 0)
                 {
                     /*  FOR EVER, AND THE POSITION IS OPERATOR-TIMED. Which pass
@@ -588,7 +673,7 @@ namespace wfg::cue
                         the range, pass one, and SAY SO. */
                     out.range = index;
                     out.pass = 1;
-                    out.offset = in;
+                    out.offset = pointIn (in, span, 0.0, false);
 
                     confused.push_back ({ out.cue, confusion::endlessRange,
                                           "the start of range " + std::to_string (index)
@@ -604,7 +689,8 @@ namespace wfg::cue
 
                     out.range = index;
                     out.pass = pass + 1;
-                    out.offset = in + (remaining - static_cast<double> (pass) * span);
+                    out.offset = pointIn (in, span, remaining - static_cast<double> (pass) * span,
+                                          bounces && pass % 2 == 1);
                     return;
                 }
 
@@ -622,7 +708,18 @@ namespace wfg::cue
                 that starts two seconds into its file landed two seconds early. */
             out.range = index > 0 ? index - 1 : -1;
             out.pass = 1;
-            out.offset = index > 0 ? progress : read.number (cue, "media", "startOffset") + progress;
+            out.offset = index > 0 ? progress : read.number (cue, playsBy (cue), "startOffset") + progress;
+
+            //  A movie that keeps its last frame up is at the end of its last range, or of its file the way it is played.
+            if (movie && index > 0)
+            {
+                out.offset = lastPoint;
+                out.pass = lastPass;
+            }
+            else if (const auto length = backwards ? playedLengthOf (cue, durations) : std::nullopt; length.has_value())
+            {
+                out.offset = std::max (*length - progress, read.number (cue, "video", "startOffset"));
+            }
         }
 
         //======================================================================
@@ -668,30 +765,39 @@ namespace wfg::cue
 
         /*  A group's members as its first round plays them when nothing drew
             one: every enabled member, in the order they are written - what
-            `Runner::membersOf` gives the seat (J1, HU). */
+            `Runner::membersOf` gives the seat (J1, HU), which leaves a movie's own
+            sounds to the movie. */
         std::vector<std::string> enabledMembers (const Reader& read, const juce::ValueTree& group)
         {
             std::vector<std::string> out;
 
             for (const auto& child : group)
                 if (isCueElement (child.getType().toString()) && child.hasProperty (idProperty)
-                     && read.flag (child, "cue", "enabled"))
+                     && read.flag (child, "cue", "enabled") && ! followsItsMovie (child))
                     out.push_back (child[idProperty].toString().toStdString());
 
             return out;
         }
     }
 
+    bool hadBegun (const PlannedRun& run) noexcept
+    {
+        return run.since * static_cast<double> (TickClock::rateHz) > 0.5;
+    }
+
+    bool layRound (const Reader& read,
+                   const juce::ValueTree& group, const std::vector<std::string>& round,
+                   double seconds, bool wrap, Walk& walk, RoundPlan& out);
+
     RoundPlan planRound (const Reader& read, const doc::ShowDocument& document,
                          const std::map<std::string, double>* durations,
                          const juce::ValueTree& group, const std::vector<std::string>& round,
-                         double seconds, const std::string& countedFrom,
-                         const std::vector<std::string>& stopped, bool wrap = false);
+                         double seconds, const std::map<std::string, double>& ended, bool wrap);
 
     void expandInnerRounds (const Reader& read, const doc::ShowDocument& document,
                             const std::map<std::string, double>* durations,
                             std::vector<PlannedRun>& runs, std::size_t from,
-                            const std::vector<std::string>& stopped,
+                            const std::map<std::string, double>& ended,
                             std::vector<Confusion>& confused);
 
     std::optional<double> secondInScene (const Reader& read, const doc::ShowDocument& document,
@@ -702,26 +808,731 @@ namespace wfg::cue
     void planTarget (const Reader& read, const doc::ShowDocument& document,
                      const std::map<std::string, double>* durations,
                      const Walk& walk, const Placed& target, double offset,
-                     const std::vector<std::string>& stopped, Plan& plan);
+                     const std::map<std::string, double>& ended, Plan& plan);
+
+    namespace
+    {
+        //======================================================================
+        /*  WHEN A CUE OF A SCENE BEGAN, READ AGAINST THE INSTANT (proofread
+            2026-12-28, 01-cues 5 and 6). The rows of a scene the machine paces
+            are not the order things happen in, and the walk gives seconds only
+            to a scene that plays once, as written, with no header. So the
+            scene an instant lands in is laid out round by round, whatever its
+            shape, and each cue in it says how long before the instant it began -
+            which is what tells a stop that has landed from one still to come,
+            and a message said from one that is not. */
+        struct Began
+        {
+            juce::ValueTree node;
+
+            /** Seconds before the instant it last began; below nought, it is still to come. */
+            double since = 0.0;
+
+            /** The same of the round before this one, which it had whole; below nought with none. */
+            double earlier = -1.0;
+
+            /** In a header, or in a scene that is over: behind, however long it takes. */
+            bool behind = false;
+
+            /** How long it ran, in a scene stopped with it on its way; below nought, all it takes. */
+            double ran = -1.0;
+
+            /** Its place in the show, for two that begin together. */
+            int order = 0;
+        };
+
+        using SceneClock = std::map<std::string, Began>;
+
+        /*  A GROUP THE SHOW DOES NOT GO INTO BY ITSELF (second reading 2026-12-28):
+            switched off, or a bank or a time group, whose members a hand or a code
+            starts. */
+        bool shutOff (const Reader& read, const juce::ValueTree& node)
+        {
+            return node.hasType ("Group")
+                     && (! read.flag (node, "cue", "enabled") || armedUntilStopped (read.groupMode (node)));
+        }
+
+        /*  WHETHER A CUE IS IN ONE, and so was fired by nobody on the way past: a
+            bank's stills stood on the canvas after a load, and the scripts in an act
+            somebody had switched off ran. A group switched off that is among
+            `inside` is one somebody is in all the same. `scene` is where to stop
+            looking up, for a cue read inside its scene; empty, the whole way. */
+        bool neverReached (const Reader& read, const juce::ValueTree& cue, const std::vector<std::string>& inside,
+                           const std::string& scene = {})
+        {
+            for (auto up = cue.getParent(); up.isValid(); up = up.getParent())
+            {
+                const auto id = up[idProperty].toString().toStdString();
+
+                if (! scene.empty() && id == scene)
+                    return false;
+
+                if (shutOff (read, up) && (armedUntilStopped (read.groupMode (up))
+                                             || std::find (inside.begin(), inside.end(), id) == inside.end()))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /** Whether a cue is in a group's footer, which the group runs when it is stopped too. */
+        bool inFooterOf (const juce::ValueTree& cue, const std::string& groupId)
+        {
+            const auto role = cue.getParent();
+            return role.hasType ("Footer") && role.getParent()[idProperty].toString().toStdString() == groupId;
+        }
+
+        /** Every cue under a node, at any depth, that the show goes past by itself, in its order. */
+        std::vector<juce::ValueTree> cuesUnder (const Reader& read, const juce::ValueTree& node)
+        {
+            std::vector<juce::ValueTree> out;
+
+            if (shutOff (read, node))
+                return out;
+
+            for (const auto& child : node)
+            {
+                if (isCueElement (child.getType().toString()) && child.hasProperty (idProperty))
+                    out.push_back (child);
+
+                const auto below = cuesUnder (read, child);
+                out.insert (out.end(), below.begin(), below.end());
+            }
+
+            return out;
+        }
+
+        /*  A SCENE `seconds` INTO ITS FIRST ROUND, cue by cue, and every scene
+            inside it that has a clock of its own. `lapse` is how long before
+            this round the one before it was, for a scene inside one that goes
+            round; below nought for none. What the document gives no second - a
+            member after one of unknown length, a member of an act a person
+            steps through - is not here, and is read by its row. True when every
+            round it has is over.
+
+            `walked` is the show's own walk, when the caller has it: a scene that
+            plays once as written has its seconds there already, and laying it out
+            again for each step of a night, on the tick thread, copied every cue in
+            it (second reading 2026-12-28). */
+        bool reckonScene (const Reader& read, const std::map<std::string, double>* durations,
+                          const juce::ValueTree& scene, const std::vector<std::string>& round,
+                          double seconds, bool wrap, double lapse, SceneClock& clock, const Walk* walked = nullptr)
+        {
+            const auto note = [&clock] (const juce::ValueTree& node, double since, double before, bool behind)
+            {
+                const auto id = node[idProperty].toString().toStdString();
+
+                if (id.empty() || clock.count (id) > 0)
+                    return;
+
+                Began began;
+                began.node = node;
+                began.since = since;
+                began.earlier = before > 0.0 ? since + before : -1.0;
+                began.behind = behind;
+                began.order = static_cast<int> (clock.size());
+                clock.emplace (id, began);
+            };
+
+            const auto noteUnder = [&note, &read] (const juce::ValueTree& node, double since, double before, bool behind)
+            {
+                for (const auto& below : cuesUnder (read, node))
+                    note (below, since, before, behind);
+            };
+
+            note (scene, seconds, lapse, false);
+
+            const auto sceneId = scene[idProperty].toString().toStdString();
+            const auto asWalked = walked != nullptr && walkTimes (scene);
+            Walk own { read, durations };
+            const auto& walk = asWalked ? *walked : own;
+            RoundPlan laid;
+
+            //  The show's walk counts the scene from its entry, its pre-wait among it.
+            const auto lead = asWalked ? read.number (scene, "cue", "preWait") : 0.0;
+
+            if (asWalked)
+            {
+                auto length = std::optional<double> { 0.0 };
+
+                for (const auto& entry : walk.placed)
+                {
+                    if (entry.startChain != sceneId || entry.ancestors.back() != sceneId
+                          || ! read.flag (entry.node, "cue", "enabled") || followsItsMovie (entry.node))
+                        continue;
+
+                    const auto goesOn = walk.unbounded.find (entry.id);
+
+                    if (! entry.timed || (goesOn != walk.unbounded.end() && goesOn->second))
+                        length.reset();
+                    else if (length.has_value())
+                        length = std::max (*length, entry.to - lead + read.number (entry.node, "cue", "postWait"));
+                }
+
+                laid.length = length;
+                laid.over = length.has_value() && *length > 0.0 && seconds >= *length;
+                laid.at = seconds;
+            }
+            else if (! layRound (read, scene, round, seconds, wrap, own, laid))
+            {
+                return false;
+            }
+
+            //  Its header is over once its first round has begun.
+            noteUnder (scene.getChildWithName (juce::Identifier ("Header")), seconds, lapse, seconds >= 0.0);
+
+            const auto length = laid.length.value_or (0.0);
+            const auto into = laid.over ? seconds - length * static_cast<double> (laid.round - 1) : laid.at;
+            const auto before = laid.round > 1 ? length : lapse;
+
+            for (const auto& entry : walk.placed)
+            {
+                if (entry.id == sceneId || (entry.timed ? entry.chain : entry.startChain) != sceneId
+                      || neverReached (read, entry.node, {}, sceneId))
+                    continue;
+
+                const auto since = into + lead - entry.from;
+                note (entry.node, since, before, laid.over);
+
+                //  A scene whose members the walk timed with it is in this loop already.
+                if (entry.element != "Group" || (entry.timed && walkTimes (entry.node)) || shutOff (read, entry.node))
+                    continue;
+
+                if (since >= 0.0 && roundSolvable (entry.node))
+                    reckonScene (read, durations, entry.node, enabledMembers (read, entry.node), since, true, before, clock);
+                else if (since < 0.0 || laid.over)
+                    noteUnder (entry.node, since, before, laid.over);
+            }
+
+            //  And its footer runs once its last round is.
+            noteUnder (scene.getChildWithName (juce::Identifier ("Footer")), laid.over ? into - length : -1.0,
+                       lapse, laid.over);
+
+            return laid.over;
+        }
+
+        //======================================================================
+        /** A stop that has landed by the instant, inside a scene. */
+        struct Stop
+        {
+            std::string what;           // the cue it stops
+            std::string by;             // and the cue that does
+
+            /** Seconds before the instant it was fired, and that it landed. */
+            double asked = 0.0;
+            double landed = 0.0;
+
+            int order = 0;
+
+            /** One that lets a scene, or a range, reach its next boundary: ended by then, and not there and then. */
+            bool atABoundary = false;
+        };
+
+        std::vector<Stop> stopsIn (const Reader& read, const doc::ShowDocument& document, const SceneClock& clock)
+        {
+            std::vector<Stop> out;
+
+            for (const auto& placed : clock)
+            {
+                const auto& began = placed.second;
+
+                Stop stop;
+                stop.what = whatItStops (read, began.node);
+
+                if (stop.what.empty())
+                    continue;
+
+                stop.by = placed.first;
+
+                const auto target = document.findById (stop.what);
+                const auto verb = began.node.hasType ("Transport") ? read.text (began.node, "transport", "verb")
+                                                                   : std::string {};
+
+                stop.order = began.order;
+                stop.atABoundary = ((verb == "afterMember" || verb == "afterIteration") && target.hasType ("Group"))
+                                     || (verb == "advance" && target.getChildWithName (juce::Identifier ("Range")).isValid());
+
+                const auto takes = stopTakes (read, began.node);
+
+                if (began.behind || began.since >= takes)
+                {
+                    stop.asked = began.since;
+                    stop.landed = std::max (began.since - takes, 0.0);
+                    out.push_back (stop);
+                }
+
+                if (began.earlier >= 0.0)
+                {
+                    stop.asked = began.earlier;
+                    stop.landed = std::max (began.earlier - takes, 0.0);
+                    out.push_back (stop);
+                }
+            }
+
+            return out;
+        }
+
+        /*  WHICH OF ITS OWN CUES A SCENE HAS STOPPED BY THE INSTANT, and how
+            long before it: those that were going when the stop was fired. One
+            that begins after it - later in the scene, or again in this round -
+            is not. Two on one tick are in the order they are written, which is
+            the order the scheduler fires them in. */
+        std::map<std::string, double> endedIn (const SceneClock& clock, const std::vector<Stop>& stops)
+        {
+            constexpr auto sameTick = 0.5 / static_cast<double> (TickClock::rateHz);
+            std::map<std::string, double> out;
+
+            for (const auto& stop : stops)
+            {
+                const auto found = clock.find (stop.what);
+
+                if (found == clock.end() || stop.atABoundary || found->second.since < 0.0)
+                    continue;
+
+                const auto played = found->second.since - stop.asked;
+
+                if (played > sameTick || (played >= -sameTick && stop.order > found->second.order))
+                {
+                    auto& ago = out[stop.what];
+                    ago = std::max (ago, stop.landed);
+                }
+            }
+
+            return out;
+        }
+
+        //======================================================================
+        /*  THE SECOND OF EACH TIMED CHAIN A CUE IS IN, with that cue `offset`
+            seconds in. A cue the walk timed is in one, counted from its origin;
+            and where that origin is itself a scene with no known end - a sound
+            goes round for ever in it - it began at a known second of the scene
+            round it, whose members are read by that one's clock (proofread
+            2026-12-28, 01-cues 4). A group counts its offset from its entry, its
+            pre-wait among it, wherever it is. Empty where nothing times the
+            cue. */
+        std::map<std::string, double> chainsAt (const Reader& read, const Walk& walk, const Placed& target, double offset)
+        {
+            std::map<std::string, double> out;
+
+            auto chain = target.timed ? target.chain
+                       : target.element == "Group" ? target.id
+                                                   : target.startChain;
+            auto at = target.element != "Group" ? target.from + offset
+                    : target.timed ? target.from - read.number (target.node, "cue", "preWait") + offset
+                                   : offset;
+
+            while (! chain.empty() && out.count (chain) == 0)
+            {
+                out[chain] = at;
+
+                const auto scene = std::find_if (walk.placed.begin(), walk.placed.end(),
+                                                 [&chain] (const Placed& entry) { return entry.id == chain; });
+
+                if (scene == walk.placed.end())
+                    break;
+
+                at += scene->from - read.number (scene->node, "cue", "preWait");
+                chain = scene->startChain;
+            }
+
+            return out;
+        }
+
+        /*  THE OUTERMOST SCENE THE MACHINE PACES ROUND A CUE - the cue itself,
+            when it is one - with nobody between them, and where in it the
+            instant is. */
+        struct SceneRound
+        {
+            /** The cue's groups, outermost first, and the cue; the scene is `path[outer]`. */
+            std::vector<std::string> path;
+            std::size_t outer = 0;
+            juce::ValueTree node;
+
+            /** Whether the walk times it, and every scene from it down to the cue. */
+            bool walked = true;
+
+            /** Seconds into its first round, its own pre-wait behind it. */
+            double second = 0.0;
+        };
+
+        /** Nothing when no such scene is round the cue, or its second there is not known. */
+        std::optional<SceneRound> sceneRound (const Reader& read, const doc::ShowDocument& document,
+                                              const std::map<std::string, double>* durations,
+                                              const Walk& walk, const Placed& target, double offset)
+        {
+            SceneRound out;
+            out.path = target.ancestors;
+            out.path.push_back (target.id);
+
+            const auto nodeAt = [&document, &target, &out] (std::size_t index)
+            {
+                return index + 1 == out.path.size() ? target.node : document.findById (out.path[index]);
+            };
+
+            out.outer = out.path.size() - 1;
+
+            while (out.outer > 0 && roundSolvable (nodeAt (out.outer - 1)))
+                --out.outer;
+
+            out.node = nodeAt (out.outer);
+
+            if (! roundSolvable (out.node))
+                return std::nullopt;
+
+            for (auto index = out.outer; index < out.path.size(); ++index)
+                if (const auto node = nodeAt (index); roundSolvable (node) && ! walkTimes (node))
+                    out.walked = false;
+
+            const auto lead = read.number (out.node, "cue", "preWait");
+
+            if (out.walked)
+            {
+                const auto chains = chainsAt (read, walk, target, offset);
+                const auto found = chains.find (out.path[out.outer]);
+
+                if (found == chains.end())
+                    return std::nullopt;
+
+                out.second = found->second - lead;
+                return out;
+            }
+
+            if (out.outer + 1 == out.path.size())
+            {
+                out.second = offset - lead;
+                return out;
+            }
+
+            /*  A group aimed at counts its offset from its entry, its pre-wait
+                among it; inside a round its start is where its pre-wait ended. */
+            const auto second = secondInScene (read, document, durations, out.path, out.outer,
+                                               target.element == "Group"
+                                                 ? offset - read.number (target.node, "cue", "preWait")
+                                                 : offset);
+
+            if (! second.has_value())
+                return std::nullopt;
+
+            out.second = *second;
+            return out;
+        }
+
+        //======================================================================
+        /** What the scene the instant lands in had done by then. */
+        struct Happened
+        {
+            SceneClock clock;
+            std::vector<Stop> stops;
+
+            /** Its own cues that a stop of its own has ended, and how long before the instant. */
+            std::map<std::string, double> ended;
+
+            /** Every round it has is over. */
+            bool over = false;
+        };
+
+        Happened happenedIn (const Reader& read, const doc::ShowDocument& document,
+                             const std::map<std::string, double>* durations,
+                             const Walk& walk, const Placed& target, double offset)
+        {
+            Happened out;
+
+            const auto place = sceneRound (read, document, durations, walk, target, offset);
+
+            if (! place.has_value())
+                return out;
+
+            out.over = reckonScene (read, durations, place->node, enabledMembers (read, place->node), place->second, true, -1.0,
+                                    out.clock, &walk);
+
+            out.stops = stopsIn (read, document, out.clock);
+
+            const auto findEnded = [&]
+            {
+                out.ended = endedIn (out.clock, out.stops);
+
+                //  A sound aimed at is where the operator says it is, and so are the scenes round it.
+                for (const auto& groupId : target.ancestors)
+                    out.ended.erase (groupId);
+
+                if (target.element != "Group")
+                    out.ended.erase (target.id);
+            };
+
+            findEnded();
+
+            //  A stop its own scene was stopped before was never fired (second reading 2026-12-28).
+            const auto neverFired = std::erase_if (out.stops, [&] (const Stop& stop)
+            {
+                return std::any_of (out.ended.begin(), out.ended.end(), [&] (const auto& stopped)
+                {
+                    return stop.asked < stopped.second
+                             && document.findById (stop.by).isAChildOf (document.findById (stopped.first));
+                });
+            });
+
+            if (neverFired > 0)
+                findEnded();
+
+            //  What a scene had said before it was stopped is said, though nothing of it is placed, and its footer - and nothing after.
+            for (const auto& stopped : out.ended)
+                for (const auto& below : cuesUnder (read, out.clock[stopped.first].node))
+                    if (const auto member = out.clock.find (below[idProperty].toString().toStdString()); member != out.clock.end())
+                    {
+                        if (inFooterOf (below, stopped.first))
+                            member->second.since = stopped.second;
+
+                        member->second.behind = member->second.since >= stopped.second;
+                    }
+
+            return out;
+        }
+
+        /*  WHAT IT HAD SAID THAT NO RUN OF THIS ROUND SAYS (proofread 2026-12-28,
+            01-cues 5): its header's messages and fades, the round before this one's,
+            all of one that is over - each at its end state, the last writer
+            winning. Not a fade on a cue of the scene's own that began after it: it
+            moved the run of the round before, or none. */
+        void placeSaidBefore (const Reader& read, const doc::ShowDocument& document, const tree::MountTable* mounts,
+                              const SceneClock& clock, Placing& into)
+        {
+            std::vector<std::pair<double, const Began*>> spoken;
+
+            for (const auto& placed : clock)
+            {
+                const auto& began = placed.second;
+
+                if (! began.node.hasType ("Osc") && ! began.node.hasType ("Midi") && ! began.node.hasType ("Fade"))
+                    continue;
+
+                if (! read.flag (began.node, "cue", "enabled") || (! began.behind && began.earlier < 0.0))
+                    continue;
+
+                const auto at = began.behind ? began.since : began.earlier;
+
+                if (began.node.hasType ("Fade"))
+                    if (const auto moved = clock.find (read.text (began.node, "fade", "target"));
+                        moved != clock.end() && at > moved->second.since)
+                        continue;
+
+                spoken.push_back ({ at, &began });
+            }
+
+            std::sort (spoken.begin(), spoken.end(), [] (const auto& a, const auto& b)
+            {
+                return a.first > b.first || (! (b.first > a.first) && a.second->order < b.second->order);
+            });
+
+            for (const auto& said : spoken)
+            {
+                const auto ran = said.second->ran >= 0.0 ? std::optional<double> { said.second->ran } : std::nullopt;
+
+                if (said.second->node.hasType ("Fade"))
+                    placeTrim (read, document, said.second->node, ran, into, said.first);
+                else
+                    placeMessages (read, said.second->node, ran, false, mounts, into);
+            }
+        }
+
+        /*  A CUE FIRED AGAIN STARTS AT ITS OWN LEVEL, and so does what is under it
+            (second reading 2026-12-28): what a fade had made of it was that run's.
+            A scene gone through twice came up with its song where the fade at the
+            end of the first time had left it, silent. `alone` for a group whose
+            members are not begun with it, an act a person steps through. */
+        void startAfresh (const doc::ShowDocument& document, const juce::ValueTree& cue, bool alone,
+                          std::vector<PlannedTrim>& trims)
+        {
+            for (auto& trim : trims)
+                if (const auto moved = document.findById (trim.cue); moved == cue || (! alone && moved.isAChildOf (cue)))
+                    trim.decibels = 0.0;
+        }
+
+        /*  AND WHAT THE FADES HAD MOVED OF EACH PICTURE THE PLAN HAS UP, those that
+            began after it did. */
+        void giveMoves (const Placing& from, std::vector<PlannedRun>& runs)
+        {
+            for (auto& run : runs)
+            {
+                run.moves.clear();
+
+                if (run.when != planned::sounding || run.since < 0.0)
+                    continue;
+
+                for (const auto& moved : from.moved)
+                    if (moved.cue == run.cue && moved.since <= run.since)
+                        run.moves.push_back (moved.move);
+            }
+        }
+
+        //======================================================================
+        /*  A CUE THAT HAS BEGUN, where it has got to `since` seconds after: over,
+            or sounding there. A sound, a movie and a code have a second. What
+            has none - a still, a title, a live input, a patch, a script, a bank,
+            an act a person steps through - is simply up (second reading
+            2026-12-28), and `offset` is its age; a scene's counts from its entry,
+            its pre-wait among it, as one aimed at does. A curve or a fade the
+            instant lands inside goes on from there, its value the run's to write
+            (§115). */
+        void placeBegun (const Reader& read, const Walk& walk, const Placed& entry, double since, PlannedRun& run,
+                         std::vector<Confusion>& confused, const std::map<std::string, double>* durations)
+        {
+            run.offset = std::max (since, 0.0);
+
+            if (entry.element == "Group")
+            {
+                run.offset += read.number (entry.node, "cue", "preWait");
+                return;
+            }
+
+            if (entry.element == "Media")
+            {
+                placeInRanges (read, entry.node, since, run, confused, durations);
+
+                if (! entry.timed && ! stillGoing (walk, entry))
+                    confused.push_back ({ entry.id, confusion::unknownLength, "placed by its start" });
+
+                return;
+            }
+
+            if (entry.element == "Video")
+            {
+                run.since = since;
+
+                if (read.text (entry.node, "video", "source") != "movie")
+                    return;
+
+                //  Its last frame kept up (§151.7), it is over when something stops it.
+                const auto lasts = materialOf (read, entry.node, durations);
+
+                if (lasts.has_value() && since >= *lasts && ! read.flag (entry.node, "video", "holdLast"))
+                {
+                    run.when = planned::finished;
+                    return;
+                }
+
+                const auto said = confused.size();
+                placeInRanges (read, entry.node, since, run, confused, durations);
+
+                if (! lasts.has_value() && confused.size() == said)
+                    confused.push_back ({ entry.id, confusion::unknownLength, "placed by its start" });
+
+                return;
+            }
+
+            if (entry.element == "Osc" || entry.element == "Midi")
+            {
+                if (! messageStillGoing (read, entry, since))
+                    run.when = planned::finished;
+
+                return;
+            }
+
+            //  Begun before the instant, it is only gone on with, never begun again (`sayWhatIsNotBegun`).
+            if (entry.element == "Process" || entry.element == "Script")
+            {
+                run.since = since;
+                return;
+            }
+
+            //  A code that has a length has stopped by itself there (§59, AHB).
+            if (entry.element == "Timecode")
+            {
+                if (const auto length = read.number (entry.node, "timecode", "length"); length > 0.0 && since >= length)
+                    run.when = planned::finished;
+
+                return;
+            }
+
+            /*  What did its work as it was fired is in the values, the trims and what is
+                stopped. A FADE, OR A STOP THAT FADES, STILL ON ITS WAY goes on for the
+                rest of its time (second reading 2026-12-28): left there, what it was
+                stopping never stopped, and its scene never ended. */
+            if (entry.element == "Cue" || entry.element == "Start"
+                  || ((entry.element == "Transport" || entry.element == "Fade") && since >= stopTakes (read, entry.node)))
+                run.when = planned::finished;
+        }
+
+        /*  WHETHER A CUE GOES ON UNTIL SOMETHING STOPS IT: what the walk says of
+            a sound, a live input and a code, and - which the walk does not say,
+            the slot analysis having no use for it - a picture that has no end,
+            a patch, a script and a mic watched (second reading 2026-12-28). */
+        bool staysUntilStopped (const Reader& read, const Walk& walk, const Placed& entry)
+        {
+            if (entry.element == "Process" || entry.element == "Script" || entry.element == "Radio")
+                return true;
+
+            if (entry.element == "Media")
+                return stillGoing (walk, entry) && ! followsItsMovie (entry.node);
+
+            if (entry.element == "Mic" || entry.element == "Timecode")
+                return stillGoing (walk, entry);
+
+            if (entry.element != "Video")
+                return false;
+
+            if (read.text (entry.node, "video", "source") != "movie" || read.flag (entry.node, "video", "holdLast")
+                  || ! (speedOf (read, entry.node) > 0.0))
+                return true;
+
+            for (const auto& child : entry.node)
+                if (child.hasType ("Range") && read.integer (child, "range", "loops") <= 0)
+                    return true;
+
+            return false;
+        }
+
+        /*  THE ACT WHOSE NEXT MEMBER TAKES THIS ONE'S PLACE (namespace draft
+            §69, GJ.4): one a person steps through, joined Gapless or by a
+            Crossfade, when this member sounds or shows something. Invalid for
+            any other cue. */
+        juce::ValueTree actJoining (const Reader& read, const Placed& entry)
+        {
+            const auto act = entry.node.getParent();
+
+            if (! act.hasType ("Group") || ! isManual (read.groupMode (act))
+                  || (entry.element != "Media" && entry.element != "Video" && entry.element != "Mic" && entry.element != "Group"))
+                return {};
+
+            const auto join = read.text (act, "group", "join");
+            return join == "gapless" || join == "crossfade" ? act : juce::ValueTree {};
+        }
+
+        /*  A PATCH OR A SCRIPT BEGUN BEFORE THE INSTANT IS NOT BEGUN AGAIN BY A LOAD
+            (second reading 2026-12-28), for what it sent as it began is an event, as
+            a note is (§115): one that is running goes on, and one that is not is
+            said here. The one aimed at is what the GO is for, and begins at its
+            beginning, which is the only place it has. */
+        void sayWhatIsNotBegun (const doc::ShowDocument& document, Plan& plan)
+        {
+            for (auto& run : plan.runs)
+            {
+                const auto node = document.findById (run.cue);
+
+                if (run.when != planned::sounding || (! node.hasType ("Process") && ! node.hasType ("Script")))
+                    continue;
+
+                if (run.cue == plan.aim.cue)
+                    run.offset = run.since = 0.0;
+                else if (hadBegun (run))
+                    plan.confused.push_back ({ run.cue, confusion::eventKind, "it goes on if it is running - not started again" });
+            }
+        }
+    }
 
         /*  THE TARGET'S OWN PART OF A PLAN: its groups, outermost first, the
             members sounding beside it in its chain, and itself at the offset.
             One function for the two readings - the order's target and every
             step of the history's - so a scene is built the same way whichever
             clock placed it. `offset` is seconds into the target; the caller
-            has decided it has fired. `planTarget`, below, is this and then
-            every looping scene it placed with nothing under it given its round
-            (K9's review). */
+            has decided it has fired. `ended` is what the scene has stopped of
+            its own by then, and how long before (`Happened`). `planTarget`,
+            below, is this and then every looping scene it placed with nothing
+            under it given its round (K9's review). */
         static void planTargetOnce (const Reader& read, const doc::ShowDocument& document,
                              const std::map<std::string, double>* durations,
                              const Walk& walk, const Placed& target, double offset,
-                             const std::vector<std::string>& stopped, Plan& plan)
+                             const std::map<std::string, double>& ended, Plan& plan)
         {
-            const auto wasStopped = [&stopped] (const std::string& cueId)
-            {
-                return std::find (stopped.begin(), stopped.end(), cueId) != stopped.end();
-            };
-
             /*  A GROUP ALREADY IN THE PLAN IS NOT PUSHED AGAIN: two members of
                 one manual scene fired at two GOs share it, and the builder
                 would otherwise make the scene twice. */
@@ -730,6 +1541,13 @@ namespace wfg::cue
                 return std::any_of (plan.runs.begin(), plan.runs.end(),
                                     [&cueId] (const PlannedRun& run) { return run.cue == cueId; });
             };
+
+            /*  A SCENE THE WALK CANNOT TIME, on the target's path, is seated by
+                its round, below; any other by the walk's own seconds, chain by
+                chain. */
+            const auto place = sceneRound (read, document, durations, walk, target, offset);
+            const auto byRound = place.has_value() && ! place->walked;
+            const auto chains = byRound ? std::map<std::string, double> {} : chainsAt (read, walk, target, offset);
 
             //----------------------------------------------------------------------
             /*  AND THE TARGET, if it has fired at all. Its groups come with it,
@@ -752,6 +1570,19 @@ namespace wfg::cue
                     group.ancestors.assign (target.ancestors.begin(),
                                             std::find (target.ancestors.begin(),
                                                        target.ancestors.end(), groupId));
+
+                    /*  AND WHERE ITS OWN CLOCK IS, counted from its entry (proofread
+                        2026-12-28, 01-cues 4): its run read nought with its members
+                        a minute in. */
+                    const auto placed = std::find_if (walk.placed.begin(), walk.placed.end(),
+                                                      [&groupId] (const Placed& entry) { return entry.id == groupId; });
+
+                    if (const auto own = chains.find (groupId); own != chains.end())
+                        group.offset = own->second;
+                    else if (placed != walk.placed.end() && placed->timed)
+                        if (const auto round = chains.find (placed->chain); round != chains.end())
+                            group.offset = round->second - placed->from + read.number (placed->node, "cue", "preWait");
+
                     plan.runs.push_back (group);
 
                     const auto node = document.findById (groupId);
@@ -765,6 +1596,12 @@ namespace wfg::cue
                         plan.confused.push_back ({ groupId, confusion::unknownRound,
                                                    "round one" });
                 }
+
+                /*  A SCENE AIMED AT GOES BEFORE WHAT IS IN IT, as the groups above it
+                    do (second reading 2026-12-28): after a scene of its own, a load
+                    made that one under nothing, and the scene aimed at only at the
+                    GO, without it - and it never ended. */
+                const auto ownPlace = plan.runs.size();
 
                 /*  AND THE MEMBERS SOUNDING BESIDE IT.
 
@@ -793,22 +1630,8 @@ namespace wfg::cue
                     running group be re-seated at another second of its own
                     timeline, which is what scrubbing a group in the running pane
                     asks for. */
-                /*  AND A CODE THAT RUNS UNTIL IT IS STOPPED (namespace draft §59,
-                    TC.7), aimed at inside its chain: not timed, but its start a
-                    known second of it, so its scene is read at that second plus
-                    the offset as a timed member's is. */
-                const auto untilStopped = ! target.timed && target.element == "Timecode"
-                                           && ! target.startChain.empty();
-
-                const auto chain = target.timed ? target.chain
-                                 : target.element == "Group" ? target.id
-                                 : untilStopped ? target.startChain
-                                               : std::string {};
-
-                if (! chain.empty())
+                if (! chains.empty())
                 {
-                    const auto at = (target.timed || untilStopped) ? target.from + offset : offset;
-
                     /*  WHAT EACH INNER GROUP WAS FOUND TO BE, by identifier, so
                         that its members can follow it: a group that is DUE will
                         spawn its own members when it fires, so planning them too
@@ -817,24 +1640,30 @@ namespace wfg::cue
                         before their members, so the answer is always there. */
                     std::map<std::string, std::string> innerWhen;
 
+                    /*  A scene that has stopped itself by then has nothing left going:
+                        it ends as it would past its last member, its footer run. */
+                    if (target.element == "Group" && ended.count (target.id) > 0)
+                        innerWhen[target.id] = planned::finished;
+
+                    //  The groups somebody is in, whose own switch says nothing of their members.
+                    auto inside = target.ancestors;
+                    inside.push_back (target.id);
+
                     for (const auto& entry : walk.placed)
                     {
-                        /*  AND A CODE THAT RUNS UNTIL IT IS STOPPED (namespace
-                            draft §59, TC.7): one end, so not timed, but its
-                            start a known second of the chain - sounding from
-                            there for as long as the scene is. */
-                        /*  AND A SCENE THE MACHINE PACES that never ends, or whose
-                            end is not known (audit 2026-12-27, cue-5): what goes
-                            round for ever inside it, or its own rounds. Its round
-                            is worked out after this, as a looping one's is. */
-                        const auto endless = ! entry.timed && entry.startChain == chain
-                                               && (entry.element == "Timecode"
-                                                     || (entry.element == "Group" && roundSolvable (entry.node)));
+                        /*  WHATEVER HAS A START IN IT, WITH AN END OR WITH NONE
+                            (proofread 2026-12-28, 01-cues 4, and its second reading): a
+                            code (§59, TC.7) and a scene (cue-5) that go on for ever were
+                            placed, and a sound that goes round, a live input, a still,
+                            a patch, a bank were left out - silent, or dark, and the
+                            scene then waited for ever for a member it had no run for. */
+                        const auto chain = chains.find (entry.timed ? entry.chain : entry.startChain);
 
-                        if (entry.id == target.id || ((! entry.timed || entry.chain != chain) && ! endless))
+                        if (entry.id == target.id || chain == chains.end())
                             continue;
 
-                        if (! read.flag (entry.node, "cue", "enabled"))
+                        if (! read.flag (entry.node, "cue", "enabled") || followsItsMovie (entry.node)
+                              || neverReached (read, entry.node, inside))
                             continue;
 
                         /*  Its own groups are already in the plan, above. */
@@ -842,15 +1671,18 @@ namespace wfg::cue
                                        entry.id) != target.ancestors.end())
                             continue;
 
-                        if (entry.element == "Media" && wasStopped (entry.id))
-                            continue;
-
                         std::string inner;
+                        auto stoppedAbove = 0.0;
 
                         for (const auto& groupId : entry.ancestors)
+                        {
                             if (const auto seen = innerWhen.find (groupId); seen != innerWhen.end())
                                 if (seen->second != planned::sounding)
                                     inner = seen->second;
+
+                            if (const auto over = ended.find (groupId); over != ended.end())
+                                stoppedAbove = std::max (stoppedAbove, over->second);
+                        }
 
                         if (inner == planned::due)
                             continue;
@@ -873,52 +1705,33 @@ namespace wfg::cue
                         /*  AND HOW LONG BEFORE THE INSTANT IT STARTED, kept on a
                             run that is over too (namespace draft §115): the order
                             the chain's messages and fades are read in. */
-                        const auto since = at - entry.from;
+                        const auto since = chain->second - entry.from;
+                        const auto stopped = ended.find (entry.id);
 
                         if (inner == planned::finished
-                              || (! endless && entry.to <= at && ! messageStillGoing (read, entry, since)))
+                              || (entry.timed && entry.to <= chain->second && ! messageStillGoing (read, entry, since)))
                         {
+                            /*  One its scene was stopped before never began, and said
+                                nothing (second reading 2026-12-28): below nought. */
                             beside.when = planned::finished;
-                            beside.offset = std::max (since, 0.0);
+                            beside.offset = since < stoppedAbove ? -1.0 : std::max (since, 0.0);
                         }
-                        else if (at < entry.from)
+                        else if (since < 0.0)
                         {
                             beside.when = planned::due;
-                            beside.startsIn = entry.from - at;
+                            beside.startsIn = -since;
                         }
-                        else if (entry.element == "Media")
-                            placeInRanges (read, entry.node, since, beside, plan.confused, durations);
-                        else if (entry.element == "Group")
-                            beside.offset = since;
-                        else if (entry.element == "Mic")
+                        else if (stopped != ended.end())
                         {
-                            /*  A LIVE INPUT BESIDE THE TARGET IS SOUNDING
-                                (Phase 9b), with no offset to be at. */
-                        }
-                        else if (entry.element == "Timecode")
-                        {
-                            /*  A CODE BESIDE THE TARGET (namespace draft §59,
-                                TC.7) is that far past its start, as a sound
-                                is that far into its file: the run starts it at
-                                its `from` plus that, on the sounds' sample. One
-                                whose length the instant has passed is over,
-                                above. */
-                            beside.offset = since;
-                        }
-                        else if (entry.element == "Osc" || entry.element == "Midi")
-                        {
-                            /*  A CURVE OR A FADE THE INSTANT LANDS INSIDE goes
-                                on from there (namespace draft §115): seated
-                                sounding, `since` seconds in, its run writing
-                                the rest. What it holds at the instant is in
-                                the values, marked as its run's to write. */
-                            beside.offset = since;
+                            /*  STOPPED BY THE SCENE ITSELF by now (proofread 2026-12-28,
+                                01-cues 5): over, and there for its scene to count, as
+                                any member that is over. A curve got as far as it had
+                                when it was stopped. */
+                            beside.when = planned::finished;
+                            beside.offset = std::max (since - stopped->second, 0.0);
                         }
                         else
-                        {
-                            beside.when = planned::finished;
-                            beside.offset = std::max (since, 0.0);
-                        }
+                            placeBegun (read, walk, entry, since, beside, plan.confused, durations);
 
                         if (entry.element == "Group")
                             innerWhen[entry.id] = beside.when;
@@ -958,75 +1771,21 @@ namespace wfg::cue
                     clamped to its end, which then drew the next round (MM).
                     Below nought - aimed into its own pre-wait - its members are
                     due, the rest of the pre-wait still to run (MR). */
-                std::vector<std::string> path (target.ancestors.begin(), target.ancestors.end());
-                path.push_back (target.id);
-
-                const auto nodeAt = [&document, &path, &target] (std::size_t index)
+                /*  WHERE THAT SECOND IS NOT KNOWN - a member after one of unknown
+                    length - the target is seated with its groups alone, as in a
+                    scene the walk times (`sceneRound`): round one from its top had
+                    left out the very cue aimed at. */
+                if (byRound)
                 {
-                    return index + 1 == path.size() ? target.node : document.findById (path[index]);
-                };
-
-                const auto looping = [] (const juce::ValueTree& node)
-                {
-                    return node.isValid() && roundSolvable (node) && ! walkTimes (node);
-                };
-
-                auto loopingAt = path.size();
-
-                for (auto index = path.size(); index-- > 0;)
-                    if (looping (nodeAt (index)))
-                    {
-                        loopingAt = index;
-                        break;
-                    }
-
-                const auto ownGroupOf = [&walk] (const std::string& groupId) -> const Placed*
-                {
-                    for (const auto& entry : walk.placed)
-                        if (entry.id == groupId)
-                            return &entry;
-
-                    return nullptr;
-                };
-
-                /*  Where the scene's own clock starts, counted the walk's way:
-                    from its entry, its pre-wait among it, when nothing placed
-                    it; from its start when a chain above did. */
-                const auto ownPreWait = [&read, &ownGroupOf] (const std::string& groupId,
-                                                             const juce::ValueTree& node)
-                {
-                    const auto* placed = ownGroupOf (groupId);
-                    return placed != nullptr && placed->timed ? 0.0
-                                                              : read.number (node, "cue", "preWait");
-                };
-
-                if (loopingAt < path.size())
-                {
-                    auto outer = loopingAt;
-
-                    while (outer > 0 && roundSolvable (nodeAt (outer - 1)))
-                        --outer;
-
+                    const auto& path = place->path;
+                    const auto outer = place->outer;
                     const auto roundOf = path[outer];
-                    const auto roundNode = nodeAt (outer);
-                    const auto members = enabledMembers (read, roundNode);
-                    const auto lead = ownPreWait (roundOf, roundNode);
+                    const auto members = enabledMembers (read, place->node);
+                    const auto lead = read.number (place->node, "cue", "preWait");
                     const auto aimedAtScene = outer + 1 == path.size();
 
-                    /*  A group aimed at counts its offset from its entry, its
-                        pre-wait among it; inside a round its start is where its
-                        pre-wait ended. */
-                    const auto ownOffset = target.element == "Group" && ! aimedAtScene
-                                             ? offset - read.number (target.node, "cue", "preWait")
-                                             : offset;
-
-                    const auto second = aimedAtScene
-                                          ? offset - lead
-                                          : secondInScene (read, document, durations, path, outer,
-                                                           ownOffset).value_or (0.0);
-
-                    const auto round = planRound (read, document, durations, roundNode, members,
-                                                  second, {}, stopped, true);
+                    const auto round = planRound (read, document, durations, place->node, members,
+                                                  place->second, ended, true);
 
                     /*  WHAT THE ANCESTORS LOOP PUT BELOW THE SCENE goes: the
                         round places those groups itself, under it. */
@@ -1109,23 +1868,16 @@ namespace wfg::cue
                     PlannedRun run;
                     run.cue = target.id;
                     run.ancestors = target.ancestors;
+
                     run.offset = offset;
 
-                    /*  A CODE AIMED AT PAST ITS LENGTH IS OVER (namespace draft
-                        §59, TC.7): it has stopped by itself there (AHB). */
-                    if (target.element == "Timecode")
-                        if (const auto length = read.number (target.node, "timecode", "length");
-                            length > 0.0 && offset >= length)
-                            run.when = planned::finished;
+                    /*  A code or a movie aimed at past its end is over, and so is a
+                        message whose curves or fade have run (§59, §115). */
+                    if (target.element != "Group")
+                        placeBegun (read, walk, target, offset, run, plan.confused, durations);
 
-                    /*  A MESSAGE CUE AIMED AT (namespace draft §115): sounding
-                        while its curves or its fade are still moving at the
-                        offset, over otherwise - what it said is in the values. */
-                    if ((target.element == "Osc" || target.element == "Midi")
-                          && ! messageStillGoing (read, target, offset))
-                        run.when = planned::finished;
-
-                    plan.runs.push_back (run);
+                    plan.runs.insert (target.element == "Group" ? plan.runs.begin() + static_cast<std::ptrdiff_t> (ownPlace)
+                                                                : plan.runs.end(), run);
                 }
             }
 
@@ -1158,14 +1910,10 @@ namespace wfg::cue
         return pacedByMachine (sharedReader().groupMode (group));
     }
 
-    RoundPlan planRound (const Reader& read, const doc::ShowDocument& document,
-                         const std::map<std::string, double>* durations,
-                         const juce::ValueTree& group, const std::vector<std::string>& round,
-                         double seconds, const std::string& countedFrom,
-                         const std::vector<std::string>& stopped, bool wrap)
+    bool layRound (const Reader& read,
+                   const juce::ValueTree& group, const std::vector<std::string>& round,
+                   double seconds, bool wrap, Walk& walk, RoundPlan& out)
     {
-        RoundPlan out;
-
         const auto groupId = group[idProperty].toString().toStdString();
 
         /*  THE SCENE AS IF IT PLAYED THIS ROUND ONCE: a copy, off the
@@ -1198,21 +1946,19 @@ namespace wfg::cue
         copy.setProperty ("selection", "sequential", nullptr);
         copy.setProperty ("preWait", 0.0, nullptr);
 
+        //  An act a person steps through, asked with the one member it starts by itself (`expandInnerRounds`).
+        if (isManual (read.groupMode (copy)))
+            copy.setProperty ("mode", "timeline", nullptr);
+
         juce::ValueTree list ("List");
         list.setProperty (idProperty, juce::String (groupId), nullptr);
         list.appendChild (copy, nullptr);
 
-        Walk walk { read, durations };
         walk.visitList (list);
 
-        const Placed* scene = nullptr;
-
-        for (const auto& entry : walk.placed)
-            if (entry.id == groupId && entry.ancestors.empty())
-                scene = &entry;
-
-        if (scene == nullptr)
-            return out;
+        if (std::none_of (walk.placed.begin(), walk.placed.end(),
+                          [&groupId] (const Placed& entry) { return entry.id == groupId && entry.ancestors.empty(); }))
+            return false;
 
         /*  WHERE EACH MEMBER BEGINS, AND HOW LONG THE ROUND IS, read off the
             walk: a member it timed has both ends; the round is as long as its
@@ -1250,9 +1996,6 @@ namespace wfg::cue
         if (everyLength)
             out.length = furthest;
 
-        if (const auto from = out.starts.find (countedFrom); from != out.starts.end())
-            seconds += from->second;
-
         /*  WRAPPED INTO THE SCENE'S ROUNDS, when the caller asks and the
             arithmetic allows (K9's review, 2026-10-03, MM/MN): every member
             plays every round (`play` nought, or as many as there are), so the
@@ -1276,7 +2019,7 @@ namespace wfg::cue
                     out.over = true;
                     out.round = loops;
                     out.at = *out.length;
-                    return out;
+                    return true;
                 }
 
                 out.round = static_cast<int> (whole) + 1;
@@ -1292,6 +2035,33 @@ namespace wfg::cue
             seconds = std::min (seconds, *out.length);
 
         out.at = seconds;
+        return true;
+    }
+
+    RoundPlan planRound (const Reader& read, const doc::ShowDocument& document,
+                         const std::map<std::string, double>* durations,
+                         const juce::ValueTree& group, const std::vector<std::string>& round,
+                         double seconds, const std::map<std::string, double>& ended, bool wrap)
+    {
+        RoundPlan out;
+        Walk walk { read, durations };
+
+        if (! layRound (read, group, round, seconds, wrap, walk, out))
+            return out;
+
+        const auto groupId = group[idProperty].toString().toStdString();
+
+        //  Stopped by something in it by then, it is over, whatever rounds it had left (proofread 2026-12-28, 01-cues 5).
+        out.over = out.over || ended.count (groupId) > 0;
+
+        if (out.over)
+            return out;
+
+        seconds = out.at;
+
+        const auto scene = std::find_if (walk.placed.begin(), walk.placed.end(),
+                                         [&groupId] (const Placed& entry)
+                                         { return entry.id == groupId && entry.ancestors.empty(); });
 
         /*  THE ROUND'S OWN SCENE IS NEVER GIVEN ITS ROUND AGAIN (2026-10-05,
             namespace draft §30.6, SU). `planTarget` hands every looping scene
@@ -1306,13 +2076,13 @@ namespace wfg::cue
             are expanded. Where any member was placed nothing changes: the
             scene was passed over as having something under it. */
         Plan plan;
-        planTargetOnce (read, document, durations, walk, *scene, seconds, stopped, plan);
+        planTargetOnce (read, document, durations, walk, *scene, seconds, ended, plan);
 
         plan.runs.erase (std::remove_if (plan.runs.begin(), plan.runs.end(),
                                          [&groupId] (const PlannedRun& made) { return made.cue == groupId; }),
                          plan.runs.end());
 
-        expandInnerRounds (read, document, durations, plan.runs, 0, stopped, plan.confused);
+        expandInnerRounds (read, document, durations, plan.runs, 0, ended, plan.confused);
 
         for (const auto& made : plan.runs)
             out.runs.push_back (made);
@@ -1340,83 +2110,32 @@ namespace wfg::cue
                 }
         }
 
-        /*  A MEMBER WHOSE LENGTH IS NOT KNOWN is placed by its start alone, and
-            says so: sounding from as far in as the round has gone if it has
-            begun, due if not. In a sequence the members after it have no start
-            the walk could give, and its job spawns them when their turn comes,
-            as it would have. Without this a timeline with a file this build
-            cannot read waited for that member's run for ever. */
-        startKnown = true;
-        const auto before = out.runs.size();
-
+        /*  A MEMBER WHOSE LENGTH IS NOT KNOWN is placed by its start alone,
+            beside the rest (`planTargetOnce`): sounding from as far in as the
+            round has gone if it has begun, due if not. In a sequence the members
+            after it have no start the walk could give, and its job spawns them
+            when their turn comes, as it would have. It says so here, unless
+            something was said of it already; a code that runs until it is
+            stopped (§59, TC.7) and a scene given its own round are not lengths
+            nobody knows. */
         for (const auto& entry : walk.placed)
         {
-            if (entry.ancestors.size() != 1 || ! startKnown)
+            if (entry.ancestors.size() != 1 || entry.timed || entry.startChain != groupId
+                  || entry.element == "Timecode" || roundSolvable (entry.node))
                 continue;
 
-            if (entry.timed)
-                continue;
-
-            if (std::find (stopped.begin(), stopped.end(), entry.id) != stopped.end())
-                continue;
-
-            /*  A CODE THAT RUNS UNTIL IT IS STOPPED (namespace draft §59, TC.7)
-                is not a length nobody knows: the walk's own placing beside the
-                target has it at its second already. In a sequence nothing after
-                it has a start, since nothing comes after it until it is
-                stopped. */
-            if (entry.element == "Timecode")
-            {
-                if (! timeline)
-                    startKnown = false;
-
-                continue;
-            }
-
-            //  A scene is there already, placed by its start beside the rest (cue-5).
-            if (std::any_of (out.runs.begin(), out.runs.end(), [&entry] (const PlannedRun& made) { return made.cue == entry.id; }))
-            {
-                if (! timeline)
-                    startKnown = false;
-
-                continue;
-            }
-
-            PlannedRun run;
-            run.cue = entry.id;
-            run.ancestors = entry.ancestors;
-
-            if (seconds < entry.from)
-            {
-                run.when = planned::due;
-                run.startsIn = entry.from - seconds;
-            }
-            else if (entry.element == "Media")
-                placeInRanges (read, entry.node, seconds - entry.from, run, plan.confused, durations);
-            else if (entry.element == "Group")
-                run.offset = seconds - entry.from;
-            else if (entry.element != "Mic")
-            {
-                run.when = planned::finished;
-                out.losesOne = true;
-            }
-
-            plan.confused.push_back ({ entry.id, confusion::unknownLength,
-                                       "placed by its start in the round" });
-            out.runs.push_back (run);
-
-            if (! timeline)
-                startKnown = false;
+            if (std::none_of (plan.confused.begin(), plan.confused.end(),
+                              [&entry] (const Confusion& why) { return why.cue == entry.id; }))
+                plan.confused.push_back ({ entry.id, confusion::unknownLength,
+                                           "placed by its start in the round" });
         }
-
-        /*  And a looping scene among them placed by its start gets its round. */
-        expandInnerRounds (read, document, durations, out.runs, before, stopped, plan.confused);
 
         /*  AND WHAT THE ROUND'S MEMBERS HAD SAID BY THE SECOND (namespace draft
             §115), for a seek of a scene in its round. No mount table here: an
             event-kind node is the caller's to leave out. */
-        Placing placing { out.values, out.midi, nullptr, plan.confused };
+        Placing placing { out.values, out.midi, &out.trims, plan.confused };
         placeRunMessages (read, document, nullptr, out.runs, 0, placing);
+        giveMoves (placing, out.runs);
 
         out.confused = plan.confused;
         return out;
@@ -1426,7 +2145,7 @@ namespace wfg::cue
     void expandInnerRounds (const Reader& read, const doc::ShowDocument& document,
                             const std::map<std::string, double>* durations,
                             std::vector<PlannedRun>& runs, std::size_t from,
-                            const std::vector<std::string>& stopped,
+                            const std::map<std::string, double>& ended,
                             std::vector<Confusion>& confused)
     {
         /*  A LOOPING SCENE PLACED SOUNDING WITH NOTHING UNDER IT (K9's review,
@@ -1437,10 +2156,10 @@ namespace wfg::cue
             no members: a timeline spawns only when a round begins, a sequence
             waits for an armed member, and it - and the scene around it - waited
             for ever. So it gets its round, as a jump onto it does: round one
-            as written, solved at its own second (since its pre-wait ended, as a
-            chain counts a member's), wrapped into its rounds; over past every
-            round. Its own looping scenes come after it in the list and are
-            reached by the same loop. */
+            as written, solved at its own second (less its pre-wait, which its
+            offset counts), wrapped into its rounds; over past every round. Its
+            own looping scenes come after it in the list and are reached by the
+            same loop. */
         for (auto index = from; index < runs.size(); ++index)
         {
             const auto scene = runs[index];
@@ -1451,8 +2170,18 @@ namespace wfg::cue
             const auto node = document.findById (scene.cue);
 
             /*  Whether or not the walk can time it (audit 2026-12-27, cue-5): one
-                it times alone, for want of an end, has nothing under it here. */
-            if (! node.isValid() || node.getType().toString() != "Group" || ! roundSolvable (node))
+                it times alone, for want of an end, has nothing under it here.
+
+                AND AN ACT A PERSON STEPS THROUGH, WHICH A SCENE HAS STARTED
+                (second reading 2026-12-28): the scene starts its first member
+                with it, and the operator every other. */
+            if (! node.isValid() || node.getType().toString() != "Group")
+                continue;
+
+            const auto stepped = ! roundSolvable (node);
+
+            if (stepped && (! isManual (read.groupMode (node)) || scene.ancestors.empty()
+                              || ! roundSolvable (document.findById (scene.ancestors.back()))))
                 continue;
 
             const auto underIt = std::any_of (runs.begin(), runs.end(),
@@ -1465,16 +2194,13 @@ namespace wfg::cue
             if (underIt)
                 continue;
 
-            const auto inner = planRound (read, document, durations, node, enabledMembers (read, node),
-                                          scene.offset, {}, stopped, true);
+            auto members = enabledMembers (read, node);
 
-            /*  BUT NOT WHERE THAT WOULD TAKE DOWN WHAT IT CANNOT PUT BACK (proofread
-                2026-12-28, A5): a picture, a patch or a script, up with no end of
-                its own, is placed as over. In a scene the walk does time, nothing
-                is said under it, as before: one sought stays as it is, and one
-                loaded or placed beside another begins from its top. */
-            if (inner.losesOne && walkTimes (node))
-                continue;
+            if (stepped && members.size() > 1)
+                members.resize (1);
+
+            const auto lead = read.number (node, "cue", "preWait");
+            const auto inner = planRound (read, document, durations, node, members, scene.offset - lead, ended, ! stepped);
 
             if (inner.over)
             {
@@ -1487,7 +2213,7 @@ namespace wfg::cue
                                  : 0.0;
 
             runs[index].round = inner.round;
-            runs[index].roundFrom = began;
+            runs[index].roundFrom = lead + began;
 
             for (auto member : inner.runs)
             {
@@ -1516,8 +2242,11 @@ namespace wfg::cue
         if (! node.isValid())
             return std::nullopt;
 
-        const auto probe = planRound (read, document, durations, node, enabledMembers (read, node),
-                                      0.0, {}, {});
+        Walk walk { read, durations };
+        RoundPlan probe;
+
+        if (! layRound (read, node, enabledMembers (read, node), 0.0, false, walk, probe))
+            return std::nullopt;
 
         const auto& target = path.back();
 
@@ -1543,11 +2272,11 @@ namespace wfg::cue
     void planTarget (const Reader& read, const doc::ShowDocument& document,
                      const std::map<std::string, double>* durations,
                      const Walk& walk, const Placed& target, double offset,
-                     const std::vector<std::string>& stopped, Plan& plan)
+                     const std::map<std::string, double>& ended, Plan& plan)
     {
         const auto from = plan.runs.size();
-        planTargetOnce (read, document, durations, walk, target, offset, stopped, plan);
-        expandInnerRounds (read, document, durations, plan.runs, from, stopped, plan.confused);
+        planTargetOnce (read, document, durations, walk, target, offset, ended, plan);
+        expandInnerRounds (read, document, durations, plan.runs, from, ended, plan.confused);
     }
 
     RoundPlan solveRound (const doc::ShowDocument& document,
@@ -1556,7 +2285,14 @@ namespace wfg::cue
                           const std::vector<std::string>& round,
                           double seconds)
     {
-        return planRound (sharedReader(), document, durations, group, round, seconds, {}, {});
+        /*  WHAT THE ROUND HAS STOPPED OF ITS OWN BY THEN is over in it (proofread
+            2026-12-28, 01-cues 5), for a scrub as for a load. */
+        const auto& read = sharedReader();
+        SceneClock clock;
+        reckonScene (read, durations, group, round, seconds, false, -1.0, clock);
+
+        return planRound (read, document, durations, group, round, seconds,
+                          endedIn (clock, stopsIn (read, document, clock)), false);
     }
     //==============================================================================
     Plan solve (const doc::ShowDocument& document,
@@ -1641,18 +2377,33 @@ namespace wfg::cue
             as §3.13 says of a manual list. The trims, the same pass. */
         Placing placing { plan.values, plan.midi, &plan.trims, plan.confused };
 
-        const auto untilStopped = ! target->timed && target->element == "Timecode"
-                                    && ! target->startChain.empty();
-        const auto chain = ! fired ? std::string {}
-                         : target->timed ? target->chain
-                         : target->element == "Group" ? target->id
-                         : untilStopped ? target->startChain
-                                        : std::string {};
-
-        const auto inChain = [&chain] (const Placed& entry)
+        /*  WHATEVER THE SHAPE OF THE SCENE (proofread 2026-12-28, 01-cues 5): one
+            with a header, rounds or a shuffle is laid out as it is seated, and
+            read by its seconds too. It was read by its rows, so a message due
+            later was sent, its header's were not when the scene itself was aimed
+            at, and a stop not yet due had stopped the bed. Read under the switches
+            the cues before the target have made. */
+        /*  WHAT A GO ON THE WAY COULD NOT HAVE FIRED IS LEFT OUT of every pass
+            here (`neverReached`): its values, its stops, its switches, itself. */
+        const auto notReached = [&read, &target] (const Placed& entry)
         {
-            return ! chain.empty() && entry.timed && entry.chain == chain;
+            return neverReached (read, entry.node, target->ancestors);
         };
+
+        const auto pass = [&read, &notReached] (const Placed& entry)
+        {
+            if (entry.element == "Transport" && ! notReached (entry))
+                read.pass (entry.node);
+        };
+
+        for (const auto& entry : walk.placed)
+            if (entry.row < target->row)
+                pass (entry);
+
+        const auto happened = fired ? happenedIn (read, document, durations, walk, *target, aim.offset) : Happened {};
+        read.forgetSwitches();
+
+        const auto inScene = [&happened] (const Placed& entry) { return happened.clock.count (entry.id) > 0; };
 
         for (const auto& entry : walk.placed)
         {
@@ -1661,19 +2412,19 @@ namespace wfg::cue
             if (entry.row >= target->row)
                 break;
 
-            read.pass (entry.node);
+            pass (entry);
 
-            if (inChain (entry))
+            if (inScene (entry))
                 continue;
 
             if (entry.element != "Osc" && entry.element != "Midi" && entry.element != "Fade")
                 continue;
 
-            if (! read.flag (entry.node, "cue", "enabled"))
+            if (! read.flag (entry.node, "cue", "enabled") || notReached (entry))
                 continue;
 
             if (entry.element == "Fade")
-                placeTrim (read, document, entry.node, std::nullopt, placing);
+                placeTrim (read, document, entry.node, std::nullopt, placing, beforeItAll (entry.row));
             else
                 placeMessages (read, entry.node, std::nullopt, false, mounts, placing);
         }
@@ -1684,49 +2435,88 @@ namespace wfg::cue
             Everything before the target is at its end state, so what is still
             going is: whatever never ends on its own and nothing stopped, and
             the target's own chain at the offset. */
-        std::vector<std::string> stopped, stoppedInScene;
+        /*  WHAT HAS BEEN STOPPED: in the target's own scene by time (audit
+            2026-12-27, cue-4), as its messages and trims are read - a stop written
+            on an earlier row may be due long after the second aimed at, and one
+            after the scene aimed at long gone, and a stop that fades has stopped
+            nothing until it lands - and outside it by its row. */
+        std::vector<std::pair<std::string, const Placed*>> stopped;
         read.forgetSwitches();
 
         for (const auto& entry : walk.placed)
         {
-            /*  IN THE TARGET'S OWN CHAIN, BY TIME (audit 2026-12-27, cue-4), as
-                its messages and trims are read: a stop written on an earlier
-                row may be due long after the second aimed at, and one after the
-                scene aimed at long gone. A fade, and a stop that fades, has
-                stopped nothing until it lands. */
-            const auto here = inChain (entry);
+            if (entry.row > target->row)
+                break;
 
-            if (entry.row > target->row && ! here)
+            pass (entry);
+
+            const auto what = whatItStops (read, entry.node);
+
+            if (inScene (entry) || what.empty() || notReached (entry))
                 continue;
 
-            if (entry.row <= target->row)
-                read.pass (entry.node);
-
-            const auto ended = whatItStops (read, entry.node);
-
-            if (ended.empty())
+            /*  THE TARGET'S OWN ROW COUNTS A STOP ONLY ONCE IT HAS LANDED, a stop
+                cue as a fade (proofread 2026-12-28, 01-cues 11): aimed at before
+                it, or part way into the time it takes, what it stops is still
+                there. The offset is into the cue, its pre-wait behind it, as a
+                sound's is. */
+            if (entry.row == target->row && aim.offset < stopTakes (read, entry.node))
                 continue;
 
-            const auto takes = entry.element == "Fade" ? read.number (entry.node, "fade", "duration")
-                             : read.text (entry.node, "transport", "verb") == "fade" ? read.number (entry.node, "transport", "duration")
-                             : 0.0;
-            const auto second = target->timed || untilStopped ? target->from + aim.offset : aim.offset;
-
-            /*  THE TARGET'S OWN ROW COUNTS A FADE ONLY ONCE IT HAS ARRIVED. */
-            const auto arrived = here ? second >= entry.from + takes
-                                      : entry.row < target->row || entry.element == "Transport"
-                                          || aim.offset >= read.number (entry.node, "cue", "preWait") + takes;
-
-            if (arrived)
-                (entry.row <= target->row ? stopped : stoppedInScene).push_back (ended);
+            stopped.push_back ({ what, &entry });
         }
 
         read.forgetSwitches();
 
-        const auto wasStopped = [&stopped, &stoppedInScene] (const std::string& cueId)
+        /*  A STOP OF A CUE, OR OF A GROUP IT IS IN, fired after it began. Two in
+            one scene the machine paces are in the order of its clock, where it
+            has one, and are taken to follow each other where it has none; any
+            others are in the order of their rows. */
+        const auto wasStopped = [&document, &stopped, &happened] (const Placed& entry)
         {
-            return std::find (stopped.begin(), stopped.end(), cueId) != stopped.end()
-                || std::find (stoppedInScene.begin(), stoppedInScene.end(), cueId) != stoppedInScene.end();
+            const auto names = [&entry] (const std::string& what)
+            {
+                return what == entry.id
+                    || std::find (entry.ancestors.begin(), entry.ancestors.end(), what) != entry.ancestors.end();
+            };
+
+            if (std::any_of (happened.stops.begin(), happened.stops.end(),
+                             [&names] (const Stop& stop) { return names (stop.what); }))
+                return true;
+
+            return std::any_of (stopped.begin(), stopped.end(), [&] (const auto& byRow)
+            {
+                const auto* stop = byRow.second;
+
+                if (! names (byRow.first))
+                    return false;
+
+                if (! entry.startChain.empty() && entry.startChain == stop->startChain)
+                    return stop->from > entry.from || (! (stop->from < entry.from) && stop->row > entry.row);
+
+                if (stop->row > entry.row)
+                    return true;
+
+                return std::any_of (entry.ancestors.begin(), entry.ancestors.end(), [&] (const std::string& groupId)
+                {
+                    return std::find (stop->ancestors.begin(), stop->ancestors.end(), groupId) != stop->ancestors.end()
+                             && roundSolvable (document.findById (groupId));
+                });
+            });
+        };
+
+        /*  OR ITS PLACE TAKEN by a later member of an act joined Gapless or by a
+            Crossfade (namespace draft §69, GJ.4), fired by the place. */
+        const auto placeTaken = [&read, &walk, &target, fired] (const Placed& entry)
+        {
+            const auto act = actJoining (read, entry);
+
+            return act.isValid() && std::any_of (walk.placed.begin(), walk.placed.end(), [&] (const Placed& later)
+            {
+                return later.row > entry.row && (fired ? later.row <= target->row : later.row < target->row)
+                         && later.node.getParent() == act && ! followsItsMovie (later.node)
+                         && actJoining (read, later).isValid() && read.flag (later.node, "cue", "enabled");
+            });
         };
 
         for (const auto& entry : walk.placed)
@@ -1734,31 +2524,42 @@ namespace wfg::cue
             if (entry.row >= target->row)
                 break;
 
-            read.pass (entry.node);
+            pass (entry);
 
-            if ((entry.element != "Media" && entry.element != "Mic" && entry.element != "Timecode")
-                  || ! read.flag (entry.node, "cue", "enabled"))
-                continue;
-
-            if (! stillGoing (walk, entry) || wasStopped (entry.id))
-                continue;
-
-            /*  NOT A CODE OF THE TARGET'S OWN CHAIN (namespace draft §59, TC.7):
-                where that one has got to is arithmetic, not an actor's pace -
-                the target's part of the plan places it at its second. */
-            if (entry.element == "Timecode" && ! entry.startChain.empty() && fired
-                  && (entry.startChain == target->startChain || entry.startChain == target->id))
+            /*  Not one of the target's own scene: where that one has got to is
+                arithmetic, not an actor's pace, and the target's part of the plan
+                places it at its second. */
+            if (! staysUntilStopped (read, walk, entry) || ! read.flag (entry.node, "cue", "enabled")
+                  || inScene (entry) || notReached (entry) || wasStopped (entry) || placeTaken (entry))
                 continue;
 
             /*  Still going, and where in it is operator-timed. `placeInRanges`
                 lands it at the start of its endless range and says so. A mic
-                cue has no range and nothing to place: it is sounding (Phase 9b). */
+                cue has no range and nothing to place: it is sounding (Phase 9b) -
+                and a picture is up (second reading 2026-12-28): a backdrop an earlier
+                GO had put up was dark after a load. A patch and a script are going,
+                if they are. */
             PlannedRun run;
             run.cue = entry.id;
             run.ancestors = entry.ancestors;
 
             if (entry.element == "Media")
                 placeInRanges (read, entry.node, 0.0, run, plan.confused, durations);
+
+            if (entry.element == "Process" || entry.element == "Script")
+                run.since = beforeItAll (entry.row);
+
+            //  A movie whose last frame stays up is at it; one that goes round is at the start of its range.
+            if (entry.element == "Video")
+            {
+                run.since = beforeItAll (entry.row);
+
+                if (read.text (entry.node, "video", "source") == "movie")
+                {
+                    const auto lasts = materialOf (read, entry.node, durations).value_or (0.0);
+                    placeInRanges (read, entry.node, std::isfinite (lasts) ? lasts : 0.0, run, plan.confused, durations);
+                }
+            }
 
             /*  A CODE THAT RUNS UNTIL IT IS STOPPED (namespace draft §59,
                 TC.7), fired at an earlier manual step: running, and how far it
@@ -1773,13 +2574,18 @@ namespace wfg::cue
         if (fired && read.flag (target->node, "cue", "enabled"))
         {
             const auto from = plan.runs.size();
-            planTarget (read, document, durations, walk, *target, aim.offset, stopped, plan);
+            planTarget (read, document, durations, walk, *target, aim.offset, happened.ended, plan);
 
             /*  AND WHAT THE TARGET'S CHAIN HAD SAID BY THE INSTANT, off the runs
                 it placed (namespace draft §115): after the rows outside it, so
-                the chain's writers are the later ones. */
+                the chain's writers are the later ones - and before them what none
+                of those runs says, its header's and the round's before this one. */
+            placeSaidBefore (read, document, mounts, happened.clock, placing);
             placeRunMessages (read, document, mounts, plan.runs, from, placing);
         }
+
+        giveMoves (placing, plan.runs);
+        sayWhatIsNotBegun (document, plan);
 
         /*  WHAT THIS RUN HAS SWITCHED BY THE PLACE (PK): every enable and
             disable cue before it, and the target itself once it has fired. */
@@ -1855,11 +2661,17 @@ namespace wfg::cue
             return found != walk.unbounded.end() && found->second;
         };
 
+        /*  HOW LONG A CUE WAITS AFTER IT IS FIRED before anything of it happens. */
+        const auto waitBefore = [&read] (const Placed& cue) { return std::max (read.number (cue.node, "cue", "preWait"), 0.0); };
+
         /*  THE INSTANT: the aimed cue's step plus the offset, in ticks. "Before
             it fired" is the tick before its step, so its own step - and every
-            other step on the same tick - is in the future. */
+            other step on the same tick - is in the future. The offset is into
+            the cue, so its own pre-wait comes first - but for a scene, which
+            counts from its entry (proofread 2026-12-28, 01-cues 5). */
+        const auto lead = target->element == "Group" ? 0.0 : waitBefore (*target);
         const auto ticksIn = aim.offset >= 0.0
-                               ? static_cast<std::int64_t> (std::llround (aim.offset * static_cast<double> (TickClock::rateHz)))
+                               ? static_cast<std::int64_t> (std::llround ((lead + aim.offset) * static_cast<double> (TickClock::rateHz)))
                                : -1;
         plan.instant = firedAt + ticksIn;
 
@@ -1875,7 +2687,6 @@ namespace wfg::cue
         std::stable_sort (past.begin(), past.end(),
                           [] (const Step& a, const Step& b) { return a.tick < b.tick; });
 
-        std::vector<std::string> stopped;
         std::string lastGo;
         Placing placing { plan.values, plan.midi, &plan.trims, plan.confused };
 
@@ -1895,6 +2706,63 @@ namespace wfg::cue
                              plan.runs.end());
         };
 
+        /*  HOW LONG BEFORE THE INSTANT EACH CUE BEGAN, by the steps read so far: a
+            scene's members and the act round a cue among them. */
+        std::map<std::string, double> began;
+
+        /*  AND ONE STOPPED GOES THE SAME WAY - unless a scene the machine paces
+            has it: that scene counts its members by their runs, and waited for
+            ever for one left out, so there it is over (proofread 2026-12-28,
+            01-cues 6). */
+        const auto end = [&plan, &unplan, &document, &began] (const std::string& cueId)
+        {
+            //  And what is over has no beginning any more: an act stopped is entered again by the next cue fired in it.
+            if (const auto over = document.findById (cueId); over.isValid())
+                std::erase_if (began, [&document, &over] (const auto& one)
+                {
+                    const auto cue = document.findById (one.first);
+                    return cue == over || cue.isAChildOf (over);
+                });
+
+            const auto member = std::find_if (plan.runs.begin(), plan.runs.end(), [&] (const PlannedRun& run)
+            {
+                return run.cue == cueId && ! run.ancestors.empty()
+                         && roundSolvable (document.findById (run.ancestors.back()));
+            });
+
+            if (member == plan.runs.end())
+            {
+                unplan (cueId);
+                return;
+            }
+
+            auto over = *member;
+            over.when = planned::finished;
+            const auto at = member - plan.runs.begin();
+
+            unplan (cueId);
+            plan.runs.insert (plan.runs.begin() + std::min<std::ptrdiff_t> (at, static_cast<std::ptrdiff_t> (plan.runs.size())), over);
+        };
+
+        /*  WHAT EACH STEP FIRED, and what a scene has done since, which no step says:
+            a scene's cues have none (proofread 2026-12-28, 01-cues 6). */
+        struct Fired
+        {
+            const Placed* entry = nullptr;
+            char origin = 'g';
+
+            /** Seconds before the instant of the step, and into the cue, its own pre-wait behind it. */
+            double ago = 0.0;
+            double counted = 0.0;
+
+            Happened happened;
+
+            /** How long before the instant a later cue stopped it, for a scene; below nought, none has. */
+            double stoppedAt = -1.0;
+        };
+
+        std::vector<Fired> fired;
+
         for (const auto& step : past)
         {
             /*  A PRESS ON A SAMPLER STRIP IS NOT SOLVED BACK INTO (plan
@@ -1912,19 +2780,183 @@ namespace wfg::cue
             if (entry == nullptr || ! read.flag (entry->node, "cue", "enabled"))
                 continue;
 
-            const auto seconds = static_cast<double> (plan.instant - step.tick) / static_cast<double> (TickClock::rateHz);
+            /*  SECONDS INTO THE CUE, its own pre-wait behind it (proofread
+                2026-12-28, 01-cues 5): a step says when it was fired. A scene's
+                count from there, its pre-wait among them, as the walk's do. */
+            Fired one;
+            one.entry = entry;
+            one.origin = step.origin;
+            one.ago = static_cast<double> (plan.instant - step.tick) / static_cast<double> (TickClock::rateHz);
+            one.counted = one.ago - (entry->element == "Group" ? 0.0 : waitBefore (*entry));
 
-            if (step.origin == 'g')
-                lastGo = step.cue;
-
-            if (entry->element == "Transport")
+            if (entry->element == "Group")
             {
-                const auto targetCue = read.text (entry->node, "transport", "target");
+                one.happened = happenedIn (read, document, durations, walk, *entry, one.ago);
+            }
+            else if (entry->element == "Fade" || entry->element == "Transport")
+            {
+                Began alone;
+                alone.node = entry->node;
+                alone.since = one.counted;
+                one.happened.clock.emplace (entry->id, alone);
+                one.happened.stops = stopsIn (read, document, one.happened.clock);
+            }
 
-                if (! targetCue.empty() && ! isNotAStop (read, entry->node))
+            fired.push_back (std::move (one));
+        }
+
+        /*  WHAT THEY HAVE STOPPED OUTSIDE THEMSELVES, in the order it landed (second
+            reading 2026-12-28): a scene stopped by a later one had said and stopped
+            nothing after that, and an act stopped is entered afresh by the next cue
+            fired in it. Read last, all together, a stop from an earlier time through
+            took the act somebody had come back to. */
+        struct Ending
+        {
+            Stop stop;
+            std::size_t by = 0;
+
+            /** In the footer of a scene something has stopped, which runs then. */
+            bool inItsFooter = false;
+        };
+
+        std::vector<Ending> endings;
+
+        for (std::size_t n = 0; n < fired.size(); ++n)
+            for (const auto& stop : fired[n].happened.stops)
+                if (fired[n].happened.clock.count (stop.what) == 0)
+                    endings.push_back ({ stop, n, false });
+
+        const auto landedFirst = [] (const Ending& a, const Ending& b) { return a.stop.landed > b.stop.landed; };
+        std::stable_sort (endings.begin(), endings.end(), landedFirst);
+
+        //  By number: the footer of a scene stopped here adds its own, after this one.
+        for (std::size_t at = 0; at < endings.size(); ++at)
+        {
+            const auto stop = endings[at].stop;
+
+            //  Its scene had been stopped before it landed, and it with it.
+            if (! endings[at].inItsFooter && fired[endings[at].by].stoppedAt > stop.landed)
+            {
+                endings[at].stop.what.clear();
+                continue;
+            }
+
+            for (std::size_t n = 0; n < fired.size(); ++n)
+            {
+                auto& one = fired[n];
+
+                if (stop.atABoundary || one.stoppedAt >= 0.0 || one.ago <= stop.asked || ! roundSolvable (one.entry->node)
+                      || (stop.what != one.entry->id
+                            && std::find (one.entry->ancestors.begin(), one.entry->ancestors.end(), stop.what) == one.entry->ancestors.end()))
+                    continue;
+
+                one.stoppedAt = stop.landed;
+
+                for (const auto& cue : cuesUnder (read, one.entry->node.getChildWithName (juce::Identifier ("Footer"))))
                 {
-                    stopped.push_back (targetCue);
-                    unplan (targetCue);
+                    Ending last;
+                    last.by = n;
+                    last.inItsFooter = true;
+                    last.stop.what = whatItStops (read, cue);
+                    last.stop.asked = stop.landed;
+                    last.stop.landed = stop.landed - stopTakes (read, cue);
+
+                    if (! last.stop.what.empty() && last.stop.landed >= 0.0)
+                        endings.insert (std::upper_bound (endings.begin() + static_cast<std::ptrdiff_t> (at) + 1, endings.end(),
+                                                          last, landedFirst),
+                                        last);
+                }
+            }
+        }
+
+        /*  A scene's stop, once it has landed, on what was going when it was fired:
+            a bed a later GO started again is left. A step's own is its step's. */
+        auto next = endings.begin();
+
+        const auto endBefore = [&] (double ago)
+        {
+            for (; next != endings.end() && next->stop.landed > ago; ++next)
+            {
+                const auto& stop = next->stop;
+
+                if (stop.what.empty() || fired[next->by].entry->element != "Group")
+                    continue;
+
+                const auto own = began.find (stop.what);
+                const auto goingThen = (own != began.end() && own->second >= stop.asked)
+                                         || std::any_of (plan.runs.begin(), plan.runs.end(), [&] (const PlannedRun& run)
+                {
+                    if (run.cue != stop.what
+                          && std::find (run.ancestors.begin(), run.ancestors.end(), stop.what) == run.ancestors.end())
+                        return false;
+
+                    const auto found = began.find (run.cue);
+                    return found == began.end() || found->second >= stop.asked;
+                });
+
+                if (goingThen)
+                    end (stop.what);
+            }
+        };
+
+        for (auto& one : fired)
+        {
+            const auto* entry = one.entry;
+            const auto group = entry->element == "Group";
+            const auto counted = one.counted;
+            const auto seconds = std::max (counted, 0.0);
+
+            endBefore (one.ago);
+
+            if (one.origin == 'g')
+                lastGo = entry->id;
+
+            //  It starts at its own level, and an act nobody was in at its own.
+            for (const auto& groupId : entry->ancestors)
+                if (began.count (groupId) == 0)
+                {
+                    began[groupId] = one.ago;
+                    startAfresh (document, document.findById (groupId), true, plan.trims);
+                }
+
+            startAfresh (document, entry->node, false, plan.trims);
+
+            //  Still in that wait, whatever it is: it is due, and fires when it has run.
+            if (counted < -0.5 / static_cast<double> (TickClock::rateHz))
+            {
+                unplan (entry->id);
+                planTarget (read, document, durations, walk, *entry, 0.0, {}, plan);
+
+                for (auto& waits : plan.runs)
+                    if (waits.cue == entry->id)
+                    {
+                        waits = PlannedRun {};
+                        waits.cue = entry->id;
+                        waits.ancestors = entry->ancestors;
+                        waits.when = planned::due;
+                        waits.startsIn = -counted;
+                    }
+
+                continue;
+            }
+
+            if (entry->element == "Transport" || entry->element == "Fade")
+            {
+                /*  WHOLE ONCE ITS TIME HAS PASSED, and the part of it that had
+                    happened inside it: a fade three seconds into six has moved
+                    its target half of the way. */
+                placeTrim (read, document, entry->node, seconds, placing, seconds);
+
+                //  And its stop, once it has landed (B6) - a stop cue's that fades too (proofread 2026-12-28, 01-cues 11).
+                if (const auto what = whatItStops (read, entry->node);
+                    ! what.empty() && seconds >= stopTakes (read, entry->node))
+                    end (what);
+
+                //  Still on its way, it goes on (second reading 2026-12-28).
+                if (seconds < stopTakes (read, entry->node) && entry->startChain.empty())
+                {
+                    unplan (entry->id);
+                    planTarget (read, document, durations, walk, *entry, seconds, {}, plan);
                 }
 
                 continue;
@@ -1939,27 +2971,8 @@ namespace wfg::cue
                 continue;
             }
 
-            if (entry->element == "Fade")
-            {
-                /*  WHOLE ONCE ITS TIME HAS PASSED, and the part of it that had
-                    happened inside it: a fade three seconds into six has moved
-                    its target half of the way. */
-                placeTrim (read, document, entry->node, seconds, placing);
-
-                //  And its stop, once it has arrived (B6).
-                if (const auto ended = whatItStops (read, entry->node); ! ended.empty()
-                      && seconds >= read.number (entry->node, "cue", "preWait")
-                                      + read.number (entry->node, "fade", "duration"))
-                {
-                    stopped.push_back (ended);
-                    unplan (ended);
-                }
-
-                continue;
-            }
-
-            if (entry->element != "Media" && entry->element != "Group" && entry->element != "Mic"
-                  && entry->element != "Timecode")
+            //  What did its work as it was fired. A picture, a patch, a script and a watched mic are runs (second reading).
+            if (entry->element == "Cue" || entry->element == "Start")
                 continue;
 
             /*  A CODE WHOSE LENGTH HAS RUN BY THE INSTANT IS OVER (namespace
@@ -1978,86 +2991,138 @@ namespace wfg::cue
                 plans a target the operator has DECLARED live, and the history
                 reading knows better. A file whose length this build cannot
                 read is planned at the offset and said to be a guess, which is
-                what the order does for the same case. */
-            if (entry->element == "Media")
+                what the order does for the same case. A movie the same, unless it
+                keeps its last frame up. */
+            const auto movie = entry->element == "Video" && read.text (entry->node, "video", "source") == "movie";
+
+            if (entry->element == "Media" || movie)
             {
                 const auto material = materialOf (read, entry->node, durations);
                 const auto ranged = entry->node.getChildWithName (juce::Identifier ("Range")).isValid();
 
-                if (material.has_value() && seconds >= *material)
+                if (material.has_value() && seconds >= *material
+                      && ! (movie && read.flag (entry->node, "video", "holdLast")))
                 {
                     unplan (entry->id);
                     continue;
                 }
 
-                if (! material.has_value() && ! ranged && ! endless (entry->id))
+                if (! movie && ! material.has_value() && ! ranged && ! endless (entry->id))
                     plan.confused.push_back ({ entry->id, confusion::unknownLength,
                                               "the seconds since it was fired, played from there" });
             }
 
-            /*  A TIMED SCENE THAT IS WHOLLY OVER is left out too, by the
-                same rule; a manual one, or one the walk cannot time, is
-                planned at the offset and its members read as the order would. */
-            if (entry->element == "Group")
+            unplan (entry->id);
+
+            //  What was sounding or showing in an act this one's place takes (§69, GJ.4), once it has crossed.
+            if (const auto act = actJoining (read, *entry); act.isValid()
+                  && (read.text (act, "group", "join") == "gapless" || seconds >= read.number (act, "group", "joinLength")))
+                for (const auto& sibling : walk.placed)
+                    if (sibling.id != entry->id && sibling.node.getParent() == act && actJoining (read, sibling).isValid())
+                        unplan (sibling.id);
+
+            /*  A SCENE THAT IS OVER, by itself, by a stop of its own or by another's,
+                is read for what it had said and had stopped by then, and nothing of
+                it is planned. One stopped with a curve or a fade on its way had
+                that much of it. */
+            if (one.stoppedAt >= 0.0)
             {
-                auto lastEnd = -1.0;
-                auto timed = false;
+                one.happened = happenedIn (read, document, durations, walk, *entry, one.ago - one.stoppedAt);
 
-                for (const auto& member : walk.placed)
-                    if (member.timed && member.chain == entry->id)
+                for (auto& placed : one.happened.clock)
+                {
+                    auto& cue = placed.second;
+
+                    if (inFooterOf (cue.node, entry->id))
                     {
-                        timed = true;
-                        lastEnd = std::max (lastEnd, member.to);
+                        cue.since = 0.0;
+                        cue.behind = true;
                     }
 
-                if (timed && seconds >= lastEnd && ! endless (entry->id))
-                {
-                    unplan (entry->id);
-                    continue;
-                }
-
-                /*  AND ONE THAT LOOPS, OR SHUFFLES, ONCE EVERY ROUND IT HAS IS
-                    OVER (K9's review, 2026-10-03, MM). Its members have no
-                    seconds, but its rounds have a length when every member
-                    plays every round and none of their lengths is unknown, and
-                    no header is in the way: its pre-wait and that many rounds.
-                    Planned at the offset, a scene GO'd ten minutes before the
-                    instant was seated at the end of its first round, and drew
-                    its second - heard in a moment the show had silent. */
-                if (! timed && roundSolvable (entry->node) && ! walkTimes (entry->node)
-                      && ! endless (entry->id) && ! hasCuesIn (entry->node, "Header"))
-                {
-                    const auto members = enabledMembers (read, entry->node);
-                    const auto play = read.integer (entry->node, "group", "play");
-                    const auto loops = read.integer (entry->node, "group", "loops");
-
-                    if (loops > 0 && (play <= 0 || static_cast<std::size_t> (play) >= members.size()))
+                    if (cue.since >= 0.0 && ! cue.behind)
                     {
-                        const auto probe = planRound (read, document, durations, entry->node, members,
-                                                      0.0, {}, {});
-
-                        if (probe.length.has_value()
-                              && seconds >= read.number (entry->node, "cue", "preWait")
-                                              + *probe.length * static_cast<double> (loops))
-                        {
-                            unplan (entry->id);
-                            continue;
-                        }
+                        cue.behind = true;
+                        cue.ran = cue.since;
                     }
+
+                    cue.since = cue.since >= 0.0 ? cue.since + one.stoppedAt : -1.0;
+                    cue.earlier = cue.earlier >= 0.0 ? cue.earlier + one.stoppedAt : -1.0;
                 }
             }
 
-            unplan (entry->id);
+            const auto& happened = one.happened;
+
+            if (group && (one.stoppedAt >= 0.0 || (happened.over && ! endless (entry->id)) || happened.ended.count (entry->id) > 0))
+            {
+                placeSaidBefore (read, document, mounts, happened.clock, placing);
+
+                for (const auto& placed : happened.clock)
+                    if (placed.second.behind)
+                        began[placed.first] = placed.second.since;
+
+                began[entry->id] = one.ago;
+                continue;
+            }
 
             const auto from = plan.runs.size();
-            planTarget (read, document, durations, walk, *entry, seconds, stopped, plan);
+            const auto guessed = plan.confused.size();
+            planTarget (read, document, durations, walk, *entry, seconds, happened.ended, plan);
+
+            /*  A SCENE THAT IS WHOLLY OVER is left out too, by the same rule; a
+                manual one, or one with a member nobody can time, is planned at the
+                offset and its members read as the order would. One that loops, or
+                shuffles, is over once every round it has is (K9's review,
+                2026-10-03, MM): planned at the offset, a scene GO'd ten minutes
+                before the instant was seated at the end of its first round, and
+                drew its second - heard in a moment the show had silent. Those are
+                gone already, above. Asked of what was placed, for one whose every
+                member is over because it has stopped them: a scene with a still up
+                is not over when its sounds are. */
+            auto over = false;
+
+            if (group)
+            {
+                auto anyUnder = false, going = false;
+
+                for (auto index = from; index < plan.runs.size(); ++index)
+                {
+                    const auto& run = plan.runs[index];
+
+                    if (run.cue == entry->id)
+                        over = over || run.when == planned::finished;
+                    else if (std::find (run.ancestors.begin(), run.ancestors.end(), entry->id) != run.ancestors.end())
+                    {
+                        anyUnder = true;
+                        going = going || (run.when != planned::finished);
+                    }
+                }
+
+                over = over || (walkTimes (entry->node) && anyUnder && ! going);
+            }
+
+            if (over)
+                plan.confused.erase (plan.confused.begin() + static_cast<std::ptrdiff_t> (guessed), plan.confused.end());
 
             /*  AND WHAT ITS CHAIN HAD SAID BY THE INSTANT (namespace draft
                 §115): a scene fired at this step has had `seconds` of its own
                 clock, and its messages and fades are read off the runs just
                 placed - after the steps before this one, before the later. */
+            placeSaidBefore (read, document, mounts, happened.clock, placing);
             placeRunMessages (read, document, mounts, plan.runs, from, placing);
+
+            for (const auto& placed : happened.clock)
+                if (placed.second.since >= 0.0)
+                    began[placed.first] = placed.second.since;
+
+            began[entry->id] = seconds;
+
+            if (over)
+                unplan (entry->id);
         }
+
+        endBefore (-1.0);
+        giveMoves (placing, plan.runs);
+        sayWhatIsNotBegun (document, plan);
 
         /*  THE POINTER, where the last GO in the instant's past left it:
             positionally after the cue it fired (§3.5), or after the aimed cue

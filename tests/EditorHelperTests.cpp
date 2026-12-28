@@ -389,6 +389,34 @@ TEST_CASE ("editor helper: the whole state is kept a moment after the hand stops
         CHECK (stateFile (kept->stateFile).loadFileAsString().contains ("gain=0.8"));
     }
 
+    SUBCASE ("the save key pressed there is handed on, with the turn and the whole state kept before it (second reading 2026-12-28)")
+    {
+        host.poke (0, 0.8f);
+        host.setLive ({ 0.8f, 0.0f });
+
+        std::vector<plugin::EditorHost::Event> seen;
+        const auto look = [&host, &seen]
+        {
+            for (const auto& event : host.drain())
+                seen.push_back (event);
+        };
+
+        REQUIRE (waitFor (host, [&] { look(); return ! seen.empty(); }));
+        CHECK (seen.front().kind == Kind::value);
+        seen.clear();
+
+        host.poke (-3, 0.0f);
+        REQUIRE (waitFor (host, [&] { look(); return ! seen.empty(); }));
+        CHECK (seen.back().kind == Kind::key);
+        CHECK (seen.back().index == static_cast<int> (plugin::editor::Key::save));
+
+        //  There as soon as the key is: nobody waits for the quiet moment.
+        const auto kept = host.takeCapture();
+        REQUIRE (kept.has_value());
+        CHECK (near (kept->values[0], 0.8f));
+        CHECK (stateFile (kept->stateFile).loadFileAsString().contains ("gain=0.8"));
+    }
+
     SUBCASE ("moving to another cue keeps the last one's under ITS insert, at once")
     {
         host.poke (-1, 0.0f);
@@ -424,6 +452,124 @@ TEST_CASE ("editor helper: the whole state is kept a moment after the hand stops
         //  Once, and the cue it is on now has nothing to keep.
         quietly (2500);
         CHECK_FALSE (host.takeCapture().has_value());
+    }
+
+    /*  THE FOLDER NOT TO BE WRITTEN, THEN WRITTEN AGAIN (proofread 2026-12-28,
+        04-sound 3 and 5): a file stands where the show's states would go. What
+        is kept is read on the way out, which tries again at once. */
+    const auto states = folder.path.getChildFile ("plugins").getChildFile ("state");
+
+    const auto block = [&states]
+    {
+        REQUIRE (states.getParentDirectory().createDirectory());
+        states.deleteRecursively();
+        REQUIRE (states.replaceWithText ("in the way"));
+    };
+
+    const auto keptOnLeaving = [&host]
+    {
+        std::vector<plugin::EditorHost::Capture> out;
+        host.leave (true);
+        waitFor (host, [&]
+        {
+            if (auto one = host.takeCapture())
+                out.push_back (std::move (*one));
+
+            return host.status() == Status::ended;
+        });
+
+        while (auto one = host.takeCapture())
+            out.push_back (std::move (*one));
+
+        return out;
+    };
+
+    const auto pick = [&host] (const plugin::EditorHost::Subject& subject, std::uint32_t nth)
+    {
+        host.setSubject (subject);
+        REQUIRE (waitFor (host, [&] { return host.subjectTaken() == nth; }));
+    };
+
+    SUBCASE ("what the disk would not take is owed still when the same insert is said again under another name (04-sound 3)")
+    {
+        block();
+        host.poke (-1, 0.0f);
+        quietly (100);
+
+        auto renamed = subjectOf ("CUE00001", "FX000001", { 0.5f, 0.0f });
+        renamed.title = "Test gain - Rain";
+        pick (renamed, 2u);
+
+        REQUIRE (states.deleteFile());
+        const auto kept = keptOnLeaving();
+        REQUIRE (kept.size() == 1);
+        CHECK (kept[0].fxId == "FX000001");
+        CHECK (stateFile (kept[0].stateFile).loadFileAsString().contains ("pad=1"));
+    }
+
+    SUBCASE ("a change the disk would not take, taken back by the hand, is owed to nobody (04-sound 5)")
+    {
+        block();
+        host.poke (-1, 0.0f);
+        quietly (3000);         // past the quiet moment: tried, and not taken
+        host.poke (-1, 0.0f);
+        quietly (100);
+
+        REQUIRE (states.deleteFile());
+        pick (subjectOf ("CUE00003", "FX000003", { 0.5f, 0.0f }), 2u);
+        CHECK (keptOnLeaving().empty());
+    }
+
+    SUBCASE ("what is owed to a cue comes back with it, under the values it has now (04-sound 5)")
+    {
+        block();
+        host.poke (-1, 0.0f);
+        quietly (100);
+        pick (subjectOf ("CUE00003", "FX000003", { 0.5f, 0.0f }), 2u);
+
+        SUBCASE ("picked again, and moved from the page meanwhile")
+        {
+            pick (subjectOf ("CUE00001", "FX000001", { 0.3f, 0.0f }), 3u);
+            REQUIRE (states.deleteFile());
+            const auto kept = keptOnLeaving();
+            REQUIRE (kept.size() == 1);
+            CHECK (kept[0].fxId == "FX000001");
+            REQUIRE (kept[0].values.size() == 2);
+            CHECK (near (kept[0].values[0], 0.3f));
+
+            const auto text = stateFile (kept[0].stateFile).loadFileAsString();
+            CHECK (text.contains ("pad=1"));
+            CHECK (text.contains ("gain=0.3"));
+        }
+
+        SUBCASE ("but not over another state it has been given since")
+        {
+            const auto undone = folder.path.getChildFile ("undone.state");
+            REQUIRE (undone.replaceWithText ("gain=0.2\ndie=0\npad=0\n"));
+
+            auto since = subjectOf ("CUE00001", "FX000001", { 0.2f, 0.0f });
+            since.statePath = undone.getFullPathName().toStdString();
+            pick (since, 3u);
+            REQUIRE (states.deleteFile());
+            CHECK (keptOnLeaving().empty());
+        }
+    }
+
+    SUBCASE ("leaving keeps what is owed to every cue, not the first alone (04-sound 5)")
+    {
+        block();
+        host.poke (-1, 0.0f);
+        quietly (100);
+        pick (subjectOf ("CUE00003", "FX000003", { 0.4f, 0.0f }), 2u);
+        host.poke (-1, 0.0f);
+        quietly (100);
+        pick (subjectOf ("CUE00005", "FX000005", { 0.5f, 0.0f }), 3u);
+
+        REQUIRE (states.deleteFile());
+        const auto kept = keptOnLeaving();
+        REQUIRE (kept.size() == 2);
+        CHECK (kept[0].fxId == "FX000001");
+        CHECK (kept[1].fxId == "FX000003");
     }
 
     SUBCASE ("values the cue sends are not a hand, and are never kept")
