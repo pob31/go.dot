@@ -187,14 +187,21 @@ namespace wfg::midi
             identifiers first; and by its names when they are gone, which finds
             an interface moved to another socket - but NEVER A DEVICE ANOTHER
             PORT IS BOUND TO, nor one that was here beside this port's own
-            (`beside`), which is another unit of the same make. Such a side comes
-            back with its name taken off: asked for by its identifier alone, it
-            is found when its own device is back, and says until then that it is
-            not here. */
+            (`beside`), which is another unit of the same make. Where one of that
+            make is here that was not, it is this port's own in another socket,
+            and is asked for by the identifier it has there. Otherwise such a side
+            comes back with its name taken off: asked for by its identifier alone,
+            it is found when its own device is back, and says until then that it
+            is not here. */
         struct Beside
         {
             std::map<std::string, std::vector<std::string>> inputs, outputs;       ///< by port, the identifiers seen
         };
+
+        /*  Every device there beside each port's own, added to what was seen
+            there before: a unit away for a moment is another one still. */
+        static void noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputs,
+                                const std::vector<Device>& outputs, Beside& beside);
 
         static PortWish lookedForBy (const std::vector<PortWish>& all, PortWish wish, const std::vector<Device>& inputs,
                                      const std::vector<Device>& outputs, const Beside& beside);
@@ -209,7 +216,6 @@ namespace wfg::midi
             the devices of this machine now. */
         std::vector<PortBound> bindThese (const std::vector<PortWish>& all, const std::vector<PortWish>& opening);
         PortBound bindOne (const PortWish& wish, const PortWish& named);
-        void noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputs, const std::vector<Device>& outputs);
         void release (const std::string& portId);
 
         MidiInputs& inputs;

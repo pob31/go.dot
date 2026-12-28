@@ -2003,6 +2003,13 @@ namespace wfg::client::ui
                     selected = at;
                 }
 
+                /*  AND ONE THAT IS HERE ONLY AS ANOTHER UNIT OF THAT NAME is not
+                    ticked (proofread 2026-12-28, C1): it is not what the port
+                    has, and a ticked line picked again is no choice at all - so
+                    the spare could not be put in its place. */
+                if (entry.isAnotherUnit (wanted))
+                    selected = 0;
+
                 chooser.setSelectedId (selected, juce::dontSendNotification);
                 chooser.setBounds (cellsFor (place.withWidth (width).withX (list.getX()))
                                      [output ? 1 : 2]);
@@ -2052,8 +2059,14 @@ namespace wfg::client::ui
                     if (entry.id != id)
                         continue;
 
-                    if (chosen == (choosingOutput ? entry.outputDevice : entry.inputDevice))
+                    if (chosen != (choosingOutput ? entry.outputDevice : entry.inputDevice))
+                        continue;
+
+                    if (chosen.empty() || ! entry.isAnotherUnit (chosen))
                         return;
+
+                    //  The same name, meant for the unit that is here: said anew, or nothing would have changed.
+                    send (gesture::setNode ("/godot/port/" + id + "/" + row, {}));
                 }
 
                 send (gesture::setNode ("/godot/port/" + id + "/" + row, chosen));

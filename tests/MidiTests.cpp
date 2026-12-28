@@ -1208,6 +1208,54 @@ TEST_CASE ("midi: a rescan tries a port with no device again and leaves a bound 
         CHECK (names ({ twins.front() }, { { "Desk", "usb#5" } }, seen) == "Desk");
     }
 
+    /*  AND AS EACH SYSTEM LISTS THEM (proofread 2026-12-28, C1): two of a make are
+        "Desk" and "Desk-2" on Windows, numbered at each look, and the one left is
+        "Desk" whichever it is - so a port whose interface was pulled out went
+        onto the other one, and stayed. */
+    {
+       #if defined (_WIN32)
+        const std::string second = "Desk-2";
+       #else
+        const std::string second = "Desk";
+       #endif
+
+        const auto own = wish ("PORTONE1", "", "Desk", "usb#1");
+        PortBinder::Beside beside;
+
+        //  The unit it is put on, "" for none.
+        const auto look = [&] (const std::vector<Device>& there)
+        {
+            PortBinder::noteBeside ({ own }, {}, there, beside);
+            const auto wanted = PortBinder::lookedForBy ({ own }, own, {}, there, beside);
+            std::string why;
+            const auto* found = midi::PortTable::match (there, wanted.outputDevice, wanted.outputDeviceId, why);
+            return found != nullptr ? found->identifier : std::string {};
+        };
+
+        CHECK (look ({ { "Desk", "usb#1" }, { second, "usb#2" }, { "Keys", "usb#3" } }) == "usb#1");
+        CHECK (look ({ { "Desk", "usb#2" }, { "Keys", "usb#3" } }) == "");              // its own is out
+        CHECK (look ({ { "Desk", "usb#1" }, { second, "usb#2" } }) == "usb#1");         // and back
+
+        //  In another socket, listed after the other or before it: its own all the same.
+        CHECK (look ({ { "Desk", "usb#2" }, { second, "usb#7" } }) == "usb#7");
+        CHECK (look ({ { "Desk", "usb#7" }, { second, "usb#2" } }) == "usb#7");
+
+        //  Two nobody knows: neither is guessed at.
+        CHECK (look ({ { "Desk", "usb#2" }, { second, "usb#7" }, { second == "Desk" ? second : "Desk-3", "usb#8" } }) == "");
+
+       #if ! defined (__linux__)
+        //  The other out for a while, then its own, and only the other back.
+        CHECK (look ({ { "Desk", "usb#1" } }) == "usb#1");
+        CHECK (look ({ { "Desk", "usb#2" } }) == "");
+       #endif
+
+        //  Not one of a make: a name that ends in a number of its own.
+        const auto port = wish ("PORTONE1", "", "Port-1", "usb#1");
+        PortBinder::Beside none;
+        PortBinder::noteBeside ({ port }, {}, { { "Port-1", "usb#1" } }, none);
+        CHECK (PortBinder::lookedForBy ({ port }, port, {}, { { "Port-2", "usb#2" } }, none).outputDeviceId == "usb#1");
+    }
+
     /*  AND THE LOOK ITSELF, WITH NO HARDWARE: a port whose device no machine
         has is tried again and says why again; the lists the look found are
         handed over once. */

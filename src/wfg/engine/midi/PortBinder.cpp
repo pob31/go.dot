@@ -44,8 +44,7 @@ namespace wfg::midi
             had come out had nothing to say. */
         const auto sayWhich = [&troubles] (const std::string& name, const std::string& lookedFor, const std::string& why)
         {
-            troubles.push_back (name.empty() || ! lookedFor.empty() ? why
-                                  : "\"" + name + "\" is not here: the one this machine has is another of the same name");
+            troubles.push_back (name.empty() || ! lookedFor.empty() ? why : PortTable::anotherIsHere (name));
         };
 
         /*  THE INPUT SIDE, AND IT IS OPENED AS THE PORT: what arrives is
@@ -266,6 +265,38 @@ namespace wfg::midi
     }
 
     //==========================================================================
+    namespace
+    {
+       #if defined (__linux__)
+        constexpr bool identifiersArePlaces = true;
+       #else
+        constexpr bool identifiersArePlaces = false;
+       #endif
+
+        /*  TWO OF A MAKE. By one name, but on Windows, where JUCE numbers them as
+            it lists them: "X", "X-2", "X-3" - never "X-1". */
+        bool sameMake (const std::string& one, const std::string& other)
+        {
+           #if defined (_WIN32)
+            const auto bare = [] (const std::string& name)
+            {
+                auto digits = name.size();
+
+                while (digits > 0 && name[digits - 1] >= '0' && name[digits - 1] <= '9')
+                    --digits;
+
+                const auto number = name.substr (digits);
+                return digits > 1 && name[digits - 1] == '-' && ! number.empty() && number[0] != '0' && number != "1"
+                         ? name.substr (0, digits - 1) : name;
+            };
+
+            return bare (one) == bare (other);
+           #else
+            return one == other;
+           #endif
+        }
+    }
+
     PortWish PortBinder::lookedForBy (const std::vector<PortWish>& all, PortWish wish, const std::vector<Device>& inputs,
                                       const std::vector<Device>& outputs, const Beside& beside)
     {
@@ -278,16 +309,46 @@ namespace wfg::midi
 
             const auto known = others.find (wish.id);
 
-            for (const auto& device : devices)
-                if (device.name == wish.*name
-                      && (std::any_of (all.begin(), all.end(), [&] (const PortWish& other)
-                                       { return other.id != wish.id && other.*id == device.identifier; })
-                            || (known != others.end()
-                                  && std::find (known->second.begin(), known->second.end(), device.identifier) != known->second.end())))
+            const auto anotherUnit = [&] (const Device& device)
+            {
+                return std::any_of (all.begin(), all.end(), [&] (const PortWish& other)
+                                    { return other.id != wish.id && other.*id == device.identifier; })
+                         || (known != others.end()
+                               && std::find (known->second.begin(), known->second.end(), device.identifier) != known->second.end());
+            };
+
+            const auto named = [&] (const Device& device) { return device.name == wish.*name; };
+
+            //  By its name, unless that is another unit's, or nobody's now that they are numbered anew.
+            if (std::any_of (devices.begin(), devices.end(), named)
+                  && std::none_of (devices.begin(), devices.end(), [&] (const Device& device) { return named (device) && anotherUnit (device); }))
+                return;
+
+            /*  ITS OWN IN ANOTHER SOCKET, where that can be known (proofread
+                2026-12-28, C1): the one of its make that was not there beside
+                it. Windows numbers two of a make as it lists them, "X" and
+                "X-2", so its own can come back under the other's name. */
+            if (known != others.end())
+            {
+                const Device* own = nullptr;
+                auto several = false;
+
+                for (const auto& device : devices)
+                    if (sameMake (device.name, wish.*name) && ! anotherUnit (device))
+                    {
+                        several = own != nullptr;
+                        own = &device;
+                    }
+
+                if (own != nullptr && ! several)
                 {
-                    (wish.*name).clear();
+                    wish.*id = own->identifier;
                     return;
                 }
+            }
+
+            if (std::any_of (devices.begin(), devices.end(), named))
+                (wish.*name).clear();
         };
 
         side (&PortWish::inputDevice, &PortWish::inputDeviceId, inputs, beside.inputs);
@@ -304,7 +365,7 @@ namespace wfg::midi
 
         const auto inputsNow = MidiInputs::availableDevices();
         const auto outputsNow = MidiSender::availableDevices();
-        noteBeside (all, inputsNow, outputsNow);
+        noteBeside (all, inputsNow, outputsNow, beside);
 
         for (const auto& wish : opening)
             if (! wish.id.empty())
@@ -314,7 +375,7 @@ namespace wfg::midi
     }
 
     void PortBinder::noteBeside (const std::vector<PortWish>& all, const std::vector<Device>& inputsNow,
-                                 const std::vector<Device>& outputsNow)
+                                 const std::vector<Device>& outputsNow, Beside& beside)
     {
         const auto side = [] (const std::string& port, const std::string& id, const std::vector<Device>& devices,
                               std::map<std::string, std::vector<std::string>>& into)
@@ -325,10 +386,21 @@ namespace wfg::midi
                 return;
 
             auto& seen = into[port];
-            seen.clear();
 
+            /*  KEPT FROM ONE LOOK TO THE NEXT (proofread 2026-12-28, C1): a twin
+                away while this one is there is still another unit when it is back.
+                On Linux an identifier is a place, which the next device to come
+                takes, so there only the last look counts. */
+            if (identifiersArePlaces)
+                seen.clear();
+
+            std::erase (seen, id);
+
+            /*  WHATEVER WAS THERE BESIDE IT, by any name. Asked for its own name
+                only, Windows never had one - its twin is "X-2" there - and the
+                port of an interface pulled out went onto the other. */
             for (const auto& device : devices)
-                if (device.name == own->name && device.identifier != id)
+                if (device.identifier != id && std::find (seen.begin(), seen.end(), device.identifier) == seen.end())
                     seen.push_back (device.identifier);
         };
 
@@ -448,7 +520,7 @@ namespace wfg::midi
         lastLook = std::make_pair (found.inputs, found.outputs);
         std::vector<PortBound> results;
         const auto held = appliedAsOpen();
-        noteBeside (held, found.inputs, found.outputs);
+        noteBeside (held, found.inputs, found.outputs, beside);
 
         const auto was = [] (const std::map<std::string, bool>& kept, const std::string& id)
         {

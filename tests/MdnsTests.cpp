@@ -27,6 +27,7 @@
 
 #include <wfg/engine/oscquery/Discovery.h>
 #include <wfg/engine/oscquery/Mdns.h>
+#include <wfg/engine/oscquery/MulticastJoin.h>
 
 #include "TestSupport.h"
 
@@ -1047,4 +1048,19 @@ TEST_CASE ("mdns: an address a device has left is no longer offered once it says
 
     CHECK (within (2000, [&browser] { return ! browser.found().empty() && browser.found()[0].host == "127.0.0.2"; }));
     browser.stop();
+}
+
+/*  A SECOND JOIN IS REFUSED BY EVERY SYSTEM, each in a word of its own, and is no
+    refusal to us (audit 2026-12-27, osc-5; proofread 2026-12-28, C2): Windows' is
+    not the one its documentation gives, and a network whose cable had been out
+    was not asked again there. */
+TEST_CASE ("mdns: a network joined already is joined, and one this machine has not is not (audit 2026-12-27, osc-5)")
+{
+    juce::DatagramSocket socket;
+    REQUIRE (socket.bindToPort (0));
+    const auto handle = socket.getRawSocketHandle();
+    REQUIRE (oscquery::multicast::join (handle, mdns::group, "127.0.0.1"));
+    CHECK (oscquery::multicast::join (handle, mdns::group, "127.0.0.1"));
+    CHECK_FALSE (oscquery::multicast::join (handle, mdns::group, "203.0.113.9"));
+    CHECK_FALSE (oscquery::multicast::join (handle, "not a group", "127.0.0.1"));
 }

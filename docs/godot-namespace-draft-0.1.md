@@ -41904,3 +41904,32 @@ first (B79's mend). Nothing waits in front of PANIC. Seen in Edge with a simulat
 
 **Not seen on hardware**: two projectors of one model; a real backup with a movie. Each of the twelve has a test that fails
 on 0.2.14.
+
+## 204. The fixes of the three audits, read again: two that Windows made nothing of
+
+*The author, 2026-12-28: "commit and push once green, then start the Windows ones".* Both are §200.5's. What is decided here is
+the implementer's *(proposed)*, and the author's to change.
+
+### 204.1 Two MIDI interfaces of one make
+
+- **A port whose interface is pulled out no longer goes onto the other one** (process-3's mend, BYI). What was there beside a
+  port's own device was looked for by its name, and on Windows no two have one: they are listed as "X" and "X-2", numbered
+  at each look, and the one left is "X" whichever it is. So the port went onto it, and stayed there when its own was back. What
+  is beside a port's own is remembered by its identifier now, whatever it is called, and from one look to the next: a twin
+  that was away for a while is still another unit when it is back. On Linux an identifier is a place, which the next device
+  to come takes, so there only the last look counts.
+- **BYY** *(proposed; goes on from BYI)* **An interface moved to another socket is found though its twin is there**: it is the one of
+  its make that was not beside it. With two such, neither is guessed at. That was a dead port on every system.
+- **BYZ** *(proposed)* **The one that is here can be put in the place of the one that is out**, by picking its name again in the
+  port's menu. It has the name the port asks for already, so its line stood ticked and picking it said nothing. It is not
+  ticked now, and the port's sentence says so, *mine*: `"USB MIDI" is not here: the one this machine has is another of the same
+  name - pick it again in this port's menu to use it`.
+
+### 204.2 A network whose cable was out
+
+Go.dot looks for devices there again, and is found there, on Windows too (osc-5's mend). Joining a network's group a second time is
+refused by every system, and is no refusal: the group is joined. Windows says so with an error of its own, WSAEINVAL (asked
+of Windows 11), where the mend looked for the one Linux and macOS give. Microsoft's documentation names a third.
+
+**Not seen on hardware**: two like interfaces on any system, and a cable pulled for half a minute. That Windows keeps the
+group while the cable is out is not known. If it does not, the second join is a first one, and goes through as it did.

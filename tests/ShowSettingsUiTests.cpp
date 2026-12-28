@@ -4191,3 +4191,97 @@ TEST_CASE ("show settings UI: the MIDI tab offers to restart Windows' MIDI servi
     CHECK_FALSE (restart->isVisible());
     CHECK (labelHolding (*page, "Windows' MIDI service") == nullptr);
 }
+
+/*  THE SPARE IN PLACE OF AN INTERFACE THAT IS OUT (proofread 2026-12-28, C1): it
+    has the name the port already asks for, so its line stood ticked and picking
+    it said nothing. */
+TEST_CASE ("show settings UI: a port whose own device is out is put on the one of its name that is here by picking it again (proofread 2026-12-28)")
+{
+    Rig rig;
+    midi::PortTable ports;
+    rig.parameters.setMidiPorts (&ports);
+    ports.setDevices ({}, { { "Desk", "usb#2" } });
+
+    const auto made = rig.document.createPort ("Lights");
+    REQUIRE (made.ok);
+    const auto base = "/godot/port/" + made.id + "/";
+    REQUIRE (rig.document.setAttribute (base + "outputDevice", "Desk").ok);
+
+    for (const auto another : { true, false })
+    {
+        CAPTURE (another);
+        midi::PortTable::Binding binding;
+        binding.bound = ! another;
+        binding.problem = another ? midi::PortTable::anotherIsHere ("Desk") : std::string {};
+        ports.setBinding (made.id, binding);
+
+        client::ui::ShowSettingsWindow panel (rig.theme, *rig.publish(),
+            [&rig] (Event event) { rig.sent.push_back (std::move (event)); });
+        panel.setSize (1400, 740);
+        auto* tabs = component<juce::TabbedComponent> (panel);
+        REQUIRE (tabs != nullptr);
+        tabs->setCurrentTabIndex (tabs->getTabNames().indexOf ("MIDI"));
+        auto* page = tabs->getCurrentContentComponent();
+        REQUIRE (page != nullptr);
+        auto* list = component<juce::ListBox> (*page);
+        REQUIRE (list != nullptr);
+
+        const auto click = [&list] (int x)
+        {
+            const auto source = juce::Desktop::getInstance().getMainMouseSource();
+            const juce::Point<float> at { static_cast<float> (x), 10.0f };
+            const auto now = juce::Time::getCurrentTime();
+            list->getListBoxModel()->listBoxItemClicked (0, juce::MouseEvent (source, at,
+                juce::ModifierKeys { juce::ModifierKeys::leftButtonModifier },
+                juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, list, list, now, at, now, 1, false));
+        };
+
+        //  The first cell from the left that looks for the devices again is the one it sends to.
+        rig.sent.clear();
+
+        for (int x = 4; x < list->getWidth() && (rig.sent.empty() || rig.sent.back().command != "midi.rescan"); x += 8)
+            click (x);
+
+        REQUIRE_FALSE (rig.sent.empty());
+        REQUIRE (rig.sent.back().command == "midi.rescan");
+        ports.countScan();
+        panel.refresh (*rig.publish());
+
+        juce::ComboBox* menu = nullptr;
+
+        for (auto* child : page->getChildren())
+            if (auto* one = dynamic_cast<juce::ComboBox*> (child); one != nullptr && one->isVisible())
+                menu = one;
+
+        REQUIRE (menu != nullptr);
+        REQUIRE (menu->getNumItems() == 2);
+        CHECK (menu->getItemText (1) == "Desk");
+        CHECK (menu->getSelectedId() == (another ? 0 : 2));
+
+        rig.sent.clear();
+        menu->setSelectedId (2, juce::dontSendNotification);
+        REQUIRE (menu->onChange != nullptr);
+        menu->onChange();
+        menu->hidePopup();
+
+        if (! another)
+        {
+            CHECK (rig.sent.empty());           // what it has already
+            continue;
+        }
+
+        //  Its name taken off and said again, and the device it was on forgotten: another wish, for the binder to act on.
+        REQUIRE (rig.sent.size() == 3u);
+        const auto before = rig.document.showRevision();
+
+        for (const auto& event : rig.sent)
+        {
+            REQUIRE (event.command == "node.set");
+            REQUIRE (rig.document.setAttribute (event.args[0].getString(), event.args[1].getString()).ok);
+        }
+
+        CHECK (rig.document.showRevision() != before);
+        CHECK (rig.document.getAttribute (base + "outputDevice") == "Desk");
+        CHECK (rig.document.getAttribute (base + "outputDeviceId").value_or ("") == "");
+    }
+}

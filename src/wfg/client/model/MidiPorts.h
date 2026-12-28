@@ -87,6 +87,11 @@ namespace wfg::client::model
             second place for them to be wrong. */
         std::string problem;
 
+        /*  Whether `device`, which this port asks for, is on this machine only as
+            another unit of the same name (engine/midi/PortBinder.h): what the
+            menu offers under that name is not what the port has. */
+        bool isAnotherUnit (const std::string& device) const;
+
         /** What to show in a list or a menu; never blank. */
         std::string label() const;
 

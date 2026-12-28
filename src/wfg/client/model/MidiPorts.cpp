@@ -17,6 +17,7 @@
 #include <wfg/client/model/MidiPorts.h>
 
 #include <wfg/client/model/Text.h>
+#include <wfg/engine/midi/PortTable.h>
 #include <wfg/engine/tree/TreeSnapshot.h>
 
 #include <cstdlib>
@@ -63,6 +64,11 @@ namespace wfg::client::model
     std::string PortRow::dohWord() const
     {
         return doh == "takeBack" ? "Undo(h)" : "Meh";
+    }
+
+    bool PortRow::isAnotherUnit (const std::string& device) const
+    {
+        return ! device.empty() && problem.find (midi::PortTable::anotherIsHere (device)) != std::string::npos;
     }
 
     std::string PortRow::label() const

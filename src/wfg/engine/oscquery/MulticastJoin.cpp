@@ -73,8 +73,14 @@ namespace wfg::oscquery::multicast
             again takes the address away and leaves the adapter, and the system has
             kept the membership. Read as a refusal, that network was asked nothing
             and told nothing until Go.dot was started again. */
+        /*  WINDOWS SAYS WSAEINVAL OF IT (asked of Windows 11, proofread
+            2026-12-28, C2) - not the word the others have, nor the one its own
+            documentation gives, WSAEADDRNOTAVAIL, which is what it says of an
+            address this machine has not. Both addresses were read above, so
+            there is nothing else for it to find invalid. */
        #if defined (_WIN32)
-        return WSAGetLastError() == WSAEADDRINUSE;
+        const auto why = WSAGetLastError();
+        return why == WSAEINVAL || why == WSAEADDRINUSE;
        #else
         return errno == EADDRINUSE;
        #endif

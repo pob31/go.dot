@@ -154,6 +154,15 @@ namespace wfg::midi
             return out;
         }
 
+        /*  A PORT WHOSE OWN DEVICE IS OUT, and another of its make here under its
+            name (midi/PortBinder.h). Said here once: the settings window reads it
+            back off the port's problem, to let the other one be picked. */
+        static std::string anotherIsHere (const std::string& name)
+        {
+            return "\"" + name + "\" is not here: the one this machine has is another of the same name"
+                     " - pick it again in this port's menu to use it";
+        }
+
         //======================================================================
         /*  THE MATCH, and it is the whole of the author's decision in one
             function so that both sides of the cable use the same rule and a
