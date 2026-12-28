@@ -375,6 +375,10 @@ namespace wfg::cue
             `over` when it is past every round the scene has. */
         int round = 1;
         bool over = false;
+
+        /*  A member that has begun and is placed as over, for want of a way to
+            seat it: a picture, a patch, a script with no end of its own. */
+        bool losesOne = false;
     };
 
     RoundPlan solveRound (const doc::ShowDocument& document,

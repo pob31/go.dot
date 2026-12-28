@@ -4333,7 +4333,7 @@ TEST_CASE ("video displays: an output whose projector has gone stays dark, whate
         CHECK (look (all) == "s1 s2");
         CHECK (look (onlyB) == "dark s2");
         CHECK (look (onlyB) == "dark s2");
-        CHECK (seats.seat (both, onlyB)[0].why == "its display is gone; the EPSON PJ that is here is another one");
+        CHECK (seats.seat (both, onlyB)[0].why == "its display is gone; the EPSON PJ that is here is another one - to use it, switch this output off and on");
         CHECK (look (all) == "s1 s2");
         CHECK (look (onlyA) == "s1 dark");
         CHECK (look (none) == "dark dark");
@@ -4372,6 +4372,79 @@ TEST_CASE ("video displays: an output whose projector has gone stays dark, whate
         const auto now = seats.seat (both, moved);
         CHECK (onto (now[0], moved) == "s7");
         CHECK (onto (now[1], moved) == "s2");
+    }
+
+    /*  AND SEEN GONE IN BETWEEN, as a hand moving a cable is (proofread
+        2026-12-28, A7): the one nobody touched was called a guess meanwhile, and
+        both outputs were on the one that had moved. */
+    SUBCASE ("the first out, looked at, and in a socket after the other's")
+    {
+        Seats seats;
+        seats.seat (both, all);
+        CHECK (onto (seats.seat (both, onlyB)[1], onlyB) == "s2");
+        const auto moved = with ({ { "Desk", "s0" }, { "EPSON PJ", "s2" }, { "EPSON PJ", "s7" } });
+
+        for (int look = 0; look < 2; ++look)
+        {
+            const auto now = seats.seat (both, moved);
+            CHECK (onto (now[0], moved) == "s7");
+            CHECK (onto (now[1], moved) == "s2");
+        }
+    }
+
+    SUBCASE ("the second out, looked at, and in a socket before the first's")
+    {
+        Seats seats;
+        seats.seat (both, all);
+        seats.seat (both, onlyA);
+        const auto moved = with ({ { "Desk", "s0" }, { "EPSON PJ", "r9" }, { "EPSON PJ", "s1" } });
+        const auto now = seats.seat (both, moved);
+        CHECK (onto (now[0], moved) == "s1");
+        CHECK (onto (now[1], moved) == "r9");
+    }
+
+    SUBCASE ("a second of the model for an output of its own: not the first's, whatever that one is called now (A8)")
+    {
+        Seats seats;
+        seats.seat ({ both[0] }, onlyB);
+        seats.seat ({ both[0] }, all);
+        const auto now = seats.seat (both, all);
+        CHECK (onto (now[0], all) == "s2");
+        CHECK (onto (now[1], all) == "s1");
+        CHECK (onto (seats.seat (both, all)[1], all) == "s1");
+    }
+
+    SUBCASE ("left dark, switched off and on, it takes the one that is there (A9)")
+    {
+        Seats seats;
+        seats.seat (both, all);
+        CHECK (seats.seat ({ both[0] }, onlyB)[0].display == -1);
+        seats.seat ({ { "O1", "EPSON PJ", "", false } }, onlyB);
+        CHECK (onto (seats.seat ({ both[0] }, onlyB)[0], onlyB) == "s2");
+    }
+
+    SUBCASE ("two outputs on one projector go together to its new socket")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> two { { "O1", "EPSON PJ", "" }, { "O3", "EPSON PJ", "" } };
+        seats.seat (two, onlyA);
+        const auto moved = with ({ { "Desk", "s0" }, { "EPSON PJ", "s7" } });
+        const auto now = seats.seat (two, moved);
+        CHECK (onto (now[0], moved) == "s7");
+        CHECK (onto (now[1], moved) == "s7");
+    }
+
+    SUBCASE ("found over the desktop, its own monitor off, it goes to its own when that is on")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "DELL", "" } };
+        auto desk = with ({ { "DELL", "d2" } });
+        desk[0].isMain = true;
+        CHECK (onto (seats.seat (one, desk)[0], desk) == "d2");
+        auto two = with ({ { "DELL", "d1" }, { "DELL", "d2" } });
+        two[1].isMain = true;
+        CHECK (onto (seats.seat (one, two)[0], two) == "d1");
+        CHECK (onto (seats.seat (one, two)[0], two) == "d1");
     }
 
     SUBCASE ("every socket called anew at once: by the names")

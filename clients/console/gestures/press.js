@@ -37,7 +37,13 @@
     a finger's does by itself, a mouse's has to be asked for. Left behind, the
     press was finished by the next release over the button, a right click's or
     a drag's. And a browser gives a greyed button its pointer though not its
-    click (window-5). */
+    click (window-5).
+
+    WHAT WAS BEING TYPED GOES FIRST (proofread 2026-12-28, A11). A box writes
+    its value as it loses the focus, and on a touch screen the focus moves
+    after the finger has lifted: GO, Save and Undo went out before the number
+    just typed for them. A mouse moves it as it presses. A stop comes first and
+    the box after it: nothing waits in front of PANIC. */
 
 import { DOUBLE_PRESS_MS } from "../model/touch.js";
 
@@ -48,6 +54,13 @@ function insideOf(button, event) {
 
   return event.clientX >= rect.left && event.clientX <= rect.right
       && event.clientY >= rect.top && event.clientY <= rect.bottom;
+}
+
+function letGoOfTheField(button) {
+  const field = typeof document === "undefined" ? null : document.activeElement;
+
+  if (field && field !== button && typeof field.matches === "function" && field.matches("input, textarea, select, [contenteditable]"))
+    field.blur();
 }
 
 function onPress(button, act, { asItComesDown = false, now = () => performance.now() } = {}) {
@@ -82,7 +95,10 @@ function onPress(button, act, { asItComesDown = false, now = () => performance.n
     if (!itsOwn) return;
 
     ended = now();
-    if (!asItComesDown && !(event.button > 0) && !button.disabled && insideOf(button, event)) act(event);
+    if (asItComesDown || event.button > 0 || button.disabled || !insideOf(button, event)) return;
+
+    letGoOfTheField(button);
+    if (!button.disabled) act(event);
   });
 
   button.addEventListener("pointercancel", gone);

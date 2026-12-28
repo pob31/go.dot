@@ -900,6 +900,42 @@ TEST_CASE ("join: a member deleted or pruned while it is armed ahead gives its v
         }
 }
 
+TEST_CASE ("join: a member skipped for this round while it is armed ahead plays in the next (proofread 2026-12-28, A10)")
+{
+    for (const auto* word : { "gapless", "letPlay" })
+    {
+        CAPTURE (std::string (word));
+        Rig rig;
+        const auto chain = automaticChain (rig, word);
+
+        //  A round longer than a finished run is kept among the open ones: until then something else took it.
+        rig.durations["third.wav"] = 12.0;
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + chain.group + "/loops", "3").ok);
+        rig.apply ("cue.fire", { osc::Value::string (chain.group) });
+        REQUIRE (rig.tickUntil ([&] { return rig.runOf (chain.second) != nullptr; }, 400));
+
+        for (int n = 0; n < 5; ++n)
+            rig.tickOnce();
+
+        const auto group = rig.runOf (chain.group);
+        const auto ahead = rig.runOf (chain.second);
+        REQUIRE (ahead->launchedAtSample == 0);
+        rig.apply ("run.prune", { osc::Value::string (group.id), osc::Value::string (chain.second), osc::Value::string ("round") });
+        CHECK (rig.tickUntil ([&] { return ahead->isFinished(); }, 20));
+
+        std::set<std::string> played;
+        CHECK (rig.tickUntil ([&]
+        {
+            for (const auto& run : rig.runs.all())
+                if (run.cue == chain.second && run.launchedAtSample > 0)
+                    played.insert (run.id);
+
+            return group->isFinished();
+        }, 4000));
+        CHECK (played.size() == 2u);        // of three rounds, all but the one it was skipped in
+    }
+}
+
 TEST_CASE ("join: an automatic Let play arms the next member while the one before it plays, and starts it once that one has ended")
 {
     Rig rig;

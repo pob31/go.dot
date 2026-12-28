@@ -1396,7 +1396,10 @@ namespace wfg::cue
             else if (entry.element == "Group")
                 run.offset = seconds - entry.from;
             else if (entry.element != "Mic")
+            {
                 run.when = planned::finished;
+                out.losesOne = true;
+            }
 
             plan.confused.push_back ({ entry.id, confusion::unknownLength,
                                        "placed by its start in the round" });
@@ -1464,6 +1467,14 @@ namespace wfg::cue
 
             const auto inner = planRound (read, document, durations, node, enabledMembers (read, node),
                                           scene.offset, {}, stopped, true);
+
+            /*  BUT NOT WHERE THAT WOULD TAKE DOWN WHAT IT CANNOT PUT BACK (proofread
+                2026-12-28, A5): a picture, a patch or a script, up with no end of
+                its own, is placed as over. In a scene the walk does time, nothing
+                is said under it, as before: one sought stays as it is, and one
+                loaded or placed beside another begins from its top. */
+            if (inner.losesOne && walkTimes (node))
+                continue;
 
             if (inner.over)
             {

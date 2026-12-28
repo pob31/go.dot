@@ -2792,3 +2792,216 @@ TEST_CASE ("seat: a film that plays on both and is out is taken to where the lea
     CHECK (followerSink.geometry[run][Property::time].size() <= points + 1);
     CHECK (follower.runs.find (follower.runOf (sound))->launchedAtSample == launched);
 }
+
+/*  A FILM AND ITS OWN SOUND ON A BACKUP THAT JOINS WHILE THEY PLAY (proofread
+    2026-12-28, A1 to A3): the leader's sound armed by the standby, as every GO by
+    hand has it - its run is older than its film's, and was seated under nothing. */
+TEST_CASE ("seat: a film's own sound is seated under its film, where the leader's is, with either held back, and over where it is over (proofread 2026-12-28, A1 to A3)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    for (const auto* how : { "as it is", "in a scene", "over there", "picture held back", "sound held back", "on a later pass", "bouncing" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+
+        doc::ShowDocument show;
+        const auto list = show.createList ("Film").id;
+        const auto canvas = show.createCanvas ("Wall").id;
+        const auto scene = word == "in a scene" ? show.createCue (list, 0, "group", "Act").id : std::string {};
+        const auto movie = show.createCue (scene.empty() ? list : scene, 0, "video", "Film").id;
+        const auto sound = show.createCue (list, 1, "media", "Film sound").id;
+        REQUIRE (! show.createCue (scene.empty() ? list : scene, 2, "memo", "After").id.empty());
+
+        const auto set = [&show] (const std::string& cue, const char* row, const std::string& value)
+        {
+            const auto done = show.setAttribute ("/godot/cue/" + cue + "/" + row, value);
+            INFO (row << " " << value << " " << done.reason);
+            REQUIRE (done.ok);
+        };
+
+        set (movie, "source", "movie");
+        set (movie, "canvas", canvas);
+        set (movie, "file", "film.mov");
+        set (sound, "file", "film (sound).wav");
+
+        if (word == "on a later pass" || word == "bouncing")
+        {
+            const auto range = show.createRange (movie, 1.0, 4.0);
+            REQUIRE (range.ok);
+            REQUIRE (show.setAttribute ("/godot/range/" + range.id + "/loops", "5").ok);
+
+            if (word == "bouncing")
+                REQUIRE (show.setAttribute ("/godot/range/" + range.id + "/pingPong", "true").ok);
+        }
+
+        set (sound, "lockedTo", movie);
+
+        if (word == "picture held back" || word == "sound held back")
+        {
+            set (movie, "delay", word == "picture held back" ? "picture" : "sound");
+            set (movie, "delayBy", "500");
+        }
+
+        REQUIRE (show.setAttribute ("/godot/list/goDebounce", "0").ok);
+        const auto text = doc::CanonicalXml::write (show);
+
+        Machine leader { text }, follower { text };
+        testing::FakeVideoSink leaderSink, followerSink;
+        leader.runner.setVideo (&leaderSink);
+        follower.runner.setVideo (&followerSink);
+        const std::map<std::string, double> lengths { { "film.mov", 60.0 }, { "film (sound).wav", 60.0 } };
+        leader.runner.setMediaDurations (&lengths);
+        follower.runner.setMediaDurations (&lengths);
+
+        const std::int64_t apart = 5000;
+        std::int64_t tick = 10;
+
+        const auto step = [&] (int ticks)
+        {
+            for (int n = 0; n < ticks; ++n)
+            {
+                leader.tickOnce (++tick);
+                follower.tickOnce (tick + apart);
+            }
+        };
+
+        const auto seat = [&]
+        {
+            auto at = leader.runner.positionNow (tick, 100);
+            at.rebase (apart);
+            REQUIRE (follower.engine.submit (std::string (origin::engine), "pair.seat", { s (pair::toText (at)) }));
+            ++tick;
+            leader.tickOnce (tick);
+            follower.tickOnce (tick + apart, false);
+        };
+
+        const auto both = [&] (const std::string& command, std::vector<osc::Value> args)
+        {
+            for (auto* machine : { &leader, &follower })
+                REQUIRE (machine->engine.submit (std::string (origin::cli), command, args));
+        };
+
+        REQUIRE (leader.engine.submit (std::string (origin::cli), "node.set", { s (cue::standbyAddressOf (list)), s (movie) }));
+        step (31);
+        REQUIRE (leader.runs.liveRunOf (sound) != nullptr);          // ready, and nothing plays yet
+        REQUIRE (leader.runOf (movie).empty());
+        REQUIRE (leader.engine.submit (std::string (origin::cli), "go"));
+        step (word == "on a later pass" ? 400 : word == "bouncing" ? 245 : 500);
+
+        const auto film = leader.runOf (movie), heard = leader.runOf (sound);
+        REQUIRE_FALSE (film.empty());
+        REQUIRE_FALSE (heard.empty());
+        REQUIRE (leader.runs.find (heard)->parent == film);
+
+        if (word == "over there")
+        {
+            REQUIRE (leader.engine.submit (std::string (origin::engine), "run.ended", { s (heard) }));
+            step (400);
+            REQUIRE (leader.runOf (sound).empty());
+            REQUIRE_FALSE (leader.runOf (movie).empty());
+        }
+
+        seat();
+        step (80);
+
+        const auto secondOf = [] (const Machine& machine, const std::string& id)
+        {
+            const auto* found = machine.runs.find (id);
+            REQUIRE (found != nullptr);
+            return found->position;
+        };
+
+        REQUIRE (follower.runOf (movie) == film);
+        CHECK (std::abs (secondOf (follower, film) - secondOf (leader, film)) <= 0.045);
+        CHECK (follower.runs.find (film)->rangeIteration == leader.runs.find (film)->rangeIteration);
+        CHECK (follower.runner.seatNotes().empty());
+        CHECK (differenceAt (leader, tick, follower, tick + apart) == "");
+
+        if (word == "over there")
+        {
+            CHECK (follower.runOf (sound).empty());
+            continue;
+        }
+
+        REQUIRE (follower.runOf (sound) == heard);
+        CHECK (follower.runs.find (heard)->parent == film);
+        CHECK (std::abs (secondOf (follower, heard) - secondOf (leader, heard)) <= 0.045);
+        CHECK (follower.runs.find (heard)->rangeIteration == leader.runs.find (heard)->rangeIteration);
+
+        //  A REALIGN finds both standing, whoever armed the sound, and moves nothing.
+        const auto shown = followerSink.shown.size();
+        const auto launched = follower.runs.find (heard)->launchedAtSample;
+        seat();
+        step (5);
+        CHECK (followerSink.shown.size() == shown);
+        CHECK (follower.runs.find (heard)->launchedAtSample == launched);
+
+        //  And stopped there, the film takes its sound with it.
+        both ("run.stop", { s (film) });
+        step (100);
+        CHECK (leader.runOf (sound).empty());
+        CHECK (follower.runOf (movie).empty());
+        CHECK (follower.runOf (sound).empty());
+    }
+}
+
+TEST_CASE ("seat: an aux a fade is moving goes on moving on the follower (proofread 2026-12-28, A12)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    doc::ShowDocument show;
+    const auto list = show.createList ("Main").id;
+    const auto aux = show.createRackChannel ("stereo").id;
+    REQUIRE_FALSE (aux.empty());
+    REQUIRE (show.setAttribute ("/godot/slot/" + aux + "/access", "shared").ok);
+    REQUIRE (show.setAttribute ("/godot/slot/" + aux + "/level", "-6").ok);
+    const auto down = show.createCue (list, 0, "fade", "Reverb down").id;
+    REQUIRE (! show.createCue (list, 1, "memo", "After").id.empty());
+
+    for (const auto& [row, value] : { std::pair<const char*, std::string> { "aux", aux }, { "level", "-40" }, { "duration", "8" } })
+        REQUIRE (show.setAttribute ("/godot/cue/" + down + "/" + row, value).ok);
+
+    const auto text = doc::CanonicalXml::write (show);
+    Machine leader { text }, follower { text };
+    const std::int64_t apart = 5000;
+    std::int64_t tick = 10;
+
+    const auto step = [&] (int ticks)
+    {
+        for (int n = 0; n < ticks; ++n)
+        {
+            leader.tickOnce (++tick);
+            follower.tickOnce (tick + apart);
+        }
+    };
+
+    leader.go (tick + 1, list, down);
+    tick += 2;
+    step (100);
+
+    auto at = leader.runner.positionNow (tick, 100);
+    REQUIRE (at.fades.size() == 1u);
+    CHECK (at.fades.front().aux == aux);
+    const auto read = pair::readPosition (pair::toText (at));
+    REQUIRE (read.has_value());
+    REQUIRE (read->fades.size() == 1u);
+    CHECK (read->fades.front().aux == aux);
+    CHECK (read->fades.front().move == "level");
+
+    at.rebase (apart);
+    REQUIRE (follower.engine.submit (std::string (origin::engine), "pair.seat", { s (pair::toText (at)) }));
+    ++tick;
+    leader.tickOnce (tick);
+    follower.tickOnce (tick + apart, false);
+
+    const auto levelOf = [&aux, &tick] (Machine& machine, std::int64_t more) { return machine.runner.positionNow (tick + more, 100).auxMoved[aux]["level"]; };
+
+    step (100);
+    CHECK (levelOf (leader, 0) < -10.0);
+    CHECK (std::abs (levelOf (follower, apart) - levelOf (leader, 0)) < 0.5);
+    step (400);
+    CHECK (levelOf (leader, 0) == doctest::Approx (-40.0));
+    CHECK (levelOf (follower, apart) == doctest::Approx (-40.0));
+    CHECK (follower.runOf (down).empty());
+}

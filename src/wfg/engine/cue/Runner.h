@@ -4908,6 +4908,11 @@ namespace wfg::cue
 
         std::optional<CarriedPoint> carryNextSound;
 
+        /*  WHAT A FILM'S OWN SOUNDS ARE CALLED WHILE A SEAT FIRES IT, by cue: the
+            leader's runs that still sound under its film. One not here is over
+            there, and is not made (RunnerSeat.cpp; `fireLockedSounds`). */
+        std::optional<std::map<std::string, std::string>> seatedSounds;
+
         /*  The hook's half of putting a persistent cue back: `run.assert`,
             carrying where a paused bed carries on from - unless the log knows
             its file is all but over there, when it starts from the top. */
@@ -4953,6 +4958,10 @@ namespace wfg::cue
             have still to be ended. A queue rather than a submission at the
             takeover, because only the tick hook reports - see advanceFades. */
         std::vector<std::string> supersededRuns;
+
+        /*  THE CUES THAT END WITH THE LAST PICTURE THEY TAKE DOWN: a scene's fade
+            taken over while its pictures still went (`resolveTakeover`). */
+        std::set<std::string> endsWithItsPictures;
 
         //======================================================================
         /*  DOH!'S BOOKS (namespace draft §24). Handler state, every field -

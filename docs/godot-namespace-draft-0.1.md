@@ -41851,3 +41851,56 @@ possibility to open and fix is best"; "yes".*
 
 **Not seen on hardware**: two projectors of one model, on Windows or on a Mac. The Mac's own name for a display was read
 on the Mac mini, with one screen.
+
+## 203. The fixes of the three audits, read again: what a show can meet
+
+*The author, 2026-12-28: "Can you go over the fixes from the previous audit rounds? Check they are all correct, no regression
+or missed neighbour cases...", and on what came of it: "Yes, start with the show faults in that order".* Nine readers went
+over §183 to §202 at 0.2.14, and what they found was run before it was believed. The older rounds are in place. The last one,
+§200 and §202, brought faults of its own and left some neighbours out. These are the twelve a show can meet; two faults on
+Windows and the importers' come next. The decisions BYU to BYX are the implementer's, each the author's to change.
+
+### 203.1 A backup that joins while a movie plays
+
+- **The movie's own sound is under its movie.** A sound the standby armed is older than the movie the GO made to take it, and
+  was placed first, under nothing: stopping the movie on the backup left its sound playing, with both machines in step. Since
+  the position was first carried (§58). Whatever a run is under is placed before it now, whichever machine lists them.
+- Its sounds have the main's names, and one that is over there is not made: it played again from its top.
+- A picture or a sound held back (*Delay*, §70) is placed with its delay counted. The picture was that much behind, and a
+  Realign put it back there. The pass of a range is the main's too.
+- **A fade of an aux under way goes on.** The aux stayed where the fade had it when the backup joined, for the rest of the show.
+  It is read off what the position already said, so 0.2.13 and later understand each other as before.
+
+### 203.2 Scenes, movies, sequences
+
+- A cue fading a scene out ends when another cue takes the scene from it, once the pictures it was taking down are gone. It ran
+  until Esc, and an act with it in never reached its footer (cue-1's mend).
+- **BYU** *(proposed)* **A scene with a picture, a patch or a script in it that has no end of its own is left as it is by a scrub**
+  (cue-5's mend). There is no way to put one of those back at a second, so it was taken down, and a scene of nothing but
+  pictures ended there and then. Loaded part way, such a scene begins from its top. A scene that loops, shuffles or has a
+  header goes on as §23.18 has it.
+- **BYV** *(proposed; KS, for a movie's sound)* **A stop over a fade-out takes the movie's sound with the picture.** The sound went
+  on fading alone. A sound somebody fades out by itself is left to its fade when the movie comes to its own end.
+- A member skipped "for this round" while it was already armed plays again in the next round. It was passed over in every
+  round after (cue-8's mend).
+
+### 203.3 Two projectors of one model
+
+- One unplugged and put into another socket is found there, and the other output stays where it was. Both outputs were on the
+  one that had moved, and the other projector showed the desktop, with nothing said (BYR's mend; its test never looked while the
+  cable was out).
+- A second projector of the model, given to a new output, is that output's, though the names have moved round (since B36). Two
+  outputs on one projector go together when it moves.
+- **BYW** *(proposed)* **An output switched off forgets which display it was on.** On again, it goes by its name: the way to put an
+  output whose own projector is gone on the one that is left. It had none but *(none)* and the name again, and the sentence
+  says it now, *mine*: "its display is gone; the EPSON PJ that is here is another one - to use it, switch this output off and on".
+- **BYX** *(proposed)* An output that opened over the desktop, because its own monitor was off and the main one is of the same
+  model, goes to its own when that is on.
+
+### 203.4 The web page on a touch screen
+
+A value being typed is written before GO, Save or Undo acts. The focus moves after the finger has lifted, and the button went
+first (B79's mend). Nothing waits in front of PANIC. Seen in Edge with a simulated finger, not on a tablet.
+
+**Not seen on hardware**: two projectors of one model; a real backup with a movie. Each of the twelve has a test that fails
+on 0.2.14.

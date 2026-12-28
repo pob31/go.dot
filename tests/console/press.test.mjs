@@ -199,3 +199,30 @@ test("a page left in the background asks nothing, and nothing is wrong when it c
   quiet.asked(0); quiet.answered();
   assert.equal(quiet.takes("go", 600000), true);
 });
+
+//  Proofread 2026-12-28, A11: on a touch screen the focus moves once the finger has lifted.
+test("what is being typed is written before the button acts, and after a stop", () => {
+  const said = [];
+  const field = { matches: (what) => what.includes("input"), blur() { said.push("the box"); globalThis.document.activeElement = null; } };
+  globalThis.document = { activeElement: field };
+
+  try {
+    const go = button();
+    onPress(go, () => said.push("GO"));
+    go.say("pointerdown");
+    assert.deepEqual(said, [], "nothing while the finger is down: it may still slide off");
+    go.say("pointerup");
+    assert.deepEqual(said, ["the box", "GO"]);
+
+    said.length = 0;
+    globalThis.document.activeElement = field;
+    go.say("pointerdown"); go.say("pointerup", { clientX: 300 });
+    assert.deepEqual(said, [], "slid off: the box is left as it is");
+
+    const panic = button();
+    onPress(panic, () => said.push("PANIC"), { asItComesDown: true });
+    panic.say("pointerdown");
+    assert.deepEqual(said, ["PANIC"], "nothing waits in front of a stop");
+  }
+  finally { delete globalThis.document; }
+});

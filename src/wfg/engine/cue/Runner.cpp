@@ -8274,12 +8274,30 @@ namespace wfg::cue
         /*  NOR ONE STILL TAKING A PICTURE DOWN (audit 2026-12-27, cue-1): the sound
             taken from it was the picture's own, and the picture's fade ends with
             its cue's run - it stopped where it was, half lit, its stop lost. */
+        /*  AND A SCENE'S PICTURES END NO CUE BY THEMSELVES (proofread 2026-12-28,
+            A4): the scene's own fade does, and it is the one just taken. So the
+            cue is ended when the last of them is down (`advanceVideoFades`); left
+            alone it ran until Esc, and an act with it in never reached its footer. */
         for (const auto& self : supersededSelves)
-            if (std::none_of (running.begin(), running.end(),
-                              [&self] (const FadeJob& job) { return job.self == self; })
-                  && std::none_of (videoFades.begin(), videoFades.end(),
-                                   [&self] (const VideoFade& fade) { return ! fade.done && fade.self == self; }))
+        {
+            if (std::any_of (running.begin(), running.end(), [&self] (const FadeJob& job) { return job.self == self; }))
+                continue;
+
+            auto takingDown = false;
+            auto reporting = false;
+
+            for (const auto& fade : videoFades)
+                if (! fade.done && fade.self == self)
+                {
+                    takingDown = true;
+                    reporting = reporting || fade.reports;
+                }
+
+            if (! takingDown)
                 supersededRuns.push_back (self);
+            else if (! reporting)
+                endsWithItsPictures.insert (self);
+        }
 
         return out;
     }
@@ -20239,6 +20257,17 @@ namespace wfg::cue
                 id = own->id;
             }
 
+            //  A FOLLOWER BEING SEATED: the leader's name for it, or it is over there.
+            else if (seatedSounds.has_value())
+            {
+                const auto theirs = seatedSounds->find (soundCue);
+
+                if (theirs == seatedSounds->end())
+                    continue;
+
+                id = theirs->second;
+            }
+
             /*  ARMED BY THE STANDBY, or under a block the movie is in: taken. */
             else if (const auto* live = runs.liveRunOf (soundCue))
             {
@@ -20303,11 +20332,29 @@ namespace wfg::cue
             return;
 
         const auto graceful = ! movie->killed && ! movie->skipFooter;
+        const auto toldToStop = movie->stopAsked;
 
         for (const auto* child : runs.childrenOf (movieRun))
-            if (child != nullptr && ! child->isFinished() && child->state != runState::stopping
-                  && followsAMovie (document.findById (child->cue)))
+        {
+            if (child == nullptr || child->isFinished() || ! followsAMovie (document.findById (child->cue)))
+                continue;
+
+            if (child->state != runState::stopping)
+            {
                 endMember (engine, *child, graceful);
+                continue;
+            }
+
+            /*  A STOP OVER A STOP LANDS AT THE SOONER (KS), for the sound as for
+                its picture (proofread 2026-12-28, A6): one already fading out was
+                passed over, and went on for the rest of that fade with the
+                picture gone. Not of a movie that came to its own end, whose sound
+                was being faded by somebody else. */
+            if (toldToStop)
+                for (auto& job : running)
+                    if (job.stopWhenDone && ! job.retired && job.heldRun() == child->id)
+                        job.stopsAtTick = std::min (job.stopsAtTick, currentTick);
+        }
     }
 
     bool Runner::pressWaitsForSounds (const Run& movie, const juce::ValueTree& cue) const
@@ -24735,6 +24782,22 @@ namespace wfg::cue
         }
 
         std::erase_if (videoFades, [] (const VideoFade& fade) { return fade.done; });
+
+        //  A cue whose scene was taken from it, and the last of the pictures it was taking down (A4).
+        std::erase_if (endsWithItsPictures, [this, &engine] (const std::string& self)
+        {
+            const auto* run = runs.find (self);
+
+            if (run == nullptr || run->isFinished()
+                  || std::any_of (running.begin(), running.end(), [&self] (const FadeJob& job) { return job.self == self; }))
+                return true;
+
+            if (std::any_of (videoFades.begin(), videoFades.end(), [&self] (const VideoFade& fade) { return fade.self == self; }))
+                return false;
+
+            engine.submit (origin::engine, "run.ended", one (self));
+            return true;
+        });
     }
 
     void Runner::takeInputMeters()
@@ -26302,6 +26365,12 @@ namespace wfg::cue
 
         if (const auto* run = runs.find (ahead); run != nullptr && ! run->isFinished())
             engine.submit (origin::engine, "run.stop", one (run->id));
+
+        /*  AND IT IS NOBODY'S FROM HERE (proofread 2026-12-28, A10). Ended and
+            taken by no round, it read as this member already played, at this
+            member's turn in every round that came after. */
+        if (! ahead.empty() && ! job.hasTaken (ahead))
+            job.taken.push_back (ahead);
 
         job.aheadCue.clear();
         job.aheadRun.clear();

@@ -835,6 +835,18 @@ namespace wfg::pair
                     return bad();
 
                 fade.moveDomain = static_cast<cue::MoveDomain> (domain);
+
+                /*  AN AUX'S OWN, by its key - `aux:`, the aux, the entry (proofread
+                    2026-12-28, A12). The line never said it, and a fade of an aux
+                    under way was let go of here on its first tick: the aux stayed
+                    where it was for the rest of the show, both machines saying
+                    they were in step. Read off the key, a leader of any build of
+                    this format says it. */
+                if (fade.dca.empty() && fade.target.rfind ("aux:", 0) == 0
+                      && fade.target.size() > 5 + fade.move.size()
+                      && fade.target.compare (fade.target.size() - fade.move.size() - 1, std::string::npos, ":" + fade.move) == 0)
+                    fade.aux = fade.target.substr (4, fade.target.size() - fade.move.size() - 5);
+
                 fade.curve = cue::FadeShapes {};
                 fade.curve.rising.kind = static_cast<cue::FadeShape::Kind> (curve);
                 at.fades.push_back (std::move (fade));
