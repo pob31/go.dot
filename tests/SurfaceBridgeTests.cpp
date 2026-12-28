@@ -7429,6 +7429,7 @@ TEST_CASE ("surface bridge: a pad held on a surface of two ports is let go of wh
 
     auto away = both;
     away["PORTPAD1"].bound = false;
+    desk.bridge.portsRebound ({ "PORTPAD1" });
     desk.declare ({ spec }, away);
     desk.ticks (2);
     REQUIRE (desk.submitted.size() == 1u);
@@ -7504,6 +7505,8 @@ TEST_CASE ("surface bridge: an extension's cable leaves the master on its bank, 
     desk.ticks (3);
     desk.clear();
 
+    //  As serve says it: the port first, then what the surfaces are on.
+    desk.bridge.portsRebound ({ "PORTXT01" });
     desk.declare ({ spec }, away);
     desk.ticks (3);
 
@@ -7533,12 +7536,66 @@ TEST_CASE ("surface bridge: an extension's cable leaves the master on its bank, 
 
     //  Back: painted, on the second bank, and the master not painted again.
     desk.clear();
+    desk.bridge.portsRebound ({ "PORTXT01" });
     desk.declare ({ spec }, both);
     desk.ticks (3);
     CHECK (contains (sentOn (desk.sink, "PORTXT01"), surface::deviceQuery (0x15)));
     CHECK (contains (sentOn (desk.sink, "PORTXT01"), surface::lcdCell (0x15, 0, 0, "Effects")));
     CHECK_FALSE (contains (sentOn (desk.sink, "PORTMCU1"), surface::deviceQuery (0x14)));
     CHECK_FALSE (all());
+
+    //  Put on another device in the settings, with both there: that line anew, and the hand still the master's.
+    desk.arrive ("PORTXT01", { 0x90, 0x68, 0x7f });
+    desk.ticks (3);
+    desk.clear();
+    desk.bridge.portsRebound ({ "PORTXT01" });
+    desk.declare ({ spec }, both);
+    desk.ticks (3);
+    CHECK (released ("/godot/dca/" + effects + "/trim"));
+    CHECK_FALSE (released ("/godot/dca/" + music + "/trim"));
+    CHECK_FALSE (all());
+    CHECK (contains (sentOn (desk.sink, "PORTXT01"), surface::deviceQuery (0x15)));
+    CHECK_FALSE (contains (sentOn (desk.sink, "PORTMCU1"), surface::deviceQuery (0x14)));
+
+    //  The master's own, the other way round: it is let go of and asked who it is, and the extension is not.
+    desk.arrive ("PORTXT01", { 0x90, 0x68, 0x7f });
+    desk.ticks (3);
+    desk.clear();
+    desk.bridge.portsRebound ({ "PORTMCU1" });
+    desk.declare ({ spec }, both);
+    desk.ticks (3);
+    CHECK (released ("/godot/dca/" + music + "/trim"));
+    CHECK_FALSE (released ("/godot/dca/" + effects + "/trim"));
+    CHECK (contains (sentOn (desk.sink, "PORTMCU1"), surface::deviceQuery (0x14)));
+    CHECK_FALSE (contains (sentOn (desk.sink, "PORTXT01"), surface::deviceQuery (0x15)));
+
+    //  And both at once, as one: everything.
+    desk.clear();
+    desk.bridge.portsRebound ({ "PORTMCU1", "PORTXT01" });
+    desk.declare ({ spec }, both);
+    desk.ticks (3);
+    CHECK (all());
+}
+
+TEST_CASE ("surface bridge: a D700's two ports are one unit, whichever is said anew (proofread 2026-12-28, C3)")
+{
+    Desk desk;
+    const auto d700 = desk.makeSurface ("d700", "D700");
+    const auto band = desk.makeDca ("Band");
+    desk.pin (desk.strips[d700][0], band);
+    const auto spec = desk.spec (d700, "d700", { "PORTBNK1", "PORTBNK2" });
+    const std::map<std::string, surface::PortState> both { { "PORTBNK1", plugged ("One") }, { "PORTBNK2", plugged ("Two") } };
+    desk.declare ({ spec }, both);
+    desk.ticks (3);
+    desk.arrive ("PORTBNK1", { 0x90, 0x68, 0x7f });
+    desk.ticks (2);
+    desk.clear();
+
+    desk.bridge.portsRebound ({ "PORTBNK2" });
+    desk.declare ({ spec }, both);
+    desk.ticks (2);
+    CHECK (std::any_of (desk.submitted.begin(), desk.submitted.end(), [] (const Event& event) { return event.command == "node.releaseAll"; }));
+    CHECK (contains (sentOn (desk.sink, "PORTBNK1"), surface::deviceQuery (0x14)));
 }
 
 TEST_CASE ("surface bridge: a unit that introduces itself unasked has just started, and is painted whole (audit 2026-12-26, B134)")

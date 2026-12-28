@@ -5146,15 +5146,34 @@ namespace wfg::surface
 
         for (auto& box : s.surfaces)
         {
-            const auto onOne = std::any_of (box.banks.begin(), box.banks.end(),
-                                            [&portIds] (const State::Bank& bank)
-                                            {
-                                                return std::find (portIds.begin(), portIds.end(), bank.port)
-                                                         != portIds.end();
-                                            });
+            const auto isAnew = [&portIds] (const State::Bank& bank)
+            {
+                return ! bank.port.empty() && std::find (portIds.begin(), portIds.end(), bank.port) != portIds.end();
+            };
 
-            if (! onOne)
+            if (std::none_of (box.banks.begin(), box.banks.end(), isAnew))
                 continue;
+
+            /*  A LINE OF IT, AND NOT ITS NEIGHBOURS (audit 2026-12-27, process-5;
+                proofread 2026-12-28, C3): an extension's cable let go of what the
+                master's hands held, from here, before the declaration that spares
+                them was read. A D700's two ports are one unit, and go together. */
+            if (box.profile != Profile::d700
+                  && std::any_of (box.banks.begin(), box.banks.end(), [&] (const State::Bank& bank) { return ! bank.port.empty() && ! isAnew (bank); }))
+            {
+                for (std::size_t line = 0; line < box.banks.size(); ++line)
+                    if (isAnew (box.banks[line]))
+                    {
+                        s.oweLine (box, line);
+                        box.banks[line].repaint = true;
+
+                        //  The first line's is the surface's.
+                        if (line == 0)
+                            box.serial.clear();
+                    }
+
+                continue;
+            }
 
             /*  WHAT WAS BEHIND THE PORT HAS GONE, whatever comes now: its hands
                 are let go of, its serial forgotten, and a surface connected

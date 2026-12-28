@@ -41933,3 +41933,14 @@ of Windows 11), where the mend looked for the one Linux and macOS give. Microsof
 
 **Not seen on hardware**: two like interfaces on any system, and a cable pulled for half a minute. That Windows keeps the
 group while the cable is out is not known. If it does not, the second join is a first one, and goes through as it did.
+
+## 205. The fixes of the three audits, read again: an extension's cable
+
+*The author, 2026-12-28: "Yes, do the Mackie extension one, then the importer".* BYJ says that a line of a surface goes and comes back
+and the others do not notice. The bank and the page did hold. What a hand held on the master did not: a port that is opened
+again, or found gone, is told to the surfaces before they are declared (`portsRebound`), and that let go of the whole surface,
+whichever of its lines it was - a held pad stopped, a fader being ridden went back under the finger, the master was painted
+whole. It is that line's now, as BYJ has it. A D700's two ports are one unit, and go together. The test told the surfaces only
+the second half of what the program tells them, and tells them both now.
+
+**Not seen on hardware**: no extension was at hand.
