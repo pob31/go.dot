@@ -109,6 +109,44 @@ checked, and Go.dot's OSC cue editor offers them as menus (§6). The fetch ends 
 - The record in Go.dot's log carries the host and the identifier as applied, so a replay needs
   no socket and draws nothing.
 
+### 3.1 `mount.pair`: the processor is one of two
+
+*(Proposed, 2026-12-29; namespace draft §208.)* A processor that runs as a main and a backup on two
+computers is ONE device with two hosts. Both hold the root. Go.dot sends every message to both, and
+asks, fetches and answers the one that leads.
+
+```
+/godot/cmd/mount/pair  ,sssii  prefix  role  peerHost  peerPort  peerQueryPort
+```
+
+| Argument | Meaning |
+|---|---|
+| `prefix` | The processor's root, as it declared it. |
+| `role` | `main` or `backup`: the sender's own. |
+| `peerHost` | The other computer's address, a literal one. |
+| `peerPort` | Where the other one receives OSC. |
+| `peerQueryPort` | Where its OSCQuery server answers, or `0`. |
+
+- **Sent by the processor that sends**, right after each declare and every ten seconds. The one
+  that follows never declares and never sends this.
+- The other computer becomes the device's second host (`mount/secondHost`, `secondPort`,
+  `secondQueryPort`), written only where it differs: one undo step, and an edit of the show only
+  the first time. Under the show lock a pair that would write a row is refused `locked`.
+- **Which of the two leads is not in the show.** The one that declares leads. When the backup takes
+  over it declares from the second host: nothing of the show moves, the lock refuses nothing, and
+  from then on Go.dot asks and answers the backup. `mount/leader` reads which, as `host:port`.
+- Refused `bad-value`: a role that is neither, a peer that is no address or is the sender's own, a
+  port outside 1..65535, a sender the device has at neither of its hosts.
+- The answer goes to the sender, at its own port:
+
+```
+/godot/paired  ,ss  id  outcome          outcome: updated | <reason>
+```
+
+- A Go.dot that does not know the command answers nothing. The processor then works with it as
+  with one host: after a takeover the backup's declare moves the device's host, which a locked
+  show refuses.
+
 ## 4. `cue.capture`: make or update a cue
 
 ```
@@ -179,7 +217,8 @@ A capture longer than 1,200 bytes is sent as several datagrams, back to back:
   `locked`, `unknown-id`, `bad-address`, `bad-value`, `type-mismatch`.
 - `number` and `name` are the cue's as they now stand; empty on a refusal.
 - It goes to the device whose root is `from`, at its declared host and port, wherever the
-  datagram came from and whatever the cue aims at (ARR).
+  datagram came from and whatever the cue aims at (ARR). Of a device that is two machines (§3.1),
+  at the one that leads.
 - A capture with no `from`, or one naming a root no device holds, is answered to the processor
   that asked as far as Go.dot can tell, among the declared devices at the sender's address: the
   one whose port the datagram left from, else the one the cue is aimed at, else the only one, else
@@ -249,6 +288,12 @@ declare without it next time (namespace draft §88). When the short form is answ
 long form once more (after 1.0.0beta58), so a WFS-DIY started before Go.dot does not stay on the short
 form; an older Go.dot leaves that one unanswered, and WFS-DIY keeps to the short form. It spaces a capture's chunks 5 ms apart, and its
 receive queue takes a cue of thousands of messages at Go.dot's pace.
+
+**A main and a backup.** A WFS-DIY set as one of two sends `mount.pair` (§3.1) after each declare
+and every ten seconds, from the computer that sends, naming the other's control address, UDP port
+and OSCQuery port. The one that follows sends Go.dot nothing; it acts on what its main passes it,
+and Go.dot's own copies reach it only to be there when it takes over. A cue asked for at the
+follower's screen is written by the one that sends, so Go.dot still has one talker.
 
 **What it describes**, beyond today's `/wfs/input`, `/wfs/output`, `/wfs/reverb` and `/wfs/config`:
 
@@ -340,6 +385,7 @@ Per-cue triggers, made from templates, as QLab's are (decision G):
 - **A recall that answers** *(proposed)*: the processor reports the snapshot it loaded, under its
   prefix, and the cue waits for that report (a `heard` wait). Recall is fire-and-forget today
   (decision D).
-- **Two processors with one root** — two WFS-DIY boxes both declaring `/wfs`: the second
-  overwrites the first's host. One of them needs another root.
+- **Two processors with one root that are not a pair** — two WFS-DIY boxes both declaring `/wfs`
+  on their own: the second overwrites the first's host. One of them needs another root. A main and
+  its backup are one device with two hosts (§3.1).
 - **VALS are not checked** when a cue fires: a value off the menu is still sent.

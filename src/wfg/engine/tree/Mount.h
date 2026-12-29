@@ -276,6 +276,34 @@ namespace wfg::tree
         std::string readback = "none";
         int queryPort = 0;
 
+        /*  THE DEVICE'S OTHER HOST, when it is two machines (namespace draft
+            §208): a main processor and its backup, both holding the one root.
+            Every message for the device goes to both, so the one that follows
+            hears what the one that sends does; what is asked, fetched and
+            heard is the one that leads. Empty for a device that is one
+            machine, which is every device but a processor that said it is one
+            of a pair (`mount.pair`).
+
+            `secondPort` and `secondQueryPort` are nought when the second
+            machine uses the first's numbers, which two copies of one program
+            do unless somebody changed one of them. */
+        std::string secondHost;
+        int secondPort = 0;
+        int secondQueryPort = 0;
+
+        /*  WHICH OF THE TWO THIS DECLARATION IS WRITTEN FOR, and never in the
+            show: false as the rows of the show read, true once `asReached`
+            has put the second host in `host`, `port` and `queryPort` because
+            it is the one that leads - with the first host in the `second`
+            members, so the two are still both here, and still the pair. */
+        bool secondLeads = false;
+
+        bool hasTwoHosts() const noexcept { return ! secondHost.empty(); }
+
+        /** The port of the host that is in `secondHost`: its own, or the other's. */
+        int secondPortOrFirst() const noexcept { return secondPort > 0 ? secondPort : port; }
+        int secondQueryPortOrFirst() const noexcept { return secondQueryPort > 0 ? secondQueryPort : queryPort; }
+
         /*  WHETHER THIS DEVICE DESCRIBES ITSELF, which is the difference
             between the two kinds of target a show can hold.
 
@@ -410,6 +438,62 @@ namespace wfg::tree
     std::vector<std::string> rootsOfNamespace (std::string_view json);
 
     //==============================================================================
+    /*  WHICH HOST OF A DEVICE WITH TWO LEADS (namespace draft §208).
+
+        Runtime, by mount id, and not a row of the show: the document holds
+        what someone decided (PRD §4.10) - that this device is these two
+        machines - and which of them is sending tonight is what the machines
+        happen to be doing. A takeover is therefore never an edit, has no undo
+        step, and passes the show lock.
+
+        Set by the commands a processor sends (`mount.declare` from the host
+        that leads, `mount.pair`), which are logged with the host they came
+        from as applied, so a replay and a following Go.dot arrive at the same
+        answer from the records alone. The first host leads until something
+        says otherwise.
+    */
+    class MountLeaders
+    {
+    public:
+        /** Says which host leads. True when that changed something. */
+        bool set (const std::string& mountId, bool secondLeads)
+        {
+            auto& held = second[mountId];
+
+            if (held == secondLeads)
+                return false;
+
+            held = secondLeads;
+            ++version;
+            return true;
+        }
+
+        bool secondLeads (const std::string& mountId) const
+        {
+            const auto found = second.find (mountId);
+            return found != second.end() && found->second;
+        }
+
+        /** Moves whenever a leader does: what is built from this is built again. */
+        std::uint64_t revision() const noexcept { return version; }
+
+    private:
+        std::map<std::string, bool> second;
+        std::uint64_t version = 1;
+    };
+
+    /*  THE DECLARATION AS THE DEVICE IS REACHED NOW: the one given when the
+        first host leads or there is no second, and otherwise the same device
+        with the second host's address in `host`, `port` and `queryPort` and
+        the first's in the `second` members, ports written out. Everything
+        that asks, fetches or listens reads `host` and so follows the leader
+        without knowing there are two; the sender reads both.
+
+        Its own inverse: given a declaration already turned, with false, it
+        gives the rows' order back. */
+    MountDeclaration asReached (MountDeclaration declaration, bool secondLeads);
+
+    //==============================================================================
     /*  Every mount that has been loaded, and the values written to them.
 
         The values live here rather than in the document because they are
@@ -421,6 +505,23 @@ namespace wfg::tree
     class MountTable
     {
     public:
+        /*  WHERE IT READS WHICH HOST OF A DEVICE LEADS (namespace draft §208).
+            Every declaration it is given is kept `asReached`; `leaderMoved`
+            turns the one it holds when the leader changes between two loads.
+            Never set, every device is reached at its first host. */
+        void follow (const MountLeaders* leaders) noexcept { leading = leaders; }
+        void leaderMoved (const std::string& mountId);
+
+        /** `mount/leader`: of a device that is two machines, the one reached now as host:port; else empty. */
+        std::string leaderOf (const std::string& mountId) const
+        {
+            const auto* declaration = declarationOf (mountId);
+
+            return declaration != nullptr && declaration->hasTwoHosts()
+                     ? declaration->host + ":" + std::to_string (declaration->port)
+                     : std::string {};
+        }
+
         /** Loads or reloads one mount. Replaces whatever was there before. */
         MountResult load (const MountDeclaration& mount, std::string_view json);
 
@@ -808,6 +909,14 @@ namespace wfg::tree
         std::set<std::string> written;
 
         std::map<std::string, Entry> mounts;   // by mount id, so the order is stable
+
+        const MountLeaders* leading = nullptr;
+
+        /** The declaration as it is kept: turned to the host that leads. */
+        MountDeclaration kept (const MountDeclaration& mount) const
+        {
+            return asReached (mount, leading != nullptr && leading->secondLeads (mount.id));
+        }
 
         /*  Read-backs, by address, separate from the nodes because they are a
             different fact about the same thing and because a reload of the

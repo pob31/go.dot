@@ -21,6 +21,7 @@
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/document/Sequence.h>
 #include <wfg/engine/osc/OscValue.h>
+#include <wfg/engine/osc/UdpEndpoint.h>
 #include <wfg/engine/tree/Mount.h>
 #include <wfg/engine/tree/TreeCommands.h>
 
@@ -110,14 +111,15 @@ namespace wfg::tree
             None at the sender's host - a script, a sender that never declared
             - and the device the cue aims at hears, as before. */
         std::vector<std::string> answeredMounts (const doc::ShowDocument& document, const std::string& host,
-                                                 std::optional<int> port, const std::string& aimed)
+                                                 std::optional<int> port, const std::string& aimed,
+                                                 const MountLeaders* leaders)
         {
             std::vector<std::string> atHost;
             std::string atPort;
 
             if (! host.empty())
                 for (const auto& mountId : declaredMountIds (document))
-                    if (const auto to = answerAddressOf (document, mountId); to && to->host == host)
+                    if (const auto to = answerAddressOf (document, mountId, leaders); to && to->host == host)
                     {
                         atHost.push_back (mountId);
 
@@ -345,9 +347,13 @@ namespace wfg::tree
         return port;
     }
 
-    std::optional<AnswerAddress> answerAddressOf (const doc::ShowDocument& document, const std::string& mountId)
+    std::optional<AnswerAddress> answerAddressOf (const doc::ShowDocument& document, const std::string& mountId,
+                                                  const MountLeaders* leaders)
     {
-        const auto declaration = mountDeclarationFor (document, mountId);
+        auto declaration = mountDeclarationFor (document, mountId);
+
+        if (declaration)
+            declaration = asReached (*declaration, leaders != nullptr && leaders->secondLeads (mountId));
 
         if (! declaration || ! declaration->serial.empty() || declaration->port < 1 || declaration->port > 65535
             || declaration->host.empty())
@@ -358,7 +364,7 @@ namespace wfg::tree
 
     //==========================================================================
     void registerAuthoringCommands (CommandRegistry& registry, doc::ShowDocument& document, RawSender& answers,
-                                    DescribeRequest describe, HandsPlaceRead handsPlace)
+                                    DescribeRequest describe, HandsPlaceRead handsPlace, MountLeading leading)
     {
         //----------------------------------------------------------------------
         /*  THE PROCESSOR BECOMES A DEVICE (namespace draft §56, AEJ).
@@ -383,7 +389,7 @@ namespace wfg::tree
                           { "name", 's', false }, { "id", 's', true }, { "host", 's', true },
                           { "bundles", 'i', true } },
                         true,
-                        [&document, &answers, describe] (CommandContext& context, const std::vector<osc::Value>& args)
+                        [&document, &answers, describe, leading] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto prefix = args[0].getString();
                             const auto port = args[1].getInt32();
@@ -423,6 +429,25 @@ namespace wfg::tree
                             auto deviceId = mountWithRoot (document, prefix);
                             const auto creating = deviceId.empty();
 
+                            /*  THE DEVICE'S OTHER MACHINE DECLARING (namespace draft
+                                §208): the backup of a pair, sending now that its
+                                main does not. The show already says this address
+                                is the device - `mount.pair` wrote it - so nothing
+                                of the show moves, the lock has nothing to refuse,
+                                and what changes is which of the two leads. A
+                                declare from the first host says the same of the
+                                first; from an address the device has not got, it
+                                is the device moved, as before §208. */
+                            const auto fromSecond = [&document, &deviceId, &host, creating]
+                            {
+                                if (creating)
+                                    return false;
+
+                                const auto base = "/godot/mount/" + deviceId + "/";
+                                return attributeOr (document, base + "secondHost") == host
+                                         && attributeOr (document, base + "host") != host;
+                            }();
+
                             /*  Each row only when it differs, so a declare that
                                 changes nothing - a processor reconnecting, or
                                 saying its snapshots changed - is an empty step
@@ -430,6 +455,21 @@ namespace wfg::tree
                             std::vector<std::pair<std::string, std::string>> writes {
                                 { "host", host }, { "port", std::to_string (port) },
                                 { "queryPort", std::to_string (queryPort) } };
+
+                            if (fromSecond)
+                            {
+                                /*  Its ports are the second's, and written only
+                                    where they are not what the rows already come
+                                    to: a nought there is "the first's". */
+                                const auto declared = mountDeclarationFor (document, deviceId);
+                                writes.clear();
+
+                                if (declared && declared->secondPortOrFirst() != port)
+                                    writes.push_back ({ "secondPort", std::to_string (port) });
+
+                                if (declared && queryPort > 0 && declared->secondQueryPortOrFirst() != queryPort)
+                                    writes.push_back ({ "secondQueryPort", std::to_string (queryPort) });
+                            }
 
                             if (creating)
                             {
@@ -481,6 +521,9 @@ namespace wfg::tree
                                     return Outcome::rejected (edit.reason);
                                 }
 
+                            //  The one that declares is the one that sends: it leads.
+                            leading.set (deviceId, fromSecond);
+
                             answer (deviceId, creating ? "created" : "updated");
 
                             if (queryPort > 0 && describe)
@@ -489,6 +532,140 @@ namespace wfg::tree
                             auto applied = args;
                             applied.resize (saysBundles ? 7 : 6, osc::Value::string ({}));
                             applied[4] = osc::Value::string (deviceId);
+                            applied[5] = osc::Value::string (host);
+                            return Outcome::ok (std::move (applied));
+                        } });
+
+        //----------------------------------------------------------------------
+        /*  THE PROCESSOR IS ONE OF TWO (namespace draft §208).
+
+            Sent by the processor that sends, after each declare and every ten
+            seconds: its root, whether it is the main or the backup, and where
+            the other one is. The other one's address becomes the device's
+            second host - or its first, when it is the backup that sends and
+            the show knew this one as the second - which is an edit of the
+            show, one undo step, and refused under the lock. Which of the two
+            leads is not an edit: it is said even where the rows could not be
+            written, so a takeover in a locked show still moves the questions
+            and the answers to the machine that took over.
+
+            THE SENDER'S HOST IS THE DATAGRAM'S, recorded, as a declare's is.
+            A sender the device does not have at either host is refused: the
+            declare that comes just before it would have made it the device's,
+            unless the lock refused that too. */
+        registry.add ({ "mount.pair",
+                        "A processor says it is one of two, a main and its backup: the other one's address becomes"
+                        " the device's second host, and this one leads. Answers /godot/paired <id> <outcome>.",
+                        { { "prefix", 's', false }, { "role", 's', false }, { "peerHost", 's', false },
+                          { "peerPort", 'i', false }, { "peerQueryPort", 'i', false }, { "host", 's', true } },
+                        true,
+                        [&document, &answers, leading] (CommandContext& context, const std::vector<osc::Value>& args)
+                        {
+                            const auto prefix = args[0].getString();
+                            const auto role = args[1].getString();
+                            const auto peerHost = args[2].getString();
+                            const auto peerPort = args[3].getInt32();
+                            const auto peerQueryPort = args[4].getInt32();
+                            auto host = args.size() > 5 ? args[5].getString() : std::string {};
+
+                            if (host.empty() && context.origin != nullptr)
+                                host = originHost (*context.origin);
+
+                            const auto deviceId = mountWithRoot (document, prefix);
+
+                            //  No device at this root: nobody declared, and there is no port to answer at.
+                            if (deviceId.empty())
+                                return Outcome::rejected (reason::unknownId);
+
+                            const auto declared = mountDeclarationFor (document, deviceId);
+
+                            if (! declared)
+                                return Outcome::rejected (reason::unknownId);
+
+                            const auto isFirst = declared->host == host;
+                            const auto isSecond = ! isFirst && declared->secondHost == host;
+
+                            const auto answer = [&] (const std::string& outcome)
+                            {
+                                //  At its own port: the first's, unless it is the second and has one of its own.
+                                const auto port = isSecond ? declared->secondPortOrFirst() : declared->port;
+
+                                if (! host.empty() && port >= 1 && port <= 65535)
+                                    answers.queue (host, port, answerPacket ("/godot/paired", { deviceId, outcome }));
+                            };
+
+                            if (host.empty() || (role != "main" && role != "backup") || ! osc::isIpv4Literal (peerHost)
+                                || peerHost == host || peerPort < 1 || peerPort > 65535
+                                || peerQueryPort < 0 || peerQueryPort > 65535
+                                || (! isFirst && ! isSecond))
+                            {
+                                answer (reason::badValue);
+                                return Outcome::rejected (reason::badValue);
+                            }
+
+                            //  Which of the two sends is said first, and whatever the lock says below.
+                            leading.set (deviceId, isSecond);
+
+                            /*  The other one's rows, each only when it differs,
+                                and a port only when it is not what the rows
+                                already come to. */
+                            std::vector<std::pair<std::string, std::string>> writes;
+
+                            if (isFirst)
+                            {
+                                if (declared->secondHost != peerHost)
+                                    writes.push_back ({ "secondHost", peerHost });
+
+                                if (declared->secondPortOrFirst() != peerPort)
+                                    writes.push_back ({ "secondPort", std::to_string (peerPort) });
+
+                                if (peerQueryPort > 0 && declared->secondQueryPortOrFirst() != peerQueryPort)
+                                    writes.push_back ({ "secondQueryPort", std::to_string (peerQueryPort) });
+                            }
+                            else
+                            {
+                                if (declared->host != peerHost)
+                                    writes.push_back ({ "host", peerHost });
+
+                                if (declared->port != peerPort)
+                                {
+                                    /*  The second's own port is written out first
+                                        where it was "the first's", or moving the
+                                        first's would move it too. */
+                                    if (declared->secondPort == 0)
+                                        writes.push_back ({ "secondPort", std::to_string (declared->port) });
+
+                                    writes.push_back ({ "port", std::to_string (peerPort) });
+                                }
+
+                                if (peerQueryPort > 0 && declared->queryPort != peerQueryPort)
+                                {
+                                    if (declared->secondQueryPort == 0 && declared->queryPort > 0)
+                                        writes.push_back ({ "secondQueryPort", std::to_string (declared->queryPort) });
+
+                                    writes.push_back ({ "queryPort", std::to_string (peerQueryPort) });
+                                }
+                            }
+
+                            if (document.isLocked() && ! writes.empty())
+                            {
+                                answer (reason::locked);
+                                return Outcome::rejected (reason::locked);
+                            }
+
+                            const auto base = "/godot/mount/" + deviceId + "/";
+
+                            for (const auto& [row, text] : writes)
+                                if (const auto edit = document.setAttribute (base + row, text); ! edit.ok)
+                                {
+                                    answer (edit.reason);
+                                    return Outcome::rejected (edit.reason);
+                                }
+
+                            answer ("updated");
+
+                            auto applied = args;
+                            applied.resize (6, osc::Value::string ({}));
                             applied[5] = osc::Value::string (host);
                             return Outcome::ok (std::move (applied));
                         } });
@@ -527,7 +704,7 @@ namespace wfg::tree
                           { "id", 's', false }, { "name", 's', false }, { "number", 's', false },
                           { "notes", 's', false }, { "messageIds", 's', false }, { "pair", 's', true, true } },
                         true,
-                        [&document, &answers, handsPlace] (CommandContext& context, const std::vector<osc::Value>& args)
+                        [&document, &answers, handsPlace, leading] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto first = args[0].getString();
                             const auto namesSender = first.empty() || first.front() == '/';
@@ -565,16 +742,17 @@ namespace wfg::tree
                                 const auto named = from.empty() ? std::string {} : mountWithRoot (document, from);
                                 const auto aimed = pairs.empty() ? std::string {}
                                                                  : mountCovering (document, pairs.front().first);
-                                const auto answered = ! named.empty() && answerAddressOf (document, named)
+                                const auto answered = ! named.empty() && answerAddressOf (document, named, leading.leaders)
                                                           ? std::vector<std::string> { named }
-                                                          : answeredMounts (document, senderHost, senderPort, aimed);
+                                                          : answeredMounts (document, senderHost, senderPort, aimed,
+                                                                            leading.leaders);
                                 const auto landed = outcome == "created" || outcome == "updated" || outcome == "appended";
                                 const auto base = "/godot/cue/" + cueId + "/";
                                 std::vector<std::pair<std::string, int>> sentTo;
 
                                 for (const auto& deviceId : answered)
                                 {
-                                    const auto to = answerAddressOf (document, deviceId);
+                                    const auto to = answerAddressOf (document, deviceId, leading.leaders);
 
                                     //  Two rows naming one socket hear it once.
                                     if (! to || std::find (sentTo.begin(), sentTo.end(),
@@ -867,7 +1045,7 @@ namespace wfg::tree
 
     //==========================================================================
     void registerDescriptionCommands (CommandRegistry& registry, doc::ShowDocument& document, MountTable& mounts,
-                                      const juce::File& bundleFolder, RawSender& answers)
+                                      const juce::File& bundleFolder, RawSender& answers, const MountLeaders* leaders)
     {
         /*  A FETCHED DESCRIPTION ADOPTED (namespace draft §56, AEM): submitted
             by serve's MountFetcher once the file is on disk, or with the
@@ -888,7 +1066,7 @@ namespace wfg::tree
                         { { "mount", 's', false }, { "file", 's', false }, { "nodeCount", 'i', false },
                           { "problem", 's', false } },
                         true,
-                        [&document, &mounts, &bundleFolder, &answers] (CommandContext&, const std::vector<osc::Value>& args)
+                        [&document, &mounts, &bundleFolder, &answers, leaders] (CommandContext&, const std::vector<osc::Value>& args)
                         {
                             const auto deviceId = args[0].getString();
                             const auto file = args[1].getString();
@@ -897,7 +1075,7 @@ namespace wfg::tree
                             if (! mountDeclarationFor (document, deviceId))
                                 return Outcome::rejected (reason::unknownId);
 
-                            const auto to = answerAddressOf (document, deviceId);
+                            const auto to = answerAddressOf (document, deviceId, leaders);
 
                             const auto answer = [&answers, &to, &deviceId] (int nodeCount, const std::string& why)
                             {

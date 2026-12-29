@@ -4917,6 +4917,30 @@
         </attribute>
       </optional>
       <optional>
+        <attribute name="secondHost">
+          <a:documentation>The address of the device-s other machine, when it is two (namespace draft 208): a main processor and its backup, both holding the one root. Every message for the device goes to both, so the one that follows hears what the one that sends does; what is asked, fetched and heard is the one that leads, which mount/leader names. Written by the processor itself when it says it is one of a pair (mount.pair), or by hand; a literal address, as mount/host is and for its reason. Empty for a device that is one machine.</a:documentation>
+          <data type="string"/>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="secondPort">
+          <a:documentation>The port the device-s other machine listens on (namespace draft 208). Nought, the default, is the same number as mount/port, which two copies of one program use unless somebody changed one of them.</a:documentation>
+          <data type="integer">
+            <param name="minInclusive">0</param>
+            <param name="maxInclusive">65535</param>
+          </data>
+        </attribute>
+      </optional>
+      <optional>
+        <attribute name="secondQueryPort">
+          <a:documentation>The port the device-s other machine answers OSCQuery on (namespace draft 208). Nought, the default, is the same number as mount/queryPort.</a:documentation>
+          <data type="integer">
+            <param name="minInclusive">0</param>
+            <param name="maxInclusive">65535</param>
+          </data>
+        </attribute>
+      </optional>
+      <optional>
         <attribute name="serial">
           <a:documentation>The serial port this device is on when its transport is serial (namespace draft 51, PC.11): a port of the show whose framing is slip. Empty, or a port reading lines, and the device is refused when the show loads, in words.</a:documentation>
           <data type="string"/>

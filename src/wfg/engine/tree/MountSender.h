@@ -178,6 +178,16 @@ namespace wfg::tree
                 AYK): the device's own, when its `removePrefix` is on; empty
                 otherwise. Copied at queue time with the rest. */
             std::string removedPrefix {};
+
+            /*  THE DEVICE'S OTHER HOST, when it is two machines (namespace
+                draft §208): every datagram for `host` goes there as well, so
+                a backup processor hears what its main does and is where the
+                main was when it takes over. A port of nought is no other
+                host. `host` is the one that leads, and the only one whose
+                send is counted: the device is reached when its leader is.
+                Copied at queue time with the rest. */
+            std::string alsoHost {};
+            int alsoPort = 0;
         };
         /*  THE DESTINATION A DECLARATION NAMES, made in one place (namespace
             draft §57, DP.1): host, port, rate cap, bundles, and the serial

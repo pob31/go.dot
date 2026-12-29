@@ -42172,3 +42172,62 @@ The web page was driven in Edge, in English and in French.
 screen; a plugin's window on a Mac; Safari. **Older, met on the way and left**: a backup that joins in the middle of a crossfade has both songs
 at full for the rest of it; a sound played backwards is placed from its end whatever second is asked; in *Gapless*, a next song that cannot
 be armed was asked for again thirty times in two seconds, and is once more at the boundary now.
+
+## 208. A device that is two machines: a processor and its backup
+
+*The author, 2026-12-28, of WFS-DIY's main and backup processors: "You can plan the changes to the Android tablet and Go.dot to make
+the changes everywhere so the protocols match"; and 2026-12-29: "You can start on Go.dot".* WFS-DIY can now run as two computers, a
+main and a backup, with one show (its own plan: `Documentation/redundancy-plan.md` in its repository). Both hold the root `/wfs`. Until
+this section a device was one host: the backup's declare after a takeover moved the device's host, which is an edit of the show, and a
+locked show refused it. §8 of the authoring protocol said as much: "two WFS-DIY boxes both declaring `/wfs`: the second overwrites the
+first's host". What is decided here is the implementer's *(proposed)*, and the author's to change.
+
+### 208.1 What it does
+
+- **BZY** *(proposed)* **A device may have a second host.** Three rows of the show, `mount/secondHost`, `mount/secondPort` and
+  `mount/secondQueryPort`; a port of nought is the first's. Every message for the device goes to both, the one that leads first: the
+  machine that follows hears what the one that sends does, and is where the other was when it takes over. A message is sent when the
+  leader was reached; what the other's send came to is not the message's outcome, so a backup switched off tonight fails no cue.
+  Devices on the engine's own socket only: a connection, a broker and a serial port reach one machine.
+- **BZZ** *(proposed)* **Which of the two leads is not in the show.** It is what the machines are doing tonight (PRD §4.10), kept by
+  mount identifier beside the mount table (`MountLeaders`) and read at `mount/leader` as `host:port`. A takeover is no edit, has no
+  undo step and passes the show lock. The first host leads until something says otherwise.
+- **CAA** *(proposed)* **The processor says it.** A `mount.declare` from the device's second host changes nothing of the show and
+  makes that host the leader; one from the first makes the first the leader; one from an address the device has not got is the device
+  moved, as before. And a new command, `mount.pair` (§208.2), names the other machine.
+- **CAB** *(proposed)* **Asked, fetched and heard: the leader.** A verified cue's question, a description's fetch, a listening
+  session and every answer (`/godot/declared`, `/godot/captured`, `/godot/described`, `/godot/paired`) go to the host that leads. Both
+  hosts may send to Go.dot under strict senders; the reports heard as the device's are the leader's alone. A question that travels as
+  an OSC message goes to both, as a write does: the one that follows answers nothing while it holds, and what it might say is not
+  heard.
+
+The mount table keeps each declaration *as reached* (`asReached`): the leader's address in `host`, `port` and `queryPort`, the other
+in the `second` members. So the Runner, the probe, the listener, the fetcher and the presets follow the leader without knowing a
+device can be two.
+
+### 208.2 The command
+
+```
+/godot/cmd/mount/pair  ,sssii[s]  prefix  role  peerHost  peerPort  peerQueryPort  [host]
+```
+
+Sent by the processor that sends, after each declare and every ten seconds. `role` is `main` or `backup`: the sender's. `peerHost` is the
+other machine's address, a literal one, with the port it takes messages on and its OSCQuery port (nought: none said). `host` is the sender's,
+left out on the wire: the datagram's, written into the applied record as a declare's is, so a replay and a following Go.dot have it.
+
+- The sender is the device's first host: the other becomes its second, each row written only where it differs. The first leads.
+- The sender is its second host: the second leads, and a peer that is not the first host is written as the first.
+- One undo step, and an edit of the show only when a row moved. Under the lock a pair that would move one is refused `locked`; which
+  of the two leads is said all the same.
+- Refused `bad-value`: a role that is neither, a peer that is no address or is the sender itself, a port out of range, a sender the
+  device has at neither host. Refused `unknown-id`, and answered to nobody: a root no device holds.
+- Answered `/godot/paired <id> <outcome>` at the sender's own port, `updated` when it applied.
+
+A Go.dot before this section answers nothing to the command, and WFS-DIY then says so in its Network tab and works with it as with
+one host.
+
+### 208.3 Not done
+
+- Two machines at one address, on two ports: a pair is two computers.
+- A second host for a device that never says it is one of two can be written by hand; nothing moves its leader but a declare.
+- The window: the two rows and which of the two leads are not yet in Show Settings.

@@ -543,6 +543,10 @@ mount,panic,The default resting state for this device's values: park or snap.
 mount,loaded,Whether the device's description file has been read. Go.dot fills this in.
 mount,nodeCount,How many addresses the device's description file provided. Go.dot fills this in.
 mount,queryPort,"The port the device answers OSCQuery on, separate from its message port. 0 means none."
+mount,secondHost,"The address of the device's other machine, when it is a main and a backup. Empty when it is one machine."
+mount,secondPort,"The other machine's message port. 0 means the same as the first's."
+mount,secondQueryPort,"The other machine's OSCQuery port. 0 means the same as the first's."
+mount,leader,"Which of the device's two machines leads now, as host:port. Empty when it is one machine."
 mount,readback,"Whether and how Go.dot can learn the device's values: none (the default, it cannot), oscquery or get (it can be asked), notify, xremote, subscribe or midi (it reports changes). Only askable devices allow verified cues."
 mount,sent,How many messages have been sent to this device since the show opened. A first check when a device is not responding.
 mount,heard,How many messages Go.dot has heard from this device since the show opened. A first check when a recording catches nothing.
