@@ -493,6 +493,16 @@ namespace wfg::tree
                                 changes nothing is answered and its description
                                 fetched again, so a snapshot stored during a locked
                                 show still reaches the menus. */
+                            /*  WHICH OF ITS TWO MACHINES LEADS is said before the
+                                lock is asked (namespace draft §208): it is not
+                                the show's, and a backup whose port the locked
+                                show has wrong has still taken over. Only by one
+                                of the two: an address the device has not got,
+                                refused below, moves nothing. */
+                            if (fromSecond
+                                || (! creating && attributeOr (document, "/godot/mount/" + deviceId + "/host") == host))
+                                leading.set (deviceId, fromSecond);
+
                             if (document.isLocked() && (creating || ! writes.empty()))
                             {
                                 answer (creating ? wantedId : deviceId, reason::locked);
@@ -521,7 +531,7 @@ namespace wfg::tree
                                     return Outcome::rejected (edit.reason);
                                 }
 
-                            //  The one that declares is the one that sends: it leads.
+                            //  The one that declares is the one that sends: it leads. A device just made has one host.
                             leading.set (deviceId, fromSecond);
 
                             answer (deviceId, creating ? "created" : "updated");

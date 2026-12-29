@@ -42230,4 +42230,17 @@ one host.
 
 - Two machines at one address, on two ports: a pair is two computers.
 - A second host for a device that never says it is one of two can be written by hand; nothing moves its leader but a declare.
-- The window: the two rows and which of the two leads are not yet in Show Settings.
+- A second host typed as a name and not an address is no second host: the window refuses it, and the engine reads it as none.
+
+### 208.4 The window, and the test
+
+- *Show settings > Network*: a device that is two machines shows the one that leads, whole, and the other by the end of its address
+  (`192.168.1.10 + .11`). The menu behind the address has *It is two machines: the other one, at an address...*, typed over the cell
+  and emptied to make the device one machine again, and says which leads now. Which leads is never chosen there.
+- `blackbox.authoring-pair`: a served Go.dot and two processors, the main at the loopback address and the backup at the machine's own
+  address on its network, which is the one way one machine has two. The device gets its second host; a cue fired is heard at both;
+  under the show lock the backup's declare is answered `updated`, moves nothing of the show and makes it the leader; a capture's
+  answer goes to the one that leads; the main declaring again leads again; and the log replays. Where there is no network address
+  beside the loopback it says so and passes.
+- Unit cases at the end of `AuthoringTests.cpp`: the rows, the refusals, the lock, the records replayed, and a device's two hosts both
+  sent to.

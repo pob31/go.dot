@@ -243,6 +243,33 @@ is opened without your application running.
 - **Every 10 seconds or so until a `/godot/declared` arrives**: Go.dot may start after you.
   WFS-DIY does exactly this.
 
+### 4.4 If your application runs as two computers: `mount.pair`
+
+*(Proposed, 2026-12-29.)* An application that runs as a main and a backup, both holding the one
+root, is ONE device in Go.dot with two hosts. Go.dot sends every message of your cues to both, so
+the backup hears what the main does; it asks, fetches your description from and answers the one
+that leads.
+
+```
+/godot/cmd/mount/pair  ,sssii  prefix  role  peerHost  peerPort  peerQueryPort
+```
+
+- **Send it from the computer that sends**, after each declare and every 10 seconds: your root,
+  `main` or `backup` (the sender's own role), and the OTHER computer's address (a literal one),
+  OSC port and OSCQuery port (`0` for none). The computer that follows declares nothing and sends
+  nothing to Go.dot.
+- Go.dot answers `/godot/paired <id> <outcome>` at the sender's port: `updated`, or a refusal's
+  reason (`bad-value`, `locked`).
+- **The one that declares leads.** When your backup takes over, it declares from its own address,
+  which Go.dot already has as the device's second host: nothing of the show changes, a locked show
+  refuses nothing, and from then on the backup is asked and answered. When the main comes back
+  and declares, it leads again.
+- The first `mount.pair` writes the second host into the show, which a locked show refuses: pair
+  your two computers before the show is locked.
+- **A Go.dot that does not know the command answers nothing.** Go on as with one computer: after
+  three unanswered sends or so, stop expecting an answer and say so to your operator.
+- Two computers, two addresses. Two copies on one computer are not a pair to Go.dot.
+
 ## 5. Keep your cue identifiers
 
 The protocol's one rule worth remembering: **the identifier wins**. When a cue with the identifier
@@ -458,7 +485,8 @@ answers come from the main.
 ## 11. Known limits
 
 - **One root per application.** Two copies of one application declaring the same root share one
-  device in Go.dot, the second moving the first's host. Give each its own root.
+  device in Go.dot, the second moving the first's host. Give each its own root - unless they are a
+  main and its backup, which say so (§4.4) and are one device with two hosts.
 - **Captures that do not name their sender.** WFS-DIY up to 1.0.0beta56 and S21_HiJack 0.3.0 send
   captures without `from`, beginning at `where`; Go.dot still reads them, and tells the two forms
   apart by the first argument alone - a root is empty or begins with `/`, `where` never does. Their

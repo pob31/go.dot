@@ -3730,6 +3730,7 @@ namespace wfg::client::ui
                 compile and not a gesture. */
             enum class Cell { name, prefix, host, port, rx, tx, bundles, doh, rollback, none, problem, kind, cross,
                               topics,     // topics is no column: edited over the host cell, from its menu (MQ.6)
+                              secondHost, // nor is its other machine's address (namespace draft §208)
                               perTick };
 
             static Cell cellAt (int x, int width)
@@ -3816,7 +3817,17 @@ namespace wfg::client::ui
                 }
                 else
                 {
-                    g.drawText (juce::String (entry.host), cells[2], juce::Justification::centredLeft, true);
+                    /*  A DEVICE THAT IS TWO MACHINES (namespace draft §208): the
+                        one that leads, in full, then the other by the end of
+                        its address - `192.168.1.10 + .11`. The cell is the width
+                        of one address; the menu behind it says both whole. */
+                    const auto other = entry.followingHost();
+                    const auto lastDot = other.rfind ('.');
+
+                    g.drawText (other.empty() ? juce::String (entry.host)
+                                              : juce::String (entry.leadingHost()) + " + "
+                                                    + juce::String (lastDot == std::string::npos ? other : other.substr (lastDot)),
+                                cells[2], juce::Justification::centredLeft, true);
 
                     /*  A PORT OF NOUGHT IS NOT A PORT. The row's own default is
                         nothing at all, deliberately - no number could be right
@@ -3962,6 +3973,7 @@ namespace wfg::client::ui
                         return;
 
                     case Cell::topics:
+                    case Cell::secondHost:
                     case Cell::none:   return;
                 }
             }
@@ -4005,6 +4017,7 @@ namespace wfg::client::ui
                     case Cell::prefix:   return juce::String (entry.prefix);
                     case Cell::host:     return juce::String (entry.host);
                     case Cell::topics:   return juce::String (entry.topics);
+                    case Cell::secondHost: return juce::String (entry.secondHost);
                     case Cell::rollback: return juce::String (entry.dohRollback);
                     case Cell::port:     return entry.port > 0 ? juce::String (entry.port) : juce::String();
                     case Cell::perTick:  return juce::String (entry.perTick);
@@ -4068,6 +4081,24 @@ namespace wfg::client::ui
                 menu.addItem (firstMqtt + 1, "On Go.dot's MQTT broker", true, onMqtt && entry.host.empty());
                 menu.addItem (firstMqtt + 2, "Topics: " + juce::String (entry.topics) + "...", onMqtt, false);
 
+                /*  AND ITS OTHER MACHINE (namespace draft §208): a processor's
+                    backup, which gets every message the first does. A
+                    processor that says it is one of two fills this itself;
+                    typed empty, the device is one machine again. Which of the
+                    two leads is said, never chosen here: the machines decide. */
+                if (entry.transport == "udp")
+                {
+                    menu.addSeparator();
+                    menu.addItem (firstMqtt + 3,
+                                  entry.secondHost.empty() ? juce::String ("It is two machines: the other one, at an address...")
+                                                           : "Its other machine: " + juce::String (entry.secondHost) + "...",
+                                  true, ! entry.secondHost.empty());
+
+                    if (! entry.secondHost.empty())
+                        menu.addItem (-1, "Leads now: " + juce::String (entry.leader.empty() ? entry.host : entry.leader),
+                                      false, false);
+                }
+
                 const auto id = entry.id;
                 const auto ports = serials;
                 const auto cables = midiPorts;
@@ -4087,6 +4118,13 @@ namespace wfg::client::ui
                                         for (std::size_t at = 0; at < rows.size(); ++at)
                                             if (rows[at].id == id)
                                                 rowNow = static_cast<int> (at);
+
+                                        if (chosen == firstMqtt + 3)
+                                        {
+                                            if (rowNow < static_cast<int> (rows.size()))
+                                                editAt (rowNow, Cell::secondHost, width);
+                                            return;
+                                        }
 
                                         if (chosen >= firstMqtt && send)
                                         {
@@ -4269,7 +4307,8 @@ namespace wfg::client::ui
 
                 const auto cells = cellsFor (place.withWidth (width).withX (list.getX()));
                 const auto index = cell == Cell::name ? 0 : cell == Cell::prefix ? 1
-                                 : cell == Cell::host || cell == Cell::topics ? 2 : cell == Cell::rollback ? 8
+                                 : cell == Cell::host || cell == Cell::topics || cell == Cell::secondHost ? 2
+                                 : cell == Cell::rollback ? 8
                                  : cell == Cell::perTick ? 14 : 3;
 
                 editing = entry.id;
@@ -4306,10 +4345,18 @@ namespace wfg::client::ui
                     if (typed == cellText (entry, cell))
                         return;
 
+                    /*  ITS OTHER MACHINE IS AN ADDRESS OR NOTHING (namespace
+                        draft §208): the engine sends to a literal address
+                        only, and reads anything else as no second machine -
+                        which a cell showing a name would hide. */
+                    if (cell == Cell::secondHost && typed.isNotEmpty() && juce::IPAddress (typed).toString() != typed)
+                        return;
+
                     const auto name = cell == Cell::name     ? "name"
                                     : cell == Cell::prefix   ? "prefix"
                                     : cell == Cell::host     ? "host"
                                     : cell == Cell::topics   ? "topics"
+                                    : cell == Cell::secondHost ? "secondHost"
                                     : cell == Cell::rollback ? "dohRollback"
                                     : cell == Cell::perTick  ? "perTick" : "port";
 

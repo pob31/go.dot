@@ -109,6 +109,8 @@ namespace wfg::client::model
             if (name == "name")            row.name = text (node);
             else if (name == "prefix")     row.prefix = text (node);
             else if (name == "host")       row.host = text (node);
+            else if (name == "secondHost") row.secondHost = text (node);
+            else if (name == "leader")     row.leader = text (node);
             else if (name == "queryPort")  row.queryPort = number (text (node), 0);
             else if (name == "port")       row.port = number (text (node), 0);
             else if (name == "rx")         row.rx = text (node) == "true";

@@ -1865,18 +1865,18 @@ TEST_CASE ("authoring: saying one is of a pair is refused for what does not read
     REQUIRE (rig.declareHere().applied == 1u);
     const auto deviceId = onlyMount (rig.document);
 
-    const auto pair = [&rig] (const std::string& role, const std::string& peer, int port, int queryPort,
+    const auto sayPair = [&rig] (const std::string& role, const std::string& peer, int port, int queryPort,
                               const std::string& origin = {})
     {
         return rig.apply (origin.empty() ? rig.fromHere() : origin, "mount.pair",
                           { text ("/proc"), text (role), text (peer), number (port), number (queryPort) });
     };
 
-    CHECK (pair ("leader", elsewhere, 8000, 0).rejected == 1u);            // a role nobody has
-    CHECK (pair ("main", "backup.local", 8000, 0).rejected == 1u);         // a name, not an address
-    CHECK (pair ("main", "127.0.0.1", 8000, 0).rejected == 1u);            // itself
-    CHECK (pair ("main", elsewhere, 0, 0).rejected == 1u);                 // no port
-    CHECK (pair ("main", elsewhere, 8000, 70000).rejected == 1u);
+    CHECK (sayPair ("leader", elsewhere, 8000, 0).rejected == 1u);            // a role nobody has
+    CHECK (sayPair ("main", "backup.local", 8000, 0).rejected == 1u);         // a name, not an address
+    CHECK (sayPair ("main", "127.0.0.1", 8000, 0).rejected == 1u);            // itself
+    CHECK (sayPair ("main", elsewhere, 0, 0).rejected == 1u);                 // no port
+    CHECK (sayPair ("main", elsewhere, 8000, 70000).rejected == 1u);
     CHECK (rig.attribute ("secondHost").empty());
 
     REQUIRE (rig.here.waitFor (6));
@@ -1901,7 +1901,7 @@ TEST_CASE ("authoring: saying one is of a pair is refused for what does not read
     SUBCASE ("a locked show refuses the second host, and says so")
     {
         REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
-        CHECK (pair ("main", elsewhere, 8000, 0).rejected == 1u);
+        CHECK (sayPair ("main", elsewhere, 8000, 0).rejected == 1u);
         CHECK (rig.attribute ("secondHost").empty());
         REQUIRE (rig.here.waitFor (7));
         CHECK (rig.here.words (6)[2] == "locked");

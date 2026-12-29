@@ -1331,6 +1331,19 @@ set_tests_properties(blackbox.authoring.C blackbox.authoring.fr_FR PROPERTIES
                      ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 120)
 
 # -----------------------------------------------------------------------------
+# A PROCESSOR THAT IS TWO MACHINES (namespace draft §208): the driver is a main
+# and its backup - one at the loopback address, one at this machine's own - the
+# device has two hosts, a cue reaches both, and the backup's declare under a
+# locked show moves nothing but which of the two leads. On a machine with no
+# network address beside the loopback it says so and passes.
+add_test(NAME blackbox.authoring-pair.C
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/authoring_pair.py" --wfg-locale=C)
+add_test(NAME blackbox.authoring-pair.fr_FR
+         COMMAND ${WFG_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/blackbox/authoring_pair.py" --wfg-locale=${WFG_LOCALE_FR})
+set_tests_properties(blackbox.authoring-pair.C blackbox.authoring-pair.fr_FR PROPERTIES
+                     ENVIRONMENT "WFG_BINARY=$<TARGET_FILE:wfg>" TIMEOUT 120)
+
+# -----------------------------------------------------------------------------
 # A SPATIAL PROCESSOR'S SNAPSHOT OF SEVENTY INPUTS (namespace draft §88): 7,500
 # pairs captured in chunks sent back to back, landed whole with the tick kept
 # up, and fired - every message heard, in order, bundled and spread at the
