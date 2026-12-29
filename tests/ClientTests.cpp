@@ -7044,6 +7044,27 @@ TEST_CASE ("client: a base station over HTTPS waits to be trusted until its pin 
     CHECK_FALSE (model::waitsForTrust (row));            // never for a device not over HTTPS
 }
 
+TEST_CASE ("client: a device that is two machines says which one leads and which is the other")
+{
+    //  Namespace draft §208: the Network tab's address cell reads these.
+    model::DeviceRow row;
+    row.host = "192.168.1.10";
+    CHECK (row.leadingHost() == "192.168.1.10");         // one machine: itself
+    CHECK (row.followingHost().empty());
+
+    row.secondHost = "192.168.1.11";
+    CHECK (row.leadingHost() == "192.168.1.10");         // nothing said yet: the first
+    CHECK (row.followingHost() == "192.168.1.11");
+
+    row.leader = "192.168.1.11:8000";                    // the engine's word, host:port
+    CHECK (row.leadingHost() == "192.168.1.11");
+    CHECK (row.followingHost() == "192.168.1.10");
+
+    row.leader = "192.168.1.10:8000";
+    CHECK (row.leadingHost() == "192.168.1.10");
+    CHECK (row.followingHost() == "192.168.1.11");
+}
+
 TEST_CASE ("client: which device an address is aimed at, and the rewrite that moves it")
 {
     std::vector<model::DeviceRow> devices;

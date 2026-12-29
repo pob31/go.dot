@@ -292,6 +292,7 @@ namespace wfg
             { "plugin.late", C::engine },
             { "plugin.scanned", C::engine },
             { "mount.declare", C::engine },
+            { "mount.pair", C::engine },
             { "mount.described", C::engine },
             { "mount.discovered", C::engine },
             { "mount.heard", C::engine },

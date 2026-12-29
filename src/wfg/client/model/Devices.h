@@ -81,6 +81,25 @@ namespace wfg::client::model
         std::string host;
         int queryPort = 0;          ///< where it answers OSCQuery; nought for nowhere (§56, §76)
 
+        /*  ITS OTHER MACHINE, when it is two (namespace draft §208): a main
+            processor and its backup. Empty for a device that is one machine.
+            `leader` is the one reached now, as host:port, and is not the
+            show's: it is what the engine says the two machines are doing. */
+        std::string secondHost;
+        std::string leader;
+
+        /** Of a device that is two machines, the host that leads and the other one. */
+        std::string leadingHost() const
+        {
+            const auto colon = leader.rfind (':');
+            return secondHost.empty() || leader.empty() ? host : leader.substr (0, colon);
+        }
+
+        std::string followingHost() const
+        {
+            return secondHost.empty() ? std::string {} : (leadingHost() == secondHost ? host : secondHost);
+        }
+
         /** Zero means the document declares none, which is a device that cannot work. */
         int port = 0;
 

@@ -27,6 +27,12 @@
           first time, its host and ports moved after (AEJ). Answers
           /godot/declared <id> <outcome>.
 
+      mount.pair  prefix role peerHost peerPort peerQueryPort
+          The processor is one of two, a main and its backup, both holding
+          the root (namespace draft §208): the other one's address becomes the
+          device's second host, and the one that says it leads. Answers
+          /godot/paired <id> <outcome>.
+
       cue.capture  from where target id name number notes messageIds [address value]...
           One OSC cue, made after the standby or at the end of a list, or the
           same cue updated in place when its identifier already names one (AEK).
@@ -83,9 +89,33 @@ namespace wfg::tree
 
     using HandsPlaceRead = std::function<HandsPlace()>;
 
+    /*  WHICH HOST OF A DEVICE WITH TWO LEADS (namespace draft §208), for the
+        commands that say it and the answers that go to it: serve's table, and
+        what serve does when a leader moved (the MountTable turned, the
+        senders' gate published again). Empty in a replay and in a rig with no
+        table: every device is then answered at its first host, which is what
+        a show with no second host has anyway. */
+    struct MountLeading
+    {
+        MountLeaders* leaders = nullptr;
+        std::function<void (const std::string& mountId)> moved;
+
+        bool secondLeads (const std::string& mountId) const
+        {
+            return leaders != nullptr && leaders->secondLeads (mountId);
+        }
+
+        void set (const std::string& mountId, bool second) const
+        {
+            if (leaders != nullptr && leaders->set (mountId, second) && moved)
+                moved (mountId);
+        }
+    };
+
     /** Adds mount.declare, cue.capture, cue.fireNumber and standby.setNumber, answering through `answers`. */
     void registerAuthoringCommands (CommandRegistry& registry, doc::ShowDocument& document, RawSender& answers,
-                                    DescribeRequest describe = {}, HandsPlaceRead handsPlace = {});
+                                    DescribeRequest describe = {}, HandsPlaceRead handsPlace = {},
+                                    MountLeading leading = {});
 
     /*  Adds mount.described: a fetched description adopted - the device's
         `namespace` row pointed at the file, the file loaded into `mounts` from
@@ -93,7 +123,8 @@ namespace wfg::tree
         reads it) - or the fetch's problem shown on the device. Answers
         /godot/described <id> <nodeCount> <problem>. */
     void registerDescriptionCommands (CommandRegistry& registry, doc::ShowDocument& document, MountTable& mounts,
-                                      const juce::File& bundleFolder, RawSender& answers);
+                                      const juce::File& bundleFolder, RawSender& answers,
+                                      const MountLeaders* leaders = nullptr);
 
     /*  The address in an origin string, or empty: `udp:<ip>:<port>` and
         `ws:<ip>:<port>` give `<ip>` (the text between the first and the last
@@ -105,12 +136,15 @@ namespace wfg::tree
     std::optional<int> originPort (const std::string& origin);
 
     /*  Where a declared device is answered: its host and port, or nullopt for a
-        device on a serial port or one with no port. */
+        device on a serial port or one with no port. Of a device that is two
+        machines (namespace draft §208), the one that leads, as `leaders` says:
+        it is the one that asked, the other is holding its tongue. */
     struct AnswerAddress
     {
         std::string host;
         int port = 0;
     };
 
-    std::optional<AnswerAddress> answerAddressOf (const doc::ShowDocument& document, const std::string& mountId);
+    std::optional<AnswerAddress> answerAddressOf (const doc::ShowDocument& document, const std::string& mountId,
+                                                  const MountLeaders* leaders = nullptr);
 }

@@ -1661,3 +1661,331 @@ TEST_CASE ("hold: a processor's answers are counted held and never sent")
     CHECK (answers.sentCount() == 1u);
     CHECK (answers.heldCount() == 2u);
 }
+
+//==============================================================================
+/*  A PROCESSOR THAT IS TWO MACHINES (namespace draft §208): a main and its
+    backup, one root, one device with two hosts.
+
+    One of the two is the test's real socket, at 127.0.0.1, so its answers are
+    read off the wire; the other is an address of the documentation range,
+    given as the command's own `host` argument the way a replay gives it. */
+
+namespace
+{
+    constexpr const char* elsewhere = "192.0.2.21";
+    constexpr const char* elsewhereToo = "192.0.2.22";
+
+    struct PairedRig
+    {
+        PairedRig()
+            : answers (goDot.endpoint)
+        {
+            engine.log().openInMemory ({});
+            doc::registerDocumentCommands (engine.commands(), document);
+            tree::registerAuthoringCommands (engine.commands(), document, answers, {}, {},
+                                             { &leaders, [this] (const std::string& mountId) { moved.push_back (mountId); } });
+
+            engine.setBeforeApply ([this] (const Command& command, const Event& submitted,
+                                           const std::vector<osc::Value>& coerced, std::int64_t tickIndex)
+                                   {
+                                       document.beginTransaction (command.name, tickIndex, submitted.origin, coerced);
+                                   });
+
+            document.createList ("Sound");
+        }
+
+        std::string fromHere() const { return "udp:127.0.0.1:" + std::to_string (here.port()); }
+
+        Engine::TickResult apply (const std::string& origin, const std::string& command, std::vector<osc::Value> args)
+        {
+            REQUIRE (engine.submit (origin, command, std::move (args)));
+            const auto result = engine.processTick (tick++);
+            answers.flush();
+            return result;
+        }
+
+        /** The machine at the test's socket declares. */
+        Engine::TickResult declareHere()
+        {
+            return apply (fromHere(), "mount.declare",
+                          { text ("/proc"), number (here.port()), number (0), text ("Processor") });
+        }
+
+        /** The machine elsewhere declares: its host said, as a record says it. */
+        Engine::TickResult declareElsewhere (int port)
+        {
+            return apply ("cli", "mount.declare",
+                          { text ("/proc"), number (port), number (0), text ("Processor"), text (""), text (elsewhere) });
+        }
+
+        std::string attribute (const std::string& row) const
+        {
+            return document.getAttribute ("/godot/mount/" + onlyMount (document) + "/" + row).value_or (std::string {});
+        }
+
+        Socket here;
+        Socket goDot;
+        tree::RawSender answers;
+        tree::MountLeaders leaders;
+        std::vector<std::string> moved;
+        Engine engine;
+        doc::ShowDocument document;
+        std::int64_t tick = 1;
+    };
+}
+
+TEST_CASE ("authoring: a processor that says it is one of two gives its device a second host, answered updated (§208)")
+{
+    PairedRig rig;
+    REQUIRE (rig.declareHere().applied == 1u);
+    const auto deviceId = onlyMount (rig.document);
+    const auto revision = rig.document.showRevision();
+
+    CHECK (rig.apply (rig.fromHere(), "mount.pair",
+                      { text ("/proc"), text ("main"), text (elsewhere), number (8000), number (5005) }).applied == 1u);
+
+    CHECK (rig.attribute ("host") == "127.0.0.1");
+    CHECK (rig.attribute ("secondHost") == elsewhere);
+    CHECK (rig.attribute ("secondPort") == "8000");
+    CHECK (rig.attribute ("secondQueryPort") == "5005");
+    CHECK (rig.document.showRevision() != revision);
+
+    //  The one that said it leads: the first, which is what every device starts as.
+    CHECK_FALSE (rig.leaders.secondLeads (deviceId));
+    CHECK (rig.moved.empty());
+
+    //  The sender's host rides on the record, as a declare's does.
+    const auto parsed = LogFile::parse (rig.engine.log().contents());
+    REQUIRE (! parsed.records.empty());
+    REQUIRE (parsed.records.back().args.size() == 6u);
+    CHECK (parsed.records.back().args[5].getString() == "127.0.0.1");
+
+    REQUIRE (rig.here.waitFor (2));
+    CHECK (rig.here.words (1) == std::vector<std::string> { "/godot/paired", deviceId, "updated" });
+
+    SUBCASE ("said again, nothing of the show moves, and the lock has nothing to refuse")
+    {
+        REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+        const auto locked = rig.document.showRevision();
+
+        CHECK (rig.apply (rig.fromHere(), "mount.pair",
+                          { text ("/proc"), text ("main"), text (elsewhere), number (8000), number (5005) }).applied == 1u);
+        CHECK (rig.document.showRevision() == locked);
+
+        REQUIRE (rig.here.waitFor (3));
+        CHECK (rig.here.words (2)[2] == "updated");
+    }
+
+    SUBCASE ("a second machine on the first's ports is written as nought, the first's")
+    {
+        PairedRig same;
+        REQUIRE (same.declareHere().applied == 1u);
+        CHECK (same.apply (same.fromHere(), "mount.pair",
+                           { text ("/proc"), text ("main"), text (elsewhere), number (same.here.port()), number (0) }).applied == 1u);
+        CHECK (same.attribute ("secondHost") == elsewhere);
+        CHECK ((same.attribute ("secondPort").empty() || same.attribute ("secondPort") == "0"));
+        CHECK ((same.attribute ("secondQueryPort").empty() || same.attribute ("secondQueryPort") == "0"));
+    }
+}
+
+TEST_CASE ("authoring: the device's other machine declaring leads it, with nothing of the show moved, under the lock too (§208)")
+{
+    PairedRig rig;
+
+    //  The main is elsewhere and declares first; it names this socket as its backup.
+    REQUIRE (rig.declareElsewhere (9000).applied == 1u);
+    const auto deviceId = onlyMount (rig.document);
+    REQUIRE (rig.apply ("cli", "mount.pair",
+                        { text ("/proc"), text ("main"), text ("127.0.0.1"), number (rig.here.port()), number (0),
+                          text (elsewhere) }).applied == 1u);
+    CHECK (rig.attribute ("host") == elsewhere);
+    CHECK (rig.attribute ("secondHost") == "127.0.0.1");
+    CHECK_FALSE (rig.leaders.secondLeads (deviceId));
+
+    //  Answered at the main: nobody is listening there, and nothing came here.
+    CHECK (tree::answerAddressOf (rig.document, deviceId, &rig.leaders)->host == elsewhere);
+
+    REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+    const auto revision = rig.document.showRevision();
+
+    //  The main falls silent; the backup, at this socket, declares.
+    CHECK (rig.declareHere().applied == 1u);
+
+    CHECK (rig.document.showRevision() == revision);
+    CHECK (rig.attribute ("host") == elsewhere);
+    CHECK (rig.attribute ("secondHost") == "127.0.0.1");
+    CHECK (rig.leaders.secondLeads (deviceId));
+    CHECK (rig.moved == std::vector<std::string> { deviceId });
+
+    REQUIRE (rig.here.waitFor (1));
+    CHECK (rig.here.words (0) == std::vector<std::string> { "/godot/declared", deviceId, "updated" });
+
+    //  What is answered from now on goes to the one that leads.
+    const auto to = tree::answerAddressOf (rig.document, deviceId, &rig.leaders);
+    REQUIRE (to);
+    CHECK (to->host == "127.0.0.1");
+    CHECK (to->port == rig.here.port());
+
+    //  And its saying it is one of two, from the second host, moves nothing either.
+    CHECK (rig.apply (rig.fromHere(), "mount.pair",
+                      { text ("/proc"), text ("backup"), text (elsewhere), number (9000), number (0) }).applied == 1u);
+    CHECK (rig.document.showRevision() == revision);
+    REQUIRE (rig.here.waitFor (2));
+    CHECK (rig.here.words (1) == std::vector<std::string> { "/godot/paired", deviceId, "updated" });
+
+    SUBCASE ("the main declaring again leads again")
+    {
+        CHECK (rig.declareElsewhere (9000).applied == 1u);
+        CHECK_FALSE (rig.leaders.secondLeads (deviceId));
+        CHECK (rig.document.showRevision() == revision);
+        CHECK (rig.moved.size() == 2u);
+    }
+
+    SUBCASE ("the applied records make the same leader with no socket")
+    {
+        PairedRig replayed;
+        const auto parsed = LogFile::parse (rig.engine.log().contents());
+
+        for (const auto& record : parsed.records)
+            if (record.kind == LogRecord::Kind::applied
+                  && (record.command == "mount.declare" || record.command == "mount.pair"))
+                replayed.apply ("replay", record.command, record.args);
+
+        const auto sameDevice = onlyMount (replayed.document);
+        CHECK (sameDevice == deviceId);
+        CHECK (replayed.attribute ("host") == elsewhere);
+        CHECK (replayed.attribute ("secondHost") == "127.0.0.1");
+        CHECK (replayed.leaders.secondLeads (sameDevice));
+    }
+}
+
+TEST_CASE ("authoring: saying one is of a pair is refused for what does not read, and under the lock for what would edit (§208)")
+{
+    PairedRig rig;
+    REQUIRE (rig.declareHere().applied == 1u);
+    const auto deviceId = onlyMount (rig.document);
+
+    const auto sayPair = [&rig] (const std::string& role, const std::string& peer, int port, int queryPort,
+                              const std::string& origin = {})
+    {
+        return rig.apply (origin.empty() ? rig.fromHere() : origin, "mount.pair",
+                          { text ("/proc"), text (role), text (peer), number (port), number (queryPort) });
+    };
+
+    CHECK (sayPair ("leader", elsewhere, 8000, 0).rejected == 1u);            // a role nobody has
+    CHECK (sayPair ("main", "backup.local", 8000, 0).rejected == 1u);         // a name, not an address
+    CHECK (sayPair ("main", "127.0.0.1", 8000, 0).rejected == 1u);            // itself
+    CHECK (sayPair ("main", elsewhere, 0, 0).rejected == 1u);                 // no port
+    CHECK (sayPair ("main", elsewhere, 8000, 70000).rejected == 1u);
+    CHECK (rig.attribute ("secondHost").empty());
+
+    REQUIRE (rig.here.waitFor (6));
+    for (std::size_t at = 1; at < 6; ++at)
+        CHECK (rig.here.words (at) == std::vector<std::string> { "/godot/paired", deviceId, "bad-value" });
+
+    SUBCASE ("a root no device holds has nobody to answer")
+    {
+        CHECK (rig.apply (rig.fromHere(), "mount.pair",
+                          { text ("/other"), text ("main"), text (elsewhere), number (8000), number (0) }).rejected == 1u);
+        CHECK_FALSE (rig.here.waitFor (7, 150));
+    }
+
+    SUBCASE ("a sender the device has at neither host is refused")
+    {
+        CHECK (rig.apply ("cli", "mount.pair",
+                          { text ("/proc"), text ("backup"), text (elsewhere), number (8000), number (0),
+                            text (elsewhereToo) }).rejected == 1u);
+        CHECK (rig.attribute ("secondHost").empty());
+    }
+
+    SUBCASE ("a locked show refuses the second host, and says so")
+    {
+        REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+        CHECK (sayPair ("main", elsewhere, 8000, 0).rejected == 1u);
+        CHECK (rig.attribute ("secondHost").empty());
+        REQUIRE (rig.here.waitFor (7));
+        CHECK (rig.here.words (6)[2] == "locked");
+    }
+}
+
+TEST_CASE ("mount: a device with two hosts is sent to at both and read at the one that leads (§208)")
+{
+    Socket first;
+    Socket second;
+    Socket goDot;
+
+    tree::MountDeclaration device;
+    device.id = "PROC0001";
+    device.prefix = "/proc";
+    device.name = "Processor";
+    device.host = "127.0.0.1";
+    device.port = first.port();
+    device.queryPort = 5005;
+    device.secondHost = "127.0.0.1";
+    device.secondPort = second.port();
+
+    //  As the rows read: the first is asked, both are sent to.
+    auto to = tree::MountSender::destinationFor (device);
+    CHECK (to.port == first.port());
+    CHECK (to.alsoPort == second.port());
+    CHECK (to.alsoHost == "127.0.0.1");
+
+    tree::MountSender sender { goDot.endpoint };
+    const auto ticket = sender.queue (device.id, to, "/proc/level", osc::Value::float32 (0.5f));
+    sender.flush();
+    REQUIRE (first.waitFor (1));
+    REQUIRE (second.waitFor (1));
+    CHECK (first.words (0)[0] == "/proc/level");
+    CHECK (second.words (0)[0] == "/proc/level");
+    CHECK (sender.outcomeOf (ticket) == tree::MountSender::Outcome::sent);
+
+    //  The second leads: the same two machines, the other one asked.
+    const auto turned = tree::asReached (device, true);
+    CHECK (turned.secondLeads);
+    CHECK (turned.port == second.port());
+    CHECK (turned.queryPort == 5005);                   // nought was "the first's"
+    CHECK (turned.secondPort == first.port());
+    CHECK (turned.secondQueryPort == 5005);
+    to = tree::MountSender::destinationFor (turned);
+    CHECK (to.port == second.port());
+    CHECK (to.alsoPort == first.port());
+
+    //  And back, to the rows' own order.
+    const auto back = tree::asReached (turned, false);
+    CHECK_FALSE (back.secondLeads);
+    CHECK (back.port == first.port());
+    CHECK (back.secondPort == second.port());
+
+    //  A device that is one machine is never turned, whatever is said of it.
+    tree::MountDeclaration alone;
+    alone.host = "127.0.0.1";
+    alone.port = first.port();
+    CHECK_FALSE (tree::asReached (alone, true).secondLeads);
+    CHECK (tree::MountSender::destinationFor (alone).alsoPort == 0);
+
+    SUBCASE ("the table keeps each device as it is reached, and turns it when its leader moves")
+    {
+        tree::MountLeaders leaders;
+        tree::MountTable mounts;
+        mounts.follow (&leaders);
+        REQUIRE (mounts.declare (device).ok);
+        CHECK (mounts.declarationOf (device.id)->port == first.port());
+        CHECK (mounts.leaderOf (device.id) == "127.0.0.1:" + std::to_string (first.port()));
+
+        CHECK (leaders.set (device.id, true));
+        CHECK_FALSE (leaders.set (device.id, true));
+        mounts.leaderMoved (device.id);
+        CHECK (mounts.declarationOf (device.id)->port == second.port());
+        CHECK (mounts.leaderOf (device.id) == "127.0.0.1:" + std::to_string (second.port()));
+
+        //  The show read again, in its own order, is kept turned.
+        CHECK (mounts.updateDeclaration (device));
+        CHECK (mounts.declarationOf (device.id)->port == second.port());
+
+        tree::MountDeclaration single = alone;
+        single.id = "ALONE001";
+        single.prefix = "/alone";
+        REQUIRE (mounts.declare (single).ok);
+        CHECK (mounts.leaderOf (single.id).empty());
+    }
+}

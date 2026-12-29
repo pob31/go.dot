@@ -200,6 +200,23 @@ namespace wfg::tree
             if (const auto parsed = osc::parseDouble (*queryPort))
                 declaration.queryPort = static_cast<int> (*parsed);
 
+        /*  ITS OTHER HOST, when it is two machines (namespace draft §208). An
+            address that does not read as one is no second host at all rather
+            than a refusal of the device: the first still works, and
+            `mount/problem` has no sentence to spare for half a device. */
+        declaration.secondHost = document.getAttribute (base + "secondHost").value_or (std::string {});
+
+        if (! declaration.secondHost.empty() && ! osc::isIpv4Literal (declaration.secondHost))
+            declaration.secondHost.clear();
+
+        if (const auto secondPort = document.getAttribute (base + "secondPort"))
+            if (const auto parsed = osc::parseDouble (*secondPort); parsed && *parsed >= 0.0 && *parsed <= 65535.0)
+                declaration.secondPort = static_cast<int> (*parsed);
+
+        if (const auto secondQueryPort = document.getAttribute (base + "secondQueryPort"))
+            if (const auto parsed = osc::parseDouble (*secondQueryPort); parsed && *parsed >= 0.0 && *parsed <= 65535.0)
+                declaration.secondQueryPort = static_cast<int> (*parsed);
+
         return declaration;
     }
 

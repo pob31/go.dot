@@ -387,7 +387,21 @@ namespace wfg::tree
         if (! to.link.empty())
             return linkSink ? linkSink (to.link, bytes) : false;
 
-        return udp != nullptr && to.port > 0 && udp->send (to.host, to.port, bytes);
+        if (udp == nullptr || to.port <= 0)
+            return false;
+
+        /*  BOTH MACHINES OF A DEVICE THAT IS TWO (namespace draft §208), the
+            one that leads first. What the other's send came to is not this
+            message's outcome: a backup that is switched off tonight must not
+            fail every cue of the show. A question goes to both as a write
+            does - the one that follows answers nothing while it holds, and
+            what it might say is not heard (`HeardRule` has the leader only). */
+        const auto reached = udp->send (to.host, to.port, bytes);
+
+        if (to.alsoPort > 0 && ! to.alsoHost.empty())
+            udp->send (to.alsoHost, to.alsoPort, bytes);
+
+        return reached;
     }
 
     namespace
@@ -920,6 +934,16 @@ namespace wfg::tree
         Destination destination;
         destination.host = declaration.host;
         destination.port = declaration.port;
+
+        /*  Its other host, for a device on the engine's own socket: a
+            connection, a broker and a serial port reach one machine. The
+            declaration is `asReached`, so `host` is the one that leads. */
+        if (declaration.hasTwoHosts() && declaration.transport == "udp" && declaration.wire != "ssc"
+              && declaration.wire != "sscv2")
+        {
+            destination.alsoHost = declaration.secondHost;
+            destination.alsoPort = declaration.secondPortOrFirst();
+        }
         destination.rateCap = declaration.rateCap;
         destination.bundles = declaration.bundles;
         destination.perTick = declaration.perTick;

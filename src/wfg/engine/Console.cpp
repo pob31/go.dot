@@ -4906,6 +4906,14 @@ namespace
         wfg::Engine engine;
         wfg::tree::TouchTable touches;
         wfg::tree::MountTable mounts;
+
+        /*  WHICH HOST OF A DEVICE THAT IS TWO MACHINES LEADS (namespace draft
+            §208): said by the processor's own commands, read by the table
+            (where a device is asked and sent to) and by the senders' gate
+            (whose reports are heard), which is built again when one moved. */
+        wfg::tree::MountLeaders mountLeaders;
+        bool mountLeaderMoved = false;
+        mounts.follow (&mountLeaders);
         wfg::tree::RawSender answers;   // a processor's answers (namespace draft §56); no socket but serve's
         answers.setHold (&machineHold);
         wfg::cue::RunTable runs;
@@ -5442,9 +5450,15 @@ namespace
                                                {
                                                    const std::lock_guard<std::mutex> hold { windowPlace.lock };
                                                    return windowPlace.place;
-                                               });
+                                               },
+                                               { &mountLeaders,
+                                                 [&mounts, &mountLeaderMoved] (const std::string& mountId)
+                                                 {
+                                                     mounts.leaderMoved (mountId);
+                                                     mountLeaderMoved = true;
+                                                 } });
         wfg::tree::registerMountCommands (engine.commands(), document, mounts, target);
-        wfg::tree::registerDescriptionCommands (engine.commands(), document, mounts, target, answers);
+        wfg::tree::registerDescriptionCommands (engine.commands(), document, mounts, target, answers, &mountLeaders);
         wfg::tree::registerPresetCommands (engine.commands(), document, mounts, target, &presets,
                                            { [&presetScanner] { presetScanner.rescan(); },
                                              [&presetScanner] (wfg::tree::PresetSave job)
@@ -9326,7 +9340,7 @@ namespace
             PC.11 found it (namespace draft §51): a show opened with a device
             whose rx is on heard nothing from it, and strict senders let
             everyone in, until somebody edited something. */
-        const auto publishHearing = [&document, &senders, &heardBox, &echoPorts, &echoPortsGuard]
+        const auto publishHearing = [&document, &senders, &heardBox, &echoPorts, &echoPortsGuard, &mountLeaders]
         {
             auto rule = std::make_shared<wfg::osc::Allowed>();
             auto portsOfEchoes = std::make_shared<std::map<std::string, std::vector<std::string>>>();
@@ -9397,13 +9411,25 @@ namespace
                 const auto host = document.getAttribute (base + "host")
                                     .value_or (std::string ("127.0.0.1"));
 
+                /*  A DEVICE THAT IS TWO MACHINES (namespace draft §208): either
+                    may speak to Go.dot - the one that takes over declares from
+                    the second host - and the reports heard are the one's that
+                    leads. The other holds its tongue while it follows, and
+                    what it might still say is not the device's word. */
+                const auto second = document.getAttribute (base + "secondHost").value_or (std::string {});
+
                 if (! host.empty())
-                {
                     rule->hosts.insert (host);
-                    hearing->byHost[host].push_back (
+
+                if (! second.empty())
+                    rule->hosts.insert (second);
+
+                const auto& heardAt = ! second.empty() && mountLeaders.secondLeads (mountId) ? second : host;
+
+                if (! heardAt.empty())
+                    hearing->byHost[heardAt].push_back (
                         { mountId, document.getAttribute (base + "prefix")
                                        .value_or (std::string {}) });
-                }
             }
 
             senders.publish (std::move (rule));
@@ -10283,6 +10309,17 @@ namespace
                                         is: the socket thread cannot read a
                                         document, so the tick thread hands it
                                         something immutable. */
+                                    publishHearing();
+                                    mountLeaderMoved = false;
+                                }
+
+                                /*  A DEVICE'S OTHER MACHINE TOOK OVER (namespace
+                                    draft §208), with nothing of the show
+                                    edited: whose reports are heard moved all
+                                    the same. */
+                                if (mountLeaderMoved)
+                                {
+                                    mountLeaderMoved = false;
                                     publishHearing();
                                 }
 

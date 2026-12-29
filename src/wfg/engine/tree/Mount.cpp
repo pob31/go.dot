@@ -932,7 +932,7 @@ namespace wfg::tree
             return result;
         }
 
-        Entry entry { mount, result.nodes, result.warnings, result.getTemplate, result.subscribeTemplate,
+        Entry entry { kept (mount), result.nodes, result.warnings, result.getTemplate, result.subscribeTemplate,
                       result.sampleLayouts, result.collectionIds, result.carryFields, result.watch, result.watchBase, {} };
         for (const auto& channel : entry.watch.channels)
             for (auto& address : channel.roles.addresses (entry.watchBase))
@@ -960,7 +960,7 @@ namespace wfg::tree
         MountResult result;
         result.ok = true;
 
-        mounts[mount.id] = Entry { mount, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} };
+        mounts[mount.id] = Entry { kept (mount), {}, {}, {}, {}, {}, {}, {}, {}, {}, {} };
         bumpShape();
 
         return result;
@@ -979,7 +979,7 @@ namespace wfg::tree
             device, and every read-back a verified cue is waiting on, to arrive
             at the same list of nodes. The caller decides that a changed prefix
             or namespace file needs a reload; this is for everything else. */
-        found->second.declaration = mount;
+        found->second.declaration = kept (mount);
         bumpShape();
 
         return true;
@@ -1268,6 +1268,43 @@ namespace wfg::tree
     void MountTable::forgetReadback (const std::string& address)
     {
         readbacks.erase (address);
+    }
+
+    MountDeclaration asReached (MountDeclaration declaration, bool secondLeads)
+    {
+        if (! declaration.hasTwoHosts() || declaration.secondLeads == secondLeads)
+            return declaration;
+
+        /*  The ports written out before they change places: a nought means
+            "the other's", and the other's is about to be somewhere else. */
+        const auto otherPort = declaration.secondPortOrFirst();
+        const auto otherQueryPort = declaration.secondQueryPortOrFirst();
+
+        std::swap (declaration.host, declaration.secondHost);
+        declaration.secondPort = declaration.port;
+        declaration.secondQueryPort = declaration.queryPort;
+        declaration.port = otherPort;
+        declaration.queryPort = otherQueryPort;
+        declaration.secondLeads = secondLeads;
+        return declaration;
+    }
+
+    void MountTable::leaderMoved (const std::string& mountId)
+    {
+        const auto found = mounts.find (mountId);
+
+        if (found == mounts.end())
+            return;     // not loaded yet: `kept` turns it when it is
+
+        const auto wanted = leading != nullptr && leading->secondLeads (mountId);
+
+        if (found->second.declaration.secondLeads == wanted)
+            return;
+
+        /*  The nodes stay, as in `updateDeclaration` and for its reasons: the
+            two machines are one device, with one description. */
+        found->second.declaration = asReached (found->second.declaration, wanted);
+        bumpShape();
     }
 
     const MountDeclaration* MountTable::declarationOf (const std::string& mountId) const
