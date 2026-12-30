@@ -6006,8 +6006,7 @@ namespace
             listener now means another Go.dot: this one takes free ports, as a
             show opened from the File menu always has (`launchAnother`), and
             carries on beside it. Remotes and processors keep reaching the
-            first, on the usual ports. Asked of the web port - an OSC bind
-            shares a port it should not, on Windows and Linux - and only with
+            first, on the usual ports. Asked of the web port, and only with
             no port named, so a port somebody chose is never moved. HELD is
             asked two ways: a bind of our own refused, or a connection on this
             machine answered - the server listens on IPv6 where a plain probe
@@ -7090,7 +7089,8 @@ namespace
                              nameSpace.write (datagram.origin(), decoded.packet);
                          }))
         {
-            std::cerr << "wfg serve: cannot bind the OSC port " << requestedOsc << std::endl;
+            std::cerr << "wfg serve: cannot bind the OSC port " << requestedOsc
+                      << ": another program on this computer may be using it" << std::endl;
             return 2;
         }
 
@@ -11680,6 +11680,13 @@ namespace
         engine.setGated (false);
 
         editorDesk.stop();
+
+        /*  THE OSC PORT BEFORE THE WEB PORT (namespace draft §209). A Go.dot
+            started while this one closes asks the web port whether the usual
+            two are free, and the OSC port is not shared: let go last, it was
+            still held when the other was found free. Only the tick thread sends
+            from this socket, and it has stopped. */
+        udp.stop();
         server.stop();
         fetcher.stop();
         presetScanner.stop();
@@ -11702,7 +11709,6 @@ namespace
         //  The show's fingerprint worker (RD.10), after the fingerprint it may be making.
         printer.stop();
 
-        udp.stop();
         engine.log().close();
 
         return 0;

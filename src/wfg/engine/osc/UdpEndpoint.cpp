@@ -87,6 +87,12 @@ namespace wfg::osc
 
         auto bound = std::make_unique<juce::DatagramSocket>();
 
+        /*  A PORT OF ITS OWN (spatcore's PR #46; namespace draft §209). JUCE
+            lets every datagram socket share its port, and on Windows and Linux
+            two programs that both do then hold the same one: the messages go to
+            either, and nothing says so. Refused at the start is said. */
+        bound->setEnablePortReuse (false);
+
         if (! bound->bindToPort (portToBind))
             return false;
 

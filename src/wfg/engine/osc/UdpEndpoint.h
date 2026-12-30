@@ -102,7 +102,8 @@ namespace wfg::osc
             is what every test uses - a fixed port makes a suite that cannot run
             twice at once, and this project runs ctest in parallel.
 
-            False when the port could not be bound. Calling it twice without a
+            False when the port could not be bound, which another program
+            holding it is: the port is never shared (§209). Calling it twice without a
             stop() in between does nothing and returns false. */
         bool start (int port, Handler handler);
 

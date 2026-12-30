@@ -42244,3 +42244,16 @@ one host.
   beside the loopback it says so and passes.
 - Unit cases at the end of `AuthoringTests.cpp`: the rows, the refusals, the lock, the records replayed, and a device's two hosts both
   sent to.
+
+## 209. The OSC port is not shared
+
+*The author, 2026-12-31, on spatcore's PR #46: "Yes, make the same fix in UdpEndpoint".* JUCE lets every datagram socket share
+its port. On Windows and Linux another program that shares too could take Go.dot's (8010) beside it, and the messages went to
+either with nothing said.
+
+- **A port another program holds is refused**, and no other program can take it once Go.dot has it. Go.dot then does not open the
+  show, as it does not when the web port is held, and says: "cannot bind the OSC port 8010: another program on this computer may be
+  using it" (*mine*).
+- **A second Go.dot is as before**: it finds the web port held and takes free ports for both (§92).
+- **Closing, the OSC port is let go before the web port.** A Go.dot started while another closes asks the web port alone, and would
+  have found it free with the OSC port still held.

@@ -50,6 +50,8 @@
 #include <wfg/engine/osc/OscCodec.h>
 #include <wfg/engine/osc/UdpEndpoint.h>
 
+#include <juce_core/juce_core.h>
+
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -728,6 +730,34 @@ TEST_CASE ("udp: start and stop are safe to repeat, and a bad handler is refused
     REQUIRE (endpoint.start (0, [] (Datagram) {}));
     CHECK (endpoint.boundPort() > 0);
     endpoint.stop();
+}
+
+TEST_CASE ("udp: a port is one program's, and the next is refused it (§209)")
+{
+    UdpEndpoint first;
+    REQUIRE (first.start (0, [] (Datagram) {}));
+    const auto port = first.boundPort();
+
+    UdpEndpoint second;
+    CHECK_FALSE (second.start (port, [] (Datagram) {}));
+    CHECK_FALSE (second.isRunning());
+
+    // Nor one that would share it, as every JUCE socket does unless told not to.
+    {
+        juce::DatagramSocket sharing;
+        CHECK_FALSE (sharing.bindToPort (port));
+    }
+
+    // And let go, it is there to take at once.
+    first.stop();
+    CHECK (second.start (port, [] (Datagram) {}));
+    CHECK (second.boundPort() == port);
+    second.stop();
+
+    // The other way round: held by one that shares, it is still not taken.
+    juce::DatagramSocket sharing;
+    REQUIRE (sharing.bindToPort (0));
+    CHECK_FALSE (first.start (sharing.getBoundPort(), [] (Datagram) {}));
 }
 
 TEST_CASE ("udp: the bound socket asks its system for room for a burst (§88)")
