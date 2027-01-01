@@ -30,13 +30,17 @@
 #include <juce_core/juce_core.h>
 
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 
 #if defined (__linux__)
  #include <pthread.h>
  #include <sched.h>
+ #include <sys/resource.h>
  #include <sys/syscall.h>
+ #include <sys/wait.h>
+ #include <time.h>
  #include <unistd.h>
 #endif
 
@@ -145,8 +149,10 @@ TEST_CASE ("real-time: a thread asks for the real-time class, says how it got it
 
     if (found != app::RealtimeBy::none)
     {
+        //  Beside the class, the flag that keeps it this thread's alone (audit 2026-12-26, B88).
         const auto policy = sched_getscheduler (static_cast<pid_t> (threadId.load()));
-        CHECK ((policy == SCHED_FIFO || policy == SCHED_RR));
+        CHECK ((policy & SCHED_RESET_ON_FORK) != 0);
+        CHECK (((policy & ~SCHED_RESET_ON_FORK) == SCHED_FIFO || (policy & ~SCHED_RESET_ON_FORK) == SCHED_RR));
     }
 
     CHECK (app::takeRealtimeOfThreadNamed ("no such thread", app::RealtimeRank::sound) == app::RealtimeBy::none);
@@ -156,3 +162,73 @@ TEST_CASE ("real-time: a thread asks for the real-time class, says how it got it
     named.join();
    #endif
 }
+
+TEST_CASE ("real-time: a thread that has not slept for a tenth of a second is due a nap, on Linux alone (audit 2026-12-26, B1)")
+{
+    app::RealtimeNap nap;
+    CHECK_FALSE (nap.takeIfDue());
+    std::this_thread::sleep_for (app::RealtimeNap::longestAwake + std::chrono::milliseconds (5));
+
+   #if JUCE_LINUX
+    CHECK (nap.takeIfDue());
+    CHECK_FALSE (nap.takeIfDue());
+    std::this_thread::sleep_for (app::RealtimeNap::longestAwake + std::chrono::milliseconds (5));
+    nap.slept();
+   #endif
+
+    CHECK_FALSE (nap.takeIfDue());
+}
+
+#if JUCE_LINUX
+TEST_CASE ("real-time: what a real-time thread starts is ordinary, and one that runs past the kernel's limit goes on (audit 2026-12-26, B1 and B88)")
+{
+    auto by = app::RealtimeBy::pending;
+    auto started = -1;
+
+    std::thread asker ([&]
+    {
+        by = app::takeRealtime (app::RealtimeRank::clock, 20.0, 5.0);
+        std::thread born ([&started] { started = sched_getscheduler (0); });
+        born.join();
+    });
+    asker.join();
+
+    CHECK (started == SCHED_OTHER);
+
+    /*  Only where the user's own limit gives the class: RealtimeKit is a
+        conversation on a bus, which a forked test does not hold. */
+    if (by != app::RealtimeBy::system)
+        return;
+
+    /*  IN A PROCESS OF ITS OWN, since the limit is a process's and cannot be
+        put back up. Bounded at 200 ms as RealtimeKit bounds it, this runs for
+        three times that with no sleep of its own. Unanswered, the kernel ends
+        it: by the warning, or at the limit. */
+    const auto child = fork();
+    REQUIRE (child >= 0);
+
+    if (child == 0)
+    {
+        const rlimit bound { 200000, 200000 };
+
+        if (setrlimit (RLIMIT_RTTIME, &bound) != 0
+              || app::takeRealtime (app::RealtimeRank::clock, 20.0, 5.0) != app::RealtimeBy::system)
+            _exit (2);
+
+        timespec from {}, now {};
+        clock_gettime (CLOCK_THREAD_CPUTIME_ID, &from);
+
+        do
+            clock_gettime (CLOCK_THREAD_CPUTIME_ID, &now);
+        while ((now.tv_sec - from.tv_sec) * 1000 + (now.tv_nsec - from.tv_nsec) / 1000000 < 600);
+
+        //  Still in its class: the sleep cost a millisecond and nothing else.
+        _exit ((sched_getscheduler (0) & ~SCHED_RESET_ON_FORK) == SCHED_FIFO ? 0 : 3);
+    }
+
+    auto status = 0;
+    REQUIRE (waitpid (child, &status, 0) == child);
+    CHECK (WIFEXITED (status));
+    CHECK_MESSAGE ((WIFEXITED (status) && WEXITSTATUS (status) == 0), "wait status " << status);
+}
+#endif

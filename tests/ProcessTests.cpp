@@ -1914,6 +1914,19 @@ TEST_CASE ("script editor: a script written out in its language's file, each sav
     CHECK (saved[0].second == "print(2);\n");
     CHECK (watch.saved().empty());
 
+    /*  SAVED AGAIN INSIDE THE SAME SECOND (audit 2026-12-26, B140), with the look
+        between the two: both are read. JUCE's time is whole seconds on Linux,
+        and the second save had the first one's. */
+    for (const auto* text : { "a = 1\n", "a = 2\n", "a = 3\n" })
+    {
+        std::this_thread::sleep_for (20ms);
+        REQUIRE (juce::File (opened[1]).replaceWithText (text, false, false, nullptr));
+        const auto again = watch.saved();
+        REQUIRE (again.size() == 1u);
+        CHECK (again[0].second == text);
+        CHECK (watch.saved().empty());
+    }
+
     //  An opener that cannot: said.
     wfg::process::scriptedit::Watch nowhere (folder, [] (const std::string& path) { return "no program edits " + path; });
     CHECK_FALSE (nowhere.open ("SCRP0003", "javascript", "print(3);\n").empty());

@@ -92,12 +92,15 @@ tick back into the template, for the performances still to come.
             nothing: unpack it and run ./go.dot.sh (or ./go.dot.sh
             ~/shows/Tuesday). Either needs ALSA, FreeType, fontconfig and
             the X11 libraries, which a desktop install already has, and
-            looks for a newer version through curl or wget.
+            looks for a newer version, and downloads FFmpeg when a movie
+            needs it, through curl or wget.
 
             Started from the menu or a double-click, each launch writes its
             log to
             ~/.local/state/Go.dot/logs - attach the newest one to a report;
-            from a terminal, the terminal shows it.
+            from a terminal, the terminal shows it. A show opened from
+            another show's window, or from the start window, writes its own
+            to ~/.config/Go.dot/logs, under the show's name.
 
             A multichannel interface: a desktop running PipeWire holds it,
             and ALSA then offers only two channels. Use JACK instead:

@@ -393,6 +393,33 @@ def refuses_a_bad_directory() -> int:
     return report.finish()
 
 
+def says_it_into_a_file() -> int:
+    """`--messages`: what a serve says goes into the file, and nowhere else.
+
+    A show's window started from another window has no terminal, and why it
+    would not open was written where nobody could read it (audit 2026-12-26,
+    B171). A name with an accent, since the path is one the show gave it.
+    """
+    report = Report("--messages keeps what a serve said in a file")
+
+    with tempfile.TemporaryDirectory(prefix="wfg-messages-") as scratch:
+        show = Path(scratch) / "Broken"
+        show.mkdir()
+        (show / "Broken.wfg").write_text('<Bundle formatVersion="1"/>', encoding="utf-8")
+        (show / "show.xml").write_text("<Show><Lists", encoding="utf-8")
+        said = Path(scratch) / "Théâtre.log"
+
+        code, out, err = common.run_wfg("serve", str(show), "--sample-rate=48000", "--buffer=128",
+                                        "--http-port=0", "--osc-port=0", f"--messages={said}")
+
+        report.equal(code, 2, "a show that will not load is refused")
+        text = said.read_text(encoding="utf-8", errors="replace") if said.exists() else ""
+        report.check("could not be loaded" in text and "show.xml" in text, "the file says so, and why", text[-300:])
+        report.check("could not be loaded" not in out + err, "and the terminal does not", (out + err)[-200:])
+
+    return report.finish()
+
+
 IMPORT = re.compile(r'^\s*import\s+(?:[^"\']*?\s+from\s+)?["\']([^"\']+)["\'];?', re.M)
 SIGNATURE = re.compile(r"^([a-z][\w.]*)((?:\s+(?:<[^>]+>|\[[^\]]+\]))*)\s*$")
 
@@ -575,7 +602,7 @@ def main() -> int:
 
     try:
         return max(run(locale), serves_files(locale), modules(locale), edits(locale),
-                   refuses_a_bad_directory())
+                   refuses_a_bad_directory(), says_it_into_a_file())
     except HarnessError as problem:
         print(f"client_page: {problem}", file=sys.stderr)
         return 2

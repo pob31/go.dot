@@ -79,8 +79,15 @@ namespace wfg::app
         launcher has pointed it at a log file, and not under Finder. */
     bool stderrIsATerminal();
 
-    /*  The system's own alert, waiting for OK. Windows and macOS; elsewhere
-        nothing, since stderr already said it and there is no one alert every
-        Linux desktop has. */
+    /*  WHAT THIS PROCESS SAYS, INTO A FILE from here on, stdout and stderr both
+        (audit 2026-12-26, B171): `--messages`, given to a show's window started
+        from another window, whose output went nowhere. A file that cannot be
+        made leaves them where they were. */
+    void messagesInto (const std::string& utf8Path);
+
+    /*  The system's own alert, waiting for OK. Linux has no one alert every
+        desktop has, and until 2027-01-01 had none here: it is asked of the
+        desktop's own program, zenity, kdialog or a notification, whichever is
+        first found (B171), and of none where there is no display. */
     void showAlert (const std::string& title, const std::string& message);
 }

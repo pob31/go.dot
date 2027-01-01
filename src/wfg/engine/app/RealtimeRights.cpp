@@ -16,6 +16,8 @@
 
 #include <wfg/engine/app/RealtimeRights.h>
 
+#include <thread>
+
 namespace wfg::app
 {
     const char* wordOf (RealtimeBy by) noexcept
@@ -35,6 +37,27 @@ namespace wfg::app
     {
         return name.substr (0, 15);
     }
+
+    RealtimeNap::RealtimeNap() noexcept : last (std::chrono::steady_clock::now()) {}
+
+    void RealtimeNap::slept() noexcept
+    {
+        last = std::chrono::steady_clock::now();
+    }
+
+    bool RealtimeNap::takeIfDue() noexcept
+    {
+       #if defined (__linux__)
+        if (std::chrono::steady_clock::now() - last < longestAwake)
+            return false;
+
+        std::this_thread::sleep_for (length);
+        slept();
+        return true;
+       #else
+        return false;
+       #endif
+    }
 }
 
 //==============================================================================
@@ -44,12 +67,16 @@ namespace wfg::app
  #include <wfg/engine/app/SystemBus_linux.h>
 
  #include <dirent.h>
+ #include <poll.h>
  #include <sched.h>
+ #include <signal.h>
  #include <sys/resource.h>
  #include <sys/syscall.h>
  #include <unistd.h>
 
  #include <algorithm>
+ #include <atomic>
+ #include <cerrno>
  #include <cstdio>
  #include <cstdlib>
  #include <cstring>
@@ -76,33 +103,73 @@ namespace wfg::app
         {
             sched_param param {};
             param.sched_priority = systemPriority (rank);
-            return sched_setscheduler (static_cast<pid_t> (threadId), SCHED_FIFO, &param) == 0;
+
+            /*  THIS THREAD'S ALONE (audit 2026-12-26, B88): without the flag every
+                thread and every program this one starts is born in the class too
+                - the patches, the scripts, the copying of a Save as, the text
+                editor - and one of those stuck in a loop held processors the
+                clock could not take back. */
+            return sched_setscheduler (static_cast<pid_t> (threadId), SCHED_FIFO | SCHED_RESET_ON_FORK, &param) == 0;
+        }
+
+        /*  Where the kernel warns, in microseconds; nought while nothing bounds. */
+        std::atomic<std::uint64_t> warnedAt { 0 };
+        static_assert (std::atomic<std::uint64_t>::is_always_lock_free);
+
+        /*  THE KERNEL'S WARNING THAT A THREAD HAS RUN TOO LONG (B1), sent to the
+            thread that did. Answered by the one thing that starts its count
+            again, a sleep: a millisecond, and the thread goes on where it was,
+            still in its class. The kernel moves the warning a second up each
+            time it gives it, which is past the kill, so it is put back. System
+            calls and nothing else: this may stand anywhere, the sound's thread
+            included, which at that moment has been late for a hundred blocks. */
+        void sleepWhereItStands (int) noexcept
+        {
+            const auto kept = errno;
+            ::poll (nullptr, 0, 1);
+            rlimit now {};
+
+            if (getrlimit (RLIMIT_RTTIME, &now) == 0)
+            {
+                now.rlim_cur = static_cast<rlim_t> (warnedAt.load (std::memory_order_relaxed));
+                setrlimit (RLIMIT_RTTIME, &now);
+            }
+
+            errno = kept;
         }
 
         /*  THE RUN-TIME BOUND RealtimeKit INSISTS ON, set no larger than the
             daemon allows and never loosened: a process that already bounds
-            itself tighter keeps its bound. */
+            itself tighter keeps its bound. With nought asked, the bound this
+            process was started under, if any. The warning at three quarters. */
         void boundRealtimeRunTime (std::int64_t microseconds) noexcept
         {
-            if (microseconds <= 0)
-                return;
-
             rlimit now {};
 
             if (getrlimit (RLIMIT_RTTIME, &now) != 0)
                 return;
 
-            const auto wanted = static_cast<rlim_t> (microseconds);
+            auto bound = now;
 
-            if (now.rlim_cur != RLIM_INFINITY && now.rlim_cur <= wanted)
+            if (microseconds > 0)
+                bound.rlim_max = std::min (bound.rlim_max, static_cast<rlim_t> (microseconds));   // no bound is the largest number
+
+            if (bound.rlim_max != RLIM_INFINITY)
+                bound.rlim_cur = std::min (bound.rlim_cur, bound.rlim_max / 4 * 3);
+
+            if (bound.rlim_cur == RLIM_INFINITY)
                 return;
 
-            rlimit bound { wanted, wanted };
+            //  Heard before it can be given: unanswered, the warning ends the process.
+            warnedAt.store (static_cast<std::uint64_t> (bound.rlim_cur), std::memory_order_relaxed);
+            struct sigaction answer {};
+            answer.sa_handler = sleepWhereItStands;
+            answer.sa_flags = SA_RESTART;
+            sigemptyset (&answer.sa_mask);
+            sigaction (SIGXCPU, &answer, nullptr);
 
-            if (now.rlim_max != RLIM_INFINITY && now.rlim_max < wanted)
-                bound = { now.rlim_max, now.rlim_max };
-
-            setrlimit (RLIMIT_RTTIME, &bound);
+            if (bound.rlim_cur != now.rlim_cur || bound.rlim_max != now.rlim_max)
+                setrlimit (RLIMIT_RTTIME, &bound);
         }
 
         bool byRealtimeKit (long threadId, RealtimeRank rank) noexcept
@@ -136,8 +203,10 @@ namespace wfg::app
                 return false;
 
             //  The daemon's word, and the kernel's: both must say so.
+            //  The daemon's own flag stands beside the class in the answer (B1): read whole, a class granted was said refused.
             const auto policy = sched_getscheduler (static_cast<pid_t> (threadId));
-            return policy == SCHED_RR || policy == SCHED_FIFO;
+            const auto taken = policy < 0 ? policy : policy & ~SCHED_RESET_ON_FORK;
+            return taken == SCHED_RR || taken == SCHED_FIFO;
         }
     }
 
@@ -147,7 +216,10 @@ namespace wfg::app
             return RealtimeBy::none;
 
         if (bySystem (threadId, rank))
+        {
+            boundRealtimeRunTime (0);
             return RealtimeBy::system;
+        }
 
         if (byRealtimeKit (threadId, rank))
             return RealtimeBy::rtkit;

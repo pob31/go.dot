@@ -118,6 +118,7 @@
 #include <wfg/engine/audio/TakePictures.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/import/FileSearch.h>
+#include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/tree/ParameterTree.h>
 #include <wfg/engine/video/Displays.h>
 #include <wfg/engine/video/Ffmpeg.h>
@@ -2866,7 +2867,10 @@ namespace wfg::client
                     case Act::revealFile:
                         if (const auto found = mediaFolder().getChildFile (juce::String::fromUTF8 (file.c_str()));
                             ! file.empty() && found.existsAsFile())
+                        {
+                            plugin::inheritNothing();       // not Go.dot's ports with it (B50)
                             found.revealToUser();
+                        }
                         else
                             shell->transport.setNotice (nameOf (clicked) + ": its file is not in the show's media folder");
 
@@ -3417,6 +3421,10 @@ namespace wfg::client
             void openReleasePage() const
             {
                 const auto page = newerFound() ? updateMemory.foundPage : std::string (model::updates::releasesPage);
+
+                /*  A BROWSER STARTED FROM HERE outlives Go.dot, and on Linux it is
+                    this process's child: it kept the ports (B50). */
+                plugin::inheritNothing();
                 juce::URL (juce::String::fromUTF8 (page.c_str())).launchInDefaultBrowser();
             }
 
@@ -6653,7 +6661,10 @@ namespace wfg::client
 
                         //  The report, in whatever reads Markdown here.
                         if (const juce::File report { juce::String::fromUTF8 (result.report.c_str()) }; report.existsAsFile())
+                        {
+                            plugin::inheritNothing();       // not Go.dot's ports with it (B50)
                             report.startAsProcess();
+                        }
                     });
                 }).detach();
             }

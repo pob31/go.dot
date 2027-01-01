@@ -31,11 +31,19 @@
  #endif
  #include <windows.h>
  #include <io.h>
+ #include <share.h>
 #elif defined (__APPLE__)
  #include <CoreFoundation/CoreFoundation.h>
  #include <unistd.h>
 #else
+ #include <fcntl.h>
+ #include <spawn.h>
+ #include <sys/wait.h>
  #include <unistd.h>
+
+ #include <cerrno>
+ #include <cstdlib>
+ #include <vector>
 #endif
 
 namespace wfg::app
@@ -206,8 +214,79 @@ namespace wfg::app
         if (header != nullptr) CFRelease (header);
         if (body != nullptr)   CFRelease (body);
        #else
-        (void) title;
-        (void) message;
+        const auto* x11 = std::getenv ("DISPLAY");
+        const auto* wayland = std::getenv ("WAYLAND_DISPLAY");
+
+        if ((x11 == nullptr || *x11 == 0) && (wayland == nullptr || *wayland == 0))
+            return;
+
+        //  Plain words to each: a path with an ampersand or an angle bracket in it is no markup.
+        const std::vector<std::vector<std::string>> ways {
+            { "zenity", "--error", "--no-markup", "--title=" + title, "--text=" + message },
+            { "kdialog", "--title", title, "--error", message },
+            { "notify-send", "--app-name=Go.dot", "--urgency=critical", title, message } };
+
+        for (const auto& way : ways)
+        {
+            std::vector<char*> words;
+
+            for (const auto& word : way)
+                words.push_back (const_cast<char*> (word.c_str()));
+
+            words.push_back (nullptr);
+
+            //  Its own complaints - a theme, a missing portal - are not this session's.
+            posix_spawn_file_actions_t quiet;
+            posix_spawn_file_actions_init (&quiet);
+            posix_spawn_file_actions_addopen (&quiet, 1, "/dev/null", O_WRONLY, 0);
+            posix_spawn_file_actions_addopen (&quiet, 2, "/dev/null", O_WRONLY, 0);
+
+            pid_t child = 0;
+            const auto made = posix_spawnp (&child, words.front(), &quiet, nullptr, words.data(), environ);
+            posix_spawn_file_actions_destroy (&quiet);
+
+            if (made != 0)
+                continue;
+
+            //  Nought is OK pressed, one the window closed; anything else did not show it.
+            int status = 0;
+
+            while (waitpid (child, &status, 0) < 0 && errno == EINTR) {}
+
+            if (WIFEXITED (status) && WEXITSTATUS (status) <= 1)
+                return;
+        }
        #endif
+    }
+
+    void messagesInto (const std::string& utf8Path)
+    {
+        if (utf8Path.empty())
+            return;
+
+       #if defined (_WIN32)
+        const auto length = MultiByteToWideChar (CP_UTF8, 0, utf8Path.data(), static_cast<int> (utf8Path.size()), nullptr, 0);
+        std::wstring path (static_cast<std::size_t> (length), static_cast<wchar_t> (0));
+        MultiByteToWideChar (CP_UTF8, 0, utf8Path.data(), static_cast<int> (utf8Path.size()), path.data(), length);
+
+        //  Shared, so it can be read while the session writes it.
+        const auto into = _wfsopen (path.c_str(), L"a", _SH_DENYNO);
+
+        if (into == nullptr)
+            return;
+
+        _dup2 (_fileno (into), 1);
+        _dup2 (_fileno (into), 2);
+       #else
+        const auto into = std::fopen (utf8Path.c_str(), "a");
+
+        if (into == nullptr)
+            return;
+
+        dup2 (fileno (into), STDOUT_FILENO);
+        dup2 (fileno (into), STDERR_FILENO);
+       #endif
+
+        std::fclose (into);
     }
 }

@@ -262,6 +262,7 @@ add_library(wfg_engine STATIC
     wfg/engine/process/LuaLanguage.cpp
     wfg/engine/process/ScriptText.h
     wfg/engine/process/ScriptText.cpp
+    wfg/engine/process/SavedAt.h
     wfg/engine/process/ScriptEditing.h
     wfg/engine/process/ScriptEditing.cpp
     wfg/engine/process/PatchEditor.h

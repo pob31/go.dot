@@ -3823,6 +3823,27 @@ namespace
         {
             return folder.getFileName().toStdString() + " is not a show: no manifest in it";
         }
+        else
+        {
+            /*  LOADED HERE FIRST (audit 2026-12-26, B171), as the last show is
+                before a launch reopens it: one that will not load is said in the
+                window it was asked from. The process started for it said so
+                where nobody was reading, and the start window had gone. */
+            wfg::doc::ShowDocument probe;
+
+            if (const auto loaded = wfg::doc::Bundle::open (folder, probe); ! loaded.ok)
+            {
+                auto said = folder.getFileName().toStdString() + " could not be loaded";
+
+                for (std::size_t n = 0; n < loaded.problems.size() && n < 3; ++n)
+                    said += (n == 0 ? ": " : "; ") + loaded.problems[n];
+
+                if (loaded.problems.size() > 3)
+                    said += "; and " + std::to_string (loaded.problems.size() - 3) + " more";
+
+                return said;
+            }
+        }
 
         auto freeTcpPort = []
         {
@@ -3894,7 +3915,7 @@ namespace
             }
 
             if (text.startsWith ("--http-port") || text.startsWith ("--osc-port")
-                  || text.startsWith ("--log") || text == "--recover"
+                  || text.startsWith ("--log") || text.startsWith ("--messages") || text == "--recover"
                   || text == "--show-settings" || text == "--start"
                   || text.startsWith ("--capture") || text.startsWith ("--render=") || text == "--render"
                   || text.startsWith ("--midi-render") || text.startsWith ("--midi-play")
@@ -3915,6 +3936,9 @@ namespace
         }
 
         command.add ("--log=" + log.getFullPathName());
+
+        //  And what it has to say, which a launch writes to its terminal or its log: beside the session's (B171).
+        command.add ("--messages=" + log.withFileExtension ("log").getFullPathName());
 
         /*  STARTED INHERITING NOTHING (2026-12-01), as a plugin's child
             is (plugin/ChildLaunch.h). JUCE's ChildProcess hands the new
@@ -11987,7 +12011,7 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
                       " [--capture=<wav> [--capture-inputs=<first>-<last>]]"
                       " [--ui=<dir>] [--midi-in=<device>] [--midi-out=<port>=<device>] [--midi-render=<port>=<file>]"
                       " [--midi-play=<port>=<file>] [--midi-play-loop=<port>=<file>]"
-                      " [--http-port=N] [--osc-port=N] [--log=<file>] [--recover]"
+                      " [--http-port=N] [--osc-port=N] [--log=<file>] [--messages=<file>] [--recover]"
                       " [--window [--theme=<file>] [--show-settings] [--start] [--remember] [--update-url=<url>]]"
                       " [--engine-folder=<dir>] [--no-video-window] [--presets=<dir>] [--user-presets=<dir>] [--hold]"
                       " [--no-mdns | --mdns-port=N [--mdns-peer=<host>:<port>[,...]]]"
@@ -12002,6 +12026,9 @@ int wfg::runConsole (int argc, char** argv, ClientFactory makeClient, AgentKnowl
                               no terminal to read (app/StartupReport.h). Held
                               out here so that every thread runServe started
                               has stopped before std::cerr gets its buffer back. */
+                          if (args.containsOption ("--messages"))
+                              wfg::app::messagesInto (args.getValueForOption ("--messages").toStdString());
+
                           std::optional<wfg::app::StartupReport> report;
 
                           if (args.containsOption ("--window"))

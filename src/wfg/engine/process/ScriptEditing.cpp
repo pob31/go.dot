@@ -16,6 +16,7 @@
 
 #include <wfg/engine/process/ScriptEditing.h>
 #include <wfg/engine/process/EditorDesk.h>
+#include <wfg/engine/process/SavedAt.h>
 #include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/command/CommandRegistry.h>
 #include <wfg/engine/document/ShowDocument.h>
@@ -42,12 +43,6 @@ namespace wfg::process::scriptedit
         juce::File fileOf (const std::string& path)
         {
             return juce::File (juce::String::fromUTF8 (path.c_str()));
-        }
-
-        std::int64_t modifiedOf (const std::string& file)
-        {
-            const auto f = fileOf (file);
-            return f.existsAsFile() ? f.getLastModificationTime().toMilliseconds() : 0;
         }
 
         std::string read (const std::string& file)
@@ -109,8 +104,8 @@ namespace wfg::process::scriptedit
         /*  WORK SAVED THERE AND NOT TAKEN YET IS NOT WRITTEN OVER (B59): the
             editor is brought up on it, and `saved` hands it over. */
         if (const auto known = out.find (cueId);
-            known != out.end() && known->second.file == file && modifiedOf (file) != 0
-              && modifiedOf (file) != known->second.modified && read (file) != known->second.text)
+            known != out.end() && known->second.file == file && savedAt (file) != 0
+              && savedAt (file) != known->second.modified && read (file) != known->second.text)
             return opening ? opening (file) : std::string {};
 
         (void) fileOf (files).createDirectory();
@@ -120,7 +115,7 @@ namespace wfg::process::scriptedit
         if (! written)
             return "the script could not be written to " + file;
 
-        out[cueId] = Out { file, modifiedOf (file), text, 0 };
+        out[cueId] = Out { file, savedAt (file), text, 0 };
 
         if (! opening)
             return {};
@@ -133,7 +128,7 @@ namespace wfg::process::scriptedit
 
         for (auto& [cue, one] : out)
         {
-            const auto now = modifiedOf (one.file);
+            const auto now = savedAt (one.file);
             if (now == 0 || now == one.modified)
                 continue;
 

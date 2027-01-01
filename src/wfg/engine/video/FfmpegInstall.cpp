@@ -22,6 +22,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace wfg::video::ffmpeg
@@ -73,6 +74,52 @@ namespace wfg::video::ffmpeg
 
             return {};
         }
+
+       #if JUCE_LINUX
+        /*  A program on the path, whole, or nothing. */
+        std::string onPath (const char* name)
+        {
+            for (const auto& folder : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("PATH", {}), ":", {}))
+                if (juce::File::isAbsolutePath (folder))
+                    if (const auto file = juce::File (folder).getChildFile (name); file.existsAsFile())
+                        return file.getFullPathName().toStdString();
+
+            return {};
+        }
+
+        bool isWget (const std::vector<std::string>& command)
+        {
+            return juce::String::fromUTF8 (command.front().c_str()).endsWith ("/wget");
+        }
+
+        /*  CURL, AND WGET WHERE IT IS NOT: a minute with nothing coming is given
+            up on, and a page that says the file is not there is no file. */
+        std::vector<std::string> commandToFetch (const std::string& url, const std::string& where, const std::string& headers)
+        {
+            if (const auto curl = onPath ("curl"); ! curl.empty())
+                return { curl, "--silent", "--show-error", "--fail", "--location", "--max-redirs", "10",
+                         "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "60",
+                         "--dump-header", headers, "--output", where, url };
+
+            if (const auto wget = onPath ("wget"); ! wget.empty())
+                return { wget, "--no-verbose", "--server-response", "--tries=1", "--timeout=60", "--max-redirect=10",
+                         "--output-document=" + where, url };
+
+            return {};
+        }
+
+        /*  The length the last answer gave, past the redirects, which say nought. */
+        std::int64_t lengthIn (const juce::String& headers)
+        {
+            std::int64_t length = 0;
+
+            for (const auto& line : juce::StringArray::fromLines (headers))
+                if (line.trimStart().startsWithIgnoreCase ("content-length:"))
+                    length = line.fromFirstOccurrenceOf (":", false, false).trim().getLargeIntValue();
+
+            return length;
+        }
+       #endif
     }
 
     std::string installFolder()
@@ -83,6 +130,12 @@ namespace wfg::video::ffmpeg
 
     bool canDownload()
     {
+       #if JUCE_LINUX
+        //  With nothing to fetch it, the window says to install FFmpeg instead (B86).
+        if (onPath ("curl").empty() && onPath ("wget").empty())
+            return false;
+       #endif
+
         return ! archives().empty();
     }
 
@@ -130,6 +183,111 @@ namespace wfg::video::ffmpeg
         current = { state, percent, problem };
     }
 
+    bool Installer::fetch (const std::string& url, const std::string& where, int index, int count)
+    {
+       #if JUCE_LINUX
+        /*  THROUGH THE SYSTEM'S OWN PROGRAM (audit 2026-12-26, B86), as the update
+            check asks (ASY): Go.dot speaks no TLS there, so JUCE's stream reads
+            plain http alone, and every address here is https - the download
+            failed at once, on any network. */
+        const juce::File file (juce::String::fromUTF8 (where.c_str()));
+        const auto headers = file.getSiblingFile (file.getFileName() + ".headers");
+        const auto command = commandToFetch (url, where, headers.getFullPathName().toStdString());
+        PipedChild tool;
+
+        //  wget says the headers among its errors; curl writes them where it is told.
+        if (command.empty() || ! tool.start (command, headers.getFullPathName().toStdString() + (isWget (command) ? "" : ".errors")))
+        {
+            set ("failed", 0, "neither curl nor wget is on this computer to fetch it");
+            return false;
+        }
+
+        std::int64_t total = 0;
+        auto code = -1;
+
+        while ((code = tool.wait (200)) == -1 && tool.isRunning())
+        {
+            if (stopping)
+                return false;       // the program goes with its PipedChild
+
+            if (total <= 0)
+                total = lengthIn (headers.loadFileAsString());
+
+            const auto share = total > 0 ? std::min (1.0, static_cast<double> (file.getSize()) / static_cast<double> (total)) : 0.0;
+            set ("downloading", static_cast<int> ((static_cast<double> (index) + share) * 100.0 / static_cast<double> (count)));
+        }
+
+        if (code == -1)
+            code = tool.wait (1000);        // ended between the two questions
+
+        const auto got = file.getSize();
+
+        if (code != 0 || got == 0)
+        {
+            set ("failed", 0, got == 0 ? "the download could not be reached (" + url + ")" : std::string ("the download stopped part way"));
+            return false;
+        }
+
+        return true;
+       #else
+        int status = 0;
+        juce::StringPairArray headers;
+
+        auto in = juce::URL (juce::String::fromUTF8 (url.c_str())).createInputStream (
+            juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                .withConnectionTimeoutMs (20000)
+                .withNumRedirectsToFollow (10)
+                .withStatusCode (&status)
+                .withResponseHeaders (&headers));
+
+        if (in == nullptr || status >= 400)
+        {
+            set ("failed", 0, "the download could not be reached (" + url + ")");
+            return false;
+        }
+
+        const auto total = in->getTotalLength();
+        const juce::File file (juce::String::fromUTF8 (where.c_str()));
+        juce::FileOutputStream out (file);
+
+        if (! out.openedOk())
+        {
+            set ("failed", 0, "the download could not be saved");
+            return false;
+        }
+
+        juce::HeapBlock<char> buffer (1 << 16);
+        std::int64_t got = 0;
+
+        for (;;)
+        {
+            if (stopping)
+                return false;
+
+            const auto read = in->read (buffer, 1 << 16);
+
+            if (read <= 0)
+                break;
+
+            out.write (buffer, static_cast<std::size_t> (read));
+            got += read;
+
+            const auto share = total > 0 ? static_cast<double> (got) / static_cast<double> (total) : 0.0;
+            set ("downloading", static_cast<int> ((static_cast<double> (index) + share) * 100.0 / static_cast<double> (count)));
+        }
+
+        out.flush();
+
+        if (got == 0 || (total > 0 && got < total))
+        {
+            set ("failed", 0, "the download stopped part way");
+            return false;
+        }
+
+        return true;
+       #endif
+    }
+
     void Installer::run()
     {
         const juce::File destination (juce::String::fromUTF8 ((into.empty() ? installFolder() : into).c_str()));
@@ -150,61 +308,9 @@ namespace wfg::video::ffmpeg
             /*  FETCHED A PIECE AT A TIME, so how far it has got can be said and
                 a closing Go.dot can stop it. */
             const auto file = staging.getChildFile ("archive-" + juce::String (index) + (archive.zip ? ".zip" : ".tar.xz"));
-            int status = 0;
-            juce::StringPairArray headers;
 
-            auto in = juce::URL (archive.url).createInputStream (
-                juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                    .withConnectionTimeoutMs (20000)
-                    .withNumRedirectsToFollow (10)
-                    .withStatusCode (&status)
-                    .withResponseHeaders (&headers));
-
-            if (in == nullptr || status >= 400)
+            if (! fetch (archive.url, file.getFullPathName().toStdString(), index, static_cast<int> (all.size())))
             {
-                set ("failed", 0, "the download could not be reached (" + std::string (archive.url) + ")");
-                staging.deleteRecursively();
-                return;
-            }
-
-            const auto total = in->getTotalLength();
-            juce::FileOutputStream out (file);
-
-            if (! out.openedOk())
-            {
-                set ("failed", 0, "the download could not be saved");
-                staging.deleteRecursively();
-                return;
-            }
-
-            juce::HeapBlock<char> buffer (1 << 16);
-            std::int64_t got = 0;
-
-            for (;;)
-            {
-                if (stopping)
-                {
-                    staging.deleteRecursively();
-                    return;
-                }
-
-                const auto read = in->read (buffer, 1 << 16);
-
-                if (read <= 0)
-                    break;
-
-                out.write (buffer, static_cast<std::size_t> (read));
-                got += read;
-
-                const auto share = total > 0 ? static_cast<double> (got) / static_cast<double> (total) : 0.0;
-                set ("downloading", static_cast<int> ((static_cast<double> (index) + share) * 100.0 / static_cast<double> (all.size())));
-            }
-
-            out.flush();
-
-            if (got == 0 || (total > 0 && got < total))
-            {
-                set ("failed", 0, "the download stopped part way");
                 staging.deleteRecursively();
                 return;
             }

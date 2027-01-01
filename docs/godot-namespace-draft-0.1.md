@@ -41599,7 +41599,7 @@ Held back from the public report until mended. Both need the AI Agent turned on.
 
 ### 198.13 Left
 
-- For the NUC: B1, B50's Linux half, B86, B88, B140's clock, B171, B173's Linux half.
+- For the NUC: B1, B50's Linux half, B86, B88, B140's clock, B171, B173's Linux half. *(Done 2027-01-01, §210.)*
 - B82's window: a GO pressed on the web page in the first two seconds of silence can still arrive late. Closing it
   sooner would refuse a GO after a hiccup.
 - B89's Lua half: Lua's pattern matcher has nowhere to ask whether it was stopped, and nothing of Lua is modified.
@@ -42257,3 +42257,60 @@ either with nothing said.
 - **A second Go.dot is as before**: it finds the web port held and takes free ports for both (§92).
 - **Closing, the OSC port is let go before the web port.** A Go.dot started while another closes asks the web port alone, and would
   have found it free with the OSC port still held.
+
+## 210. What waited for a Linux machine
+
+*The author, 2027-01-01: "The Linux NUC is online, if there's anything worth testing or checking on it."* What §198.13 left for it is
+mended and seen there (Ubuntu 24.04, GCC 13). The decisions are mine and proposed.
+
+### 210.1 The system ended Go.dot during a fader drag (B1)
+
+On a stock Ubuntu desktop the user has no real-time rights, and RealtimeKit gives them on condition that no thread runs 200 ms without
+a sleep. Past that the kernel ends the process. **Go.dot 0.2.16, a show of 500 cues, one fader dragged: ended after a quarter of a
+second**, in the desktop's session, with the class from the real daemon. With these mends the same drag goes to its end, at 500 cues
+and at 1000.
+
+- **CAC** *(proposed)* **The clock sleeps a tenth of a millisecond when it has not slept for a tenth of a second.** Behind on its ticks
+  it took the next with no wait between. `app::RealtimeNap`, Linux alone.
+- **CAD** *(proposed)* **The kernel's warning is answered by a sleep of a millisecond, wherever the thread stands**, and the thread
+  keeps its class. The warning comes at three quarters of the limit. The audit proposed that the thread give the class up; a show
+  would then have gone on with an ordinary clock for the rest of the evening. One single tick longer than the limit is covered by
+  this, and by nothing else: an unoptimised build was ended while it opened a show of 500 cues.
+- **`realtimeBy` says `rtkit` when RealtimeKit gave the class.** It said `none`, and the window warned of a refusal there had not been:
+  the daemon's own flag was read as part of the class.
+
+**Left: the clock runs late under such a drag.** Measured in Release on the NUC, nothing else running, one level set 60 times
+a second over OSC for five seconds: at 100 and 300 cues never two ticks behind; at 500 cues between 0.3 and 1.9 s behind, at 1000 cues
+3.6 s, and caught up within a second of the last message. A command sent meanwhile is taken after 30 to 55 ms at 500 cues and 70 to
+135 ms at 1000, so a GO answers; the waits and the fades, which count ticks, run late. The show's half of the tree is made again whole on every tick that applies
+a command (M62's "left", and the question to the author after M64). What ended Go.dot is gone; what made it late is this.
+
+### 210.2 The rest of the list
+
+- **What a real-time thread starts is ordinary** (B88): patches, scripts, the copying of a Save as.
+- **Two saves within a second are both read** (B140), a patch's and a script's. Six in six of the second ones were missed on the NUC;
+  none is now. `process/SavedAt.h`: the file's time as finely as the disk keeps it.
+- **FFmpeg is downloaded through curl, or wget** (B86), with its progress. With neither on the computer nothing is offered, and the
+  window says to install FFmpeg. Both seen to the end: fetched, unpacked, run, put in place.
+- **A show that will not load is said in the window it was asked from** (B171), which stays. It is loaded there once before its own
+  window is started.
+- **CAE** *(proposed)* **On Linux a window that cannot open says why through zenity, kdialog or a notification**, the first there is,
+  as Windows and the Mac do in an alert of their own.
+- **CAF** *(proposed)* **A show opened from another window keeps what it says in a file**, `<show>-<date>.log` beside its session log, on
+  every system: `wfg serve --messages=<file>`.
+- **The launcher starts with a home it cannot write to, or none** (B173): seen.
+- **Ports after a quit** (B50): an editor opened from a script cue holds none of them. Found beside it and mended: a browser, a file
+  manager or the system's power settings opened from the window did inherit them, on Linux alone.
+
+### 210.3 Seen there beside the list
+
+- **JACK's buffer changed under a running show** (A1 of the audit of 2026-12-24), on a server of the test's own with no interface
+  behind it. Made smaller, the clock is said gone after 0.2 s, and Go.dot runs at the new size 1.2 s after the change; what was playing
+  has stopped, and the next cue plays. Made larger, nothing stops: JUCE cuts the larger block into the size it had.
+- **`--device-type` with no name opens that type's default interface.** Given with a bare `--device` it was dropped, and another
+  type's default opened with nothing said.
+- **The two cases that failed on Linux in Release alone** (§187, `InputCaptureTests`, `ProcessTests`) pass there five times in five.
+
+**Tests.** `MachinePowerTests`: a thread born of a real-time one is ordinary; the nap; and, in a process of its own held to the limit,
+a real-time thread that works for three times as long goes on, in its class. `ProcessTests`: three saves within a second, each read.
+`blackbox.client-page`: what a serve says goes into `--messages`' file. The whole Linux suite is green with them, and the strict build.

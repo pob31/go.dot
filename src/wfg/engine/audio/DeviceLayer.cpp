@@ -622,7 +622,8 @@ namespace wfg::audio
             return false;
         }
 
-        if (! wantsDefault || request.inputDeviceName.has_value())
+        //  A type with no name is that type's default: asked alone it was dropped, and another type's device opened (§210).
+        if (! wantsDefault || request.inputDeviceName.has_value() || ! request.deviceType.empty())
         {
             /*  THE CHOSEN TYPE'S OWN DEVICE LIST, SCANNED, and this is the
                 second half of the same trap.

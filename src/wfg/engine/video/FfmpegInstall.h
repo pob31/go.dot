@@ -76,6 +76,7 @@ namespace wfg::video::ffmpeg
 
     private:
         void run();
+        bool fetch (const std::string& url, const std::string& where, int index, int count);
         void set (const char* state, int percent, const std::string& problem = {});
 
         std::string into;

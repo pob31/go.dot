@@ -19,6 +19,8 @@
 #include <wfg/client/ui/Look.h>
 #include <wfg/client/model/SettingsPages.h>
 
+#include <wfg/engine/plugin/ChildLaunch.h>
+
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -478,6 +480,7 @@ namespace wfg::client::ui
                     else
                     {
                         juce::ChildProcess settings;
+                        plugin::inheritNothing();       // not Go.dot's ports with it (B50)
 
                         if (! settings.start ("gnome-control-center power"))
                             settings.start ("systemsettings kcm_powerdevilprofilesconfig");

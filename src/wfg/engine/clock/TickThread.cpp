@@ -151,6 +151,11 @@ namespace wfg
         juce::WorkgroupToken workgroupToken;
         std::uint32_t workgroupSeen = 0;
 
+        /*  TICKS TAKEN BACK TO BACK ARE NOT WITHOUT END (audit 2026-12-26, B1).
+            On Linux, where the class came from RealtimeKit, a thread that has
+            not slept for 200 ms of its own work is killed, and Go.dot with it. */
+        app::RealtimeNap nap;
+
         std::unique_lock<std::mutex> lock { mutex };
 
         while (! stopping)
@@ -174,6 +179,7 @@ namespace wfg
                 const auto outcome = engine.processTick (at);
                 if (afterTick) afterTick (outcome);
                 wakeUp.wait (std::chrono::milliseconds (20));
+                nap.slept();
                 lock.lock();
                 continue;
             }
@@ -216,12 +222,13 @@ namespace wfg
                     reader that sees this index knows that tick's work is done
                     rather than merely started. */
                 processed.store (action.tick, std::memory_order_relaxed);
+                nap.takeIfDue();
 
                 lock.lock();
 
-                /*  Straight round again with no wait. Several ticks due at once
-                    are processed back to back; the first drained the queue, so
-                    the rest usually cost nothing. */
+                /*  Straight round again with no wait, but for that nap. Several
+                    ticks due at once are processed back to back; the first
+                    drained the queue, so the rest usually cost nothing. */
                 continue;
             }
 
@@ -237,6 +244,7 @@ namespace wfg
                 and the wait is kept by FineWait rather than lost. */
             lock.unlock();
             wakeUp.wait (slice);
+            nap.slept();
             lock.lock();
         }
     }

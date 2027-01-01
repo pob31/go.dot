@@ -16,6 +16,7 @@
 
 #include <wfg/engine/process/PatchEditor.h>
 #include <wfg/engine/process/EditorDesk.h>
+#include <wfg/engine/process/SavedAt.h>
 
 #include <wfg/engine/app/Raise.h>
 #include <wfg/engine/command/CommandRegistry.h>
@@ -527,7 +528,7 @@ namespace wfg::process::editor
         //  Work saved there and not taken yet is not written over (B59): `saved` hands it over.
         if (const auto known = std::find_if (out.begin(), out.end(), [&cueId] (const Out& one) { return one.cue == cueId; });
             known != out.end() && file.existsAsFile()
-              && file.getLastModificationTime().toMilliseconds() != known->modified
+              && savedAt (known->file) != known->modified
               && keepWindow (file.loadFileAsString().toStdString(), known->text) != known->text)
         {
             std::unique_ptr<plugin::ChildLaunch> again;
@@ -550,7 +551,7 @@ namespace wfg::process::editor
         if (const auto problem = hand (program, verb, file.getFullPathName().toStdString(), child); ! problem.empty())
             return problem;
 
-        const auto modified = file.getLastModificationTime().toMilliseconds();
+        const auto modified = savedAt (file.getFullPathName().toStdString());
         for (auto& one : out)
             if (one.cue == cueId)
             {
@@ -683,8 +684,8 @@ namespace wfg::process::editor
         for (auto& one : out)
         {
             const auto file = fileOf (one.file);
-            const auto modified = file.getLastModificationTime().toMilliseconds();
-            if (modified == one.modified || ! file.existsAsFile())
+            const auto modified = savedAt (one.file);
+            if (modified == one.modified || modified == 0)
                 continue;
 
             //  A half-written file is read again at the next pass, its time not yet taken.

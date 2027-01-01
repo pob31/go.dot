@@ -30,6 +30,7 @@
 #include <wfg/client/model/TimeText.h>
 #include <wfg/client/model/Timecode.h>
 #include <wfg/client/model/Video.h>
+#include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/surface/DeckPainter.h>
 #include <wfg/engine/video/Displays.h>
 #include <wfg/engine/video/Mapping.h>
@@ -3329,7 +3330,10 @@ namespace wfg::client::ui
                     const juce::File folder (juce::String::fromUTF8 (bank.folder.c_str()));
 
                     if (folder.createDirectory())
+                    {
+                        plugin::inheritNothing();       // not Go.dot's ports with it (B50)
                         folder.startAsProcess();
+                    }
                 };
 
                 addAndMakeVisible (presetsLabel);

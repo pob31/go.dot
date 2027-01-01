@@ -39,14 +39,22 @@
     default, where the limit's route gives 50 and above) and on condition
     that the process bounds its real-time run time (RLIMIT_RTTIME, 200 ms by
     default): a real-time thread of ours that ran 200 ms of CPU without once
-    blocking would be killed. None does - the tick waits four times a
-    millisecond, the workers wait on their lanes, the ALSA thread waits on
-    the card - and the limit is set only when this route is taken.
+    blocking would be killed, and the whole process with it. The limit is
+    set only when this route is taken.
+
+    THIS SAID UNTIL 2027-01-01 THAT NO THREAD OF OURS COULD, and the clock
+    could (audit 2026-12-26, B1): behind on its ticks it takes the next with no
+    wait between, and a fader dragged in a show of some hundred cues keeps it
+    behind. So a thread that may run on sleeps for a moment of itself
+    (`RealtimeNap`); and the limit has two edges, the kernel's warning at three
+    quarters of it and its kill at the whole, the warning being answered by a
+    sleep of a millisecond taken wherever the thread stands.
 
     What was got is said: `RealtimeBy` is the tick thread's row
     `/godot/engine/realtimeBy`, and `none` is a warning of "This computer".
 */
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -89,6 +97,29 @@ namespace wfg::app
 
     /** What the kernel keeps of a thread's name: its first fifteen bytes. */
     std::string kernelThreadName (const std::string& name);
+
+    /*  A REAL-TIME THREAD THAT MAY GO ON WITHOUT A WAIT, ASLEEP FOR A MOMENT
+        ONCE IN A WHILE (audit 2026-12-26, B1): a tenth of a millisecond when it
+        has not slept for a tenth of a second, half of what the kernel lets it
+        run. Linux alone counts, so elsewhere this is nothing. One object per
+        thread, on that thread. */
+    class RealtimeNap
+    {
+    public:
+        RealtimeNap() noexcept;
+
+        /** The thread has just slept of itself: the count starts again. */
+        void slept() noexcept;
+
+        /** A nap when one is due; true when it was taken. */
+        bool takeIfDue() noexcept;
+
+        static constexpr std::chrono::milliseconds longestAwake { 100 };
+        static constexpr std::chrono::microseconds length { 100 };
+
+    private:
+        std::chrono::steady_clock::time_point last;
+    };
 
     /*  FOR A THREAD THAT NEVER SLEEPS (namespace draft §148): the plugin
         child's worker on Windows, which looks for its next request without a
