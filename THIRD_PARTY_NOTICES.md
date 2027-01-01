@@ -421,7 +421,7 @@ to need no OpenSSL.
 ## spatcore
 
 - **Website**: https://github.com/pob31/spatcore
-- **Version**: commit `a191e1104d835f51499c4a39af892e26792cb82b` (main, after PR #48)
+- **Version**: commit `d87e4e8e047a8067591cac55bcafbd4e0138fcb1` (main, after PR #49)
 - **Licence**: GPLv3
 - **Copyright**: Pierre-Olivier Boulant
 
