@@ -327,13 +327,16 @@ TEST_CASE ("als import: a performance is named after its date and what its set's
     CHECK (sharedPrefix ({ "Show Paris", "Show Pau" }) == "Show ");
     CHECK (sharedPrefix ({ "Alone" }).empty());
 
-    juce::TemporaryFile temporary (".als");
-    const auto file = temporary.getFile().getParentDirectory().getChildFile ("Lazzi r\xc3\xa9gie Pau.als");
+    //  In a folder of its own: the same file beside another run of these tests was either's.
+    juce::TemporaryFile temporary;
+    const auto folder = temporary.getFile();
+    REQUIRE (folder.createDirectory().wasOk());
+    const auto file = folder.getChildFile ("Lazzi r\xc3\xa9gie Pau.als");
     REQUIRE (file.replaceWithText ("x"));
     REQUIRE (file.setLastModificationTime (juce::Time (2022, 11, 13, 21, 57)));   // months count from nought
 
     CHECK (performanceName (file, "Lazzi r\xc3\xa9gie ") == "2022-12-13 Pau");
-    file.deleteFile();
+    folder.deleteRecursively();
 }
 
 TEST_CASE ("als import: a tour is one show - a template, a performance per set, the media once, the notes borrowed")

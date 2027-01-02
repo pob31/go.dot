@@ -2890,9 +2890,26 @@ namespace
 {
     /*  WHERE THE SHOW HAS A SOUND ON A MIX once a scene is over, in dB, silence as
         -120: the cue's rows and the ends of its lanes, and what each fade leaves,
-        in the order they begin. */
-    double heardOn (const Walk& walked, const std::string& key, const std::string& mix, std::size_t afterStep)
+        in the order they begin. Or at a second of the file while it still plays, where
+        its clip draws something at its end (audit 2027-01-02, C28) - with the fades as
+        far as they have got by then, or all of them over (`isOver`), as a loop has them. */
+    double heardOn (const Walk& walked, const std::string& key, const std::string& mix, std::size_t afterStep, double second = -1.0, bool isOver = false)
     {
+        const auto laneAt = [second] (const std::vector<CurvePoint>& lane)
+        {
+            if (lane.empty())
+                return 0.0;
+
+            if (second < 0.0)
+                return lane.back().db;
+
+            for (std::size_t n = 1; n < lane.size(); ++n)
+                if (const auto& a = lane[n - 1], &b = lane[n]; second <= b.seconds)
+                    return second <= a.seconds ? a.db : a.db + (b.db - a.db) * (second - a.seconds) / (b.seconds - a.seconds);
+
+            return lane.back().db;
+        };
+
         const Sound* sound = nullptr;
         auto level = 0.0, laned = 0.0;
         std::map<std::string, double> sends, sendLanes;
@@ -2904,12 +2921,12 @@ namespace
                 {
                     sound = &one;
                     level = one.levelDb;
-                    laned = one.levelLane.empty() ? 0.0 : one.levelLane.back().db;
+                    laned = laneAt (one.levelLane);
 
                     for (const auto& send : one.sends)
                     {
                         sends[send.mix] = send.levelDb;
-                        sendLanes[send.mix] = send.lane.empty() ? 0.0 : send.lane.back().db;
+                        sendLanes[send.mix] = laneAt (send.lane);
                     }
                 }
 
@@ -2923,20 +2940,51 @@ namespace
 
             for (const auto* fade : fades)
             {
-                if (fade->stopWhenDone)
+                if (fade->stopWhenDone && (second < 0.0 || isOver || fade->wait + fade->duration <= second))
                     return -120.0;
 
+                const auto part = second < 0.0 || isOver ? 1.0 : std::clamp ((second - fade->wait) / fade->duration, 0.0, 1.0);
+
+                if (part <= 0.0)
+                    continue;
+
+                const auto far = [&] (const std::vector<std::pair<double, double>>& shape)
+                {
+                    std::pair<double, double> before { 0.0, 0.0 };
+
+                    for (const auto& point : shape)
+                    {
+                        if (part <= point.first)
+                            return before.second + (point.second - before.second) * (part - before.first) / std::max (1.0e-9, point.first - before.first);
+
+                        before = point;
+                    }
+
+                    return before.second + (1.0 - before.second) * (part - before.first) / std::max (1.0e-9, 1.0 - before.first);
+                };
+
                 if (fade->levelMoves)
-                    level = fade->levelDb;
+                {
+                    auto to = level + (fade->levelDb - level) * part;
+
+                    for (std::size_t n = 1; part < 1.0 && n < fade->points.size(); ++n)
+                        if (const auto& a = fade->points[n - 1], &b = fade->points[n]; part >= a.seconds && part <= b.seconds)
+                            to = a.db + (b.db - a.db) * (part - a.seconds) / std::max (1.0e-9, b.seconds - a.seconds);
+
+                    level = to;
+                }
 
                 for (const auto& [into, db] : fade->sends)
-                    sends[into] = db;
+                    sends[into] = part >= 1.0 ? db : sends[into] + (db - sends[into]) * far (fade->along);
             }
 
             for (const auto& stop : walked.steps[at].stops)
                 if (stop.target == key)
                     return -120.0;
         }
+
+        if (sound != nullptr && sound->directOut == mix && sends.count (mix) == 0)
+            return level < -119.0 || laned < -119.0 ? -120.0 : std::max (-120.0, level + laned);
 
         if (sound == nullptr || sends.count (mix) == 0 || level < -119.0 || laned < -119.0 || sends[mix] < -119.0 || sendLanes[mix] < -119.0)
             return -120.0;
@@ -3734,6 +3782,420 @@ TEST_CASE ("walk: a curve at a beat past reckoning, of a clip slowed past reckon
     }
 }
 
+//==============================================================================
+/*  THE AUDIT OF 2027-01-02, the importer's: a clip's own curve at the end of it, a
+    switch caught before its second, a direct out beside another way, a gain past
+    +12 dB, and what a clip's end cuts. */
+namespace
+{
+    constexpr double songBeats = 400.0;     // two a second
+
+    //  A fade-in and a fade-out, the commonest drawing there is.
+    std::vector<EnvelopePoint> inAndOut (double beats = songBeats)
+    {
+        return { { 0.0, floorGain }, { 8.0, 1.0 }, { beats - 16.0, 1.0 }, { beats, floorGain } };
+    }
+
+    int stopsOf (const Walk& walked)
+    {
+        auto stops = 0;
+
+        for (const auto& step : walked.steps)
+        {
+            stops += static_cast<int> (step.stops.size());
+
+            for (const auto& fade : step.fades)
+                stops += fade.stopWhenDone ? 1 : 0;
+        }
+
+        return stops;
+    }
+}
+
+TEST_CASE ("walk: a song that fades out at the end of its own clip is where Live has it when a scene moves its bus a minute in (audit 2027-01-02, C28)")
+{
+    auto set = setOf (3);
+    auto [source, bus] = pairOf (3);
+    auto song = clipOf ("song", 0.0, songBeats);
+
+    SUBCASE ("drawn on its own fader, the bus 6 dB down")
+    {
+        source.slots[0].clip = with (song, "5", Parameter::volume, inAndOut());
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        const auto& key = walked.steps.at (0).sounds.at (0).key;
+        CHECK (heardOn (walked, key, "return:0", 0, 60.0) == doctest::Approx (0.0));
+        CHECK (heardOn (walked, key, "return:0", 1, 60.0) == doctest::Approx (-6.0).epsilon (0.01));
+        CHECK (heardOn (walked, key, "return:0", 1) < -69.0);       // and its own end is there still
+        CHECK (stopsOf (walked) == 0);
+    }
+
+    SUBCASE ("and drawn to end a bar before the clip does")
+    {
+        source.slots[0].clip = with (song, "5", Parameter::volume, { { 0.0, floorGain }, { 8.0, 1.0 }, { 380.0, 1.0 }, { 396.0, floorGain } });
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        CHECK (heardOn (walked, walked.steps.at (0).sounds.at (0).key, "return:0", 1, 60.0) == doctest::Approx (-6.0).epsilon (0.01));
+    }
+
+    SUBCASE ("its bus, or its own track, switched off for four seconds")
+    {
+        source.slots[0].clip = with (song, "5", Parameter::volume, inAndOut());
+        auto iac = midiTrackOf ("50", 3);
+
+        SUBCASE ("the bus")   { bus.slots[1].clip = moverOf ("6", Parameter::active, { { 0.0, 0.0 }, { 8.0, 1.0 } }); }
+        SUBCASE ("the track")
+        {
+            iac.slots[1].clip = midiClipOf ("mute", "50", 11, { { 0.0, 0.0 }, { 8.0, 127.0 }, { 9.0, 127.0 } }, 12.0);
+            set.mappings = { mappingOf (11, "5", Parameter::active) };
+        }
+
+        set.tracks = { source, bus, iac };
+        const auto walked = walk (set);
+        REQUIRE (walked.steps.size() == 2u);
+        REQUIRE_FALSE (walked.steps[1].fades.empty());
+        CHECK (heardOn (walked, walked.steps[0].sounds.at (0).key, "return:0", 1, 60.0) == doctest::Approx (0.0));
+    }
+
+    SUBCASE ("its own send the one that fades, and the bus beside it taken to the bottom")
+    {
+        source.sends[1] = 1.0;
+        source.slots[0].clip = with (song, "5", Parameter::send, { { 0.0, 1.0 }, { 384.0, 1.0 }, { 400.0, floorGain } }, 1);
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, floorGain } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        const auto& key = walked.steps.at (0).sounds.at (0).key;
+        CHECK (stopsOf (walked) == 0);
+        CHECK (heardOn (walked, key, "return:1", 1, 60.0) == doctest::Approx (0.0));
+        CHECK (heardOn (walked, key, "return:0", 1, 60.0) < -69.0);
+    }
+
+    SUBCASE ("the fade-out on the fader, a send before the fader, and a reverb opened on its bus")
+    {
+        set.sendsPre = { true, false };
+        source.sends[0] = 1.0;
+        bus.sends[0] = floorGain;
+        source.slots[0].clip = with (song, "5", Parameter::volume, { { 0.0, 1.0 }, { 384.0, 1.0 }, { 400.0, floorGain } });
+        bus.slots[1].clip = moverOf ("6", Parameter::send, { { 0.0, floorGain }, { 8.0, minus6 } }, 1);
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        const auto& key = walked.steps.at (0).sounds.at (0).key;
+        CHECK (heardOn (walked, key, "return:1", 1, 60.0) == doctest::Approx (-6.0).epsilon (0.01));
+        CHECK (heardOn (walked, key, "return:0", 1, 60.0) == doctest::Approx (0.0));
+    }
+
+    SUBCASE ("the curve on the bus that is launched with it, as long as the song, and the group over them moved")
+    {
+        auto band = trackOf ("G", "Band", 3, 2);
+        band.kind = Track::Kind::group;
+        band.sends[0] = 1.0;
+        bus.sends[0] = floorGain;
+        bus.groupId = "G";
+        bus.output.kind = Routing::Kind::group;
+        source.slots[0].clip = song;
+        bus.slots[0].clip = moverOf ("6", Parameter::volume, inAndOut(), -1, songBeats);
+        auto iac = midiTrackOf ("50", 3);
+        iac.slots[1].clip = midiClipOf ("down", "50", 11, { { 0.0, 109.0 }, { 8.0, 54.5 } });
+        set.mappings = { mappingOf (11, "G", Parameter::volume) };
+        set.tracks = { band, source, bus, iac };
+        const auto walked = walk (set);
+        const auto& key = walked.steps.at (0).sounds.at (0).key;
+        CHECK (heardOn (walked, key, "return:0", 1, 60.0) == doctest::Approx (-35.0).epsilon (0.02));
+        CHECK (stopsOf (walked) == 0);
+    }
+}
+
+TEST_CASE ("walk: a loop whose own clip swells and dies at every pass is neither silenced nor stopped as its bus is moved (audit 2027-01-02, C28)")
+{
+    auto set = setOf (2);
+    auto [source, bus] = pairOf (2);
+    auto loop = clipOf ("loop", 0.0, 16.0);
+    loop.loopOn = true;
+
+    SUBCASE ("its fader, the bus 6 dB down")
+    {
+        source.slots[0].clip = with (loop, "5", Parameter::volume, { { 0.0, floorGain }, { 8.0, 1.0 }, { 16.0, floorGain } });
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        CHECK (heardOn (walked, walked.steps.at (0).sounds.at (0).key, "return:0", 1, 4.0) == doctest::Approx (-6.0).epsilon (0.01));
+    }
+
+    SUBCASE ("its send into the reverb, the bus gone")
+    {
+        source.slots[0].clip = with (loop, "5", Parameter::send, { { 0.0, 1.0 }, { 4.0, 1.0 }, { 4.0, floorGain }, { 16.0, floorGain } }, 1);
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, floorGain } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        CHECK (stopsOf (walked) == 0);
+        CHECK (heardOn (walked, walked.steps.at (0).sounds.at (0).key, "return:1", 1, 1.0) == doctest::Approx (0.0));
+    }
+}
+
+TEST_CASE ("walk: a sound its own clip has taken to silence long before its end is left as it is by what moves its bus (audit 2027-01-02, C28)")
+{
+    //  Silent from the fourth second of two hundred: its level's row is not touched, nor is it stopped.
+    auto set = setOf (2);
+    auto [source, bus] = pairOf (2);
+    source.slots[0].clip = with (clipOf ("song", 0.0, songBeats), "5", Parameter::volume, { { 0.0, 1.0 }, { 8.0, floorGain } });
+    bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+    set.tracks = { source, bus };
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+    CHECK (stopsOf (walked) == 0);
+
+    for (const auto& fade : walked.steps[1].fades)
+        CHECK (fade.levelDb > -119.0);
+}
+
+TEST_CASE ("walk: a switch a clip was to turn some seconds on is turned by the clip that replaces it before then (audit 2027-01-02, C29)")
+{
+    auto set = setOf (3);
+    auto mic = trackOf ("5", "mic", 3, 2);
+    mic.input.kind = Routing::Kind::external;
+    mic.input.channel = 0;
+    mic.monitoring = Track::Monitoring::in;
+    mic.sends[0] = 1.0;
+    auto wind = trackOf ("9", "wind", 3, 2);
+    wind.sends[1] = 1.0;
+    wind.slots[0].clip = clipOf ("wind", 0.0, 60.0);
+
+    auto off = true, isMic = true;
+
+    SUBCASE ("a microphone, off")       { }
+    SUBCASE ("a microphone, on")        { off = false; }
+    SUBCASE ("a file's bus, off")       { isMic = false; }
+    SUBCASE ("a file's bus, on")        { isMic = off = false; }
+
+    const auto first = off ? 1.0 : 0.0, then = off ? 0.0 : 1.0;
+    auto [source, bus] = pairOf (3);
+    source.slots[0].clip = clipOf ("bed", 0.0, songBeats);
+    auto& moved = isMic ? mic : bus;
+    moved.slots[0].clip = moverOf (moved.id, Parameter::active, { { 0.0, first }, { 16.0, then } });
+    moved.slots[1].clip = moverOf (moved.id, Parameter::active, { { 0.0, then } });
+
+    if (isMic)
+        set.tracks = { mic, wind };
+    else
+        set.tracks = { source, bus, wind };
+
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+
+    //  The first one's turn is called off, as Live's is, and the second has one of its own, at once.
+    CHECK (walked.steps[1].stops.size() == 1u);
+    REQUIRE (walked.steps[1].fades.size() == 1u);
+    CHECK (walked.steps[1].fades[0].wait == doctest::Approx (0.0));
+    CHECK (walked.steps[1].fades[0].duration < 0.1);
+    CHECK (walked.steps[1].fades[0].levelDb == doctest::Approx (off ? -120.0 : 0.0));
+}
+
+TEST_CASE ("walk: an output of its own goes down with its fader wherever the other way out leaves the chain (audit 2027-01-02, C30)")
+{
+    auto set = setOf (2);
+    set.sendsPre = { true, false };
+
+    SUBCASE ("a microphone, its reverb send before the fader, closed by the clip it is fired with")
+    {
+        auto mic = trackOf ("5", "mic", 2, 2);
+        mic.input.kind = Routing::Kind::external;
+        mic.input.channel = 0;
+        mic.monitoring = Track::Monitoring::in;
+        mic.sends[0] = 1.0;
+        mic.output.kind = Routing::Kind::external;
+        mic.output.stereo = true;
+        mic.output.channel = 5;
+        mic.slots[0].clip = moverOf ("5", Parameter::volume, { { 0.0, 1.0 }, { 8.0, floorGain } });
+        set.tracks = { mic };
+        const auto walked = walk (set);
+        CHECK (walked.steps.at (0).sounds.at (0).directOut.empty());
+        CHECK (heardOn (walked, "live:5", "direct:5", 0) < -69.0);
+        CHECK (heardOn (walked, "live:5", "return:0", 0) == doctest::Approx (0.0));
+    }
+
+    SUBCASE ("a track with a reverb send, in a group, in a group wired to the speakers and faded out")
+    {
+        auto band = trackOf ("G", "Band", 2, 2), all = trackOf ("H", "All", 2, 2);
+        band.kind = all.kind = Track::Kind::group;
+        band.groupId = "H";
+        band.output.kind = Routing::Kind::group;
+        all.output.kind = Routing::Kind::external;
+        all.output.stereo = true;
+        all.output.channel = 5;
+        auto source = trackOf ("5", "5", 2, 2);
+        source.groupId = "G";
+        source.output.kind = Routing::Kind::group;
+        source.slots[0].clip = clipOf ("bed", 0.0, songBeats);
+        auto moved = std::string ("H");
+
+        SUBCASE ("its own send")                                { source.sends[1] = 1.0; }
+        SUBCASE ("and the send of the group itself, before its fader")     { all.sends[0] = 1.0; }
+        SUBCASE ("and the group between them the one that is faded")       { source.sends[1] = 1.0; moved = "G"; }
+
+        auto iac = midiTrackOf ("50", 2);
+        iac.slots[1].clip = midiClipOf ("down", "50", 11, { { 0.0, 109.0 }, { 8.0, 0.0 } });
+        set.mappings = { mappingOf (11, moved, Parameter::volume) };
+        set.tracks = { band, all, source, iac };
+        const auto walked = walk (set);
+        const auto& sound = walked.steps.at (0).sounds.at (0);
+        CHECK (heardOn (walked, sound.key, "direct:H", 0) == doctest::Approx (0.0));
+        CHECK (heardOn (walked, sound.key, "direct:H", 1) < -60.0);
+        CHECK (heardOn (walked, sound.key, source.sends[1] > 0.5 ? "return:1" : "return:0", 1) == doctest::Approx (0.0));
+        CHECK_FALSE (saidOf (walked, "is not there"));
+    }
+
+    SUBCASE ("and where every way crosses the fader that moves, a direct out as it was")
+    {
+        set.sendsPre = { false, false };
+        auto source = trackOf ("5", "5", 2, 2);
+        source.sends[0] = 1.0;
+        source.output.kind = Routing::Kind::external;
+        source.output.stereo = true;
+        source.output.channel = 5;
+        source.slots[0].clip = clipOf ("bed", 0.0, songBeats);
+        auto iac = midiTrackOf ("50", 2);
+        iac.slots[1].clip = midiClipOf ("down", "50", 11, { { 0.0, 109.0 }, { 8.0, 54.5 } });
+        set.mappings = { mappingOf (11, "5", Parameter::volume) };
+        set.tracks = { source, iac };
+        const auto walked = walk (set);
+        CHECK (walked.steps.at (0).sounds.at (0).directOut == "direct:5");
+        REQUIRE (walked.steps.at (1).fades.size() == 1u);
+        CHECK (walked.steps[1].fades[0].levelDb == doctest::Approx (-35.0).epsilon (0.02));
+    }
+}
+
+TEST_CASE ("walk: a clip's gain past +12 dB is on the cue's lane where there is room, reckoned with by every later move, and said where there is none (audit 2027-01-02, C31)")
+{
+    auto set = setOf (2);
+    auto [source, bus] = pairOf (2);
+    auto quiet = clipOf ("quiet", 0.0, songBeats);
+    quiet.gain = std::pow (10.0, 18.0 / 20.0);
+    const auto gainOf = [] (double db) { return std::pow (10.0, db / 20.0); };
+
+    SUBCASE ("its own fader drawn from -18 to -12: +6, as in Live")
+    {
+        source.slots[0].clip = with (quiet, "5", Parameter::volume, { { 0.0, gainOf (-18.0) }, { 8.0, gainOf (-12.0) } });
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        const auto& sound = walked.steps.at (0).sounds.at (0);
+        CHECK (sound.levelDb <= 12.0);
+        CHECK (heardOn (walked, sound.key, "return:0", 0) == doctest::Approx (6.0).epsilon (0.01));
+        CHECK (heardOn (walked, sound.key, "return:0", 0, 0.0) == doctest::Approx (0.0).epsilon (0.01));
+        CHECK (heardOn (walked, sound.key, "return:0", 1) == doctest::Approx (0.0).epsilon (0.01));
+        CHECK_FALSE (saidOf (walked, "stops at +12"));
+    }
+
+    SUBCASE ("nothing drawn, and the bus at -12 later: said as it starts, and right from then on")
+    {
+        source.slots[0].clip = quiet;
+        bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus12 } });
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        const auto& key = walked.steps.at (0).sounds.at (0).key;
+        CHECK (heardOn (walked, key, "return:0", 0) == doctest::Approx (12.0));
+        CHECK (heardOn (walked, key, "return:0", 1) == doctest::Approx (6.0).epsilon (0.01));
+        CHECK (saidOf (walked, "stops at +12"));
+    }
+
+    SUBCASE ("two ways summed into one send past +12")
+    {
+        source.sends[0] = bus.sends[0] = 1.99526231;       // +6 each, the top of Live's faders
+        bus.volume = 1.99526231;
+        source.volume = 1.0;
+        source.slots[0].clip = clipOf ("loud", 0.0, songBeats);
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        CHECK (saidOf (walked, "stops at +12"));
+    }
+}
+
+TEST_CASE ("walk: a bus is brought back by a clip whose curve is cut off by its end before it arrives anywhere (audit 2027-01-02, C32)")
+{
+    auto set = setOf (3);
+    auto [source, bus] = pairOf (3);
+    source.slots[0].clip = clipOf ("bed", 0.0, songBeats);
+    bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, floorGain } });
+    bus.slots[2].clip = moverOf ("6", Parameter::volume, { { 0.0, floorGain }, { 20.0, 1.0 } }, -1, 16.0);
+    set.tracks = { source, bus };
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 3u);
+    CHECK (stopsOf (walked) == 0);
+    CHECK (heardOn (walked, walked.steps[0].sounds.at (0).key, "return:0", 2) == doctest::Approx (-14.0).epsilon (0.01));
+}
+
+TEST_CASE ("walk: an EQ's slope and a controller's, cut by the clip's end, take as long as Live plays of them (audit 2027-01-02, C64)")
+{
+    SUBCASE ("an EQ's gain, from 0 to -12 dB over 36 beats, in a clip of 18")
+    {
+        auto set = setOf (2);
+        auto [source, bus] = pairOf (2);
+        Device eq;
+        eq.kind = "Eq8";
+        eq.on = true;
+        bus.devices = { eq };
+        source.slots[0].clip = clipOf ("bed", 0.0, songBeats);
+        auto down = clipOf ("down", 0.0, 18.0);
+        auto curve = envelope ("6", Parameter::device, { { 0.0, 0.0 }, { 36.0, -12.0 } });
+        curve.target.deviceIndex = 0;
+        curve.target.path = "Bands.3/ParameterA/Gain";
+        down.envelopes = { curve };
+        bus.slots[1].clip = down;
+        set.tracks = { source, bus };
+        const auto walked = walk (set);
+        REQUIRE (walked.steps.size() == 2u);
+        REQUIRE (walked.steps[1].fades.size() == 1u);
+        REQUIRE (walked.steps[1].fades[0].eq.size() == 1u);
+        CHECK (walked.steps[1].fades[0].eq[0].value == doctest::Approx (-6.0));
+        CHECK (walked.steps[1].fades[0].duration == doctest::Approx (9.0));
+    }
+
+    SUBCASE ("controller 30, from 0 to 127 over 36 beats, mapped nowhere")
+    {
+        auto set = setOf (1);
+        auto iac = midiTrackOf ("50", 1);
+        iac.slots[0].clip = midiClipOf ("desk", "50", 30, { { 0.0, 0.0 }, { 36.0, 127.0 } }, 18.0);
+        set.tracks = { iac };
+        const auto walked = walk (set);
+        const auto& midi = walked.steps.at (0).midi;
+        REQUIRE (midi.size() == 2u);
+        CHECK (midi[1].from == 0);
+        CHECK (midi[1].to == 64);
+        CHECK (midi[1].seconds == doctest::Approx (9.0));
+        CHECK (midi[1].wait == doctest::Approx (0.0));
+    }
+}
+
+TEST_CASE ("walk: a microphone whose send a later clip raises is said to wait for it, and not to be lost (audit 2027-01-02, C66)")
+{
+    auto set = setOf (2);
+    auto mic = trackOf ("5", "Mic", 2, 2);
+    mic.input.kind = Routing::Kind::external;
+    mic.input.channel = 0;
+    mic.monitoring = Track::Monitoring::in;
+    auto wind = trackOf ("9", "wind", 2, 2);
+    wind.sends[1] = 1.0;
+    wind.slots[0].clip = clipOf ("wind", 0.0, 60.0);
+
+    SUBCASE ("raised")
+    {
+        mic.slots[1].clip = moverOf ("5", Parameter::send, { { 0.0, floorGain }, { 8.0, 1.0 } }, 0);
+        set.tracks = { mic, wind };
+        const auto walked = walk (set);
+        CHECK (heardOn (walked, "live:5", "return:0", 1) == doctest::Approx (0.0));
+        CHECK_FALSE (saidOf (walked, "reaches no output"));
+        CHECK (saidOf (walked, "until a later scene"));
+    }
+
+    SUBCASE ("and never raised, as it was")
+    {
+        set.tracks = { mic, wind };
+        CHECK (saidOf (walk (set), "reaches no output"));
+    }
+}
+
 TEST_CASE ("walk: once every curve is over the show has each sound where Live's mixer has it, on six hundred small sets (206 read again, BZA; second reading 2026-12-28)")
 {
     //  Numbers of its own, the same on every machine.
@@ -3881,4 +4343,284 @@ TEST_CASE ("walk: once every curve is over the show has each sound where Live's 
     }
 
     CHECK (notExact < many / 6);
+}
+
+TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its end or round a loop, with MIDI clips, gains and an output of its own (audit 2027-01-02, C28 to C32)")
+{
+    //  Numbers of its own, the same on every machine.
+    std::uint32_t seed = 2027;
+    const auto roll = [&seed] (int sides)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<int> ((seed >> 16) % static_cast<std::uint32_t> (sides));
+    };
+
+    constexpr double floorDb = -70.0, nothing = -1.0e6;
+    const std::vector<double> levels { 0.0, -6.0, -12.0, floorDb, 0.0 };
+    const auto gainOf = [] (double db) { return db <= floorDb ? floorGain : std::pow (10.0, db / 20.0); };
+    constexpr int many = 1500;
+    auto notExact = 0;
+
+    struct Curve
+    {
+        std::vector<std::pair<double, double>> points;      // a beat, and decibels - or nought and one
+        bool isSwitch = false;
+
+        //  As Live joins them: straight in decibels, the bottom minus infinity where it rests there.
+        double at (double beat) const
+        {
+            if (beat <= points.front().first)
+                return rests (points.front().second);
+
+            for (std::size_t n = 1; n < points.size(); ++n)
+                if (const auto& a = points[n - 1], &b = points[n]; beat < b.first)
+                    return isSwitch ? a.second : a.second <= -70.0 && b.second <= -70.0 ? -1.0e6
+                                                   : a.second + (b.second - a.second) * (beat - a.first) / (b.first - a.first);
+
+            return rests (points.back().second);
+        }
+
+        double rests (double db) const { return ! isSwitch && db <= -70.0 ? -1.0e6 : db; }
+    };
+
+    for (int n = 0; n < many; ++n)
+    {
+        CAPTURE (n);
+        constexpr std::size_t scenes = 4;
+        const auto isMic = n % 4 == 1, isLoop = n % 4 == 2;
+        const auto bedBeats = isLoop ? 24.0 : 400.0;
+        auto set = setOf (scenes);
+        set.sendsPre = { roll (4) == 0, roll (4) == 0 };
+
+        //  5 into 6 into 7, which has outputs of its own one time in three.
+        auto [source, bus] = pairOf (scenes);
+        auto last = bus;
+        last.id = "7";
+        last.name = "7 track in";
+        last.input.trackId = "6";
+        bus.output.kind = Routing::Kind::track;
+        bus.output.trackId = "7";
+        const auto hasOwn = roll (3) == 0;
+
+        if (hasOwn)
+        {
+            last.output.kind = Routing::Kind::external;
+            last.output.stereo = true;
+            last.output.channel = 5;
+        }
+
+        std::vector<Track*> tracks { &source, &bus, &last };
+
+        if (isMic)
+        {
+            source.monitoring = Track::Monitoring::in;
+            source.input.kind = Routing::Kind::external;
+            source.input.channel = 0;
+        }
+
+        //  A strip: its fader, its two sends, and its switch last. And the sound's own curve on each, where it has one.
+        using Strip = std::vector<double>;
+        std::vector<Strip> mixer;
+        std::vector<Curve> itsOwn (4);
+
+        for (auto* track : tracks)
+        {
+            Strip strip { levels[static_cast<std::size_t> (roll (4))], levels[static_cast<std::size_t> (roll (5))], levels[static_cast<std::size_t> (roll (5))],
+                          track == &source || roll (6) != 0 ? 1.0 : 0.0 };
+            track->volume = gainOf (strip[0]);
+            track->sends = { gainOf (strip[1]), gainOf (strip[2]) };
+            track->active = strip[3] > 0.5;
+            mixer.push_back (std::move (strip));
+        }
+
+        const auto parameterOf = [] (int what) { return what == 0 ? Parameter::volume : what == 3 ? Parameter::active : Parameter::send; };
+        const auto curveOf = [&] (bool isSwitch)
+        {
+            Curve curve;
+            curve.isSwitch = isSwitch;
+
+            for (auto beat = roll (4); beat < 20; beat += 1 + roll (12))
+                curve.points.push_back ({ static_cast<double> (beat), isSwitch ? static_cast<double> (roll (3) != 0) : levels[static_cast<std::size_t> (roll (5))] });
+
+            return curve;
+        };
+
+        auto iac = midiTrackOf ("50", scenes);
+
+        for (int track = 0; track < 3; ++track)
+            for (int what = 0; what < 4; ++what)
+            {
+                auto mapping = mappingOf (10 + 4 * track + what, tracks[static_cast<std::size_t> (track)]->id, parameterOf (what));
+                mapping.target.sendIndex = what == 1 || what == 2 ? what - 1 : -1;
+                set.mappings.push_back (mapping);
+            }
+
+        auto gainDb = 0.0;
+        auto usesMidi = false;
+        std::vector<std::vector<Strip>> after;
+        std::vector<std::vector<Curve>> itsOwnThen;
+
+        for (std::size_t scene = 0; scene < scenes; ++scene)
+        {
+            //  A MIDI clip first, as a clip of the track's own is the one heard over it.
+            if (roll (4) == 0)
+            {
+                Clip clip = midiClipOf ("sent", "50", 0, { { 0.0, 0.0 } }, 24.0);
+                clip.envelopes.clear();
+
+                for (int one = 0; one < 2; ++one)
+                {
+                    const auto track = static_cast<std::size_t> (roll (3));
+                    const auto what = roll (4);
+                    const auto controller = 10 + 4 * static_cast<int> (track) + what;
+                    const auto curve = curveOf (what == 3);
+                    std::vector<EnvelopePoint> points;
+
+                    for (const auto& [beat, db] : curve.points)
+                        points.push_back ({ beat, what == 3 ? 127.0 * db : (db + 70.0) / 70.0 * (what == 0 ? 109.0 : 127.0) });
+
+                    if (std::none_of (clip.envelopes.begin(), clip.envelopes.end(), [&] (const Envelope& other)
+                                      { return other.target.path == std::to_string (controller); }))
+                    {
+                        clip.envelopes.push_back (midiClipOf ("sent", "50", controller, points).envelopes.front());
+                        mixer[track][static_cast<std::size_t> (what)] = curve.points.back().second;
+                        usesMidi = true;
+
+                        if (track == 0)
+                            itsOwn[static_cast<std::size_t> (what)].points.clear();
+                    }
+                }
+
+                iac.slots[scene].clip = clip;
+            }
+
+            for (std::size_t at = 0; at < tracks.size(); ++at)
+            {
+                const auto isSound = at == 0 && ! isMic;
+
+                if (isSound ? scene > 0 : roll (3) == 0)
+                    continue;
+
+                //  A bus's clip is as long as the sound one time in four, and may fade out with it.
+                const auto asLong = ! isSound && ! isMic && ! isLoop && scene == 0 && roll (4) == 0;
+                auto clip = isSound ? clipOf ("bed", 0.0, bedBeats) : clipOf ("move", 0.0, asLong ? 400.0 : 24.0);
+                clip.loopOn = isSound && isLoop;
+                clip.file.frames = static_cast<std::int64_t> (48000.0 * 0.5 * clip.loopEnd);
+
+                if (isSound && roll (4) == 0)
+                {
+                    gainDb = roll (2) == 0 ? 6.0 : 18.0;
+                    clip.gain = std::pow (10.0, gainDb / 20.0);
+                }
+
+                for (int what = 0; what < (isSound ? 3 : 4); ++what)
+                {
+                    if (roll (3) != 0)
+                        continue;
+
+                    auto curve = curveOf (what == 3);
+                    mixer[at][static_cast<std::size_t> (what)] = curve.points.back().second;
+
+                    if (isSound && isLoop)
+                        itsOwn[static_cast<std::size_t> (what)] = curve;
+
+                    //  And its end, as a hand draws it: what the next scenes find is where it was before that.
+                    if (((isSound && ! isLoop) || asLong) && what != 3 && roll (2) == 0)
+                    {
+                        curve.points.push_back ({ 376.0, curve.points.back().second });
+                        curve.points.push_back ({ roll (2) == 0 ? 400.0 : 392.0, levels[static_cast<std::size_t> (roll (3) == 0 ? roll (3) : 3)] });
+                    }
+
+                    std::vector<EnvelopePoint> points;
+
+                    for (const auto& [beat, db] : curve.points)
+                        points.push_back ({ beat, what == 3 ? db : gainOf (db) });
+
+                    clip.envelopes.push_back (envelope (tracks[at]->id, parameterOf (what), points, what == 1 || what == 2 ? what - 1 : -1));
+                }
+
+                tracks[at]->slots[scene].clip = clip;
+            }
+
+            after.push_back (mixer);
+            itsOwnThen.push_back (itsOwn);
+        }
+
+        auto wind = trackOf ("9", "wind", scenes, 2);
+        wind.sends[1] = 1.0;
+        wind.slots[0].clip = clipOf ("wind", 0.0, 60.0);
+        set.tracks = { source, bus, last, wind, iac };
+        const auto walked = walk (set);
+        const auto key = isMic ? std::string ("live:5") : "sound:" + set.scenes[0].id + ":5";
+        CHECK (noTwoAlike (walked));
+
+        //  What it cannot do it says.
+        if (std::any_of (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
+                         {
+                             for (const auto* words : { "near it elsewhere", "stops at +12", "ends in silence", "is not there", "a direct out cannot", "Live lets go of" })
+                                 if (note.text.find (words) != std::string::npos)
+                                     return true;
+
+                             return false;
+                         }))
+        {
+            ++notExact;
+            continue;
+        }
+
+        for (std::size_t scene = 0; scene < scenes; ++scene)
+        {
+            std::size_t step = 0;
+
+            for (std::size_t at = 0; at < walked.steps.size(); ++at)
+                if (walked.steps[at].scene <= static_cast<int> (scene))
+                    step = at;
+
+            const auto& drawn = itsOwnThen[scene];
+            const auto isDrawn = std::any_of (drawn.begin(), drawn.end(), [] (const Curve& curve) { return ! curve.points.empty(); });
+
+            //  A song a hundred seconds in; a loop all through its pass.
+            for (const auto beat : isLoop && isDrawn ? std::vector<double> { 2.3, 6.3, 10.3, 14.3, 18.3, 22.3 } : std::vector<double> { isLoop ? 23.0 : 200.0 })
+                for (std::size_t into = 0; into < (hasOwn ? 3u : 2u); ++into)
+                {
+                    auto gain = 0.0, through = gainDb;
+                    auto on = true;
+                    const auto valueAt = [&] (std::size_t strip, std::size_t what)
+                    {
+                        if (strip == 0 && ! drawn[what].points.empty())
+                            return drawn[what].at (beat);
+
+                        const auto db = after[scene][strip][what];
+                        return db <= floorDb ? nothing : db;
+                    };
+
+                    for (std::size_t strip = 0; strip < 3; ++strip)
+                    {
+                        on = on && after[scene][strip][3] > 0.5;
+
+                        if (into < 2)
+                        {
+                            const auto db = through + valueAt (strip, into + 1) + (set.sendsPre[into] ? 0.0 : valueAt (strip, 0));
+                            gain += on ? std::pow (10.0, db / 20.0) : 0.0;
+                        }
+
+                        through += valueAt (strip, 0);
+                    }
+
+                    if (into == 2)
+                        gain = on ? std::pow (10.0, through / 20.0) : 0.0;
+
+                    const auto live = gain > 0.0 ? std::max (-120.0, 20.0 * std::log10 (gain)) : -120.0;
+                    const auto mix = into == 2 ? std::string ("direct:7") : "return:" + std::to_string (into);
+                    const auto show = heardOn (walked, key, mix, step, beat / 2.0, isLoop);
+                    INFO ("scene " << scene << ", beat " << beat << ", " << mix << ": Live " << live << " dB, the show " << show << (usesMidi ? ", MIDI" : ""));
+
+                    if (std::max (live, show) > -50.0)
+                        CHECK (std::abs (live - show) < 0.3);
+                }
+        }
+    }
+
+    CAPTURE (notExact);
+    CHECK (notExact < many / 3);
 }
