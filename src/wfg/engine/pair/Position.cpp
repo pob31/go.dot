@@ -291,7 +291,12 @@ namespace wfg::pair
             Line (out, "list").s (list.id).s (list.aim.cue).d (list.aim.offset).s (list.landed.cue).d (list.landed.offset);
 
             for (const auto& step : list.history)
+            {
                 Line (out, "step").h (step.tick).s (step.cue).s (originWord (step.origin)).u (step.serial);
+
+                if (step.movedBack != 0)
+                    Line (out, "stepsmoved").h (step.movedBack);
+            }
         }
 
         Line (out, "go").h (at.lastGoTick).h (at.lastDohTick).u (at.goCount);
@@ -337,6 +342,10 @@ namespace wfg::pair
 
             for (const auto& [entry, value] : run.moved)
                 Line (out, "moved").s (entry).d (value);
+
+            //  What had moved its level from outside each scene above it (audit 2027-01-02, C19).
+            for (const auto& [scene, decibels] : run.outsideMoves)
+                Line (out, "outside").s (scene).d (decibels);
 
             /*  WHERE A POOL IS (namespace draft §168, BQW): the member its next
                 press plays, the clip its last press started, and a shuffled
@@ -397,6 +406,14 @@ namespace wfg::pair
                 .b (fade.waitsForLaunch);
 
             writeShapes (out, "fadeshape", fade.curve);
+
+            if (fade.onBehalf.has_value())
+            {
+                Line line (out, "fadefor");
+
+                for (const auto& scene : *fade.onBehalf)
+                    line.s (scene);
+            }
 
             for (const auto& point : fade.points)
                 Line (out, "fadepoint").d (point.t).d (point.levelDb);
@@ -670,6 +687,15 @@ namespace wfg::pair
                 step.origin = origin[0];
                 at.lists.back().history.push_back (std::move (step));
             }
+            else if (word == "stepsmoved")
+            {
+                const auto by = a.h();
+
+                if (! a.ok() || at.lists.empty() || at.lists.back().history.empty())
+                    return bad();
+
+                at.lists.back().history.back().movedBack = by;
+            }
             else if (word == "go")
             {
                 at.lastGoTick = a.h();
@@ -750,6 +776,17 @@ namespace wfg::pair
                     return bad();
 
                 run->moved[entry] = value;
+            }
+            else if (word == "outside")
+            {
+                auto* run = lastRun();
+                const auto scene = a.s();
+                const auto decibels = a.d();
+
+                if (run == nullptr || ! a.ok())
+                    return bad();
+
+                run->outsideMoves[scene] = decibels;
             }
             else if (word == "pool")
             {
@@ -946,6 +983,16 @@ namespace wfg::pair
                     return bad();
 
                 shapes->law = static_cast<cue::FadeLaw> (law);
+            }
+            else if (word == "fadefor")
+            {
+                auto* fade = lastFade();
+                auto scenes = a.rest();
+
+                if (fade == nullptr || ! a.ok())
+                    return bad();
+
+                fade->onBehalf = std::move (scenes);
             }
             else if (word == "fadepoint" || word == "fadethenpoint")
             {

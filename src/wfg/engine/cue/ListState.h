@@ -92,6 +92,9 @@ namespace wfg::cue
         std::string cue;
         char origin = 'g';
         std::uint64_t serial = 0;
+
+        /** Of an `l`: how many ticks the steps before it were moved back to stay behind it. */
+        std::int64_t movedBack = 0;
     };
 
     /*  WHAT DOH! WOULD TAKE BACK, NOW (PRD §3.32): the list the last GO
@@ -157,20 +160,22 @@ namespace wfg::cue
             mark does, `l`, just before the loaded cue's own: what was going and set
             there is the order's, and the steps before it are no longer in force.
             They are kept, moved back behind it, to be gone back to. Not a step. */
-        void loadedFrom (const std::string& list, const std::string& cue, std::int64_t at)
+        void loadedFrom (const std::string& list, const std::string& cue, std::int64_t at, std::uint64_t serial = 0)
         {
             auto& steps = histories[list];
+            Step mark { at, cue, 'l', serial };
 
             if (! steps.empty())
-                if (const auto by = steps.back().tick - (at - 1); by > 0)
-                    for (auto& step : steps)
-                        step.tick -= by;
+                mark.movedBack = std::max<std::int64_t> (steps.back().tick - (at - 1), 0);
 
-            steps.push_back ({ at, cue, 'l' });
+            for (auto& step : steps)
+                step.tick -= mark.movedBack;
+
+            steps.push_back (mark);
             forgetTheOldest (steps);
         }
 
-        /** Whether a cue still runs, asked before its step is forgotten: the Runner's to say. */
+        /** Whether a cue still runs, or what a fade or a stop of it moved does, asked before its step is forgotten: the Runner's to say. */
         std::function<bool (const std::string& cue)> stillRuns;
 
         /*  A STEP PUT WHERE ITS TICK SAYS, not at the end (2026-10-02, Doh!
@@ -199,6 +204,25 @@ namespace wfg::cue
                 placeIn (recorded);
 
             forgetTheOldest (steps);
+        }
+
+        /*  The step a fire just wrote, taken back to be written where it belongs: the
+            cue was loaded, and plays from that second (audit 2027-01-02, C51). */
+        std::optional<Step> unfired (const std::string& list, const std::string& cue, std::int64_t tick)
+        {
+            auto& steps = histories[list];
+
+            if (steps.empty() || steps.back().cue != cue || steps.back().tick != tick
+                  || (steps.back().origin != 'f' && steps.back().origin != 't'))
+                return std::nullopt;
+
+            const auto step = steps.back();
+            steps.pop_back();
+
+            if (recordingSince >= 0 && ! recorded.empty())
+                recorded.pop_back();
+
+            return step;
         }
 
         /*  A JUMP RETIMES THE HISTORY (2026-09-19). The steps are on the wall
@@ -260,6 +284,14 @@ namespace wfg::cue
                 for (const auto& step : steps)
                     if (carries (step) && step.origin == 'g')
                         erased = step;
+
+                /*  And the mark of the load its GO let go of (audit 2027-01-02, C9): what was
+                    before it is in force again, when it was. Left there, a later load of
+                    another cue brought up beds the Doh! had taken down. */
+                for (std::size_t at = 0; at < steps.size(); ++at)
+                    if (carries (steps[at]) && steps[at].origin == 'l')
+                        for (std::size_t before = 0; before < at; ++before)
+                            steps[before].tick += steps[at].movedBack;
 
                 steps.erase (std::remove_if (steps.begin(), steps.end(), carries), steps.end());
             }

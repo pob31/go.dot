@@ -1092,7 +1092,7 @@ namespace wfg::tree
         registry.add ({ "cue.fireNumber",
                         "Fires the cue with this number without touching standby, as cue.fire does by"
                         " identifier: the focused list first, then the others; the number as written.",
-                        { { "number", 's', false }, { "run", 's', true } },
+                        { { "number", 's', false }, { "run", 's', true }, { "cause", 'h', true }, { "held", 's', true, true } },
                         true,
                         byNumber ("cue.fire") });
 

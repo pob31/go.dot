@@ -201,6 +201,10 @@ namespace wfg::cue
         /*  UP ALREADY AS A LOAD WAS MADE, and left as it is by the GO that lets go of it
             (audit 2027-01-02, C49): a movie at its last frame, or going round for ever. */
         bool isLeft = false;
+
+        /*  ON ITS WAY OUT by a stop the scene sought did not make (audit 2027-01-02, C19):
+            its run stands as it is, and goes. */
+        bool isLeaving = false;
     };
 
     /*  WHETHER A PATCH OR A SCRIPT IN A PLAN HAD BEGUN BEFORE THE INSTANT, by half a

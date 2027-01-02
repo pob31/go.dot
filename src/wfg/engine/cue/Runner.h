@@ -1423,6 +1423,15 @@ namespace wfg::cue
         /** Whether this run is one a hold made. */
         bool isHeld (const std::string& runId) const;
 
+        /*  WHAT A FIRE BY NAME DOES WITH A LOAD (audit 2027-01-02, C51). Of the cue that is
+            loaded, it plays it from its second: true, the names it drew left in `heldNames`,
+            which the record carries and a replay hands back. Of one the load only holds
+            ready beside it - a scene of an earlier step - that one is taken out of the load
+            and ended, and the fire starts it from its top. */
+        bool fireHeld (Engine& engine, std::int64_t tick, const std::string& cueId);
+        void setHeldNames (std::vector<std::string> names) { heldNames = std::move (names); }
+        std::vector<std::string> takeHeldNames() { return std::exchange (heldNames, {}); }
+
         /*  THE RELEASE, what `go` does on a loaded standby: the held runs are
             asked for - launched where they were armed, the scenes carried on
             from their second, the members still to come made due - and the
@@ -2024,6 +2033,9 @@ namespace wfg::cue
             std::map<std::string, FadeSegment> carryOn;
             std::map<std::string, double> sliceFrom;
 
+            //  And what had moved it from outside its scenes (`Run::outsideMoves`).
+            std::map<std::string, std::map<std::string, double>> outside;
+
             /*  A carried plain fade on a sounding mic, pushed as a job of its
                 own once the mic is seated: the mic's arrival is its gate, not a
                 job, so there is nothing for it to ride. */
@@ -2055,14 +2067,19 @@ namespace wfg::cue
             reads the enable and disable cues of the list. */
         std::map<std::string, bool> switchesIn (const Run& scene) const;
 
-        /*  What something outside a scene made of its members' levels, added to the
-            trims a scrub of it seats them at, and said by cue (audit 2027-01-02,
-            C19); and what its own fades have made of them at the second it is at. */
-        std::map<std::string, double> keepOutsideLevels (std::int64_t tick, const Run& scene, const juce::ValueTree& group,
-                                                         const std::map<std::string, bool>& switches,
-                                                         std::vector<PlannedTrim>& trims) const;
-        std::vector<PlannedTrim> sceneTrimsNow (std::int64_t tick, const Run& scene, const juce::ValueTree& group,
-                                                const std::map<std::string, bool>& switches) const;
+        /*  What something outside a scene has made of its members' levels (`Run::outsideMoves`),
+            added to the trims a scrub of it seats them at, and said by cue (audit 2027-01-02,
+            C19): each member's own account, as far as a fade on its way now is going. */
+        using OutsideMoves = std::map<std::string, std::map<std::string, double>>;
+        OutsideMoves keepOutsideLevels (const Run& scene, std::vector<PlannedTrim>& trims) const;
+
+        //  The account kept, as a fade moves a run's level by so much; the scenes a run is in, and a fade's, by cue.
+        void noteLevelMove (Run& target, const FadeJob& job, double db) const;
+        std::vector<std::string> scenesAbove (const Run& run) const;
+        std::optional<std::vector<std::string>> scenesOf (const FadeJob& job) const;
+
+        //  Whether a stop that is not of this scene's own is taking a member of it down.
+        bool goesByAnother (const Run& member, const std::string& sceneRun) const;
 
         struct DohRoot
         {
@@ -2089,6 +2106,7 @@ namespace wfg::cue
             double sliceFrom = 0.0;
 
             double levelDb = 0.0;
+            std::map<std::string, double> outside;
             std::int64_t landsAt = 0;
 
             /*  A scene: one row per cue of it, how each sounding cue arrives,
@@ -2101,6 +2119,10 @@ namespace wfg::cue
             /*  WHAT A LOAD'S GO HAD BROUGHT UP BESIDE IT (audit 2027-01-02, C15),
                 one scene with nothing above it, or none. */
             std::vector<DohRoot> beside;
+
+            /*  And of that, the scenes that go round, which start from their top as they do
+                at any corrected GO. */
+            std::vector<std::string> besideFromTheTop;
         };
 
         void bringAlong (DohRoot& root, const std::string& runId, std::uint64_t serial, std::int64_t tick,
@@ -2116,6 +2138,9 @@ namespace wfg::cue
                 erased `g`'s tick, as a seek may have moved it. */
             std::string cue;
             std::int64_t goTick = -1, dohTick = -1, stepTick = -1;
+
+            //  Whether the GO it undid had let go of a load (audit 2027-01-02, C9).
+            bool wasLoaded = false;
             std::optional<DohRoot> root;
 
             /*  WHAT A DOH LEFT WITH DEVICES' OPERATORS, ON ONE LIST (D1): per
@@ -2146,6 +2171,8 @@ namespace wfg::cue
                 dates the loaded cue's step itself - the cue's own step moved
                 when the hold was read from the history, a new one otherwise. */
             bool stepped = false;
+
+            bool wasLoaded = false;     ///< the GO the Doh undid had let go of a load (`DohMark`)
         };
 
         Resumed resumeStandby (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
@@ -3076,6 +3103,7 @@ namespace wfg::cue
 
         /** The holds, by list (namespace draft §117). */
         std::map<std::string, Held> holdings;
+        std::vector<std::string> heldNames;     ///< in and out of a fire by name (`fireHeld`)
 
         /*  THE SECOND A SEAT FIRES A MESSAGE CUE AT (namespace draft §115),
             while `seatPlan` fires one the instant landed inside: an OSC cue's
