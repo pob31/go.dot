@@ -42335,3 +42335,148 @@ reading a backup that had run nothing would have followed the dead main for anot
 
 **Tests.** `LeadershipTests`: the Mac's timing through `Presence` and `decide`, for a backup that has run cues and for one that has run
 none; the sentence. `blackbox.redundancy-failover` reads the alarm again after the backup's own GOs.
+
+## 212. The audit of 2027-01-02
+
+*The author, 2027-01-02: "There is a new audit report godot-audit-2027-01-02.md. Can you look into it?"* Its 77 findings, C1 to C77, are mended here,
+but for five that are the author's to answer (§212.9) and C58, which the report itself would leave as it is. The decisions are mine and proposed. The
+report says how each was seen; what is written here is what the mend decided.
+
+### 212.1 A movie, its own sound, and what goes down with it
+
+- **A movie's sound is found by its run and not by its cue** (C1, C3): a GO given again while the last one fades out has a sound of its own, and a
+  sound whose cue has been deleted goes down with the picture it plays under. Found beside it: a movie fired by name, while the standby held the
+  same movie's sound ready for a scene, was silent.
+- **CAH** *(proposed)* **Of two ways to black, the sooner one is kept** (C5): a slower fade-out of a scene does not hold up a picture that is on its
+  way already.
+- **The standby asks again for a file that was not there**, in a header and for a movie's own sound too, when it is put right (C4); and a movie's
+  sound made ready for a GO with a pre-wait waits for it (C7).
+
+### 212.2 A load to time
+
+- **CAI** *(proposed)* **A load of a cue that was never fired leaves a mark in the list's history**, `l`, read *loaded* on the window and *a load*
+  on the page (C9). What was going and set before it is the order's, and the steps after it stand on that. Without it a second load ended the beds
+  the first had brought up. A Doh! on that GO takes the mark out and gives the steps before it their places back, and the corrected GO writes it
+  again.
+- **CAJ** *(proposed)* **Of the sixty-four steps a list keeps, presses of pads go first**, and never the step of a cue that still runs, nor that of
+  a fade or a stop whose target does, until another has taken it over.
+- **CAK** *(proposed)* **What goes on from an earlier scene goes on in its scene** (C16), put back round it by the GO, so that the cue that fades
+  that scene out finds it.
+- **CAL** *(proposed)* **A loaded scene fired by name or by a trigger plays from its second**, as a sound already did and as GO does (C51). It plays
+  alone: the beds the load had ready beside it are given back, since no GO has been given. The names its runs take are in the record, after the
+  run's - a last argument of `cue.fire`, `cue.fireNumber`, `cue.press` and `trigger.fire`, which nobody sends. Another cue of what is loaded, fired
+  by name, plays from its own top and leaves the rest of the load for GO. A standby moved off what was loaded lets go of it there and then. And a
+  cue loaded past its end is over at the GO, whether or not it was fired tonight.
+- **CAM** *(proposed)* **The bars count from a song's own top** (C47), loaded into its middle or carried on after a Doh!.
+- **A movie from an earlier step that holds its last frame, or goes round for ever with no sound of its own, stays up through a load** (C49). One
+  with a sound comes back at the GO, as before: a load is silent.
+- A curve on its way goes on (C11); an act's row is its first member (C17, C14); a movie whose ranges come back to one piece is on the one the plan
+  says (C48); a switched-off member takes no time, a stop that fades something already over takes none, a scene lasts through the wait after its
+  last member, and a cue stopped in its own pre-wait never begins (C50).
+
+### 212.3 A scrub, and Doh!
+
+- **CAN** *(proposed)* **A scrub leaves a sound where the fade that last took its level has it, when that fade is not the scene's** (C19). A fade
+  says where a level goes, so each run keeps whose fade took its level last, and nothing is added up. Carried over a fade of the scene's own on it,
+  the sound is that fade's, as it is played through; begun again, it starts as its cue says. Doh! gives it back to whom it was, and a scene Doh!
+  puts back has it so. And **a member something else is taking down goes on going**: the scrub leaves its run alone.
+- **What a load's GO had brought up beside the cue comes back with the corrected GO** (C15), each from where it was, or as the load had it where
+  that cannot be told: a playlist going round, an act with one in it. But not what somebody has started again since.
+- A scene Doh! puts back has its sounds where they were (C10) and is put back whatever stands above it (C18); the messages of an inner scene's
+  header are sent when a hand goes past it (C12); a member switched off elsewhere in the list is switched off in a scrub too (C13); a vamp is waited
+  for by a sequence sought before it (C8).
+
+### 212.4 Two machines
+
+- **CAO** *(proposed)* **"Take over" stands for the whole timeout**, whatever the other machine had said before it was told (C21).
+- **A sample below nought is a sample.** A machine started ten minutes into the evening has its leader's sounds begin before its own count did, and
+  that was read as *not there*: songs with ranges and clips on the bar were seconds late (C20, C23).
+- **CAP** *(proposed)* **Of two pictures on one layer, a backup lays them as its main does** (C22). The position's `pictures` are written in that
+  order, which an older build reads as well.
+- **CAQ** *(proposed)* **What a load has made ready stays ready through a seat** (C54), where the main has the same load still.
+- **CAR** *(proposed)* **Two machines of different versions say so**: "the two machines do not have the same version of Go.dot" (C57). The alarm had
+  read that the position was being taken.
+- A scene that goes twice goes twice on the backup (C52); a microphone being faded out is faded out there, opened at once and not over its cue's
+  fade-in (C55); a scene sought inside its closing fade has its level back there (C56); with both sending, the other's ticks are measured again
+  after this one's clock has stood (C53); a slow device's old answer is passed over on the backup as on the main (C46). Found beside these: a sound
+  still in its wait was said to have nothing to play, and the two to be out of step.
+
+### 212.5 A device that is two machines (§208)
+
+- A cue that waits for an answer asks the machine that leads at each question (C44). The tree is left alone while the second leads (C76), and the
+  processor's ten-second word is in nobody's Undo (C62).
+- **CAS** *(proposed)* **An address of this computer's own is the same machine as 127.0.0.1** (C77), at the same port: two processors on one
+  computer are two. Asked only by the Go.dot that hears the processor, and recorded as the show has it, which the other Go.dot of a pair and a
+  replay take as it is.
+- On a TCP connection the second address is not drawn, and its menu line stays (C75).
+
+### 212.6 Undo, the page and the window
+
+- **CAT** *(proposed)* **A history puts back where it took from, and where it took nothing it does nothing** (C24, C59 to C61).
+- **CAU** *(proposed)* **Outputs are laid out again after an Undo** that leaves one of them on sockets neither history gave it, each on those it
+  had, and where two are on one the later takes the next that is free (C27). Named inputs the same.
+- A pool asks whether it may be dissolved before it begins (C63).
+- On the page: a time typed in a seek box goes before the GO (C42), F8 and F9 answer from a box (C43), and a box being typed in survives its row
+  being drawn again, with what was typed (C40). Where its row has gone the panel keeps the keyboard till the next click or Esc, so that the rest of
+  a name is no GO; but Space stays the GO it was in a number's box. The line under GO says which: *space still GO* or *space is not GO*. The first
+  finger to lift on GO is the press (C72), and -0:05 is no time (C74).
+- **Two Esc are an Esc Esc by when they were pressed**, not by when a busy window came to them (C73), on Windows and on the Mac. JUCE has no time
+  for a key, and on Linux nothing was found that says it.
+- A trim typed with a real minus is negative (C41). A cue's own key is kept through a flood (C45).
+
+### 212.7 Files and devices
+
+- **CAV** *(proposed)* **A file is written or copied whole, or not at all, and the disk is asked** (C37, C38; `audio/WholeFile.h`). Where it did not
+  go, what was there stays, and it is said: *could not write … into the show*.
+- **CAW** *(proposed)* **A MIDI device's identifier is written down as soon as it is found**, where the show had none (C33). A port that has one is
+  left as it is. The report's other half, to hold a port with no identifier to the rule for two alike, is not done: an older show that shares one
+  device between two ports on purpose would lose one of them.
+- A controller whose port opens again is sent where its values are (C35).
+- **An output switched off and on takes the projector that is there** (C36), and where a second one of the model is plugged in on a Mac the window
+  says to choose again (C70): "it is on the … now; choose that one for it, or it is dark the next time the show is opened". A movie on two canvases
+  loops on both (C39).
+- **CAX** *(proposed)* **An MP3 is read from its first true frame**, and one whose rate or channels are still in doubt is given to FFmpeg rather
+  than guessed at (C69). **One with a hole in it, of more than a fiftieth, is refused with where the hole is** (C71): closed up, all that came after
+  it was early. A tag between two files put together is no hole.
+- A frame of timecode is believed by its own time where the one before it could not be read (C68). A base station that closes each connection is
+  looked for every ten seconds, and one that drops each is not dialled more than the pause allows (C67).
+
+### 212.8 The Live importer, again (§206, §207)
+
+- **CAY** *(proposed)* **A clip's own curve is read where it is for most of its sound, for that sound alone** (C28). Each scene is read as fired
+  once the curves of the one before it are over, and a curve drawn to the end of a sound is only over when the sound is. So a sound finds its own
+  curve where it ends, if it has been there for half of the sound; else where it holds longest above the bottom; a loop's always so. Everything else
+  (a bed on the same bus, a microphone, what a later scene launches) finds a fader where its curve ENDS. What a curve does after the sound is
+  over, or on its last beat, is not heard by it. The report says once a sound that its curve's end is still to come; that one on its way elsewhere
+  than to silence stays where a later scene's move puts it; and that a clip's own curve is not on the cue where the way was shut and a later scene
+  opens it.
+- **CAZ** *(proposed)* **A sound its own clip has taken to silence by its half is left alone** by what moves its bus: not faded, not stopped. Before
+  its half it is muted and ducked with the bus like any other. Nobody knows that it got there, and it ends by itself. Where its own clip has closed
+  one way and a later scene closes the last, it is stopped, and that is said.
+- **CBA** *(proposed)* **A direct out is a mix the cue sends to wherever a fader, a send or a switch that a clip moves is on the way to it and not
+  on every other way the sound has** (C30). What only a hand rides does not count.
+- **CBB** *(proposed)* **A gain past +12 dB goes on the lane as far as there is room** (C31), and what there is none for is said.
+- A switch caught before its second is turned by the clip that replaces it (C29); a slope counts as far as its clip's end lets it (C32, C64); a
+  microphone that waits for a later scene is not said to be lost (C66). Where a loop's lane, or a curve still to come, is half of a sum, the report
+  says what of it is Live's.
+
+### 212.9 For the author
+
+Five findings are a choice, and nothing was changed for them. What I would do is in italics.
+
+- **An act whose last cue is switched off, or moved out, while the act plays** (C6) waits for a cue nobody can fire there, and its footer never
+  runs. *It is over when the last cue that can still be fired in it has been; switched on again before that, the cue is back.*
+- **The operator's Undo of a group the agent has put cues in** (C25) takes the cues with it, and **the Undo of a cut the agent has cut again** (C26)
+  leaves the agent's last piece. Nothing is said of either. *The agent's later steps go back with it, and the line says so.*
+- **Two like MIDI interfaces with no serial number, moved to another socket together** (C34): each port takes whichever comes up first. *Guess for
+  neither, and say that the two are to be chosen.* It costs a choice in the settings where the guess would have been right.
+- **A scene of a Live set that only sets a bus, before anything plays through it** (C65), makes no GO, and every press after it is one early. *A
+  memo with the scene's name, as a scene that changes nothing heard has had since BZW.*
+
+**Tests.** A case beside each mend, named with its number. Of the seventy-seven that build against the code as it was, seventy-three fail on it; the
+other four keep a first mend's own fault out, and failed on that. The mends were read by others three times, and what was found in them is mended
+and has its own case. `AlsWalkTests` reads fifteen hundred more small sets beside a mixer of its own, with MIDI clips, loops, a bed that loops,
+a second song on the track, gains, outputs of their own and curves drawn to the end of their clip: none is wrong with nothing said. Read with a
+hundred other seeds, 150,000 of them, one was off by more than two decibels where it could be heard. `tests/console` holds the page's.
+**Not seen on the equipment:** two like MIDI interfaces, a controller with motor faders, two projectors of one model on a Mac, a WFS-DIY pair, a
+Spectera, a disk that fills up under a running show on Windows and the Mac (on Linux it was, by a limit on the size of a file).
