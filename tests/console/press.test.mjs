@@ -128,6 +128,33 @@ test("slid off, taken away or another finger's: nothing", () => {
   assert.equal(acted(), 0);
 });
 
+test("two fingers land on GO: the first to lift on it makes the press, whichever rolled off, and once (audit 2027-01-02, C72)", () => {
+  for (const [first, second] of [[1, 2], [2, 1]]) {
+    const { b, wait, acted } = rig();
+    b.say("pointerdown", { pointerId: 1 }); wait(5); b.say("pointerdown", { pointerId: 2 }); wait(60);
+    b.say("pointerup", { pointerId: first, clientX: 300 });
+    assert.equal(acted(), 0, "rolled off the edge");
+    b.say("pointerup", { pointerId: second });
+    assert.equal(acted(), 1, "and the other lifts on it");
+  }
+
+  const both = rig();
+  both.b.say("pointerdown", { pointerId: 1 }); both.wait(5); both.b.say("pointerdown", { pointerId: 2 }); both.wait(60);
+  both.b.say("pointerup", { pointerId: 1 }); both.wait(20);
+  both.b.say("pointerdown", { pointerId: 3 }); both.b.say("pointerup", { pointerId: 3 });
+  both.b.say("pointerup", { pointerId: 2 });
+  assert.equal(both.acted(), 1, "one hand, one press");
+
+  //  A hand resting on it keeps nobody out, and its own lift is not another press.
+  const resting = rig();
+  resting.b.say("pointerdown", { pointerId: 1 }); resting.wait(4000);
+  resting.b.say("pointerdown", { pointerId: 2 }); resting.wait(60); resting.b.say("pointerup", { pointerId: 2 });
+  resting.wait(40);
+  resting.b.say("pointerdown", { pointerId: 2 }); resting.wait(60); resting.b.say("pointerup", { pointerId: 2 });
+  resting.b.say("pointerup", { pointerId: 1 });
+  assert.equal(resting.acted(), 2);
+});
+
 test("a stop is sent as the finger comes down, once, however long it is held", () => {
   const { b, wait, acted } = rig({ asItComesDown: true });
   b.say("pointerdown");

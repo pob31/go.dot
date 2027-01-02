@@ -120,7 +120,9 @@ export function typedTime(text) {
   if (/[hms]/i.test(String(text))) return unitTime(text);
 
   const parts = String(text).trim().split(":");
-  if (parts.length > 3 || parts.some((p) => p.trim() === "")) return NaN;
+
+  //  A minus before any part, a nought's too, which is not below nought to a number (audit 2027-01-02, C74).
+  if (parts.length > 3 || parts.some((p) => p.trim() === "" || p.trim().startsWith("-"))) return NaN;
 
   let total = 0;
 

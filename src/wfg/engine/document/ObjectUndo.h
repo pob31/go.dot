@@ -91,5 +91,11 @@ namespace wfg::doc::undoable
 
         std::vector<juce::ValueTree> placed;
         bool leftOut = false;
+
+        /*  What a move of the history came to take out and found in no list:
+            deleted since by the other history. The same step's taking it from
+            where it was before is then not undone either (audit 2027-01-02, C60).
+            And what it did take out, which goes back where the step had it from. */
+        std::vector<juce::ValueTree> notThere, taken;
     };
 }

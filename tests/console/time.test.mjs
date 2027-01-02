@@ -64,6 +64,10 @@ test("typed either way; what is not a time is NaN", () => {
   assert.ok(Number.isNaN(typedTime("1.5:20")));
   assert.ok(Number.isNaN(typedTime("soon")));
 
+  //  Nothing below nought, a nought's own minus among it (audit 2027-01-02, C74).
+  for (const below of ["-5", "-0", "-0:05", "-1:30", "1:-05", "-0,5", " -0:05"])
+    assert.ok(Number.isNaN(typedTime(below)), below + " is no time");
+
   //  With its units (BKQ), the author's own example first.
   assert.equal(clockTime(typedTime("1h34m3s1")), "1:34:03.1");
   assert.equal(typedTime("2m30"), 150);

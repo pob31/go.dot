@@ -1595,6 +1595,14 @@ namespace wfg::doc
                                 const std::string& kind,
                                 LayoutSide side = LayoutSide::outputs);
 
+        /*  The hardware channels each output or input has, by name; and the list laid
+            out again where a move of one of two histories has left two of them on one
+            channel, each keeping what it had before the move, or as the move brought
+            it back (audit 2027-01-02, C27). On no history: it is worked out. */
+        using HardwareOf = std::map<std::string, std::vector<int>>;
+        HardwareOf hardwareNow (LayoutSide side) const;
+        void settleLayout (LayoutSide side, const HardwareOf& before, const HardwareOf& moved);
+
         /** The gains of every `element` whose `target` names `id`, whose width goes from `was` to `now`. */
         void reshapeGains (const char* element, const char* target, const std::string& id, int was, int now);
 
@@ -1886,6 +1894,11 @@ namespace wfg::doc
                 juce::var after;
                 std::vector<std::uint64_t> since {};
                 juce::var under {};     ///< what is there once the step is taken back
+
+                /*  What an undo or a redo of the operator's has left under it since
+                    (audit 2027-01-02, C59), which is what taking the step back brings:
+                    it had found a value they have undone. */
+                std::optional<juce::var> beneath {};
             };
             struct Child
             {
@@ -1920,7 +1933,7 @@ namespace wfg::doc
             the row the agent did. */
         std::vector<std::string> problemsBesideAgent() const;
         bool takeBackWhatNoLongerFits (const std::vector<std::string>& problemsBefore, std::uint64_t sharedMoved);
-        bool bringBackItsPlace (const std::vector<juce::ValueTree>& gone);
+        bool bringBackItsPlace (const std::vector<juce::ValueTree>& gone, const std::vector<juce::ValueTree>& tookOut);
         static constexpr int mostTried = 32;        ///< each a reading of the whole show, on the tick
         bool canComeAgain (const AgentStep& step) const;
 

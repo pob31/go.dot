@@ -172,6 +172,9 @@ window.addEventListener("blur", () => {
 function wantsTheKeys(element) {
   if (!element) return false;
   if (element.isContentEditable) return true;
+
+  //  A panel whose box went while somebody typed in it (views/inspector.js, C40).
+  if (element.dataset && element.dataset.keepsTheKeys === "yes") return true;
   if (element.tagName === "TEXTAREA" || element.tagName === "SELECT") return true;
   if (element.tagName !== "INPUT") return false;
 
@@ -234,6 +237,37 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  /*  F8 AND F9 ARE PAUSE AND DOH! FROM A BOX TOO (audit 2027-01-02, C43), as in the
+      window: no text has a use for either, a GO from a number's box leaves the
+      keyboard in it, and Doh! has a time to be pressed in. What is being typed
+      stays as it is. Not while a word is being composed. */
+  if ((event.key === "F8" || event.key === "F9") && (event.isComposing || event.keyCode === 229)) return;
+
+  /*  F8 IS PAUSE / PLAY (PRD §3.34), once a key-down: a repeat would hold
+      the show and let it go and hold it again. What it sends is what the
+      button says, read off the same node. */
+  if (event.key === "F8") {
+    event.preventDefault();
+
+    if (!event.repeat)
+      gesture(String(tree.get("/godot/engine/paused", false)) === "true" ? "play" : "pause", []);
+
+    return;
+  }
+
+  /*  F9 IS DOH! (PRD §3.32), once a key-down, as in the window (audit
+      2026-12-24, A74): the key was kept for it - no cue may be bound to F9 -
+      and nothing answered it here, so on the page it did nothing at all. What
+      it sends is what the Doh! button sends; the engine says whether there is
+      a GO to take back. */
+  if (event.key === "F9") {
+    event.preventDefault();
+
+    if (!event.repeat) gesture("doh", []);
+
+    return;
+  }
+
   const menuAccelerator = (event.metaKey || event.ctrlKey) && !!held && held.tagName === "SELECT";
 
   /*  ENTER HELD ON A BUTTON IS ONE PRESS (proofread 2026-12-28, W5), as Space
@@ -280,31 +314,6 @@ document.addEventListener("keydown", (event) => {
 
   if (event.code === "Space" && !!held && held.type === "checkbox" &&
       !event.ctrlKey && !event.metaKey && !event.altKey) return;
-
-  /*  F8 IS PAUSE / PLAY (PRD §3.34), once a key-down: a repeat would hold
-      the show and let it go and hold it again. What it sends is what the
-      button says, read off the same node. */
-  if (event.key === "F8") {
-    event.preventDefault();
-
-    if (!event.repeat)
-      gesture(String(tree.get("/godot/engine/paused", false)) === "true" ? "play" : "pause", []);
-
-    return;
-  }
-
-  /*  F9 IS DOH! (PRD §3.32), once a key-down, as in the window (audit
-      2026-12-24, A74): the key was kept for it - no cue may be bound to F9 -
-      and nothing answered it here, so on the page it did nothing at all. What
-      it sends is what the Doh! button sends; the engine says whether there is
-      a GO to take back. */
-  if (event.key === "F9") {
-    event.preventDefault();
-
-    if (!event.repeat) gesture("doh", []);
-
-    return;
-  }
 
   /*  A KEY BOUND TO CUES (namespace draft §74, AQW) fires each of their
       triggers, once: a held key's repeats are its own and swallowed, and its

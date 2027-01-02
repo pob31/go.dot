@@ -429,6 +429,19 @@ namespace wfg::doc
             return {};
         }
 
+        /*  A ROW NOBODY HAS WRITTEN HOLDS ITS DEFAULT, and the default written there is
+            no write (audit 2027-01-02, C61): the text of a show leaves it out, so of
+            two machines of a pair one had it and one had not, and typing it again was
+            a step of undo on that one alone. */
+        bool standsAbsent (const juce::ValueTree& node, const juce::Identifier& property,
+                           const Attribute& attribute, const juce::var& value)
+        {
+            Value byDefault;
+
+            return ! node.hasProperty (property) && Schema::parseValue (attribute, attribute.defaultText(), byDefault).ok
+                     && toVar (byDefault).equalsWithSameType (value);
+        }
+
         /*  A var back to canonical text. Not var::toString(): that would write a
             double through JUCE's formatter, which loses 46% of doubles to a
             round trip (measured; see osc/OscValue.cpp). Numbers go through the
@@ -1838,6 +1851,21 @@ namespace wfg::doc
         if (! moved)
             return false;
 
+        //  Over what the operator has undone or made again beneath it since (audit 2027-01-02, C59).
+        if (move == Move::undo)
+        {
+            historyMoving = true;
+
+            for (auto& value : step.values)
+                if (value.beneath.has_value() && value.beneath->isVoid())
+                    value.node.removeProperty (value.property, nullptr);
+                else if (value.beneath.has_value())
+                    value.node.setProperty (value.property, *value.beneath, nullptr);
+
+            historyMoving = false;
+            movedRows.clear();
+        }
+
         step.undone = move == Move::undo;
 
         for (const auto& [id, stamp] : stamps)
@@ -1871,6 +1899,7 @@ namespace wfg::doc
 
         const auto standbys = watchStandbys (showNode);
         const auto problems = validate().size();
+        const std::array<HardwareOf, 2> wired { hardwareNow (LayoutSide::outputs), hardwareNow (LayoutSide::inputs) };
 
         if (! moveAgentStep (*found, Move::undo))
             return { false, reason::nothingToUndo,
@@ -1890,6 +1919,9 @@ namespace wfg::doc
             settleTwins();
             return { false, reason::changedSince, "what was written since needs it: " + wrong.back(), {} };
         }
+
+        for (const auto side : { LayoutSide::outputs, LayoutSide::inputs })
+            settleLayout (side, wired[static_cast<std::size_t> (side)], hardwareNow (side));
 
         //  And as `undo` does for a pointer left on a cue the step unmade (A11).
         for (const auto& [list, goesTo] : standbyRepairs (showNode, standbys))
@@ -2705,7 +2737,7 @@ namespace wfg::doc
         list and nothing said so. The agent's step that took the place away goes
         back with it. False where that cannot be. The same of a cue they had
         deleted from it, put back into a group that is nowhere. */
-    bool ShowDocument::bringBackItsPlace (const std::vector<juce::ValueTree>& gone)
+    bool ShowDocument::bringBackItsPlace (const std::vector<juce::ValueTree>& gone, const std::vector<juce::ValueTree>& tookOut)
     {
         for (const auto& child : gone)
         {
@@ -2718,9 +2750,21 @@ namespace wfg::doc
                                                   [&child] (const AgentStep::Child& r) { return inside (child, r.child); });
             });
 
-            //  Not the agent's doing: the operator's own step, moved as it always was.
+            /*  NOT A STEP OF THE AGENT'S THAT IS STILL IN THE LIST: gone with a group this
+                very move took out, it goes with it; or that step is past the hundred,
+                and there is no bringing its place back (audit 2027-01-02, C60). */
             if (step == agentHistory.rend())
+            {
+                auto top = child;
+
+                while (top.getParent().isValid())
+                    top = top.getParent();
+
+                if (std::find (tookOut.begin(), tookOut.end(), top) == tookOut.end())
+                    return false;
+
                 continue;
+            }
 
             if (! whatDiffers (*step, Since::ignored).empty() || ! moveAgentStep (*step, Move::undo) || ! isInShow (child))
                 return false;
@@ -2778,8 +2822,10 @@ namespace wfg::doc
             return moved;
         };
 
+        const std::array<HardwareOf, 2> wired { hardwareNow (LayoutSide::outputs), hardwareNow (LayoutSide::inputs) };
+
         takenOut.clear();
-        std::vector<juce::ValueTree> gone;
+        std::vector<juce::ValueTree> gone, tookOut;
         auto leftOut = false;
 
         {
@@ -2788,10 +2834,13 @@ namespace wfg::doc
             if (! move (way))
                 return std::nullopt;
 
-            gone = std::exchange (takenOut, {});
+            tookOut = std::exchange (takenOut, {});
+            gone = tookOut;
             gone.insert (gone.end(), watch.placed.begin(), watch.placed.end());
             leftOut = watch.leftOut;
         }
+
+        const std::array<HardwareOf, 2> rewired { hardwareNow (LayoutSide::outputs), hardwareNow (LayoutSide::inputs) };
 
         /*  A REDO REBUILDS THE REGISTRY TOO, and for the mirrored reason: redoing
             a delete takes a subtree out again, and the identifiers under it have
@@ -2799,26 +2848,57 @@ namespace wfg::doc
             allowed to draw. */
         rebuildRegistry();
         settleTwins();
-        putAgentValuesBack (standingThrough (way, agents));
-
+        const auto stays = standingThrough (way, agents);
         auto& came = way == Move::undo ? sharedUndone : sharedDone;
+
+        /*  AND WHAT THE OPERATOR'S HAS LEFT UNDER EACH (audit 2027-01-02, C59), which
+            the first of the agent's steps on it since brings back when it is taken
+            back. That step had found the value now undone. */
+        std::vector<std::pair<AgentStep::Value*, std::optional<juce::var>>> wasBeneath;
+
+        for (const auto& over : stays)
+            for (auto& step : agentHistory)
+            {
+                if (step.undone || step.beside < came.back())
+                    continue;
+
+                const auto its = std::find_if (step.values.begin(), step.values.end(), [&over] (const AgentStep::Value& value)
+                                               { return value.node == over.node && value.property == over.property; });
+
+                if (its == step.values.end())
+                    continue;
+
+                wasBeneath.emplace_back (&*its, its->beneath);
+                its->beneath = over.node.getProperty (over.property);
+                break;
+            }
+
+        putAgentValuesBack (stays);
 
         /*  REFUSED WHERE THE SHOW WOULD NOT OPEN and nothing of the agent's can be
             taken back that would mend it (second reading, 2026-12-28): what the
             operator built on a step of the agent's that is gone since has nothing to
             come back to. Everything is as it was before the key. */
-        const auto placeless = leftOut || ! bringBackItsPlace (gone);
+        const auto placeless = leftOut || ! bringBackItsPlace (gone, tookOut);
 
         if (placeless || ! takeBackWhatNoLongerFits (problems, came.back()))
         {
             if (placeless)
                 historyRefused = "the agent has moved or deleted the place it goes back to since";
 
+            for (auto& [value, was] : wasBeneath)
+                value->beneath = was;
+
             for (auto* step : stood)
                 if (step->undone)
                     moveAgentStep (*step, Move::redo);
 
-            move (way == Move::undo ? Move::redo : Move::undo);
+            {
+                //  Watched too: what was not there to be taken is not there to be put back.
+                undoable::PutBackWatch watch;
+                move (way == Move::undo ? Move::redo : Move::undo);
+            }
+
             historyMoving = true;
 
             for (auto& was : rows)
@@ -2840,6 +2920,11 @@ namespace wfg::doc
         }
 
         forgetCoalescing();
+
+        //  Two outputs half on one layout and half on the other are laid out again (audit 2027-01-02, C27).
+        if (! agentHistory.empty())
+            for (const auto side : { LayoutSide::outputs, LayoutSide::inputs })
+                settleLayout (side, wired[static_cast<std::size_t> (side)], rewired[static_cast<std::size_t> (side)]);
 
         /*  A pointer whose cue the step unmade goes to the next that stands (A11);
             and a delete done again takes its cue from under the pointer again. */
@@ -3697,7 +3782,9 @@ namespace wfg::doc
                           static_cast<int> (target.node.getProperty (property, 1)), static_cast<int> (toVar (value)));
 
         keepBefore (target.node, property, onto);
-        target.node.setProperty (property, toVar (value), onto);
+
+        if (! standsAbsent (target.node, property, *target.attribute, toVar (value)))
+            target.node.setProperty (property, toVar (value), onto);
 
         /*  A NUMBER WRITTEN FOR A RANGE'S END IS THAT NUMBER (namespace draft
             §99, AXR): the range no longer runs to the end of whatever the cue
@@ -4647,8 +4734,8 @@ namespace wfg::doc
         if (! Schema::parseValue (*attribute, text, value).ok)
             return EditResult::failed (reason::typeMismatch);
 
-        node.setProperty (juce::Identifier (juce::String (std::string (name))),
-                          toVar (value), historyFor (*attribute));
+        if (const juce::Identifier property { juce::String (std::string (name)) }; ! standsAbsent (node, property, *attribute, toVar (value)))
+            node.setProperty (property, toVar (value), historyFor (*attribute));
 
         return EditResult::succeeded (node[idProperty].toString().toStdString());
     }
@@ -4804,6 +4891,144 @@ namespace wfg::doc
         };
 
         reshape (showNode);
+    }
+
+    namespace
+    {
+        /*  The rows each side of the interface is written in. */
+        struct LayoutRows
+        {
+            const char* element;
+            const char* prefix;
+            const char* patch;
+            const char* settled;
+        };
+
+        LayoutRows layoutRows (bool outputs)
+        {
+            return outputs ? LayoutRows { "Bus", "/godot/bus/", "outputPatch", "patchSettled" }
+                           : LayoutRows { "Input", "/godot/input/", "inputPatch", "inputPatchSettled" };
+        }
+    }
+
+    ShowDocument::HardwareOf ShowDocument::hardwareNow (LayoutSide side) const
+    {
+        HardwareOf out;
+
+        //  Only asked for the sake of two histories on one show.
+        if (agentHistory.empty())
+            return out;
+
+        const auto outputs = side == LayoutSide::outputs;
+        const auto rows = layoutRows (outputs);
+        std::vector<int> patch;
+
+        if (! audio::readPatch (getAttribute (std::string ("/godot/audio/") + rows.patch).value_or (std::string {}), patch))
+            return out;
+
+        for (const auto& node : outputs ? busNodes() : inputNodes())
+        {
+            const auto id = node[idProperty].toString().toStdString();
+            const auto number = [this, &rows, &id] (const char* row, int otherwise)
+            {
+                const auto text = getAttribute (rows.prefix + id + "/" + row);
+                return text.has_value() ? juce::String (*text).getIntValue() : otherwise;
+            };
+
+            out[id] = hardwareOf ({ id, number ("width", 1), number ("firstChannel", 0) }, patch);
+        }
+
+        return out;
+    }
+
+    void ShowDocument::settleLayout (LayoutSide side, const HardwareOf& before, const HardwareOf& moved)
+    {
+        const auto outputs = side == LayoutSide::outputs;
+        const auto rows = layoutRows (outputs);
+        const auto nodes = outputs ? busNodes() : inputNodes();
+
+        std::vector<BusShape> shapes;
+        auto ends = 0;
+        auto shared = false;
+
+        for (const auto& node : nodes)
+        {
+            BusShape shape;
+            shape.id = node[idProperty].toString().toStdString();
+            shape.width = juce::String (getAttribute (rows.prefix + shape.id + "/width").value_or ("1")).getIntValue();
+            shape.firstChannel = juce::String (getAttribute (rows.prefix + shape.id + "/firstChannel").value_or ("0")).getIntValue();
+            shared = shared || (! shapes.empty() && shape.firstChannel < ends);
+            ends = std::max (ends, shape.firstChannel + shape.width);
+            shapes.push_back (std::move (shape));
+        }
+
+        //  One written that way by hand is left as it is: both had the channel before the move.
+        if (! shared)
+            return;
+
+        std::vector<int> patch;
+
+        if (! audio::readPatch (getAttribute (std::string ("/godot/audio/") + rows.patch).value_or (std::string {}), patch))
+            return;
+
+        std::vector<std::vector<int>> hardware;
+
+        for (const auto& shape : shapes)
+        {
+            const auto fits = [&shape] (const HardwareOf& seen)
+            {
+                const auto found = seen.find (shape.id);
+                return found != seen.end() && static_cast<int> (found->second.size()) == shape.width ? &found->second : nullptr;
+            };
+
+            const auto* had = fits (before);
+            const auto* came = fits (moved);
+            hardware.push_back (had != nullptr ? *had : came != nullptr ? *came : std::vector<int> {});
+
+            //  Made wider or narrower by the move: what it had, and the rest after.
+            if (had == nullptr && came == nullptr)
+                if (const auto found = before.find (shape.id); found != before.end())
+                    hardware.back().assign (found->second.begin(),
+                                            found->second.begin() + std::min (static_cast<std::ptrdiff_t> (found->second.size()),
+                                                                              static_cast<std::ptrdiff_t> (std::max (shape.width, 0))));
+        }
+
+        const auto following = patch.empty() && getAttribute (std::string ("/godot/audio/") + rows.settled).value_or ("false") != "true";
+        const auto laid = packed (shapes, std::move (hardware), patch, following);
+
+        if (! laid.problem.empty())
+            return;
+
+        const auto write = [] (juce::ValueTree node, const char* element, const char* row, const std::string& text)
+        {
+            Value value;
+
+            if (const auto* attribute = Schema::instance().attribute (element, row);
+                attribute != nullptr && Schema::parseValue (*attribute, text, value).ok)
+                node.setProperty (juce::Identifier (row), toVar (value), nullptr);
+        };
+
+        historyMoving = true;
+
+        for (std::size_t at = 0; at < laid.buses.size() && at < nodes.size(); ++at)
+            write (nodes[at], rows.element, "firstChannel", std::to_string (laid.buses[at].firstChannel));
+
+        auto audioNode = showNode.getChildWithName ("Audio");
+
+        if (laid.patchChanged)
+            write (audioNode, "Audio", rows.patch, audio::writePatch (laid.outputPatch));
+
+        historyMoving = false;
+        movedRows.clear();
+
+        /*  WORKED OUT, AND SO NOBODY'S WRITE since a step of the agent's: what it left
+            there is what is there now, or it could not be taken back. */
+        for (auto& step : agentHistory)
+            if (! step.undone)
+                for (auto& value : step.values)
+                    if (value.property.toString() == rows.patch
+                          || (value.property.toString() == "firstChannel" && value.node.hasType (rows.element)))
+                        value.after = value.node.getProperty (value.property);
     }
 
     EditResult ShowDocument::applyLayout (const LayoutEdit& asked, const std::string& id,
@@ -8884,6 +9109,13 @@ namespace wfg::doc
                 own pin, with every trigger the pool carried, moved and not
                 copied (BRB): what pressed the pool presses what is left. */
             auto at = positionOf (pool);
+
+            /*  EVERY ONE ASKED BEFORE THE FIRST MOVES (audit 2027-01-02, C63): a sound
+                locked to a movie since it joined may not stand in the bank, and the
+                refusal left the pool with the one before it gone. */
+            for (const auto& member : members)
+                if (const auto* refused = moveRefused (member, pool.getParent()); refused != nullptr)
+                    return EditResult::failed (refused);
 
             for (const auto& member : members)
             {

@@ -83,23 +83,25 @@ function letGoOfTheField(button) {
 }
 
 function onPress(button, act, { asItComesDown = false, now = () => performance.now(), later } = {}) {
-  const down = new Map();          // every pointer on it, and when it landed
-  let pointer = null;              // the one whose release is the press
+  /*  Every pointer on it: when it landed, and whether its hand's press has been
+      made - by the first of its fingers to lift on the button (audit 2027-01-02,
+      C72), as in the window (PressButton.h). It was the last finger to land that
+      counted, and that one rolled off the edge took the GO with it. */
+  const down = new Map();
   let justEnded = 0;               // presses whose click may still be on its way
 
   function gone(event) {
     down.delete(event.pointerId);
-    if (event.pointerId === pointer) pointer = null;
   }
 
   button.addEventListener("pointerdown", (event) => {
     if (event.button > 0 || button.disabled) return;
 
     const at = now();
-    const sameHand = [...down].some(([id, landed]) => id !== event.pointerId && at - landed < DOUBLE_PRESS_MS);
+    const beside = [...down].filter(([id, finger]) => id !== event.pointerId && at - finger.landed < DOUBLE_PRESS_MS);
+    const sameHand = beside.length > 0;
 
-    down.set(event.pointerId, at);
-    pointer = event.pointerId;
+    down.set(event.pointerId, { landed: at, spent: beside.some(([, finger]) => finger.spent) });
 
     try { button.setPointerCapture(event.pointerId); }
     catch (problem) { /* already gone: nothing of it will come back */ }
@@ -108,15 +110,17 @@ function onPress(button, act, { asItComesDown = false, now = () => performance.n
   });
 
   button.addEventListener("pointerup", (event) => {
-    const itsOwn = event.pointerId === pointer;
+    const finger = down.get(event.pointerId);
 
     gone(event);
-    if (!itsOwn) return;
+    if (!finger) return;
 
     justEnded += 1;
     onceThePageHasHad(CLICK_AFTER_MS, () => { justEnded -= 1; }, later);
 
-    if (asItComesDown || event.button > 0 || button.disabled || !insideOf(button, event)) return;
+    if (asItComesDown || finger.spent || event.button > 0 || button.disabled || !insideOf(button, event)) return;
+
+    for (const other of down.values()) other.spent = true;
 
     letGoOfTheField(button);
     if (!button.disabled) act(event);

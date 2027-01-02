@@ -319,6 +319,57 @@ test("the inspector keeps decisions and folds away what the engine says back", a
   }
 });
 
+test("a box somebody types in is given back after the panel is made again, and one whose row has gone leaves the keyboard with the panel (audit 2027-01-02, C40)", async () => {
+  const { boxHeldIn, giveBoxBack } = await import("../../clients/console/views/inspector.js");
+
+  const box = (set, extra = {}) => ({
+    tagName: "INPUT", value: "", dataset: { set }, selectionStart: 0, selectionEnd: 0, focused: 0,
+    focus() { this.focused += 1; this.dataset.before = this.value; },
+    setSelectionRange(from, to) { this.selectionStart = from; this.selectionEnd = to; },
+    ...extra,
+  });
+  const panel = (boxes) => ({
+    dataset: {}, focused: 0, heard: {},
+    contains: (one) => boxes.includes(one),
+    querySelectorAll: () => boxes,
+    addEventListener(name, fn) { this.heard[name] = fn; },
+    focus() { this.focused += 1; },
+  });
+
+  const name = box("/godot/cue/A/name", { value: "The end", dataset: { set: "/godot/cue/A/name", dirty: "yes", before: "Act" }, selectionStart: 3, selectionEnd: 7 });
+  const held = boxHeldIn(panel([name]), name);
+  assert.equal(held.value, "The end");
+
+  const again = [box("/godot/cue/A/mode", { tagName: "SELECT" }), box("/godot/cue/A/name", { value: "Act" })];
+  giveBoxBack(panel(again), held, {});
+  assert.equal(again[1].focused, 1);
+  assert.equal(again[1].value, "The end");
+  assert.equal(again[1].dataset.dirty, "yes");
+  assert.equal(again[1].dataset.before, "Act", "and Esc still goes back to what it said");
+  assert.deepEqual([again[1].selectionStart, again[1].selectionEnd], [3, 7]);
+
+  //  Nothing typed yet: the keyboard back, and what the engine says now.
+  const idle = boxHeldIn(panel([name]), { ...name, dataset: { set: name.dataset.set } });
+  assert.equal(idle, null, "not one of this panel's");
+  name.dataset.dirty = "";
+  const fresh = [box("/godot/cue/A/name", { value: "Act two" })];
+  giveBoxBack(panel(fresh), boxHeldIn(panel([name]), name), {});
+  assert.equal(fresh[0].value, "Act two");
+  assert.equal(fresh[0].focused, 1);
+
+  const emptied = panel([]);
+  giveBoxBack(emptied, held, {});
+  assert.equal(emptied.focused, 1);
+  assert.equal(emptied.dataset.keepsTheKeys, "yes");
+  emptied.heard.focusout();
+  assert.equal(emptied.dataset.keepsTheKeys, undefined, "until the next click");
+
+  //  Left where it is when the panel was not made again.
+  const standing = panel([name]);
+  giveBoxBack(standing, held, name);
+  assert.equal(standing.focused, 0);
+});
+
 test("the inspector puts a cue's fields in the order somebody works through them", async () => {
   const { blockOf, headingOf, inWorkingOrder } =
     await import("../../clients/console/views/inspector.js");

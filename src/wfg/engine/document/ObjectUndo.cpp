@@ -129,17 +129,28 @@ namespace wfg::doc::undoable
                     done = true;
                     parent.addChild (child, firstIndex, nullptr);
                 }
-                else
+                else if (takenFrom.isValid())
                 {
-                    putBack (parent, child, redoPlace);
+                    putBack (takenFrom, child, redoPlace);
                 }
 
                 return true;
             }
 
+            /*  FROM WHEREVER IT IS, AND THERE AGAIN (audit 2027-01-02, C24, C60):
+                made again in the list it was made in, a cue the other history had
+                deleted since came back with the Redo, and a refused Undo, which is
+                put right by a Redo, left the show changed. What this took out it
+                puts back where it took it, and where it took nothing it does
+                nothing. */
             bool undo() override
             {
-                redoPlace = placeOf (parent, child);
+                takenFrom = child.getParent();
+                redoPlace = placeOf (takenFrom, child);
+
+                if (watching != nullptr)
+                    (takenFrom.isValid() ? watching->taken : watching->notThere).push_back (child);
+
                 takeOut (child);
                 return true;
             }
@@ -150,6 +161,7 @@ namespace wfg::doc::undoable
             juce::ValueTree parent, child;
             int firstIndex;
             bool done = false;
+            juce::ValueTree takenFrom;
             Place redoPlace;
         };
 
@@ -161,14 +173,31 @@ namespace wfg::doc::undoable
 
             bool perform() override
             {
-                undoPlace = placeOf (parent, child);
-                parent.removeChild (child, nullptr);
+                took = parent.indexOf (child) >= 0;
+
+                if (took)
+                {
+                    undoPlace = placeOf (parent, child);
+                    parent.removeChild (child, nullptr);
+                }
+
                 return true;
             }
 
             bool undo() override
             {
-                putBack (parent, child, undoPlace);
+                const auto isIn = [this] (const std::vector<juce::ValueTree>& list)
+                {
+                    return std::find (list.begin(), list.end(), child) != list.end();
+                };
+
+                /*  NOT ONE THAT IS NOWHERE ANY MORE, when this is the other half of a
+                    move: it was not in the place the step had moved it to. And one this
+                    step found gone when it was last made again, only if it has just
+                    been taken from there. */
+                if (watching != nullptr ? ! isIn (watching->notThere) && (took || isIn (watching->taken)) : took)
+                    putBack (parent, child, undoPlace);
+
                 return true;
             }
 
@@ -176,6 +205,7 @@ namespace wfg::doc::undoable
 
         private:
             juce::ValueTree parent, child;
+            bool took = false;
             Place undoPlace;
         };
 

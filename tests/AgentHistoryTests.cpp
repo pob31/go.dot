@@ -41,6 +41,8 @@
 #include <wfg/engine/log/EventLog.h>
 
 #include <algorithm>
+#include <map>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1054,5 +1056,458 @@ TEST_CASE ("agent history: a slice made again under the name of one waiting in t
         opens();
         REQUIRE (document.redo (doc::UndoDomain::document).has_value());
         opens();
+    }
+}
+
+//==============================================================================
+/*  TWO HISTORIES ON ONE SHOW, once more (audit 2027-01-02). */
+namespace
+{
+    struct TwoHands : Rig
+    {
+        void fine (const std::string& from, const std::string& command, std::vector<osc::Value> args)
+        {
+            CAPTURE (command);
+            REQUIRE (apply (from, command, std::move (args)).applied == 1);
+        }
+
+        void set (const std::string& from, const std::string& address, const std::string& value)
+        {
+            CAPTURE (address);
+            REQUIRE (apply (from, "node.set", { text (address), text (value) }).applied == 1);
+        }
+
+        void split (const std::string& from, const std::string& cue, double at, double length = 10.0)
+        {
+            document.beginTransaction ("section.split", tick += 100, from, {});
+            CHECK (document.splitSection (cue, at, length, {}).ok);
+            document.endCommand();
+        }
+
+        std::string show() const { return doc::CanonicalXml::write (document); }
+
+        bool opens()
+        {
+            doc::ShowDocument again;
+            const auto read = doc::CanonicalXml::read (show(), again);
+
+            if (! read.problems.empty())
+                MESSAGE (read.problems.front());
+
+            return read.ok;
+        }
+
+        //  Every interface channel two outputs, or two inputs, are on.
+        std::string shared (const char* element = "Bus")
+        {
+            std::string out;
+            std::map<int, std::string> on;
+            const auto audio = document.root().getChildWithName ("Audio");
+
+            for (const auto& node : std::string (element) == "Bus" ? audio : audio.getChildWithName ("Inputs"))
+                if (node.hasType (element))
+                    for (int channel = 0; channel < static_cast<int> (node.getProperty ("width", 1)); ++channel)
+                    {
+                        const auto at = static_cast<int> (node.getProperty ("firstChannel", 0)) + channel;
+
+                        if (! on.emplace (at, node["id"].toString().toStdString()).second)
+                            out += std::to_string (at) + " ";
+                    }
+
+            return out;
+        }
+
+        std::string pieces (const std::string& cue)
+        {
+            std::string out;
+
+            for (const auto& piece : document.sectionsOf (document.findById (cue)))
+                out += osc::formatDouble (piece.in) + "-" + osc::formatDouble (piece.out) + " ";
+
+            return out;
+        }
+
+        int timesInShow (const std::string& id)
+        {
+            auto found = 0;
+
+            const auto count = [&] (const juce::ValueTree& node, auto&& self) -> void
+            {
+                for (const auto& child : node)
+                {
+                    found += child["id"].toString().toStdString() == id ? 1 : 0;
+                    self (child, self);
+                }
+            };
+
+            count (document.root(), count);
+            return found;
+        }
+    };
+}
+
+TEST_CASE ("agent history: a movie cut by the operator, a piece taken out by the agent, and Undo: taken back or refused, the show opens and a refusal has changed nothing (audit 2027-01-02, C24)")
+{
+    for (const int piece : { 0, 1, 2 })
+        for (const bool locked : { true, false })
+        {
+            CAPTURE (piece);
+            CAPTURE (locked);
+            TwoHands rig;
+            auto& document = rig.document;
+            const auto movie = document.createCue (mainList, 0, "video", "Clip").id;
+            REQUIRE (document.setAttribute ("/godot/cue/" + movie + "/source", "movie").ok);
+            REQUIRE (document.setAttribute ("/godot/cue/" + movie + "/file", "clip.mov").ok);
+            const auto sound = document.createCue (mainList, 1, "media", "Clip sound").id;
+            REQUIRE (document.setAttribute ("/godot/cue/" + sound + "/file", "clip.wav").ok);
+
+            if (locked)
+                REQUIRE (document.setAttribute ("/godot/cue/" + sound + "/lockedTo", movie).ok);
+
+            document.clearHistory();
+            rig.split (person, movie, 3.0);
+            rig.split (person, movie, 6.0);
+            REQUIRE (document.sectionsOf (document.findById (movie)).size() == 3u);
+
+            const auto gone = document.sectionsOf (document.findById (movie))[static_cast<std::size_t> (piece)].id;
+            document.beginTransaction ("section.remove", rig.tick += 100, agent, {});
+            REQUIRE (document.removeSection (gone).ok);
+            document.endCommand();
+            REQUIRE (rig.opens());
+
+            for (int press = 0; press < 4; ++press)
+            {
+                CAPTURE (press);
+                const auto before = rig.show();
+                const auto undoes = press != 2;
+                const auto done = undoes ? document.undo (doc::UndoDomain::document) : document.redo (doc::UndoDomain::document);
+                CAPTURE (rig.pieces (movie));
+                CAPTURE (rig.pieces (sound));
+                CHECK (rig.opens());
+
+                if (! done.has_value())
+                    CHECK (rig.show() == before);
+
+                if (locked)
+                    CHECK (rig.pieces (movie) == rig.pieces (sound));
+            }
+        }
+}
+
+TEST_CASE ("agent history: an Undo of a cue dragged out of a group the agent deleted a hundred steps ago is refused, and nothing vanishes (audit 2027-01-02, C60)")
+{
+    TwoHands rig;
+    auto& document = rig.document;
+    const auto group = document.createCue (mainList, 0, "group", "Act").id;
+    const auto inner = document.createCue (group, 0, "memo", "Inner").id;
+    const auto note = document.createCue (mainList, 1, "memo", "Note").id;
+    document.clearHistory();
+
+    rig.fine (person, "object.move", { Rig::text (inner), Rig::text (mainList), osc::Value::int32 (0) });
+    rig.fine (agent, "object.delete", { Rig::text (group) });
+
+    for (int n = 0; n < 101; ++n)
+        rig.set (agent, "/godot/cue/" + note + "/notes", "note " + std::to_string (n));
+
+    const auto before = rig.show();
+    CHECK_FALSE (document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.show() == before);
+    CHECK (rig.timesInShow (inner) == 1);
+}
+
+TEST_CASE ("agent history: a cue the agent has deleted does not come back with the operator's Undo or Redo, but with the agent's step (audit 2027-01-02, C60)")
+{
+    for (const bool made : { true, false })
+    {
+        CAPTURE (made);
+        TwoHands rig;
+        auto& document = rig.document;
+        const auto group = document.createCue (mainList, 0, "group", "Act").id;
+        std::string cue;
+
+        if (made)
+        {
+            document.clearHistory();
+            cue = rig.makeCue (person, 1, "Mine");
+        }
+        else
+        {
+            cue = document.createCue (group, 0, "memo", "Mine").id;
+            document.clearHistory();
+            rig.fine (person, "object.move", { Rig::text (cue), Rig::text (mainList), osc::Value::int32 (0) });
+        }
+
+        rig.fine (agent, "object.delete", { Rig::text (cue) });
+        const auto step = rig.lastAgentStep();
+
+        document.undo (doc::UndoDomain::document);
+        CHECK (rig.timesInShow (cue) == 0);
+        document.redo (doc::UndoDomain::document);
+        CHECK (rig.timesInShow (cue) == 0);
+
+        //  The agent's step taken back brings it, and the operator's own Undo then works on it again.
+        CHECK (rig.agentUndo (person, step).applied == 1);
+        CHECK (rig.timesInShow (cue) == 1);
+        REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+        CHECK (rig.timesInShow (cue) == (made ? 0 : 1));
+
+        if (! made)
+            CHECK (document.findById (cue).getParent() == document.findById (group));
+
+        REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+        CHECK (rig.timesInShow (cue) == 1);
+        CHECK (document.findById (cue).getParent() == document.findById (mainList));
+    }
+}
+
+TEST_CASE ("agent history: a cue the agent moved after the operator made it is made again where the agent had it (audit 2027-01-02, beside C24)")
+{
+    TwoHands rig;
+    auto& document = rig.document;
+    const auto group = document.createCue (mainList, 0, "group", "Act").id;
+    document.clearHistory();
+    const auto cue = rig.makeCue (person, 1, "Mine");
+    rig.fine (agent, "object.move", { Rig::text (cue), Rig::text (group), osc::Value::int32 (0) });
+
+    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+    CHECK (rig.timesInShow (cue) == 0);
+    REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+    CHECK (rig.timesInShow (cue) == 1);
+    CHECK (document.findById (cue).getParent() == document.findById (group));
+}
+
+TEST_CASE ("agent history: two outputs are never on one channel after an Undo, a Redo or an agent's step taken back (audit 2027-01-02, C27)")
+{
+    for (const auto* side : { "bus", "input" })
+        for (const auto* hand : { "deletes", "widens", "makes" })
+            for (const auto* theirs : { "makes", "widens", "deletes" })
+                for (const bool settled : { false, true })
+                {
+                    const auto outputs = std::string (side) == "bus";
+                    const auto element = outputs ? "Bus" : "Input";
+                    CAPTURE (std::string (side));
+                    CAPTURE (std::string (hand));
+                    CAPTURE (std::string (theirs));
+                    CAPTURE (settled);
+
+                    TwoHands rig;
+                    auto& document = rig.document;
+                    std::vector<std::string> ids;
+
+                    for (int n = 0; n < 4; ++n)
+                        ids.push_back (outputs ? document.createBus ("direct", 2).id : document.createInput (2).id);
+
+                    if (settled)
+                        REQUIRE (document.setAttribute (outputs ? "/godot/audio/patchSettled" : "/godot/audio/inputPatchSettled", "true").ok);
+
+                    document.clearHistory();
+
+                    const auto edit = [&] (const std::string& from, const std::string& what, const std::string& id)
+                    {
+                        document.beginTransaction ("layout", rig.tick += 100, from, {});
+                        const auto done = what == "deletes" ? (outputs ? document.removeBus (id) : document.removeInput (id))
+                                        : what == "widens"  ? (outputs ? document.resizeBus (id, 3) : document.resizeInput (id, 3))
+                                                            : (outputs ? document.createBus ("mix", 2) : document.createInput (2));
+                        document.endCommand();
+                        INFO (done.reason);
+                        REQUIRE (done.ok);
+                    };
+
+                    edit (person, hand, ids[0]);
+                    REQUIRE (rig.shared (element) == "");
+                    edit (agent, theirs, ids[2]);
+                    REQUIRE (rig.shared (element) == "");
+                    const auto step = rig.lastAgentStep();
+                    const auto agreed = rig.show();
+
+                    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+                    CHECK (rig.shared (element) == "");
+                    CHECK (rig.opens());
+
+                    REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+                    CHECK (rig.shared (element) == "");
+                    CHECK (rig.show() == agreed);
+
+                    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+                    CHECK (rig.agentUndo (person, step).applied == 1);
+                    CHECK (rig.shared (element) == "");
+                    CHECK (rig.opens());
+
+                    //  And the list still takes an edit.
+                    edit (person, "widens", ids[1]);
+                    CHECK (rig.shared (element) == "");
+                }
+}
+
+TEST_CASE ("agent history: each output keeps its own sockets through it, once the patch is the rig's (audit 2027-01-02, C27)")
+{
+    TwoHands rig;
+    auto& document = rig.document;
+    const auto a = document.createBus ("direct", 2).id, b = document.createBus ("direct", 2).id, c = document.createBus ("direct", 2).id;
+    REQUIRE (document.setAttribute ("/godot/audio/patchSettled", "true").ok);
+    REQUIRE (document.setAttribute ("/godot/audio/outputPatch", "4 5 0 1 2 3").ok);
+    document.clearHistory();
+
+    const auto socketsOf = [&] (const std::string& id)
+    {
+        juce::StringArray patch;
+        patch.addTokens (juce::String (document.getAttribute ("/godot/audio/outputPatch").value_or ("")), " ", {});
+        const auto first = static_cast<int> (document.findById (id).getProperty ("firstChannel", 0));
+        return (patch[first] + " " + patch[first + 1]).toStdString();
+    };
+
+    document.beginTransaction ("bus.delete", rig.tick += 100, person, {});
+    REQUIRE (document.removeBus (a).ok);
+    document.endCommand();
+    document.beginTransaction ("bus.create", rig.tick += 100, agent, {});
+    const auto mix = document.createBus ("mix", 2).id;
+    document.endCommand();
+    const auto mixes = socketsOf (mix);
+
+    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+    CHECK (socketsOf (b) == "0 1");
+    CHECK (socketsOf (c) == "2 3");
+    CHECK (socketsOf (a) != socketsOf (mix));
+    CHECK ((socketsOf (a) == "4 5" || socketsOf (mix) == mixes));
+    CHECK (rig.shared() == "");
+}
+
+TEST_CASE ("agent history: the agent's value taken back brings what the operator's Undo had left under it (audit 2027-01-02, C59)")
+{
+    for (const bool redone : { false, true })
+    {
+        CAPTURE (redone);
+        TwoHands rig;
+        auto& document = rig.document;
+        const auto cue = document.createCue (mainList, 0, "media", "Song").id;
+        const auto address = "/godot/cue/" + cue + "/level";
+        document.clearHistory();
+
+        rig.set (person, address, "-20");
+
+        if (redone)
+            REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+
+        rig.set (agent, address, "-6");
+        const auto step = rig.lastAgentStep();
+
+        if (redone)
+            REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+        else
+            REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+
+        CHECK (document.getAttribute (address) == "-6");
+        REQUIRE (rig.agentUndo (person, step).applied == 1);
+        CHECK (document.getAttribute (address) == (redone ? "-20" : "0"));
+    }
+
+    //  With two of the agent's on it, the first has the operator's under it.
+    TwoHands rig;
+    auto& document = rig.document;
+    const auto cue = document.createCue (mainList, 0, "media", "Song").id;
+    const auto address = "/godot/cue/" + cue + "/level";
+    document.clearHistory();
+    rig.set (person, address, "-20");
+    rig.set (agent, address, "-6");
+    const auto first = rig.lastAgentStep();
+    rig.set (agent, address, "-9");
+    const auto second = rig.lastAgentStep();
+    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+    REQUIRE (rig.agentUndo (person, second).applied == 1);
+    CHECK (document.getAttribute (address) == "-6");
+    REQUIRE (rig.agentUndo (person, first).applied == 1);
+    CHECK (document.getAttribute (address) == "0");
+}
+
+/*  RANDOM EVENINGS OF TWO HANDS (audit 2027-01-02): whatever they do to cues,
+    groups, pieces and outputs, and in whatever order it is undone, made again and
+    taken back, the show opens, no cue is in it twice, no two outputs are on one
+    channel, and what is refused has changed nothing. */
+TEST_CASE ("agent history: random edits, undos and redos of two hands leave a show that opens, and a refusal leaves it as it was (audit 2027-01-02)")
+{
+    for (std::uint32_t seed = 1; seed <= 120; ++seed)
+    {
+        CAPTURE (seed);
+        std::mt19937 random { seed };
+        const auto pick = [&random] (int below) { return static_cast<int> (random() % static_cast<std::uint32_t> (std::max (below, 1))); };
+
+        TwoHands rig;
+        auto& document = rig.document;
+        const auto movie = document.createCue (mainList, 0, "video", "Clip").id;
+        REQUIRE (document.setAttribute ("/godot/cue/" + movie + "/source", "movie").ok);
+        const auto sound = document.createCue (mainList, 1, "media", "Clip sound").id;
+        REQUIRE (document.setAttribute ("/godot/cue/" + sound + "/lockedTo", movie).ok);
+
+        for (int n = 0; n < 3; ++n)
+        {
+            REQUIRE (document.createBus ("direct", 1 + n % 2).ok);
+            REQUIRE (document.createCue (document.createCue (mainList, 2, "group", "Act").id, 0, "memo", "Line").ok);
+        }
+
+        document.clearHistory();
+
+        for (int turn = 0; turn < 24; ++turn)
+        {
+            CAPTURE (turn);
+            const auto before = rig.show();
+            const auto what = pick (10);
+
+            if (what < 2)
+            {
+                const auto done = what == 0 || pick (3) > 0 ? document.undo (doc::UndoDomain::document) : document.redo (doc::UndoDomain::document);
+
+                if (! done.has_value())
+                    CHECK (rig.show() == before);
+            }
+            else if (what == 2)
+            {
+                const auto steps = document.agentSteps();
+
+                if (! steps.empty())
+                    if (! document.undoAgentStep (steps[static_cast<std::size_t> (pick (static_cast<int> (steps.size())))].number).ok)
+                        CHECK (rig.show() == before);
+            }
+            else
+            {
+                std::vector<std::string> cues, groups, buses;
+
+                const auto gather = [&] (const juce::ValueTree& node, auto&& self) -> void
+                {
+                    for (const auto& child : node)
+                    {
+                        const auto id = child["id"].toString().toStdString();
+
+                        if (child.hasType ("Cue")) cues.push_back (id);
+                        if (child.hasType ("Group")) groups.push_back (id);
+                        if (child.hasType ("Bus")) buses.push_back (id);
+                        self (child, self);
+                    }
+                };
+
+                gather (document.root(), gather);
+                groups.push_back (mainList);
+                const auto any = [&] (const std::vector<std::string>& of) { return of.empty() ? std::string {} : of[static_cast<std::size_t> (pick (static_cast<int> (of.size())))]; };
+
+                document.beginTransaction ("edit " + std::to_string (turn), rig.tick += 100, pick (2) == 0 ? person : agent, {});
+
+                switch (what)
+                {
+                    case 3: document.createCue (any (groups), pick (3), pick (3) == 0 ? "group" : "memo", "New"); break;
+                    case 4: document.move (any (cues), any (groups), pick (3)); break;
+                    case 5: document.remove (pick (4) == 0 && groups.size() > 1 ? groups.front() : any (cues)); break;
+                    case 6: document.splitSection (movie, 1.0 + pick (8), 10.0, {}); break;
+                    case 7: if (const auto cut = document.sectionsOf (document.findById (movie)); ! cut.empty())
+                                document.removeSection (cut[static_cast<std::size_t> (pick (static_cast<int> (cut.size())))].id);
+                            break;
+                    case 8: if (pick (2) == 0) document.createBus (pick (2) == 0 ? "mix" : "direct", 1 + pick (3)); else document.removeBus (any (buses)); break;
+                    default: if (pick (2) == 0) document.resizeBus (any (buses), 1 + pick (4)); else document.setAttribute ("/godot/cue/" + any (cues) + "/notes", std::to_string (turn)); break;
+                }
+
+                document.endCommand();
+            }
+
+            CHECK (rig.opens());
+            CHECK (rig.shared() == "");
+        }
     }
 }

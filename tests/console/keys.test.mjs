@@ -531,6 +531,62 @@ test("Space held is one GO: the keyboard's repeats are kept from the page and se
                    "let go and pressed again, it is the next GO");
 });
 
+test("a second typed in a seek box goes before the GO on Space, and is not sent again when the box is left (audit 2027-01-02, C42)", () => {
+  const seek = element("INPUT", "text", { value: "", dataset: { seek: "RUN00001", time: "yes" } });
+  document.activeElement = seek;
+  seek.value = "1:30";
+  fire("input", { target: seek });
+  key({ key: " ", code: "Space" });
+
+  assert.equal(packets.length, 2);
+  assert.deepEqual([packets[0].address, ...packets[0].args.map((a) => a[1])], ["/godot/cmd/run/seek", "RUN00001", 90]);
+  assert.match(packets[1].address, /\/go$/, "and the GO after it");
+
+  packets.length = 0;
+  fire("change", { target: seek });
+  assert.deepEqual(packets, [], "left later, it sends nothing");
+
+  //  Typed again, though the same, it is asked for again.
+  fire("input", { target: seek });
+  fire("change", { target: seek });
+  assert.equal(packets.length, 1);
+});
+
+test("F8 and F9 are Pause and Doh! with a box open, which stays as it is, and not while a word is composed (audit 2027-01-02, C43)", () => {
+  for (const code of ["F8", "F9"])
+    for (const box of [level("-20", { dirty: "yes", before: "0" }), element("INPUT", "text", { value: "The en", dataset: { set: "/godot/cue/A/name", dirty: "yes" } })]) {
+      packets.length = 0;
+      document.activeElement = box;
+      const typed = box.value;
+      const pressed = key({ key: code, code });
+
+      assert.equal(pressed.defaultPrevented, true);
+      assert.equal(packets.length, 1, code + " sends its one command");
+      assert.match(packets[0].address, code === "F8" ? /pauseAll|playAll/ : /doh/i);
+      assert.equal(box.value, typed);
+      assert.equal(document.activeElement, box, "the box keeps the keyboard");
+
+      packets.length = 0;
+      key({ key: code, code, isComposing: true });
+      assert.deepEqual(packets, []);
+    }
+
+  document.activeElement = body;
+});
+
+test("a panel that kept the keyboard when its box went takes a space and an F for nothing, and Esc lets go of it (audit 2027-01-02, C40)", () => {
+  const pane = element("DIV", undefined, { dataset: { keepsTheKeys: "yes" } });
+  document.activeElement = pane;
+  key({ key: " ", code: "Space" });
+  key({ key: "f", code: "KeyF" });
+  assert.deepEqual(packets, []);
+
+  escape();
+  assert.equal(pane.blurred, 1);
+  assert.deepEqual(packets, [], "and stops nothing");
+  document.activeElement = body;
+});
+
 test("F9 is Doh!, once a key-down, as it is in the window (audit 2026-12-24, A74)", () => {
   const f9 = (fields = {}) => key({ key: "F9", code: "F9", keyCode: 120, ...fields });
 

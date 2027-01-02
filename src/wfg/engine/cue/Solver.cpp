@@ -2934,13 +2934,13 @@ namespace wfg::cue
             next one (audit 2027-01-02, C9): what was going and what was set there
             is the order's to say, as it said it then, and no step fired before it
             is in force. */
-        auto first = firing, last = firing;
+        auto opening = firing, until = firing;
 
-        while (first > 0 && steps[first - 1].origin != 'l')
-            --first;
+        while (opening > 0 && steps[opening - 1].origin != 'l')
+            --opening;
 
-        while (last < steps.size() && steps[last].origin != 'l')
-            ++last;
+        while (until < steps.size() && steps[until].origin != 'l')
+            ++until;
 
         Plan plan;
         plan.aim = aim;
@@ -2996,7 +2996,7 @@ namespace wfg::cue
             run, a fire after a stop is a new one. */
         std::vector<Step> past;
 
-        for (auto n = first; n < last; ++n)
+        for (auto n = opening; n < until; ++n)
             if (steps[n].tick <= plan.instant)
                 past.push_back (steps[n]);
 
@@ -3032,9 +3032,9 @@ namespace wfg::cue
         /*  WHAT THE LOAD BEFORE THEM FOUND, gone on with since (C9). */
         std::map<std::string, bool> switched;
 
-        if (first > 0)
+        if (opening > 0)
         {
-            const auto& loaded = steps[first - 1];
+            const auto& loaded = steps[opening - 1];
             const auto then = solve (document, durations, mounts, { aim.list, loaded.cue, -1.0 });
             const auto since = std::max (static_cast<double> (plan.instant - loaded.tick) / static_cast<double> (TickClock::rateHz), 0.0);
             switched = then.switched;

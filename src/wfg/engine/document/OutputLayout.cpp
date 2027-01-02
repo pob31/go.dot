@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,6 +71,96 @@ namespace wfg::doc
                 `unallocated` marks a channel still to be given one. */
             std::vector<int> hardware;
         };
+
+        /*  THE END OF EVERY EDIT: the buses repacked in their order, and the patch for
+            it, from the hardware each has. `unallocated` is a channel still to be
+            given one. */
+        OutputLayout laidOut (std::vector<BusShape> buses, std::vector<std::vector<int>> hardware,
+                              const std::vector<int>& patch, int oldTotal, bool following)
+        {
+            const auto maximum = audio::maximumPatchChannels;
+            OutputLayout out;
+
+            auto total = 0;
+
+            for (const auto& bus : buses)
+                total += bus.width;
+
+            if (total > maximum)
+                return refused ("more output channels than the patch can name");
+
+            /*  REPACKED: every bus starts where the widths before it end. This is
+                the one number this file exists to keep true. */
+            auto next = 0;
+
+            for (auto& bus : buses)
+            {
+                bus.firstChannel = next;
+                next += bus.width;
+                out.buses.push_back (bus);
+            }
+
+            if (following)
+                return out;
+
+            /*  THE TAIL: patch entries past the logical space the buses occupied,
+                which no bus was feeding and which nothing here has moved. */
+            std::vector<int> tail;
+
+            for (auto logical = oldTotal; logical < static_cast<int> (patch.size()); ++logical)
+                tail.push_back (patch[static_cast<std::size_t> (logical)]);
+
+            /*  A NEW OUTPUT TAKES THE NEXT INTERFACE CHANNELS PAST EVERYTHING IN
+                USE, which is WFS-DIY's rule ("diagonal-continue") and not "the
+                lowest free one". The difference shows on a rig whose patch has a
+                hole in it: filling the hole would put a new output somewhere the
+                designer had deliberately left empty, and the hole is usually empty
+                because that pair of interface channels goes somewhere else. */
+            /*  AND NOT ONE ANOTHER HAS (audit 2027-01-02, C27): two outputs on one channel
+                are two mixes summed there, which a patch cannot say. */
+            std::set<int> taken;
+
+            for (auto& channels : hardware)
+                for (auto& channel : channels)
+                    if (channel >= 0 && ! taken.insert (channel).second)
+                        channel = unallocated;
+
+            std::erase_if (tail, [&taken] (int channel) { return taken.count (channel) > 0; });
+
+            auto highest = -1;
+
+            for (const auto& channels : hardware)
+                for (const auto channel : channels)
+                    highest = std::max (highest, channel);
+
+            for (const auto channel : tail)
+                highest = std::max (highest, channel);
+
+            for (auto& channels : hardware)
+                for (auto& channel : channels)
+                    if (channel == unallocated)
+                    {
+                        /*  Past the end of the patch's own vocabulary there is no
+                            honest answer, so the channel is disconnected rather
+                            than wrapped round onto somebody else's output. */
+                        channel = highest + 1 < maximum ? ++highest : -1;
+                    }
+
+            for (const auto& channels : hardware)
+                for (const auto channel : channels)
+                    out.outputPatch.push_back (channel);
+
+            for (const auto channel : tail)
+                out.outputPatch.push_back (channel);
+
+            /*  A patch of nothing but identity is written all the same once the
+                show has settled: the point of settling is that the outputs stop
+                moving when the list does, and an empty string would put them back
+                on the list's leash at the next edit. */
+            out.patchChanged = out.outputPatch != patch;
+
+            return out;
+        }
     }
 
     bool isPacked (const std::vector<BusShape>& buses)
@@ -232,73 +323,43 @@ namespace wfg::doc
         OutputLayout out;
         out.placedAt = static_cast<int> (placedAt);
 
-        auto total = 0;
-
-        for (const auto& entry : entries)
-            total += entry.shape.width;
-
-        if (total > maximum)
-            return refused ("more output channels than the patch can name");
-
-        /*  REPACKED: every bus starts where the widths before it end. This is
-            the one number this file exists to keep true. */
-        auto next = 0;
+        std::vector<BusShape> shapes;
+        std::vector<std::vector<int>> hardware;
 
         for (auto& entry : entries)
         {
-            entry.shape.firstChannel = next;
-            next += entry.shape.width;
-            out.buses.push_back (entry.shape);
+            shapes.push_back (entry.shape);
+            hardware.push_back (std::move (entry.hardware));
         }
 
-        if (following)
-            return out;
+        auto laid = laidOut (std::move (shapes), std::move (hardware), patch, oldTotal, following);
+        laid.placedAt = out.placedAt;
+        return laid;
+    }
 
-        /*  THE TAIL: patch entries past the logical space the buses occupied,
-            which no bus was feeding and which nothing here has moved. */
-        std::vector<int> tail;
+    std::vector<int> hardwareOf (const BusShape& bus, const std::vector<int>& patch)
+    {
+        std::vector<int> out;
 
-        for (auto logical = oldTotal; logical < static_cast<int> (patch.size()); ++logical)
-            tail.push_back (patch[static_cast<std::size_t> (logical)]);
-
-        /*  A NEW OUTPUT TAKES THE NEXT INTERFACE CHANNELS PAST EVERYTHING IN
-            USE, which is WFS-DIY's rule ("diagonal-continue") and not "the
-            lowest free one". The difference shows on a rig whose patch has a
-            hole in it: filling the hole would put a new output somewhere the
-            designer had deliberately left empty, and the hole is usually empty
-            because that pair of interface channels goes somewhere else. */
-        auto highest = -1;
-
-        for (const auto& entry : entries)
-            for (const auto channel : entry.hardware)
-                highest = std::max (highest, channel);
-
-        for (const auto channel : tail)
-            highest = std::max (highest, channel);
-
-        for (auto& entry : entries)
-            for (auto& channel : entry.hardware)
-                if (channel == unallocated)
-                {
-                    /*  Past the end of the patch's own vocabulary there is no
-                        honest answer, so the channel is disconnected rather
-                        than wrapped round onto somebody else's output. */
-                    channel = highest + 1 < maximum ? ++highest : -1;
-                }
-
-        for (const auto& entry : entries)
-            for (const auto channel : entry.hardware)
-                out.outputPatch.push_back (channel);
-
-        for (const auto channel : tail)
-            out.outputPatch.push_back (channel);
-
-        /*  A patch of nothing but identity is written all the same once the
-            show has settled: the point of settling is that the outputs stop
-            moving when the list does, and an empty string would put them back
-            on the list's leash at the next edit. */
-        out.patchChanged = out.outputPatch != patch;
+        for (auto channel = 0; channel < bus.width; ++channel)
+            out.push_back (hardwareFor (patch, bus.firstChannel + channel));
 
         return out;
+    }
+
+    OutputLayout packed (const std::vector<BusShape>& buses, std::vector<std::vector<int>> hardware,
+                         const std::vector<int>& patch, bool following)
+    {
+        auto total = 0;
+
+        for (const auto& bus : buses)
+            total = std::max (total, bus.firstChannel + std::max (bus.width, 0));
+
+        hardware.resize (buses.size());
+
+        for (std::size_t at = 0; at < buses.size(); ++at)
+            hardware[at].resize (static_cast<std::size_t> (std::max (buses[at].width, 0)), unallocated);
+
+        return laidOut (buses, std::move (hardware), patch, total, following);
     }
 }

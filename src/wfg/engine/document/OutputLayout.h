@@ -135,6 +135,17 @@ namespace wfg::doc
     /** Whether every bus starts where the widths before it say it should. */
     bool isPacked (const std::vector<BusShape>& buses);
 
+    /** The hardware outputs a bus has, one per channel of its width, by the patch as it stands. */
+    std::vector<int> hardwareOf (const BusShape& bus, const std::vector<int>& patch);
+
+    /*  THE BUSES PUT IN ORDER AGAIN, each keeping the hardware it is given (audit
+        2027-01-02, C27): what two histories have left between them, half of one
+        layout and half of the other. In the order they come; a channel nobody
+        gave, or that one before it has, is the next past everything in use. With
+        `following`, a fresh show's, there is no patch. */
+    OutputLayout packed (const std::vector<BusShape>& buses, std::vector<std::vector<int>> hardware,
+                         const std::vector<int>& patch, bool following);
+
     /*  The layout after the edit, and the patch that goes with it.
 
         `before` is every bus the show has, in the order the list is read —

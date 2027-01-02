@@ -1049,9 +1049,65 @@ function triggerSummary(id) {
          (channel ? " ch " + channel : " any ch");
 }
 
+/*  SOMEBODY TYPING IN A BOX KEEPS IT THROUGH A REDRAW (audit 2027-01-02, C40), as
+    they do in the window (InspectorComponent's `openBox`): the panel is made again
+    when its shape changes - a group's mode chosen on another machine - and the box
+    went with the keyboard in it. The focus fell to the page, where the next space
+    of a cue's name is GO and an F flags it.
+
+    WHERE THE ROW IS GONE, its cue deleted, the panel itself keeps the keyboard
+    until the next click or an Esc, and does nothing with it. */
+function boxHeldIn(pane, active = document.activeElement) {
+  if (!active || active === pane || typeof pane.contains !== "function" || !pane.contains(active)) return null;
+  if (!active.dataset || !active.dataset.set || !/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return null;
+
+  let from = null, to = null;
+
+  //  A number box of the browser's own has no caret to ask for, and throws.
+  try { from = active.selectionStart; to = active.selectionEnd; }
+  catch (problem) { /* none */ }
+
+  return {
+    box: active, set: active.dataset.set, tag: active.tagName, value: active.value,
+    dirty: active.dataset.dirty === "yes", before: active.dataset.before, from, to,
+  };
+}
+
+function giveBoxBack(pane, held, active = document.activeElement) {
+  if (!held || active === held.box) return;
+
+  const again = [...pane.querySelectorAll("input, textarea, select")]
+    .find((box) => box.dataset.set === held.set && box.tagName === held.tag && !box.disabled);
+
+  if (!again) {
+    pane.tabIndex = -1;
+    pane.dataset.keepsTheKeys = "yes";
+    pane.addEventListener("focusout", () => { delete pane.dataset.keepsTheKeys; }, { once: true });
+    pane.focus({ preventScroll: true });
+    return;
+  }
+
+  again.focus({ preventScroll: true });
+
+  if (held.dirty) {
+    again.value = held.value;
+    again.dataset.dirty = "yes";
+    if (held.before !== undefined) again.dataset.before = held.before;
+  }
+
+  try { if (held.from !== null) again.setSelectionRange(held.from, held.to); }
+  catch (problem) { /* a box with no caret */ }
+}
+
 function renderInspector() {
   const pane = el("inspect");
+  const held = boxHeldIn(pane);
 
+  drawInspector(pane);
+  giveBoxBack(pane, held);
+}
+
+function drawInspector(pane) {
   wirePane(pane);
 
   /*  A TRIGGER IS INSPECTED LIKE ANYTHING ELSE, because it is addressed like
@@ -1326,4 +1382,4 @@ function restMarkup(kind) {
   return out;
 }
 
-export { renderInspector, decided, blockOf, headingOf, inWorkingOrder, intersect, agree };
+export { renderInspector, boxHeldIn, giveBoxBack, decided, blockOf, headingOf, inWorkingOrder, intersect, agree };

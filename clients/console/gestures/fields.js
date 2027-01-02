@@ -37,8 +37,11 @@ document.addEventListener("input", (event) => {
 
   const target = event.target;
 
-  if (target && target.dataset && target.dataset.set && target.type !== "checkbox") {
+  if (target && target.dataset && (target.dataset.set || target.dataset.seek) && target.type !== "checkbox") {
     target.dataset.dirty = "yes";
+
+    //  Typed again, it is a seek again, though to the same second.
+    if (target.dataset.seek) delete target.dataset.sought;
   }
 });
 
@@ -152,13 +155,7 @@ document.addEventListener("change", (event) => {
       return;
     }
 
-    const seconds = typedTime(target.value);
-
-    if (Number.isFinite(seconds)) gesture("seek", [str(target.dataset.seek), dbl(seconds)]);
-    //  Nothing goes to the engine to be refused, so the page says it (W12); the box keeps what was typed.
-    else if (target.value.trim() !== "")
-      silence.refuse("seek to \u201c" + target.value.trim().slice(0, 20) + "\u201d", performance.now());
-
+    commitSeek(target);
     target.blur();
     return;
   }
@@ -182,8 +179,33 @@ document.addEventListener("change", (event) => {
   }
 });
 
+/*  THE SECOND A SEEK BOX SAYS, SENT, and once (audit 2027-01-02, C42): a box whose
+    second went ahead of a GO on Space is told of it again as the focus leaves it,
+    minutes later as it may be, and the sound jumped then. */
+function commitSeek(target) {
+  const text = target.value.trim();
+
+  target.dataset.dirty = "";
+
+  if (text === "" || target.dataset.sought === text) return;
+
+  const seconds = typedTime(text);
+
+  if (Number.isFinite(seconds)) {
+    target.dataset.sought = text;
+    gesture("seek", [str(target.dataset.seek), dbl(seconds)]);
+  }
+  //  Nothing goes to the engine to be refused, so the page says it (W12); the box keeps what was typed.
+  else silence.refuse("seek to \u201c" + text.slice(0, 20) + "\u201d", performance.now());
+}
+
 //  What a field says now, written to the node or the nodes it stands for.
 function commitField(target) {
+  if (target.dataset.seek) {
+    commitSeek(target);
+    return;
+  }
+
   const sent = commitText(target);
 
   /*  ONE EDIT OVER SEVERAL CUES IS ONE COMMAND (namespace draft §30.11; audit
