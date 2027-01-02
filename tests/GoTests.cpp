@@ -27423,6 +27423,59 @@ TEST_CASE ("go.doh: a script of the loaded scene itself is the scene's again at 
     replaysTheSame (rig, &rig.durations);
 }
 
+TEST_CASE ("go.doh: a look at the next cue of the act with the arrows, and back, and every GO after the Doh! plays its cue (beside the audit of 2027-01-02)")
+{
+    for (const auto* how : { "a GO", "a load's GO", "a GO, and not back" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        const auto act = rig.make (rig.listId, 2, "group", "Act");
+        const auto house = rig.make (rig.document.createRole (act, "header").id, 0, "memo", "House");
+        std::vector<std::string> songs;
+
+        for (int n = 0; n < 3; ++n)
+            songs.push_back (rig.make (act, n, "media", ("Song " + std::to_string (n)).c_str(), { { "file", "thunder.wav" } }));
+
+        if (word == "a load's GO")
+            REQUIRE (rig.jumpTo (songs[0], 30.0).rejected == 0);
+        else
+            rig.press (songs[0]);
+
+        rig.play (2.0);
+        REQUIRE (rig.going (songs[0]));
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (3.0);
+
+        //  Down, a moment, and up again.
+        REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (songs[1]) }).rejected == 0);
+        rig.play (1.0);
+
+        if (word != "a GO, and not back")
+        {
+            REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (songs[0]) }).rejected == 0);
+            rig.play (1.0);
+        }
+
+        for (std::size_t n = word == "a GO, and not back" ? 1 : 0; n < songs.size(); ++n)
+        {
+            CAPTURE (n);
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            rig.play (1.5);
+            CHECK (rig.going (songs[n]));
+            REQUIRE (rig.liveRunOf (act) != nullptr);
+            REQUIRE (rig.liveRunOf (songs[n]) != nullptr);
+            CHECK (rig.liveRunOf (songs[n])->parent == rig.liveRunOf (act)->id);
+            CHECK (std::count_if (rig.runs.current().begin(), rig.runs.current().end(),
+                                  [&act] (const cue::Run& run) { return run.cue == act && ! run.isFinished(); }) == 1);
+        }
+
+        juce::ignoreUnused (house);
+        replaysTheSame (rig, &rig.durations);
+    }
+}
+
 TEST_CASE ("go.doh: a bed somebody has started again before the corrected GO is not started beside itself (audit 2027-01-02, C15 read by others)")
 {
     for (const bool round : { false, true })

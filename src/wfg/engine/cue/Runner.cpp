@@ -1690,8 +1690,14 @@ namespace wfg::cue
 
         /*  AT THE TOP OF A LIST, a block or an arm is left once it is not the
             block the pointer is in - the outermost of its groups (§13.6). */
+        /*  AND SO IS AN ACT MADE READY BESIDE ITSELF (2027-01-02): a look at the next cue of an
+            act a Doh! had paused, and back, made it ready beside the one the next GO carried
+            on, and the cue after it was armed in that one, where nothing would launch it. */
         if (run.parent.empty())
-            return horizon.empty() || run.cue != horizon.front();
+            return horizon.empty() || run.cue != horizon.front()
+                     || (run.isGroup() && isManualGroup (document.findById (run.cue))
+                           && std::any_of (runs.current().begin(), runs.current().end(), [&run] (const Run& other)
+                                           { return other.cue == run.cue && ! other.isFinished() && ! other.onlyPrepared() && ! other.takenBack; }));
 
         /*  AND UNDER ANOTHER RUN (2026-10-01, namespace draft §23.9, J2): a
             scene the horizon made ready under an act that is running - or
@@ -6970,27 +6976,32 @@ namespace wfg::cue
             missing is somebody asking for it, and the press is that. Clearing
             the mark is the ask; the group's job launches it on the next tick,
             as it launches every member, so there is still one launcher and not
-            two. */
-        if (const auto* ahead = liveUntakenRunOf (cueId))
-            if (ahead->state == runState::armed && ! ahead->prepare.empty())
-            {
-                const auto reachedId = ahead->id;
+            two.
 
-                /*  As it was, first (D2, namespace draft §24.12): the arm, and the act whose job
-                    takes it. */
-                snapshotAdoption (reachedId, parentRun);
-                askedFor (reachedId);
+            UNDER THIS GROUP, AND NO OTHER (2027-01-02): one armed in a block the pointer
+            has left is that block's, whose job launches nothing. */
+        const auto* ahead = liveUntakenRunOf (cueId);
+        const auto isAnArm = ahead != nullptr && ahead->state == runState::armed && ! ahead->prepare.empty();
 
-                /*  AND IT IS THIS GO'S (2026-10-01, namespace draft §24). */
-                stampSubtree (reachedId, currentGo);
-                return used;
-            }
+        if (isAnArm && (ahead->parent == parentRun || ahead->parent.empty()))
+        {
+            const auto reachedId = ahead->id;
+
+            /*  As it was, first (D2, namespace draft §24.12): the arm, and the act whose job
+                takes it. */
+            snapshotAdoption (reachedId, parentRun);
+            askedFor (reachedId);
+
+            /*  AND IT IS THIS GO'S (2026-10-01, namespace draft §24). */
+            stampSubtree (reachedId, currentGo);
+            return used;
+        }
 
         /*  Decision N, 2026-09-06: a media cue that is already sounding is
             ignored - the GO is applied and logged, the pointer has advanced, and
             the playing instance carries on. Not one Doh! took back, which is
             on its way out and is no longer the cue playing. */
-        if (liveUntakenRunOf (cueId) != nullptr && kindOfCue (cue) == "media")
+        if (ahead != nullptr && ! isAnArm && kindOfCue (cue) == "media")
             return used;
 
         /*  A member of a manual group is spawned INTO it, so the group waits for
@@ -24309,7 +24320,8 @@ namespace wfg::cue
             handler applies: `wfg replay` runs no hooks, so a revocation that
             happened only inside one would be missing from every replay - and
             the replay would then hold voices the session let go of. */
-        const auto horizon = horizonGroupsFor (list, standby);
+        //  And what a look elsewhere had made ready, when the standby is back on a scene the next GO carries on.
+        const auto horizon = pausedScene ? decltype (horizonGroupsFor (list, standby)) {} : horizonGroupsFor (list, standby);
 
         for (const auto& snapshot : runs.current())
         {

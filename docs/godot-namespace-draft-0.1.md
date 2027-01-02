@@ -42362,11 +42362,13 @@ report says how each was seen; what is written here is what the mend decided.
   a fade or a stop whose target does, until another has taken it over.
 - **CAK** *(proposed)* **What goes on from an earlier scene goes on in its scene** (C16), put back round it by the GO, so that the cue that fades
   that scene out finds it.
-- **CAL** *(proposed)* **A loaded scene fired by name or by a trigger plays from its second**, as a sound already did and as GO does (C51). It plays
-  alone: the beds the load had ready beside it are given back, since no GO has been given. The names its runs take are in the record, after the
-  run's - a last argument of `cue.fire`, `cue.fireNumber`, `cue.press` and `trigger.fire`, which nobody sends. Another cue of what is loaded, fired
-  by name, plays from its own top and leaves the rest of the load for GO. A standby moved off what was loaded lets go of it there and then. And a
-  cue loaded past its end is over at the GO, whether or not it was fired tonight.
+- **CAL** *(proposed)* **A loaded scene fired by name or by a trigger plays from its second**, as a sound already did and as GO does (C51); and so
+  does one a jump cue gives its GO. Fired by name it plays alone: the beds the load had ready beside it are given back, since no GO has been given.
+  The names its runs take are in the record, after the run's - a last argument of `cue.fire`, `cue.fireNumber`, `cue.press` and `trigger.fire`,
+  which nobody sends. Another cue of what is loaded, fired by name, plays from its own top and leaves the rest of the load for GO. And a cue loaded
+  past its end is over at the GO, whether or not it was fired tonight.
+- **A standby moved off what was loaded lets go of it there and then**, in the command that moves it, so that a replay does too; and a GO from
+  another cue of an act the load has made ready lets go of it first, since the act is that cue's now. The cue then plays from its top at its GO.
 - **CAM** *(proposed)* **The bars count from a song's own top** (C47), loaded into its middle or carried on after a Doh!.
 - **A movie from an earlier step that holds its last frame, or goes round for ever with no sound of its own, stays up through a load** (C49). One
   with a sound comes back at the GO, as before: a load is silent.
@@ -42381,10 +42383,15 @@ report says how each was seen; what is written here is what the mend decided.
   the sound is that fade's, as it is played through; begun again, it starts as its cue says. Doh! gives it back to whom it was, and a scene Doh!
   puts back has it so. And **a member something else is taking down goes on going**: the scrub leaves its run alone.
 - **What a load's GO had brought up beside the cue comes back with the corrected GO** (C15), each from where it was, or as the load had it where
-  that cannot be told: a playlist going round, an act with one in it. But not what somebody has started again since.
+  that cannot be told: a playlist going round, an act with one in it. But not what somebody has started again since. Where the cue itself cannot be
+  carried on - a scene going round, a memo, one nobody had heard yet - the corrected GO is the load's again, whole. And a patch or a script that had
+  gone on through the load goes on through the Doh!, which took it down with its scene.
 - A scene Doh! puts back has its sounds where they were (C10) and is put back whatever stands above it (C18); the messages of an inner scene's
   header are sent when a hand goes past it (C12); a member switched off elsewhere in the list is switched off in a scrub too (C13); a vamp is waited
   for by a sequence sought before it (C8).
+- **Found beside these, and older: a GO that played nothing.** Song 1 of an act, a Doh!, the arrow down to song 2 and up again, GO, GO: song 1 went
+  on and song 2 was silent. The look at song 2 had made the act ready beside the one the GO carried on, and song 2 was armed in that one. An act
+  made ready beside itself is given back, and a GO takes only what is armed in the act it plays in.
 
 ### 212.4 Two machines
 
@@ -42474,9 +42481,10 @@ Five findings are a choice, and nothing was changed for them. What I would do is
   memo with the scene's name, as a scene that changes nothing heard has had since BZW.*
 
 **Tests.** A case beside each mend, named with its number. Of the seventy-seven that build against the code as it was, seventy-three fail on it; the
-other four keep a first mend's own fault out, and failed on that. The mends were read by others three times, and what was found in them is mended
-and has its own case. `AlsWalkTests` reads fifteen hundred more small sets beside a mixer of its own, with MIDI clips, loops, a bed that loops,
-a second song on the track, gains, outputs of their own and curves drawn to the end of their clip: none is wrong with nothing said. Read with a
-hundred other seeds, 150,000 of them, one was off by more than two decibels where it could be heard. `tests/console` holds the page's.
+other four keep a first mend's own fault out, and failed on that. The mends were read by others, and what was found in them mended and read again,
+until nothing more came of it that an operator would meet; each has its own case. `AlsWalkTests` reads fifteen hundred more small sets beside a
+mixer of its own, with MIDI clips, loops, a bed that loops, a second song on the track, gains, outputs of their own and curves drawn to the end of
+their clip: none is wrong with nothing said. Read with a hundred other seeds, 150,000 of them, one was off by more than two decibels where it could
+be heard. `tests/console` holds the page's.
 **Not seen on the equipment:** two like MIDI interfaces, a controller with motor faders, two projectors of one model on a Mac, a WFS-DIY pair, a
 Spectera, a disk that fills up under a running show on Windows and the Mac (on Linux it was, by a limit on the size of a file).
