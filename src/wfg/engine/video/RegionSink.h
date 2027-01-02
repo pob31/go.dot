@@ -173,7 +173,9 @@ namespace wfg::video
 
             auto& slot = r.layers[static_cast<std::size_t> (at)];
 
+            //  And where it lies, which a backup's seat may have to change of one that is up (audit 2027-01-02, C22).
             region::beginWrite (slot.seq);
+            slot.order.store (spec.order, std::memory_order_relaxed);
             writeLook (slot, spec);
             region::endWrite (slot.seq);
         }

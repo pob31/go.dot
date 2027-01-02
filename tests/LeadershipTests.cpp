@@ -618,6 +618,14 @@ TEST_CASE ("leadership: the alarm in front of the operator, and empty when there
     CHECK (pair::alarm ({ Role::backup, Seat::following, "main-found" }, nobody, seating)
            == "Following, and taking the other machine's position.");
 
+    //  But one of another version, which is never taken: said, whatever else there is to say (audit 2027-01-02, C57).
+    {
+        pair::NotInStep unread;
+        unread.isUnread = true;
+        unread.leaderRuns = 3;
+        CHECK (pair::alarm ({ Role::backup, Seat::following, "main-found" }, nobody, unread).find ("same version of Go.dot") != std::string::npos);
+    }
+
     seating.leaderRuns = 2;
     CHECK (pair::alarm ({ Role::main, Seat::following, "leader-found" }, nobody, seating)
            == "Following, but not yet in step: 2 cues were running on the other machine when this one began to"

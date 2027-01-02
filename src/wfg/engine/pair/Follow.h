@@ -336,6 +336,12 @@ namespace wfg::pair
         std::int64_t seats() const noexcept         { return seatCount; }
         std::int64_t seatsDropped() const noexcept  { return droppedSeats; }
 
+        /*  Whether the last position the leader sent is one this build cannot read - of
+            another version of Go.dot (audit 2027-01-02, C57). Said, or nothing was ever
+            seated nor compared, and the alarm read "taking the other machine's position"
+            for the whole evening. */
+        bool isPositionUnread() const noexcept  { return seatUnread; }
+
         /*  AT THE HEAD OF THE BEFORE-TICK HOOK of local tick `localTick`, which
             was due at `due` (now, less the tick's lateness): the beats since
             the last are measured, the offset fixed once there are enough, and
@@ -439,6 +445,7 @@ namespace wfg::pair
             nothing of the leader's show if the leader died meanwhile. Seated on
             the standing tick, and measured properly once it moves. */
         bool provisional = false;
+        bool hasStood = false;              // this machine's tick, at the pass before
         int standingPasses = 0;
         bool bothSending = false;           // `setBothSending`
 

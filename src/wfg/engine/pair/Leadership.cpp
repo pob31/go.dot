@@ -404,6 +404,11 @@ namespace wfg::pair
                     needs one, when there is something to say. */
                 const std::string seating = behind.seating ? " Taking the other machine's position." : "";
 
+                //  And which never comes, from another version: nothing else said of the two would be worth reading.
+                if (behind.isUnread)
+                    return "Following, but the two machines do not have the same version of Go.dot: this one cannot read where"
+                           " the other is, and takes nothing of it but its commands. Put the same version on both.";
+
                 if (behind.leaderRuns > 0)
                     return "Following, but not yet in step: " + spelledRuns (behind.leaderRuns)
                          + " running on the other machine when this one began to follow, and "

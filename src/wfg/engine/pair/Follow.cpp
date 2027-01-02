@@ -274,6 +274,7 @@ namespace wfg::pair
         beatsMeasured = 0;
         earliestSeen = latestSeen = clocks = 0.0;
         provisional = false;
+        hasStood = false;
         standingPasses = 0;
         seatAskedAt.reset();
         seatUnread = false;
@@ -457,7 +458,19 @@ namespace wfg::pair
             if (fixed || bothSending)
                 submitDue (localTick, true, false);
 
+            hasStood = true;
             return;
+        }
+
+        /*  THE COUNT STOOD, AND BOTH SEND (audit 2027-01-02, C53): the other's went on,
+            and where this one follows the clocks' map says by how much, which is made
+            for nobody here. Measured again, from the beats: an interface lost for five
+            seconds had put each of the other's commands five seconds off, its Esc too. */
+        if (std::exchange (hasStood, false) && bothSending && fixed && ! provisional)
+        {
+            provisional = true;
+            beatsMeasured = 0;
+            earliestSeen = latestSeen = 0.0;
         }
 
         if (! fixed || provisional)
@@ -489,7 +502,7 @@ namespace wfg::pair
                 if (provisional)
                 {
                     moved += slotOffset - before;
-                    movedSinceSeat += slotOffset - before;
+                    movedSinceSeat += bothSending ? 0 : slotOffset - before;        // no position is asked for there
                 }
 
                 provisional = false;

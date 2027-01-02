@@ -179,6 +179,24 @@ namespace
             return true;
         }
 
+        //  A rack's channels, by their tracks, and each gate opened and shut: the track, its second, the ramp's.
+        int rackTrackOf (const std::string& channelId) const override
+        {
+            const auto found = rack.find (channelId);
+            return found != rack.end() ? found->second : -1;
+        }
+
+        bool openLive (int track, std::int64_t sample, double seconds) override
+        {
+            opens.push_back ({ sample, seconds });
+            return launchAtSample (track, 0, sample);
+        }
+
+        void shutLive (int, double seconds) override        { shuts.push_back ({ samples, seconds }); }
+
+        std::map<std::string, int> rack;
+        std::vector<std::pair<std::int64_t, double>> opens, shuts;
+
         std::vector<cue::ArmRequest> arms;
         std::set<int> ready, playing;
         std::vector<Code> codes;
@@ -3460,6 +3478,363 @@ TEST_CASE ("seat: a machine started while clips play on the bar starts the next 
             //  And what the plugins are told of the bars.
             CHECK (two.follower.audio.beatClock.anchorSample == two.leader.audio.beatClock.anchorSample + two.apart * 960);
         }
+}
+
+TEST_CASE ("seat: two pictures on one layer lie on the follower as on the leader, seated together or one of them again (audit 2027-01-02, C22)")
+{
+    /*  OF TWO ON ONE LAYER the later one up is on top. The seat fired them in the
+        order their runs were made, and nothing ever said that the backdrop covered
+        the title. */
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    doc::ShowDocument made;
+    const auto list = made.createList ("Pictures").id;
+    const auto canvas = made.createCanvas ("Wall").id;
+    auto under = list;
+    const auto inAScene = [&]
+    {
+        under = made.createCue (list, 0, "group", "Act").id;
+        setRow (made, under, "mode", "timeline");
+    };
+
+    auto again = false, threeUp = false;
+
+    SUBCASE ("in a timeline, the title after a wait")       { inAScene(); }
+    SUBCASE ("two cues")                                    { }
+    SUBCASE ("the backdrop made again at a Realign")        { again = true; }
+    SUBCASE ("one between two others made again")           { again = threeUp = true; }
+
+    const auto picture = [&] (const char* name, const char* colour)
+    {
+        const auto id = made.createCue (under, 99, "video", name).id;
+        setRow (made, id, "source", "fill");
+        setRow (made, id, "canvas", canvas);
+        setRow (made, id, "paint", colour);
+        return id;
+    };
+
+    const auto title = picture ("Title", "#ffffff"), backdrop = picture ("Backdrop", "#204060"), veil = picture ("Veil", "#808080");
+    const auto dim = made.createCue (list, 99, "fade", "Dim").id;
+    setRow (made, dim, "target", backdrop);
+    setRow (made, dim, "duration", "0.2");
+    setRow (made, dim, "video", "opacity:40");
+
+    if (under != list)
+    {
+        setRow (made, title, "preWait", "2");
+        REQUIRE (made.remove (veil).ok);
+    }
+
+    SeatPair two { doc::CanonicalXml::write (made), {} };
+    two.step (5);
+
+    const auto liesOver = [&two] (Machine& machine, testing::FakeVideoSink& sink, const std::string& over, const std::string& beneath)
+    {
+        const auto upper = machine.runOf (over), lower = machine.runOf (beneath);
+        REQUIRE_FALSE (upper.empty());
+        REQUIRE_FALSE (lower.empty());
+        REQUIRE (sink.orders.count (upper) == 1u);
+        REQUIRE (sink.orders.count (lower) == 1u);
+        INFO ("at tick " << two.tick);
+        CHECK (sink.orders.at (upper) > sink.orders.at (lower));
+    };
+
+    const auto fire = [&] (const std::string& id, bool both)
+    {
+        two.tell (two.leader, "cue.fire", { s (id) });
+
+        if (both)
+            two.tell (two.follower, "cue.fire", { s (id) });
+
+        two.step (20);
+    };
+
+    if (under != list)
+    {
+        fire (under, false);
+        two.step (200);
+    }
+    else
+    {
+        fire (backdrop, again);
+        fire (title, again);
+
+        if (threeUp)
+            fire (veil, again);
+    }
+
+    liesOver (two.leader, two.leaderSink, title, backdrop);
+
+    //  A fade the follower never had: its backdrop is not where the leader's is, and is made again there.
+    const auto before = two.followerSink.shown.size();
+
+    if (again)
+        fire (dim, false);
+
+    two.seat();
+    two.step (20);
+    CHECK (two.follower.runner.seatNotes().empty());
+    liesOver (two.follower, two.followerSink, title, backdrop);
+
+    if (again)
+        CHECK (two.followerSink.shown.size() == before + 1u);
+
+    if (threeUp)
+        liesOver (two.follower, two.followerSink, veil, title);
+
+    //  And a second seat with nothing out of place tells the renderer nothing.
+    const auto shown = two.followerSink.shown.size(), restated = two.followerSink.restated.size();
+    two.seat();
+    two.step (20);
+    CHECK (two.followerSink.shown.size() == shown);
+    CHECK (two.followerSink.restated.size() == restated);
+    liesOver (two.follower, two.followerSink, title, backdrop);
+}
+
+TEST_CASE ("seat: a scene that goes twice goes twice on the follower, and a Realign mends one that does not (audit 2027-01-02, C52)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    doc::ShowDocument made;
+    const auto list = made.createList ("Sound").id;
+    const auto scene = made.createCue (list, 0, "group", "Scene").id;
+    setRow (made, scene, "mode", "timeline");
+    const auto rain = made.createCue (scene, 0, "media", "Rain").id;
+    setRow (made, rain, "file", "rain.wav");
+    const auto later = made.createCue (scene, 1, "media", "Later").id;
+    setRow (made, later, "file", "later.wav");
+    setRow (made, later, "preWait", "8");
+
+    SeatPair two { doc::CanonicalXml::write (made), { { "rain.wav", 600.0 }, { "later.wav", 600.0 } } };
+    two.leaderAlone (5);
+    two.tell (two.leader, "cue.fire", { s (scene) });
+    two.leaderAlone (100);
+    two.tell (two.leader, "cue.fire", { s (scene) });
+    two.leaderAlone (100);
+    REQUIRE (liveLines (two.leader.runs).size() == 6u);
+
+    two.startFollower();
+    two.seat();
+    two.step (40);
+    CHECK (two.follower.runner.seatNotes().empty());
+    CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+    CHECK (two.differs() == "");
+
+    for (const auto& [id, line] : liveLines (two.leader.runs))
+        if (line.cue == rain)
+        {
+            const auto* there = two.follower.runs.find (id);
+            REQUIRE (there != nullptr);
+            CHECK (std::abs (there->position - two.leader.runs.find (id)->position) < 0.05);
+        }
+
+    //  The later members come due where they would have, each under its own scene.
+    two.step (400);
+    CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+
+    SUBCASE ("one of the two lost on the follower")
+    {
+        std::string second;
+
+        for (const auto& [id, line] : liveLines (two.follower.runs))
+            if (line.cue == scene)
+                second = id;
+
+        two.tell (two.follower, "run.kill", { s (second) });
+        two.step (20);
+        CHECK (two.differs() != "");
+        two.seat();
+        two.step (40);
+        CHECK (two.differs() == "");
+        CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+    }
+}
+
+TEST_CASE ("seat: what a load has made ready stays ready through a seat, under the names the GO gives it (audit 2027-01-02, C54)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    doc::ShowDocument made;
+    const auto list = made.createList ("Sound").id;
+    auto inAScene = false;
+
+    SUBCASE ("a sound")     { }
+    SUBCASE ("a scene")     { inAScene = true; }
+
+    const auto scene = inAScene ? made.createCue (list, 0, "group", "Scene").id : std::string {};
+
+    if (inAScene)
+        setRow (made, scene, "mode", "timeline");
+
+    const auto song = made.createCue (inAScene ? scene : list, 0, "media", "Song").id;
+    setRow (made, song, "file", "song.wav");
+    REQUIRE (! made.createCue (list, 99, "memo", "After").id.empty());
+    REQUIRE (made.setAttribute ("/godot/list/goDebounce", "0").ok);
+    const auto aim = inAScene ? scene : song;
+
+    SeatPair two { doc::CanonicalXml::write (made), { { "song.wav", 600.0 } } };
+    two.step (5);
+
+    for (auto* machine : { &two.leader, &two.follower })
+        two.tell (*machine, "node.set", { s (cue::standbyAddressOf (list)), s (aim) });
+
+    two.step (10);
+
+    //  A record of the leader's as the follower has it: with the names it used.
+    const auto both = [&two] (const std::string& command, const std::vector<osc::Value>& args)
+    {
+        two.tell (two.leader, command, args);
+        two.leader.tickOnce (++two.tick);
+        const auto records = recordsOf (two.leader.engine, command);
+        REQUIRE_FALSE (records.empty());
+        two.tell (two.follower, command, records.back().args);
+        two.follower.tickOnce (two.tick + two.apart);
+    };
+
+    both ("list.aim", { s (list), s (aim), osc::Value::float64 (30.0) });
+    both ("list.loadToTime", { s (list) });
+    two.step (20);
+    REQUIRE (two.leader.runs.liveRunOf (song) != nullptr);
+    REQUIRE (two.follower.runs.liveRunOf (song) != nullptr);
+    const auto ready = two.leader.runs.liveRunOf (song)->id;
+    REQUIRE (two.follower.runs.liveRunOf (song)->id == ready);
+
+    auto isForgotten = false;
+
+    SUBCASE ("seated while it waits")                       { two.seat(); }
+    SUBCASE ("and once more")                               { two.seat(); two.step (10); two.seat(); }
+    SUBCASE ("the leader's GO, which the follower missed")
+    {
+        two.tell (two.leader, "go", {});
+        two.step (5);
+        two.seat();
+        isForgotten = true;
+    }
+
+    two.step (10);
+
+    if (! isForgotten)
+    {
+        REQUIRE (two.follower.runs.liveRunOf (song) != nullptr);
+        CHECK (two.follower.runs.liveRunOf (song)->id == ready);
+
+        both ("go", {});
+    }
+
+    two.step (40);
+    REQUIRE (two.leader.runOf (song) == ready);
+    CHECK (SeatPair::runOn (two.leader, song).position > 30.0);
+    CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+    CHECK (two.secondsApart (song) < 0.05);
+    CHECK (two.differs() == "");
+
+    //  And the next time it is fired both draw the same names.
+    for (auto* machine : { &two.leader, &two.follower })
+        two.tell (*machine, "cue.fire", { s (song) });
+
+    two.step (40);
+    CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+}
+
+TEST_CASE ("seat: a microphone being faded out is faded out on a follower that joins during it (audit 2027-01-02, C55)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    doc::ShowDocument made;
+    const auto list = made.createList ("Voices").id;
+    const auto input = made.createInput (1).id;
+    const auto channel = made.createRackChannel ("mono").id;
+    const auto mic = made.createCue (list, 0, "mic", "Voice").id;
+    setRow (made, mic, "input", input);
+    setRow (made, mic, "channel", channel);
+    setRow (made, mic, "fadeIn", "3");
+    const auto stop = made.createCue (list, 1, "transport", "Out").id;
+    setRow (made, stop, "verb", "fade");
+    setRow (made, stop, "target", mic);
+    setRow (made, stop, "duration", "8");
+
+    SeatPair two { doc::CanonicalXml::write (made), {} };
+    two.leader.audio.rack = two.follower.audio.rack = { { channel, 40 } };
+    two.leaderAlone (5);
+    two.tell (two.leader, "cue.fire", { s (mic) });
+    two.leaderAlone (200);
+    REQUIRE (two.leader.audio.opens.size() == 1u);
+    CHECK (two.leader.audio.opens[0].second == doctest::Approx (3.0));
+    two.tell (two.leader, "cue.fire", { s (stop) });
+    two.leaderAlone (100);
+    REQUIRE (two.leader.audio.shuts.size() == 1u);
+    CHECK (two.leader.audio.shuts[0].second == doctest::Approx (8.0));
+
+    two.startFollower();
+    two.seat();
+    two.step (40);
+
+    //  Open at once, not over its cue's three seconds, and then shut over what is left of the eight.
+    REQUIRE (two.follower.audio.opens.size() == 1u);
+    CHECK (two.follower.audio.opens[0].second < 0.01);
+    REQUIRE (two.follower.audio.shuts.size() == 1u);
+    CHECK (two.follower.audio.shuts[0].first > two.follower.audio.opens[0].first);
+    CHECK (two.follower.audio.shuts[0].second == doctest::Approx (5.9).epsilon (0.03));
+
+    //  Both over together, and one that plays on is told nothing.
+    two.step (320);
+    CHECK (two.leader.runOf (mic).empty());
+    CHECK (two.follower.runOf (mic).empty());
+    CHECK (two.leader.audio.shuts.size() == 1u);
+}
+
+TEST_CASE ("seat: a scene put inside its own closing fade is given back its level on a follower that joined there (audit 2027-01-02, C56)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    doc::ShowDocument made;
+    const auto list = made.createList ("Sound").id;
+    const auto scene = made.createCue (list, 0, "group", "Scene").id;
+    setRow (made, scene, "mode", "timeline");
+    const auto rain = made.createCue (scene, 0, "media", "Rain").id;
+    setRow (made, rain, "file", "rain.wav");
+    const auto closing = made.createCue (scene, 1, "fade", "Closing").id;
+    setRow (made, closing, "target", scene);
+    setRow (made, closing, "duration", "20");
+    setRow (made, closing, "stopWhenDone", "true");
+    setRow (made, closing, "preWait", "20");
+
+    SeatPair two { doc::CanonicalXml::write (made), { { "rain.wav", 600.0 } } };
+    two.leaderAlone (5);
+    two.tell (two.leader, "cue.fire", { s (scene) });
+    two.leaderAlone (100);
+
+    const auto seek = [&] (double seconds, bool both)
+    {
+        two.tell (two.leader, "run.seek", { s (two.leader.runOf (scene)), osc::Value::float64 (seconds) });
+        two.leader.tickOnce (++two.tick);
+        const auto records = recordsOf (two.leader.engine, "run.seek");
+        REQUIRE_FALSE (records.empty());
+
+        if (both)
+        {
+            two.tell (two.follower, "run.seek", records.back().args);
+            two.follower.tickOnce (two.tick + two.apart);
+            two.step (20);
+        }
+        else
+        {
+            two.leaderAlone (20);
+        }
+    };
+
+    seek (35.0, false);
+    REQUIRE (SeatPair::runOn (two.leader, scene).ownLevel < -20.0);
+
+    two.startFollower();
+    two.seat();
+    two.step (20);
+    CHECK (SeatPair::runOn (two.follower, scene).ownLevel == doctest::Approx (SeatPair::runOn (two.leader, scene).ownLevel).epsilon (0.02));
+
+    seek (10.0, true);
+    CHECK (SeatPair::runOn (two.leader, scene).ownLevel == doctest::Approx (0.0));
+    CHECK (SeatPair::runOn (two.follower, scene).ownLevel == doctest::Approx (0.0));
+    CHECK (two.differs() == "");
 }
 
 TEST_CASE ("seat: a film played backwards or round a range, and a sound at the end of a slice, are seated where the leader's are (proofread 2026-12-28, 02-pair F6; second reading, 3)")

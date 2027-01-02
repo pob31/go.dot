@@ -9816,6 +9816,11 @@ namespace
                                     if (follower.differences() > differencesRead)
                                         inStep.recordDiffered (follower.differs());
 
+                                    //  A position of another version's, which no record of this one's says (audit 2027-01-02, C57).
+                                    if (follower.isPositionUnread() && inStep.differs().empty())
+                                        inStep.recordDiffered ("the two are not the same version of Go.dot, and the other"
+                                                               " machine's position cannot be read here");
+
                                     differencesRead = follower.differences();
                                     inStepLabels.leader = pairRole == wfg::pair::Role::backup ? "the main" : "the backup";
                                     const auto comparable = follower.delayFixed() && ! seatAsked && ! follower.seatHeld();
@@ -10013,7 +10018,8 @@ namespace
                                     const auto followingNow = pairing.seated.seat == wfg::pair::Seat::following;
                                     const auto& differsNow = followingNow ? inStep.differs() : noDifference;
 
-                                    behind.seating = followingNow && (seatAsked || follower.seatHeld());
+                                    behind.isUnread = followingNow && follower.isPositionUnread();
+                                    behind.seating = followingNow && ! behind.isUnread && (seatAsked || follower.seatHeld());
 
                                     if (behind.differs != differsNow)
                                         behind.differs = differsNow;

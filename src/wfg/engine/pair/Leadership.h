@@ -193,6 +193,7 @@ namespace wfg::pair
         std::int64_t leaderRuns = 0;
         bool changedWhileWaiting = false;
         bool seating = false;
+
         std::string differs = {};
 
         /*  AND WHAT DIFFERS BETWEEN THE TWO SHOWS (RD.10, pair/ShowCheck.h):
@@ -200,6 +201,9 @@ namespace wfg::pair
             the leader's mends - or only its media, which nothing sends. */
         std::string showDiffers = {};
         bool showTextDiffers = false;
+
+        /** The leader's position is one this build cannot read: another version's (audit 2027-01-02, C57). */
+        bool isUnread = false;
     };
 
     //==========================================================================

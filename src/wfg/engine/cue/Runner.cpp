@@ -3530,7 +3530,7 @@ namespace wfg::cue
             if (! cue.isValid() || cue.getType().toString() != "Group" || heldBack (wants))
                 continue;
 
-            const auto standing = runFor.find (wants.cue);
+            const auto standing = runFor.find (wants.key());
             const auto madeHere = standing == runFor.end();
             auto id = madeHere ? std::string {} : standing->second;
 
@@ -3541,7 +3541,7 @@ namespace wfg::cue
                 live != nullptr && ! roundSolvable (cue) && live->state == runState::playing)
             {
                 putUnder (id, wants.ancestors.empty() ? std::string {} : runFor[wants.ancestors.back()]);
-                leftAsTheyAre.insert (wants.cue);
+                leftAsTheyAre.insert (wants.key());
                 continue;
             }
 
@@ -3555,7 +3555,7 @@ namespace wfg::cue
 
                 id = nextId (parent, wants.cue);
                 createRun (id, wants.cue, "group", parent);
-                runFor[wants.cue] = id;
+                runFor[wants.key()] = id;
             }
 
             auto* run = runs.find (id);
@@ -3735,7 +3735,7 @@ namespace wfg::cue
                 a jump, a sound a hold armed - is adopted as it is; under the run
                 its scene has now, when a seek has made that again. A picture that
                 stands goes where the fades had it, and a movie to its second. */
-            if (const auto standing = runFor.find (wants.cue); standing != runFor.end())
+            if (const auto standing = runFor.find (wants.key()); standing != runFor.end())
             {
                 const auto standingRun = standing->second;
 
@@ -3776,7 +3776,7 @@ namespace wfg::cue
             const auto id = nextId (parent, wants.cue);
 
             createRun (id, wants.cue, kind, parent);
-            runFor[wants.cue] = id;
+            runFor[wants.key()] = id;
 
             auto* run = runs.find (id);
 
@@ -4067,7 +4067,7 @@ namespace wfg::cue
                 const auto later = other.since >= 0.0
                                      && (other.since < made->second->since
                                            || (! (made->second->since < other.since) && &other > made->second));
-                const auto found = later ? runFor.find (other.cue) : runFor.end();
+                const auto found = later ? runFor.find (other.key()) : runFor.end();
 
                 if (found == runFor.end())
                     continue;
@@ -4090,7 +4090,7 @@ namespace wfg::cue
             played on almost silent. After the fades, which a level's own begins. */
         for (const auto& wants : wanted)
         {
-            const auto seated = wants.when == planned::sounding && trimFor (wants.cue).has_value() ? runFor.find (wants.cue)
+            const auto seated = wants.when == planned::sounding && trimFor (wants.cue).has_value() ? runFor.find (wants.key())
                                                                                                 : runFor.end();
 
             if (seated == runFor.end())
@@ -4100,7 +4100,7 @@ namespace wfg::cue
             {
                 const auto cue = document.findById (other.cue);
                 return (cue.hasType ("Fade") || cue.hasType ("Transport")) && textOf (cue, "target") == wants.cue
-                         && std::find (other.ancestors.begin(), other.ancestors.end(), wants.cue) != other.ancestors.end();
+                         && std::find (other.ancestors.begin(), other.ancestors.end(), wants.key()) != other.ancestors.end();
             });
 
             if (auto* scene = runs.find (seated->second); fadesItself && scene != nullptr && scene->isGroup())
@@ -4128,10 +4128,10 @@ namespace wfg::cue
             release retires it and makes the scene's real job here. */
         for (const auto& wants : wanted)
         {
-            if (wants.when != planned::sounding || leftAsTheyAre.count (wants.cue) > 0)
+            if (wants.when != planned::sounding || leftAsTheyAre.count (wants.key()) > 0)
                 continue;
 
-            const auto found = runFor.find (wants.cue);
+            const auto found = runFor.find (wants.key());
 
             if (found == runFor.end())
                 continue;
@@ -4176,7 +4176,7 @@ namespace wfg::cue
             const auto madeBySeat = [&runFor] (const Run& child)
             {
                 const auto mine = runFor.find (child.cue);
-                return mine != runFor.end() && mine->second == child.id;
+                return (mine != runFor.end() && mine->second == child.id) || runFor.count (child.id) > 0;
             };
 
             const Run* firstDue = nullptr;
@@ -9157,7 +9157,12 @@ namespace wfg::cue
             job.toDb = fromDb;
 
             if (audio != nullptr && target->track >= 0)
+            {
                 audio->shutLive (target->track, seconds);
+
+                if (auto* closing = runs.find (targetId))
+                    closing->gateClosing = true;
+            }
         }
 
         /*  A cue on its way out says so from the moment it is asked, not when
@@ -10840,10 +10845,35 @@ namespace wfg::cue
             job.toDb = job.fromDb;
 
             if (audio != nullptr && target->track >= 0)
+            {
                 audio->shutLive (target->track, seconds);
+                target->gateClosing = true;
+            }
         }
 
         running.push_back (job);
+    }
+
+    void Runner::closeGatesOfStops (std::int64_t tick)
+    {
+        if (audio == nullptr)
+            return;
+
+        for (const auto& job : running)
+        {
+            if (! job.stopWhenDone || job.movesRate || ! job.move.empty())
+                continue;
+
+            auto* run = runs.find (job.heldRun());
+
+            if (run == nullptr || run->kind != "mic" || run->gateClosing || run->track < 0 || run->launchedAtSample <= 0
+                  || audio->samplesElapsed() < run->launchedAtSample + samplesPerTick)
+                continue;
+
+            //  A gate told to shut before it has opened never opens: a tick after, for what is left.
+            audio->shutLive (run->track, static_cast<double> (std::max<std::int64_t> (0, job.stopsAtTick - tick)) / static_cast<double> (TickClock::rateHz));
+            run->gateClosing = true;
+        }
     }
 
     void Runner::dropStopFades()
@@ -13646,6 +13676,7 @@ namespace wfg::cue
                                      audio->samplesElapsed() + static_cast<std::int64_t> (latencyTicks()) * samplesPerTick,
                                      static_cast<double> (deClickTicks) / static_cast<double> (TickClock::rateHz));
 
+                old->gateClosing = false;
                 applyTakeOnGo (cue, root.run);
             }
 
@@ -15594,9 +15625,12 @@ namespace wfg::cue
 
                 if (target->kind == "mic" && ! stop.wasWaiting && ! stop.wasPostWait && audio != nullptr
                       && target->track >= 0 && samplesPerTick > 0)
+                {
                     audio->openLive (target->track,
                                      audio->samplesElapsed() + static_cast<std::int64_t> (latencyTicks()) * samplesPerTick,
                                      back.fadeSeconds);
+                    target->gateClosing = false;
+                }
 
                 continue;
             }
@@ -24449,6 +24483,7 @@ namespace wfg::cue
             tick's drain, placed by the next tick's launches. */
         hearSounds (engine);
         launchIfDue (engine, tick);
+        closeGatesOfStops (tick);
 
         /*  AFTER THE LAUNCHES (namespace draft §69, GJ.4): a manual act's member
             is placed on its sample there, and what it takes the place of is
@@ -26356,11 +26391,14 @@ namespace wfg::cue
 
             /*  A MIC CUE'S LAUNCH IS ITS GATE (Phase 9b): opened at the same
                 instant a media cue's clip would start, over its fade-in. */
-            const auto launched = run->kind == "mic" ? audio->openLive (run->track, target, run->fadeIn)
+            //  One its cue's stop is taking down already, on a backup that joins: open at once, for the fade to close (C55).
+            const auto closes = run->kind == "mic" && run->stopAsked;
+            const auto launched = run->kind == "mic" ? audio->openLive (run->track, target, closes ? 0.0 : run->fadeIn)
                                                      : audio->launchAtSample (run->track, slot, target);
 
             if (launched)
             {
+                run->gateClosing = false;
                 run->launchRequested = false;
                 run->launchedAtSample = target;
                 run->launchNotBefore = 0;

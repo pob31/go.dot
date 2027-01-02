@@ -2815,10 +2815,12 @@ TEST_CASE ("video region: a carried font's face file, its place in a collection 
     spec.text.fontFace = 0;
     spec.text.embolden = false;
     spec.text.slant = false;
+    spec.order += 7;        // and where it lies, as a backup's seat may say (audit 2027-01-02, C22)
     sink.restate (spec);
 
     layers = layersOf (r);
     REQUIRE (layers.size() == 1);
+    CHECK (layers[0].order == spec.order);
     CHECK (layers[0].text.fontFile.empty());
     CHECK (layers[0].text.fontFace == 0);
     CHECK_FALSE (layers[0].text.embolden);

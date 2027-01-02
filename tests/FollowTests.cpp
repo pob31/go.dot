@@ -919,6 +919,60 @@ TEST_CASE ("follow: with both machines sending and one of them standing, what th
         CHECK_FALSE (follower.delayFixed());
     }
 
+    SUBCASE ("this one's interface gone for five seconds: the other's GO and Esc are where they were after it (audit 2027-01-02, C53)")
+    {
+        pair::Follower follower { taking };
+        follower.start();
+        follower.setBothSending (true);
+        std::int64_t theirs = 5000;
+        auto clock = dueAt (local);
+
+        const auto pass = [&] (bool stands)
+        {
+            clock += 20ms;
+            ++theirs;
+            local += stands ? 0 : 1;
+            follower.beat (theirs, clock + 5ms);
+            follower.beforeTick (local, clock, 0.0004, stands);
+        };
+
+        const auto ticksFor = [&] (const char* command)
+        {
+            submitted.clear();
+            follower.record (mainRecord (theirs, command));
+            auto passes = 0;
+
+            while (submitted.empty() && passes < 400)
+            {
+                pass (false);
+                ++passes;
+            }
+
+            return passes;
+        };
+
+        for (int n = 0; n < 40; ++n)
+            pass (false);
+
+        REQUIRE (follower.delayFixed());
+        const auto before = ticksFor ("go");
+        CHECK (before <= 3);
+
+        for (int n = 0; n < 250; ++n)
+            pass (true);
+
+        //  At once after it, and from then on.
+        CHECK (ticksFor ("run.stopAll") <= 40);
+
+        for (int n = 0; n < 40; ++n)
+            pass (false);
+
+        CHECK (ticksFor ("go") == before);
+        CHECK (ticksFor ("run.stopAll") == before);
+        CHECK (follower.takeMoved() == -250);
+        CHECK_FALSE (follower.wantsSeat (false));
+    }
+
     SUBCASE ("a machine that follows still waits for where its leader is")
     {
         pair::Follower follower { taking };
@@ -980,6 +1034,16 @@ TEST_CASE ("follow: a position asked for that never came is asked for again, and
     REQUIRE (follower.seatsDropped() == 1);
     CHECK_FALSE (follower.seatOverdue (now (33000ms), true));
     CHECK_FALSE (follower.seatOverdue (now (60000ms), true));
+    CHECK (follower.isPositionUnread());        // said, for it never comes (audit 2027-01-02, C57)
+
+    //  One it can read, and it is known again.
+    at.tick = 5045;
+    follower.position (5045, pair::toText (at));
+
+    for (int n = 0; n < 30; ++n, ++local)
+        follower.beforeTick (local, dueAt (local), 0.0004);
+
+    CHECK_FALSE (follower.isPositionUnread());
 
     //  Another follow asks afresh.
     follower.stop();

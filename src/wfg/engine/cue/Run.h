@@ -1704,6 +1704,11 @@ namespace wfg::cue
         std::uint64_t stopAskedBy = 0;
         bool askedAgain = false;
 
+        /*  A MIC'S INPUT TOLD TO FADE WITH ITS STOP (audit 2027-01-02, C55): the sound's
+            side only, a hook's. Opened after that, as a backup's is when it joins during
+            the fade, it is told again once it has opened (`closeGatesOfStops`). */
+        bool gateClosing = false;
+
         /*  WHETHER THE STOP ASKED OF IT WAS AN ABORT, which owes no post-wait
             (2026-10-02, K2, namespace draft §23.13, JX). Esc, a double Esc, the
             pane's stop or kill, and the stop a stopping scene's job sends each

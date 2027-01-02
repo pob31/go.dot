@@ -151,6 +151,13 @@ namespace wfg::cue
         /** Its groups, outermost first. Empty for a cue at the top of a list. */
         std::vector<std::string> ancestors;
 
+        /*  WHICH RUN OF THE CUE, for a backup's seat and nothing else (audit
+            2027-01-02, C52): a scene fired again while it goes has two, and both play.
+            With it, `ancestors` names runs as well. */
+        std::string run;
+
+        const std::string& key() const noexcept { return run.empty() ? cue : run; }
+
         /*  Seconds into the cue's own material. Set for a `finished` message,
             fade or scene member of a timed chain too (namespace draft §115):
             how long before the instant it started, which is the order the

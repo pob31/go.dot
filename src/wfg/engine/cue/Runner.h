@@ -1844,6 +1844,9 @@ namespace wfg::cue
             already holds the voice; the caller asks the stop. */
         void panicShapedFade (const std::string& runId, std::int64_t tick, int ticks, double seconds);
 
+        /** Each mic's input whose stop is under way and has not been told so since it opened: a hook. */
+        void closeGatesOfStops (std::int64_t tick);
+
         /*  AND A DOUBLE ESC DURING IT (§4.4, "drops all actions"): every job
             that is holding a voice for a stop still to come lets go, so the
             runs `run.killAll` marks are cut on this tick by `enforceStops`

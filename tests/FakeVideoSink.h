@@ -36,8 +36,21 @@ namespace wfg::testing
 {
     struct FakeVideoSink final : video::Sink
     {
-        void show (const video::LayerSpec& spec) override  { shown.push_back (spec); events.push_back ("show " + spec.file); }
-        void restate (const video::LayerSpec& spec) override  { restated.push_back (spec); }
+        void show (const video::LayerSpec& spec) override
+        {
+            shown.push_back (spec);
+            events.push_back ("show " + spec.file);
+            orders[spec.id] = spec.order;
+        }
+
+        void restate (const video::LayerSpec& spec) override
+        {
+            restated.push_back (spec);
+            orders[spec.id] = spec.order;
+        }
+
+        /** Where each layer lies, as it was last told: the greater over the smaller. */
+        std::map<std::string, std::uint64_t> orders;
 
         /*  THE OPACITY'S POINTS by layer, and every other value's by layer and
             property: what a fade of the geometry is checked against. */
