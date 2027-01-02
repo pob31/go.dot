@@ -2982,7 +2982,7 @@ namespace wfg::import::als
                     if (std::none_of (path.terms.begin(), path.terms.end(), isToCome))
                         return false;
 
-                    const auto until = endsAt (track, sceneIndex);
+                    const auto endsWith = endsAt (track, sceneIndex);
                     auto shut = false;
 
                     for (const auto& term : path.terms)
@@ -2990,7 +2990,7 @@ namespace wfg::import::als
                         {
                             shut = true;
 
-                            if (! opens (term, sceneIndex, until, track.id))
+                            if (! opens (term, sceneIndex, endsWith, track.id))
                                 return false;
                         }
 
@@ -3000,7 +3000,7 @@ namespace wfg::import::als
                         {
                             shut = true;
 
-                            if (! opens (switchOf (id), sceneIndex, until, track.id))
+                            if (! opens (switchOf (id), sceneIndex, endsWith, track.id))
                                 return false;
                         }
 

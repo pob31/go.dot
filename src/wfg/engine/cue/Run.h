@@ -576,6 +576,9 @@ namespace wfg::cue
             GO dipped came back at full under the dialogue. Handler state, as the fade is. */
         std::optional<std::vector<std::string>> levelTakenIn;
 
+        /** And a scene's, whose it was before a fade of its own on itself took it: taken back by a hand moving it out of that fade. */
+        std::optional<std::vector<std::string>> takenBeforeOwnFade;
+
         /*  THE CUE'S LEVEL LANE (namespace draft §20): a volume curve over the
             FILE, and the fourth term of this run's sum, beside `ownLevel`,
             `trim` and the DCAs. A term of THIS run's sum and of nobody else's:

@@ -1431,9 +1431,9 @@ namespace wfg::cue
         bool fireHeld (Engine& engine, std::int64_t tick, const std::string& cueId);
 
         /*  A LOAD WHOSE LIST STANDS ON ANOTHER CUE NOW IS FORGOTTEN, by the handler that moved
-            it: left to the hook that gives its block back, a replay, which runs none, still
-            had it, and a fire by name played from its second there. */
-        void forgetLeftLoads();
+            it, its block given back there and then: left to the hook, a replay, which runs
+            none, still had it, and a fire by name played from its second there. */
+        void forgetLeftLoads (std::int64_t tick);
         void setHeldNames (std::vector<std::string> names) { heldNames = std::move (names); }
         std::vector<std::string> takeHeldNames() { return std::exchange (heldNames, {}); }
 
@@ -2078,8 +2078,17 @@ namespace wfg::cue
             it seats them at - but one the hand has carried over a fade of the scene's own on
             it, which takes it then as it does played through. */
         using TakenIn = std::map<std::string, std::vector<std::string>>;
-        TakenIn keepTakenLevels (const Run& scene, std::vector<PlannedRun>& wanted, double from, double to,
-                                 std::vector<PlannedTrim>& trims) const;
+        struct TakenLevel
+        {
+            double decibels = 0.0;
+            std::vector<std::string> in;
+        };
+
+        TakenIn keepTakenLevels (const std::map<std::string, TakenLevel>& levels, std::vector<PlannedRun>& wanted,
+                                 double from, double to, std::vector<PlannedTrim>& trims) const;
+
+        //  Of the trims a plan has, those of a scene's own writers on what is in it.
+        std::vector<PlannedTrim> trimsWithin (const std::vector<PlannedTrim>& trims, const juce::ValueTree& scene) const;
 
         //  A level, by where the last fade to take it leaves it; and the scenes a run is in, and a cue, by cue.
         double levelToBe (const Run& run) const;
@@ -2089,12 +2098,6 @@ namespace wfg::cue
 
         /*  The members of a scene so taken, as they are: what a GO that stops it notes for
             a Doh! to put it back by. */
-        struct TakenLevel
-        {
-            double decibels = 0.0;
-            std::vector<std::string> in;
-        };
-
         std::map<std::string, TakenLevel> takenLevelsIn (const Run& scene) const;
 
         //  Whether a stop that is not of this scene's own is taking a member of it down.
@@ -2139,10 +2142,19 @@ namespace wfg::cue
                 one scene with nothing above it, or none. */
             std::vector<DohRoot> beside;
 
-            /*  And of that, the scenes that go round, which start from their top as they do
-                at any corrected GO. */
-            std::vector<std::string> besideFromTheTop;
+            /*  And of that, what cannot be carried on from where it was - a playlist going
+                round, an act or a scene with one in it: seated as the load had it, whose
+                rows these are, every one of them, for a Doh! after this one too. */
+            std::vector<std::string> asLoaded;
+            std::vector<PlannedRun> loadedRuns;
+            std::vector<PlannedTrim> loadedTrims;
         };
+
+        //  Not what somebody has started again since: it goes on, and its scene takes it for over.
+        void leaveOutWhatPlays (std::vector<PlannedRun>& plan) const;
+
+        //  Runs a load had ready, ended in the handler that gives them back.
+        void giveBackLoaded (const std::vector<std::string>& held, std::int64_t tick);
 
         void bringAlong (DohRoot& root, const std::string& runId, std::uint64_t serial, std::int64_t tick,
                          const std::vector<std::string>& leftCues, int fadeTicks) const;
@@ -5189,6 +5201,8 @@ namespace wfg::cue
             bool firedAfter = false;            ///< a fire, a trigger or a pad of its bank since
             std::vector<std::string> made;
             std::vector<std::string> broughtUp; ///< beside the cue it was for, by a load to time
+            std::vector<PlannedRun> loadedRuns; ///< and that load's rows, and its trims
+            std::vector<PlannedTrim> loadedTrims;
             std::vector<std::string> touched;   ///< older manual groups it reached (§24, HE)
             std::optional<DohMark> markBefore;  ///< the list's mark as this GO found it
 

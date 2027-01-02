@@ -478,11 +478,14 @@ namespace wfg::cue
             const auto part = seconds.has_value() && duration > 0.0 && *seconds < duration
                                 ? std::max (*seconds, 0.0) / duration
                                 : 1.0;
-            const PlannedTrim trim { targetCue, whole * part, fade[idProperty].toString().toStdString() };
+            PlannedTrim trim { targetCue, whole * part, fade[idProperty].toString().toStdString(), {} };
 
             if (const auto seen = into.trimmedAt.find (targetCue); seen != into.trimmedAt.end())
             {
-                (*into.trims)[seen->second] = trim;
+                auto& there = (*into.trims)[seen->second];
+                trim.before = std::move (there.before);
+                trim.before.emplace_back (there.by, there.decibels);
+                there = std::move (trim);
                 return;
             }
 
@@ -1396,7 +1399,7 @@ namespace wfg::cue
         {
             for (auto& trim : trims)
                 if (const auto moved = document.findById (trim.cue); moved == cue || (! alone && moved.isAChildOf (cue)))
-                    trim.decibels = 0.0;
+                    trim = { trim.cue, 0.0, {}, {} };
         }
 
         /*  AND WHAT THE FADES HAD MOVED OF EACH PICTURE THE PLAN HAS UP, those that

@@ -259,6 +259,9 @@ namespace wfg::cue
 
         /** The fade or the stop that says so. */
         std::string by {};
+
+        /** And what those before it said, in the order they began: for who asks for a scene's own. */
+        std::vector<std::pair<std::string, double>> before {};
     };
 
     /** Something the walk could not know, and what it did instead. */
