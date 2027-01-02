@@ -98,6 +98,11 @@ namespace wfg::doc::undoable
                 watching->placed.push_back (child);
         }
 
+        bool isAmong (const std::vector<juce::ValueTree>& list, const juce::ValueTree& child)
+        {
+            return std::find (list.begin(), list.end(), child) != list.end();
+        }
+
         void takeOut (const juce::ValueTree& child)
         {
             if (auto parent = child.getParent(); parent.isValid())
@@ -129,9 +134,15 @@ namespace wfg::doc::undoable
                     done = true;
                     parent.addChild (child, firstIndex, nullptr);
                 }
-                else if (takenFrom.isValid())
+                else
                 {
-                    putBack (takenFrom, child, redoPlace);
+                    /*  Nor one the same step has just looked for where it moves it from,
+                        and found nowhere: deleted by the other history while this step
+                        was undone (C60, read by others). */
+                    leftOut = watching != nullptr && isAmong (watching->notThere, child);
+
+                    if (takenFrom.isValid() && ! leftOut)
+                        putBack (takenFrom, child, redoPlace);
                 }
 
                 return true;
@@ -145,11 +156,17 @@ namespace wfg::doc::undoable
                 nothing. */
             bool undo() override
             {
-                takenFrom = child.getParent();
-                redoPlace = placeOf (takenFrom, child);
+                const auto isIn = child.getParent();
+
+                //  One it did not put back keeps the place it has for it.
+                if (! leftOut || ! takenFrom.isValid())
+                {
+                    takenFrom = isIn;
+                    redoPlace = placeOf (takenFrom, child);
+                }
 
                 if (watching != nullptr)
-                    (takenFrom.isValid() ? watching->taken : watching->notThere).push_back (child);
+                    (isIn.isValid() ? watching->taken : watching->notThere).push_back (child);
 
                 takeOut (child);
                 return true;
@@ -160,7 +177,7 @@ namespace wfg::doc::undoable
         private:
             juce::ValueTree parent, child;
             int firstIndex;
-            bool done = false;
+            bool done = false, leftOut = false;
             juce::ValueTree takenFrom;
             Place redoPlace;
         };
@@ -180,24 +197,24 @@ namespace wfg::doc::undoable
                     undoPlace = placeOf (parent, child);
                     parent.removeChild (child, nullptr);
                 }
+                else if (watching != nullptr && gaveBack && ! child.getParent().isValid())
+                {
+                    watching->notThere.push_back (child);
+                }
 
                 return true;
             }
 
             bool undo() override
             {
-                const auto isIn = [this] (const std::vector<juce::ValueTree>& list)
-                {
-                    return std::find (list.begin(), list.end(), child) != list.end();
-                };
-
                 /*  NOT ONE THAT IS NOWHERE ANY MORE, when this is the other half of a
                     move: it was not in the place the step had moved it to. And one this
                     step found gone when it was last made again, only if it has just
                     been taken from there. */
-                if (watching != nullptr ? ! isIn (watching->notThere) && (took || isIn (watching->taken)) : took)
+                if (watching != nullptr ? ! isAmong (watching->notThere, child) && (took || isAmong (watching->taken, child)) : took)
                     putBack (parent, child, undoPlace);
 
+                gaveBack = child.getParent().isValid();
                 return true;
             }
 
@@ -205,7 +222,7 @@ namespace wfg::doc::undoable
 
         private:
             juce::ValueTree parent, child;
-            bool took = false;
+            bool took = false, gaveBack = false;
             Place undoPlace;
         };
 

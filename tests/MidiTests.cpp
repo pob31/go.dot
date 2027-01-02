@@ -1025,6 +1025,16 @@ TEST_CASE ("midi: a port changed while the show runs is put on its device then, 
 
     CHECK (atStart.front().inputFor == "no such desk, surely");
 
+    SUBCASE ("a look at the devices says what each was looked for by, as a start does")
+    {
+        binder.rescan();
+
+        const auto found = binder.take();
+        REQUIRE (found.size() == 1u);
+        CHECK (found.front().inputFor == "no such desk, surely");
+        CHECK (found.front().outputFor == show.front().outputDevice);
+    }
+
     SUBCASE ("a port added is tried, and the one already there is left alone")
     {
         show.push_back (wish ("PORT0002", "Surface", "no such surface, surely"));

@@ -424,6 +424,21 @@ namespace wfg::midi
         return wish;
     }
 
+    namespace
+    {
+        //  The names each port was looked for by, which its identifiers are written down against (audit 2027-01-02, C33).
+        void sayWhatFor (std::vector<PortBound>& results, const std::vector<PortWish>& wishes)
+        {
+            for (auto& result : results)
+                for (const auto& wish : wishes)
+                    if (wish.id == result.id)
+                    {
+                        result.inputFor = wish.inputDevice;
+                        result.outputFor = wish.outputDevice;
+                    }
+        }
+    }
+
     std::vector<PortBound> PortBinder::bindThese (const std::vector<PortWish>& all, const std::vector<PortWish>& opening)
     {
         if (opening.empty())
@@ -442,14 +457,7 @@ namespace wfg::midi
             and pulled out before the next look, it went onto its twin. */
         noteBeside (ports, inputsNow, outputsNow, beside);
 
-        for (auto& result : results)
-            for (const auto& wish : all)
-                if (wish.id == result.id)
-                {
-                    result.inputFor = wish.inputDevice;
-                    result.outputFor = wish.outputDevice;
-                }
-
+        sayWhatFor (results, all);
         return results;
     }
 
@@ -715,12 +723,14 @@ namespace wfg::midi
                             result.binding.deviceId = wish.outputDeviceId;
                             result.outputMatched = wish.outputDeviceId;
                             result.outputBound = true;
+                            result.outputKept = true;
                         }
                         else
                         {
                             //  The input never moved: still open, whatever came of the output.
                             result.inputMatched = wish.inputDeviceId;
                             result.inputOpen = true;
+                            result.inputKept = true;
                         }
 
                         nowOn (held, result);
@@ -735,6 +745,7 @@ namespace wfg::midi
 
         //  And what is beside each now, as `bindThese` has it: two of a model come on together at one look.
         noteBeside (held, found.inputs, found.outputs, beside);
+        sayWhatFor (results, held);
         remember (results);
 
         {

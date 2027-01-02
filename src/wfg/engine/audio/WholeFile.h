@@ -41,10 +41,19 @@ namespace wfg::audio
         file was replaced by one cut short, or of nought bytes, and said to be kept.
         Its `copyFileTo` on Linux compares what it READ with the size of the source.
         Both asked of the disk here, beside the target, and what was there before
-        stays when it did not go. */
+        stays when it did not go.
+
+        Called after the target, but where its name or its path is near the longest a
+        system takes: a copy of that very name had gone through before. */
     inline juce::File besideFor (const juce::File& target)
     {
-        return target.getSiblingFile (target.getFileName() + ".tmp-" + juce::Uuid().toString().substring (0, 8));
+        constexpr std::size_t longestName = 255;
+        constexpr int longestPath = 259;
+        const auto part = ".tmp-" + juce::Uuid().toString().substring (0, 8);
+        const auto named = target.getSiblingFile (target.getFileName() + part);
+
+        return named.getFileName().getNumBytesAsUTF8() > longestName || named.getFullPathName().length() > longestPath
+                 ? target.getSiblingFile (part) : named;
     }
 
     /*  Put in the target's place, tried a few times as JUCE's temporary files are:

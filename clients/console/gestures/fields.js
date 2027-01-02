@@ -70,6 +70,13 @@ document.addEventListener("focusout", (event) => {
 
   if (! target || ! target.dataset || ! target.dataset.set || target.type === "checkbox") return;
 
+  /*  WHAT WAS TYPED IN A BOX THAT A REDRAW HAS TAKEN AND GIVEN BACK IS STILL AN
+      EDIT (audit 2027-01-02, C40, read by others): the page put it there, and a
+      browser fires no `change` for what it did not see typed. */
+  if (target.dataset.givenBack === "yes" && target.dataset.dirty === "yes" && target.dataset.abandoning !== "yes"
+        && target.value !== target.dataset.before) commitField(target);
+
+  delete target.dataset.givenBack;
   target.dataset.dirty = "";
 });
 

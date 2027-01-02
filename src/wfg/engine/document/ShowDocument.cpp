@@ -4970,9 +4970,24 @@ namespace wfg::doc
             shapes.push_back (std::move (shape));
         }
 
+        /*  NOR ONE ON SOCKETS NEITHER HISTORY PUT IT ON (C27, read by others): with an
+            output deleted by the agent, the Undo of another's delete put the first back
+            on the channels and left the agent's shorter patch, in order and without a
+            gap - and it came out of its neighbour's speakers. What the move itself
+            brought is somebody's: a patch, undone. */
+        const auto strayed = [now = hardwareNow (side).channels, &before, &moved]
+        {
+            return std::any_of (now.begin(), now.end(), [&] (const auto& one)
+            {
+                const auto had = before.channels.find (one.first), came = moved.channels.find (one.first);
+                const auto isThat = [&one] (const auto& found, const auto& seen) { return found != seen.channels.end() && found->second == one.second; };
+                return (had != before.channels.end() || came != moved.channels.end()) && ! isThat (had, before) && ! isThat (came, moved);
+            });
+        }();
+
         /*  A list the commands had kept without a gap has none after it either; one with
             a hole in it is somebody's rig, and is laid out again only where two share. */
-        if (! shared && ! (before.isPacked && ! isPacked (shapes)))
+        if (! shared && ! strayed && ! (before.isPacked && ! isPacked (shapes)))
             return;
 
         std::vector<int> patch;

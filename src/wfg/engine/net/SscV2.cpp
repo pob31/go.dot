@@ -175,6 +175,7 @@ namespace wfg::net
             and how long to wait before the next try. */
         Clock::time_point madeAt {}, knownAt {};
         bool closesEach = false;
+        bool hasAnswered = false;       // on the connection there is now
         std::chrono::milliseconds pause = firstPause;
 
         void setState (const char* now, std::string problem)
@@ -352,6 +353,7 @@ namespace wfg::net
                     }
 
                     madeAt = Clock::now();
+                    hasAnswered = false;
                 }
 
                 if (! requests->write (requestText (method, path, body, {})))
@@ -377,6 +379,7 @@ namespace wfg::net
                 }
 
                 closesEach = head->closes;
+                hasAnswered = true;
                 knownAt = Clock::now();
                 pause = firstPause;
 
@@ -414,7 +417,8 @@ namespace wfg::net
             2027-01-02, C67), and was never known to be gone: one is made every ten
             seconds, to see that it can be, and let go of. And ONE THAT TAKES A
             CONNECTION AND DROPS IT - at its limit of sessions, or starting up - is
-            not reached: it was dialled again at once, eighteen times a second. */
+            not reached: it was dialled again at once, eighteen times a second. One that
+            has answered something was no such, whenever it closes after. */
         void stayReachable()
         {
             constexpr auto standing = std::chrono::seconds (1);
@@ -432,7 +436,7 @@ namespace wfg::net
                 return;
             }
 
-            const auto isDropped = requests != nullptr && ! closesEach && now - madeAt < standing;
+            const auto isDropped = requests != nullptr && ! closesEach && ! hasAnswered && now - madeAt < standing;
             requests.reset();
 
             if (isDropped)
@@ -444,6 +448,7 @@ namespace wfg::net
                 requests = openTrusted (problem);
                 requestBuffer.clear();
                 madeAt = knownAt = Clock::now();
+                hasAnswered = false;
 
                 if (requests != nullptr)
                 {
@@ -510,6 +515,7 @@ namespace wfg::net
                     //  The pause is as it was until this one has stood, or answered.
                     reachable = true;
                     madeAt = knownAt = Clock::now();
+                    hasAnswered = false;
                     setState ("open", {});
                 }
 

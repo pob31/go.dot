@@ -22,7 +22,7 @@ import { tree } from "../plumbing/tree.js";
 import { command, send } from "../plumbing/link.js";
 import { gesture } from "../gestures/table.js";
 import { onPress, pressedAt } from "../gestures/press.js";
-import { wantsTheKeys } from "../gestures/keys.js";
+import { hintFor } from "../gestures/keys.js";
 import { readPair, paired, seatWords, seatSentence, buttonWords, offer, banner, peerLines } from "../model/pair.js";
 import { Panic } from "../model/touch.js";
 import { el } from "./common.js";
@@ -111,25 +111,21 @@ function renderPause() {
 
     SAID, AND NOT COLOURED (§4.8). The focus ring on a box is a pixel of hue on
     a control the pointer is already resting on; the sentence is what an
-    operator reads. Space is still GO from a number box (gestures/keys.js), and
-    the sentence says that too, because the one thing nobody may be made to
-    wonder about is whether GO will fire.
+    operator reads. Space is still GO from a number box (gestures/keys.js) and a
+    space in a name's, and the sentence says which, because the one thing nobody
+    may be made to wonder about is whether GO will fire.
 
     ON THE DOCUMENT, because focus moves between elements this module does not
     own; `focusout` runs before the next element has it, so the answer is asked
     for after the browser has settled. */
 const hint = el("hint");
-const HINT_KEYS = "";               // the keys themselves are behind ⋯ (BIV)
-const HINT_TYPING = "typing in a box · space still GO · esc gives the keyboard back";
 
 function sayWhereTheKeysAre() {
   if (! hint) return;
 
-  const typing = wantsTheKeys(document.activeElement);
+  const said = hintFor(document.activeElement);
 
-  hint.dataset.typing = typing ? "yes" : "no";
-
-  const said = typing ? HINT_TYPING : HINT_KEYS;
+  hint.dataset.typing = said ? "yes" : "no";
 
   if (hint.textContent !== said) hint.textContent = said;
 }

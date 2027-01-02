@@ -1146,6 +1146,16 @@ TEST_CASE ("whole files: written and copied whole or not at all, and what was th
     CHECK (target.existsAsFile());
     CHECK (target.getSize() == 0);
     CHECK_FALSE (wfg::audio::writeWhole (folder.getChildFile ("no").getChildFile ("folder").getChildFile ("x"), "x", 1));
+
+    //  And under a name, or a path, as long as the system takes, where there is no room to write one longer beside it.
+    const auto room = juce::SystemStats::getOperatingSystemType() & juce::SystemStats::Windows
+                        ? std::min (254, 258 - folder.getFullPathName().length() - 1) : 254;
+    const auto longest = folder.getChildFile (juce::String::repeatedString ("n", room - 4) + ".wav");
+    CHECK (wfg::audio::copyWhole (source, longest));
+    CHECK (longest.hasIdenticalContentTo (source));
+    CHECK (wfg::audio::writeWhole (longest, "a\nb\n", 4));
+    CHECK (longest.loadFileAsString() == "a\nb\n");
+    CHECK (longest.deleteFile());
     CHECK (folder.getNumberOfChildFiles (juce::File::findFiles) == 2);
 
    #if JUCE_LINUX || JUCE_MAC
@@ -1162,17 +1172,24 @@ TEST_CASE ("whole files: written and copied whole or not at all, and what was th
     REQUIRE (setrlimit (RLIMIT_FSIZE, &small) == 0);
 
     const auto copied = wfg::audio::copyWhole (source, target);
+    const auto asCopied = readBytes (target);
     const auto written = wfg::audio::writeWhole (target, sound.data(), sound.size());
     const auto problems = Bundle::carryMedia (temp.parent.getChildFile ("Archive"), folder, { "rain.wav" });
 
     setrlimit (RLIMIT_FSIZE, &before);
     std::signal (SIGXFSZ, handler);
 
+    //  Whole or not at all. macOS copies within a disk by sharing what is there, which takes no room: that one goes.
+   #if JUCE_LINUX
     CHECK_FALSE (copied);
+   #endif
+    CHECK (asCopied == (copied ? sound : "the one before"));
     CHECK_FALSE (written);
-    CHECK (readBytes (target) == "the one before");
-    CHECK (problems.size() == 1u);
-    CHECK_FALSE (temp.parent.getChildFile ("Archive").getChildFile ("media").getChildFile ("rain.wav").exists());
+    CHECK (readBytes (target) == asCopied);
+    const auto carried = temp.parent.getChildFile ("Archive").getChildFile ("media").getChildFile ("rain.wav");
+    CHECK (problems.size() == (copied ? 0u : 1u));
+    CHECK (carried.exists() == copied);
+    CHECK ((! copied || readBytes (carried) == sound));
     CHECK (tempsIn (folder).empty());
    #endif
 }

@@ -37,12 +37,14 @@
 #include <wfg/engine/document/CanonicalXml.h>
 #include <wfg/engine/document/DocumentCommands.h>
 #include <wfg/engine/document/Ids.h>
+#include <wfg/engine/document/OutputLayout.h>
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/log/EventLog.h>
 
 #include <algorithm>
 #include <map>
 #include <random>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1260,6 +1262,33 @@ TEST_CASE ("agent history: a cue the agent has deleted does not come back with t
     }
 }
 
+TEST_CASE ("agent history: a cue the agent deleted while the operator's move of it was undone does not come back with the Redo (audit 2027-01-02, C60)")
+{
+    TwoHands rig;
+    auto& document = rig.document;
+    const auto group = document.createCue (mainList, 0, "group", "Act").id;
+    const auto cue = document.createCue (group, 0, "memo", "Mine").id;
+    document.clearHistory();
+
+    rig.fine (person, "object.move", { Rig::text (cue), Rig::text (mainList), osc::Value::int32 (0) });
+    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+    rig.fine (agent, "object.delete", { Rig::text (cue) });
+    const auto step = rig.lastAgentStep();
+
+    document.redo (doc::UndoDomain::document);
+    CHECK (rig.timesInShow (cue) == 0);
+
+    //  The agent's step brings it back where it was, and the operator's own go both ways on it again.
+    CHECK (rig.agentUndo (person, step).applied == 1);
+    CHECK (rig.timesInShow (cue) == 1);
+    CHECK (document.findById (cue).getParent() == document.findById (group));
+    REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+    CHECK (document.findById (cue).getParent() == document.findById (group));
+    REQUIRE (document.redo (doc::UndoDomain::document).has_value());
+    CHECK (rig.timesInShow (cue) == 1);
+    CHECK (document.findById (cue).getParent() == document.findById (mainList));
+}
+
 TEST_CASE ("agent history: a cue the agent moved after the operator made it is made again where the agent had it (audit 2027-01-02, beside C24)")
 {
     TwoHands rig;
@@ -1281,14 +1310,17 @@ TEST_CASE ("agent history: two outputs are never on one channel after an Undo, a
     for (const auto* side : { "bus", "input" })
         for (const auto* hand : { "deletes", "widens", "makes" })
             for (const auto* theirs : { "makes", "widens", "deletes" })
-                for (const bool settled : { false, true })
+                for (const int way : { 0, 1, 2, 3 })
                 {
+                    //  The patch the rig's or not, and the agent's hand on one between the others or on the last.
+                    const bool settled = way % 2 == 1, last = way > 1;
                     const auto outputs = std::string (side) == "bus";
                     const auto element = outputs ? "Bus" : "Input";
                     CAPTURE (std::string (side));
                     CAPTURE (std::string (hand));
                     CAPTURE (std::string (theirs));
                     CAPTURE (settled);
+                    CAPTURE (last);
 
                     TwoHands rig;
                     auto& document = rig.document;
@@ -1315,23 +1347,67 @@ TEST_CASE ("agent history: two outputs are never on one channel after an Undo, a
 
                     edit (person, hand, ids[0]);
                     REQUIRE (rig.shared (element) == "");
-                    edit (agent, theirs, ids[2]);
+                    edit (agent, theirs, ids[last ? 3 : 2]);
                     REQUIRE (rig.shared (element) == "");
                     const auto step = rig.lastAgentStep();
                     const auto agreed = rig.show();
 
+                    /*  The sockets of each, by the patch: once it is the rig's, what an output
+                        had is what it has, and no two are on one. */
+                    const auto sockets = [&]
+                    {
+                        std::map<std::string, std::vector<int>> out;
+                        std::vector<int> patch;
+                        REQUIRE (audio::readPatch (document.getAttribute (outputs ? "/godot/audio/outputPatch" : "/godot/audio/inputPatch").value_or (""), patch));
+
+                        const auto audio = document.root().getChildWithName ("Audio");
+
+                        for (const auto& node : outputs ? audio : audio.getChildWithName ("Inputs"))
+                            if (node.hasType (element))
+                                out[node["id"].toString().toStdString()] = doc::hardwareOf ({ node["id"].toString().toStdString(), node.getProperty ("width", 1), node.getProperty ("firstChannel", 0) }, patch);
+
+                        return out;
+                    };
+
+                    const auto stays = [&] (const std::map<std::string, std::vector<int>>& had)
+                    {
+                        if (! settled)
+                            return;
+
+                        std::set<int> taken;
+
+                        for (const auto& [id, its] : sockets())
+                        {
+                            CAPTURE (id);
+
+                            if (const auto was = had.find (id); was != had.end())
+                                for (std::size_t n = 0; n < std::min (its.size(), was->second.size()); ++n)
+                                    CHECK (its[n] == was->second[n]);
+
+                            for (const auto one : its)
+                            {
+                                CHECK (one >= 0);
+                                CHECK (taken.insert (one).second);
+                            }
+                        }
+                    };
+
+                    auto had = sockets();
                     REQUIRE (document.undo (doc::UndoDomain::document).has_value());
                     CHECK (rig.shared (element) == "");
                     CHECK (rig.opens());
+                    stays (had);
 
                     REQUIRE (document.redo (doc::UndoDomain::document).has_value());
                     CHECK (rig.shared (element) == "");
                     CHECK (rig.show() == agreed);
 
                     REQUIRE (document.undo (doc::UndoDomain::document).has_value());
+                    had = sockets();
                     CHECK (rig.agentUndo (person, step).applied == 1);
                     CHECK (rig.shared (element) == "");
                     CHECK (rig.opens());
+                    stays (had);
 
                     //  And the list still takes an edit.
                     edit (person, "widens", ids[1]);

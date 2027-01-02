@@ -1876,8 +1876,8 @@ TEST_CASE ("authoring: a processor beside Go.dot is one machine, called by 127.0
     REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
 
     //  The backup has taken over and says so, naming its main as it knows it: nothing of the show moves.
-    CHECK (rig.apply ("cli", "mount.pair",
-                      { text ("/proc"), text ("backup"), text (elsewhereToo), number (port), number (0), text (elsewhere) }).applied == 1u);
+    CHECK (rig.apply ("udp:" + std::string (elsewhere) + ":9000", "mount.pair",
+                      { text ("/proc"), text ("backup"), text (elsewhereToo), number (port), number (0) }).applied == 1u);
     CHECK (rig.attribute ("host") == "127.0.0.1");
     CHECK (rig.attribute ("secondHost") == elsewhere);
     CHECK (rig.leaders.secondLeads (deviceId));
@@ -1896,15 +1896,17 @@ TEST_CASE ("authoring: a processor beside Go.dot is one machine, called by 127.0
 
     SUBCASE ("from the network's")
     {
-        CHECK (rig.apply ("cli", "mount.declare",
-                          { text ("/proc"), number (port), number (0), text ("Processor"), text (""), text (elsewhereToo) }).applied == 1u);
+        CHECK (rig.apply ("udp:" + std::string (elsewhereToo) + ":9000", "mount.declare",
+                          { text ("/proc"), number (port), number (0), text ("Processor") }).applied == 1u);
     }
 
     CHECK_FALSE (rig.leaders.secondLeads (deviceId));
     CHECK (rig.attribute ("host") == "127.0.0.1");
     CHECK (rig.attribute ("secondHost") == elsewhere);
 
+    //  On the other Go.dot of a pair, or in a replay, which has those addresses itself or has not: the record's word.
     PairedRig replayed;
+    replayed.thisMachine = { "127.0.0.1", elsewhere, elsewhereToo };
     const auto parsed = LogFile::parse (rig.engine.log().contents());
 
     for (const auto& record : parsed.records)
@@ -1924,9 +1926,35 @@ TEST_CASE ("authoring: two machines that are neither of them this computer are n
     REQUIRE (rig.declareHere().applied == 1u);
 
     //  The backup names a main nobody here answers for: that is what it says, and it is written.
-    CHECK (rig.apply ("cli", "mount.pair",
-                      { text ("/proc"), text ("main"), text (elsewhereToo), number (9000), number (0), text ("127.0.0.1") }).applied == 1u);
+    CHECK (rig.apply (rig.fromHere(), "mount.pair",
+                      { text ("/proc"), text ("main"), text (elsewhereToo), number (9000), number (0) }).applied == 1u);
     CHECK (rig.attribute ("secondHost") == elsewhereToo);
+}
+
+TEST_CASE ("authoring: two processors on this computer, each at its port, are two machines (audit 2027-01-02, C77)")
+{
+    PairedRig rig;
+    rig.thisMachine = { "127.0.0.1", elsewhere };
+    REQUIRE (rig.declareHere().applied == 1u);
+    const auto deviceId = onlyMount (rig.document);
+    const auto port = rig.here.port();
+
+    //  The other one is known by the network's address, at another port.
+    REQUIRE (rig.apply (rig.fromHere(), "mount.pair",
+                        { text ("/proc"), text ("main"), text (elsewhere), number (port + 1), number (0) }).applied == 1u);
+    CHECK (rig.attribute ("host") == "127.0.0.1");
+    CHECK (rig.attribute ("secondHost") == elsewhere);
+    CHECK (rig.attribute ("secondPort") == std::to_string (port + 1));
+
+    //  And each leads as it says so, from its own address.
+    const auto other = "udp:" + std::string (elsewhere) + ":9000";
+    REQUIRE (rig.apply (other, "mount.declare", { text ("/proc"), number (port + 1), number (0), text ("Processor") }).applied == 1u);
+    CHECK (rig.leaders.secondLeads (deviceId));
+    REQUIRE (rig.apply (other, "mount.pair", { text ("/proc"), text ("backup"), text ("127.0.0.1"), number (port), number (0) }).applied == 1u);
+    CHECK (rig.attribute ("host") == "127.0.0.1");
+    CHECK (rig.attribute ("secondHost") == elsewhere);
+    REQUIRE (rig.declareHere().applied == 1u);
+    CHECK_FALSE (rig.leaders.secondLeads (deviceId));
 }
 
 TEST_CASE ("mount: an edit of the show leaves the devices' tree alone while a device's second machine leads (audit 2027-01-02, C76)")

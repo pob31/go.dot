@@ -1087,14 +1087,15 @@ namespace wfg::binding
         }
     }
 
-    void BindingBridge::portReopened (const std::string& portId)
+    void BindingBridge::portReopened (const std::string& portId, bool input, bool output)
     {
         if (portId.empty())
             return;
 
-        inputClosed (portId);
+        if (input)
+            inputClosed (portId);
 
-        if (impl->index != nullptr)
+        if (output && impl->index != nullptr)
             for (const auto& binding : impl->index->bindings)
                 if (binding.port == portId)
                     if (const auto state = impl->held.find (binding.id); state != impl->held.end())

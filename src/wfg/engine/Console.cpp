@@ -10201,7 +10201,7 @@ namespace
                                         else
                                         {
                                             //  What is on it now has been told nothing, and may be another (audit 2027-01-02, C35).
-                                            bindingBridge.portReopened (port.id);
+                                            bindingBridge.portReopened (port.id, ! port.inputKept, ! port.outputKept);
 
                                             /*  AND A DEVICE JUST CHOSEN IS WRITTEN DOWN by the
                                                 identifier it was found by (audit 2027-01-02, C33), as

@@ -357,6 +357,12 @@ test("a box somebody types in is given back after the panel is made again, and o
   assert.equal(fresh[0].value, "Act two");
   assert.equal(fresh[0].focused, 1);
 
+  //  A number's, whose Space was GO.
+  const level = box("/godot/cue/A/level", { value: "-6", dataset: { set: "/godot/cue/A/level", number: "yes" } });
+  const without = panel([]);
+  giveBoxBack(without, boxHeldIn(panel([level]), level), {});
+  assert.equal(without.dataset.keepsTheKeys, "but space");
+
   const emptied = panel([]);
   giveBoxBack(emptied, held, {});
   assert.equal(emptied.focused, 1);

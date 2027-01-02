@@ -186,8 +186,10 @@ namespace wfg::binding
             after Go.dot, or another put behind it (audit 2027-01-02, C35). What a
             hand had on it is let go of as when it went, and each control bound there
             is sent where its value is: what had been sent to a port with nothing on
-            it was counted as told. */
-        void portReopened (const std::string& portId);
+            it was counted as told. Each for the side that was opened: a port whose
+            output is missing is tried again at every change of the computer's devices,
+            and its input, a pedal on it, is never closed. */
+        void portReopened (const std::string& portId, bool input = true, bool output = true);
 
         /*  WITHIN A STEP OF THE VALUE, on the control's travel: one step of a
             seven-bit controller. Where a pickup catches (AQZ), and how far the

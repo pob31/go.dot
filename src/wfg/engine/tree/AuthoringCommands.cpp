@@ -75,23 +75,37 @@ namespace wfg::tree
             heard from 127.0.0.1, and its backup knows it by its place on the network:
             taken for a third machine, that one was written over the first, and in a
             show locked since then the main could not lead again. Said by the address
-            the show has, and recorded so, for a log read on another computer. Asked
-            of the system only where one of the two is 127's. */
-        std::string asTheDeviceHasIt (const doc::ShowDocument& document, const std::string& deviceId, const std::string& address,
-                                      const std::function<bool (const std::string&)>& isThisMachine)
-        {
-            const auto base = "/godot/mount/" + deviceId + "/";
-            const std::array<std::string, 2> has { attributeOr (document, base + "host"), attributeOr (document, base + "secondHost") };
-            const auto loops = [] (const std::string& one) { return one.rfind ("127.", 0) == 0; };
+            the show has, and recorded so. Asked of the system only where one of the two
+            is 127's, and only by the machine that heard the processor: a backup of
+            Go.dot, or a replay, is another computer, and takes the record's word.
 
-            if (address.empty() || has[0] == address || has[1] == address)
+            NOR ARE TWO ON ONE COMPUTER ONE: where the port is said, it is the one the
+            show has for that machine. */
+        std::string asTheDeviceHasIt (const doc::ShowDocument& document, const std::string& deviceId, const std::string& address,
+                                      int port, const std::function<bool (const std::string&)>& isThisMachine)
+        {
+            const auto declared = mountDeclarationFor (document, deviceId);
+
+            if (! declared || address.empty() || declared->host == address || declared->secondHost == address)
                 return address;
 
-            for (const auto& one : has)
-                if (! one.empty() && (loops (one) || loops (address)) && isThisMachine (one) && isThisMachine (address))
-                    return one;
+            const auto loops = [] (const std::string& one) { return one.rfind ("127.", 0) == 0; };
+            std::vector<std::string> its;
+
+            for (const auto& [one, at] : { std::pair { declared->host, declared->port }, std::pair { declared->secondHost, declared->secondPortOrFirst() } })
+                if (! one.empty() && (port == 0 || port == at) && (loops (one) || loops (address)) && isThisMachine (one) && isThisMachine (address))
+                    its.push_back (one);
+
+            if (its.size() == 1)
+                return its.front();
 
             return address;
+        }
+
+        //  Heard on a socket of this Go.dot's, and not told by the other one of a pair.
+        bool isHeardHere (const CommandContext& context)
+        {
+            return context.origin != nullptr && wfg::origin::firstOrigin (*context.origin) == *context.origin;
         }
 
         std::vector<std::string> wordsOf (const std::string& text)
@@ -455,10 +469,12 @@ namespace wfg::tree
                             const auto takesBundles = saysBundles && args[6].getInt32() != 0;
 
                             if (host.empty() && context.origin != nullptr)
+                            {
                                 host = originHost (*context.origin);
 
-                            if (const auto known = mountWithRoot (document, prefix); ! known.empty())
-                                host = asTheDeviceHasIt (document, known, host, isThisMachine);
+                                if (const auto known = mountWithRoot (document, prefix); ! known.empty() && isHeardHere (context))
+                                    host = asTheDeviceHasIt (document, known, host, port, isThisMachine);
+                            }
 
                             const auto answer = [&answers, &host, port] (const std::string& deviceId,
                                                                          const std::string& outcome)
@@ -625,7 +641,9 @@ namespace wfg::tree
                             const auto peerQueryPort = args[4].getInt32();
                             auto host = args.size() > 5 ? args[5].getString() : std::string {};
 
-                            if (host.empty() && context.origin != nullptr)
+                            const auto isDatagram = host.empty() && context.origin != nullptr;
+
+                            if (isDatagram)
                                 host = originHost (*context.origin);
 
                             const auto deviceId = mountWithRoot (document, prefix);
@@ -634,8 +652,11 @@ namespace wfg::tree
                             if (deviceId.empty())
                                 return Outcome::rejected (reason::unknownId);
 
-                            host = asTheDeviceHasIt (document, deviceId, host, isThisMachine);
-                            peerHost = asTheDeviceHasIt (document, deviceId, peerHost, isThisMachine);
+                            if (isDatagram && isHeardHere (context))
+                            {
+                                host = asTheDeviceHasIt (document, deviceId, host, 0, isThisMachine);
+                                peerHost = asTheDeviceHasIt (document, deviceId, peerHost, peerPort, isThisMachine);
+                            }
 
                             const auto declared = mountDeclarationFor (document, deviceId);
 

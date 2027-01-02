@@ -110,6 +110,8 @@ namespace wfg::midi
         bool gone = false;            ///< the show no longer declares it: forget it
         bool inputOpen = false;       ///< each side as it came out, for the next rescan:
         bool outputBound = false;     ///< `binding.bound` is one word for the two
+        bool inputKept = false;       ///< and a side that was not touched: what it says is who was there is still there
+        bool outputKept = false;
     };
 
     class PortBinder

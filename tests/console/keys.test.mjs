@@ -587,6 +587,44 @@ test("a panel that kept the keyboard when its box went takes a space and an F fo
   document.activeElement = body;
 });
 
+test("a panel whose number's box went leaves Space the GO it was, and takes the rest (audit 2027-01-02, C40)", () => {
+  const pane = element("DIV", undefined, { dataset: { keepsTheKeys: "but space" } });
+  document.activeElement = pane;
+  key({ key: "f", code: "KeyF" });
+  key({ key: "ArrowDown", code: "ArrowDown" });
+  assert.deepEqual(packets, []);
+
+  key({ key: " ", code: "Space" });
+  assert.equal(packets.length, 1);
+  assert.match(packets[0].address, /\/go$/);
+  document.activeElement = body;
+});
+
+test("a box given back half typed after a redraw is written as it is left, or at Enter, once, and not at Esc (audit 2027-01-02, C40)", () => {
+  const givenBack = () => element("INPUT", "text", { value: "The end of", dataset: { set: "/godot/cue/A/name", dirty: "yes", givenBack: "yes", before: "Act" } });
+
+  for (const how of ["left", "Enter", "Esc", "put back by hand"]) {
+    packets.length = 0;
+    const box = givenBack();
+    document.activeElement = box;
+
+    if (how === "Enter") {
+      key({ key: "Enter", code: "Enter" });
+      fire("change", { target: box });                 // should the browser say it too
+    }
+    else if (how === "Esc") escape();
+    else if (how === "put back by hand") box.value = "Act";
+
+    fire("focusout", { target: box });
+
+    assert.deepEqual(packets.map((one) => [one.address, ...one.args.map((arg) => arg[1])]),
+                     how === "left" || how === "Enter" ? [["/godot/cue/A/name", "The end of"]] : [], how);
+    assert.notEqual(box.dataset.dirty, "yes");
+  }
+
+  document.activeElement = body;
+});
+
 test("F9 is Doh!, once a key-down, as it is in the window (audit 2026-12-24, A74)", () => {
   const f9 = (fields = {}) => key({ key: "F9", code: "F9", keyCode: 120, ...fields });
 
@@ -603,4 +641,17 @@ test("F9 is Doh!, once a key-down, as it is in the window (audit 2026-12-24, A74
 
   f9();
   assert.deepEqual(packets.map((p) => p.address), [sent, sent], "pressed again, it is another");
+});
+
+test("the line under GO says whether Space is GO where the keyboard is (audit 2027-01-02, C40)", async () => {
+  const { hintFor } = await import("../../clients/console/gestures/keys.js");
+  const input = (dataset) => ({ tagName: "INPUT", type: "text", dataset });
+
+  assert.equal(hintFor({ tagName: "BODY" }), "");
+  assert.match(hintFor(input({ number: "yes" })), /space still GO/);
+  assert.match(hintFor(input({ time: "yes" })), /space still GO/);
+  assert.match(hintFor(input({ set: "/godot/cue/A/name" })), /space is not GO/);
+  assert.match(hintFor({ tagName: "SELECT", dataset: {} }), /menu.*space is not GO/);
+  assert.match(hintFor({ tagName: "DIV", dataset: { keepsTheKeys: "yes" } }), /has gone.*space is not GO/);
+  assert.match(hintFor({ tagName: "DIV", dataset: { keepsTheKeys: "but space" } }), /has gone.*space still GO/);
 });

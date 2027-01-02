@@ -1056,7 +1056,8 @@ function triggerSummary(id) {
     of a cue's name is GO and an F flags it.
 
     WHERE THE ROW IS GONE, its cue deleted, the panel itself keeps the keyboard
-    until the next click or an Esc, and does nothing with it. */
+    until the next click or an Esc, and does nothing with it - but for the GO that
+    Space was in a number's or a time's box, and still is. */
 function boxHeldIn(pane, active = document.activeElement) {
   if (!active || active === pane || typeof pane.contains !== "function" || !pane.contains(active)) return null;
   if (!active.dataset || !active.dataset.set || !/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return null;
@@ -1070,6 +1071,7 @@ function boxHeldIn(pane, active = document.activeElement) {
   return {
     box: active, set: active.dataset.set, tag: active.tagName, value: active.value,
     dirty: active.dataset.dirty === "yes", before: active.dataset.before, from, to,
+    spaceIsGo: active.tagName === "INPUT" && (active.dataset.number === "yes" || active.dataset.time === "yes"),
   };
 }
 
@@ -1081,7 +1083,7 @@ function giveBoxBack(pane, held, active = document.activeElement) {
 
   if (!again) {
     pane.tabIndex = -1;
-    pane.dataset.keepsTheKeys = "yes";
+    pane.dataset.keepsTheKeys = held.spaceIsGo ? "but space" : "yes";
     pane.addEventListener("focusout", () => { delete pane.dataset.keepsTheKeys; }, { once: true });
     pane.focus({ preventScroll: true });
     return;
@@ -1092,6 +1094,7 @@ function giveBoxBack(pane, held, active = document.activeElement) {
   if (held.dirty) {
     again.value = held.value;
     again.dataset.dirty = "yes";
+    again.dataset.givenBack = "yes";
     if (held.before !== undefined) again.dataset.before = held.before;
   }
 
@@ -1103,7 +1106,11 @@ function renderInspector() {
   const pane = el("inspect");
   const held = boxHeldIn(pane);
 
-  drawInspector(pane);
+  //  Taken out of the page half typed, a box may say it has changed: nobody has finished with it.
+  if (held) held.box.dataset.abandoning = "yes";
+
+  try { drawInspector(pane); } finally { if (held) delete held.box.dataset.abandoning; }
+
   giveBoxBack(pane, held);
 }
 

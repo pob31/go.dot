@@ -174,11 +174,24 @@ function wantsTheKeys(element) {
   if (element.isContentEditable) return true;
 
   //  A panel whose box went while somebody typed in it (views/inspector.js, C40).
-  if (element.dataset && element.dataset.keepsTheKeys === "yes") return true;
+  if (element.dataset && element.dataset.keepsTheKeys) return true;
   if (element.tagName === "TEXTAREA" || element.tagName === "SELECT") return true;
   if (element.tagName !== "INPUT") return false;
 
   return !PASSES_THE_KEYS.has(String(element.type || "text").toLowerCase());
+}
+
+/*  WHETHER SPACE IS GO WHERE THE KEYBOARD IS: over nothing that takes typing, and
+    in a number's or a time's box, whose text has no space in it. The panel such a
+    box went from takes the rest of its keys, and not the GO (C40, read by others). */
+function spaceIsGoIn(element) {
+  if (!wantsTheKeys(element)) return true;
+
+  const data = element.dataset || {};
+
+  if (data.keepsTheKeys) return data.keepsTheKeys === "but space";
+
+  return element.tagName === "INPUT" && (data.number === "yes" || data.time === "yes");
 }
 
 document.addEventListener("keydown", (event) => {
@@ -297,13 +310,18 @@ document.addEventListener("keydown", (event) => {
       a space typed in it is a space. */
   const box = !!held && held.tagName === "INPUT" && held.dataset ? held.dataset : {};
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-  const spaceIsGo = plain && event.code === "Space" && (box.number === "yes" || box.time === "yes");
+  const spaceIsGo = plain && event.code === "Space" && !!held && wantsTheKeys(held) && spaceIsGoIn(held);
 
   if (box.number === "yes" && plain && !event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault();
     stepNumber(held, event.key === "ArrowUp" ? 1 : -1);
     return;
   }
+
+  /*  ENTER COMMITS A BOX GIVEN BACK AFTER A REDRAW (C40, read by others): what was
+      typed in it was put there by the page, which a browser does not count as an
+      edit, and it fires no `change`. */
+  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && box.givenBack === "yes" && box.dirty === "yes") commitField(held);
 
   if (wantsTheKeys(held) && !menuAccelerator && !spaceIsGo) return;
 
@@ -442,4 +460,15 @@ document.addEventListener("keydown", (event) => {
   else if (event.code === "ArrowUp") { event.preventDefault(); press("ArrowUp"); }
 });
 
-export { wantsTheKeys };
+/*  And where the keyboard is, in words, for the line under GO (views/transport.js):
+    nothing where the keys are the show's - which they are is behind ⋯ (BIV). */
+function hintFor(element) {
+  if (!wantsTheKeys(element)) return "";
+
+  const where = element.dataset && element.dataset.keepsTheKeys ? "the box you were in has gone"
+                  : element.tagName === "SELECT" ? "choosing from a menu" : "typing in a box";
+
+  return where + (spaceIsGoIn(element) ? " · space still GO" : " · space is not GO") + " · esc gives the keyboard back";
+}
+
+export { hintFor, wantsTheKeys };

@@ -974,6 +974,28 @@ TEST_CASE ("binding bridge: a control whose port was opened again is sent where 
     rig.ccOn ("PORT0002", 3, 7, 2);
     rig.step();
     CHECK (rig.number (level) == doctest::Approx (before));
+
+    //  Its output alone opened again, its input never closed: sent where the value is, and the fader in hand still moves it.
+    rig.ccOn ("PORT0002", 3, 7, 108);
+    rig.step();
+    rig.ccOn ("PORT0002", 3, 7, 100);
+    rig.step();
+    const auto inHand = rig.number (level);
+    REQUIRE (inHand != doctest::Approx (before));
+    rig.feedback.sent.clear();
+    rig.bridge.portReopened ("PORT0002", false, true);
+    rig.step();
+    rig.ccOn ("PORT0002", 3, 7, 60);
+    rig.step();
+    CHECK (rig.number (level) < inHand - 1.0);
+    CHECK_FALSE (rig.feedback.sent.empty());
+
+    //  And its input alone: nothing to tell it that it has not been told.
+    rig.settle();
+    rig.feedback.sent.clear();
+    rig.bridge.portReopened ("PORT0002", true, false);
+    rig.settle();
+    CHECK (rig.feedback.sent.empty());
 }
 
 TEST_CASE ("binding bridge: Learn takes the next control that moves as the endpoint, in one step")
