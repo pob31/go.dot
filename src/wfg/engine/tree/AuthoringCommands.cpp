@@ -25,7 +25,10 @@
 #include <wfg/engine/tree/Mount.h>
 #include <wfg/engine/tree/TreeCommands.h>
 
+#include <juce_core/juce_core.h>
+
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <functional>
@@ -52,6 +55,43 @@ namespace wfg::tree
         std::string attributeOr (const doc::ShowDocument& document, const std::string& address)
         {
             return document.getAttribute (address).value_or (std::string {});
+        }
+
+        /** One of this computer's own addresses, the one it calls itself by among them. */
+        bool isOwnAddress (const std::string& address)
+        {
+            if (address.rfind ("127.", 0) == 0)
+                return true;
+
+            for (const auto& own : juce::IPAddress::getAllAddresses (false))
+                if (own.toString().toStdString() == address)
+                    return true;
+
+            return false;
+        }
+
+        /*  THE ADDRESS A DEVICE HAS FOR A MACHINE, when it is this computer under
+            another of its names (audit 2027-01-02, C77). A processor beside Go.dot is
+            heard from 127.0.0.1, and its backup knows it by its place on the network:
+            taken for a third machine, that one was written over the first, and in a
+            show locked since then the main could not lead again. Said by the address
+            the show has, and recorded so, for a log read on another computer. Asked
+            of the system only where one of the two is 127's. */
+        std::string asTheDeviceHasIt (const doc::ShowDocument& document, const std::string& deviceId, const std::string& address,
+                                      const std::function<bool (const std::string&)>& isThisMachine)
+        {
+            const auto base = "/godot/mount/" + deviceId + "/";
+            const std::array<std::string, 2> has { attributeOr (document, base + "host"), attributeOr (document, base + "secondHost") };
+            const auto loops = [] (const std::string& one) { return one.rfind ("127.", 0) == 0; };
+
+            if (address.empty() || has[0] == address || has[1] == address)
+                return address;
+
+            for (const auto& one : has)
+                if (! one.empty() && (loops (one) || loops (address)) && isThisMachine (one) && isThisMachine (address))
+                    return one;
+
+            return address;
         }
 
         std::vector<std::string> wordsOf (const std::string& text)
@@ -364,8 +404,12 @@ namespace wfg::tree
 
     //==========================================================================
     void registerAuthoringCommands (CommandRegistry& registry, doc::ShowDocument& document, RawSender& answers,
-                                    DescribeRequest describe, HandsPlaceRead handsPlace, MountLeading leading)
+                                    DescribeRequest describe, HandsPlaceRead handsPlace, MountLeading leading,
+                                    std::function<bool (const std::string& address)> isThisMachine)
     {
+        if (isThisMachine == nullptr)
+            isThisMachine = isOwnAddress;
+
         //----------------------------------------------------------------------
         /*  THE PROCESSOR BECOMES A DEVICE (namespace draft §56, AEJ).
 
@@ -389,7 +433,7 @@ namespace wfg::tree
                           { "name", 's', false }, { "id", 's', true }, { "host", 's', true },
                           { "bundles", 'i', true } },
                         true,
-                        [&document, &answers, describe, leading] (CommandContext& context, const std::vector<osc::Value>& args)
+                        [&document, &answers, describe, leading, isThisMachine] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto prefix = args[0].getString();
                             const auto port = args[1].getInt32();
@@ -412,6 +456,9 @@ namespace wfg::tree
 
                             if (host.empty() && context.origin != nullptr)
                                 host = originHost (*context.origin);
+
+                            if (const auto known = mountWithRoot (document, prefix); ! known.empty())
+                                host = asTheDeviceHasIt (document, known, host, isThisMachine);
 
                             const auto answer = [&answers, &host, port] (const std::string& deviceId,
                                                                          const std::string& outcome)
@@ -569,11 +616,11 @@ namespace wfg::tree
                         { { "prefix", 's', false }, { "role", 's', false }, { "peerHost", 's', false },
                           { "peerPort", 'i', false }, { "peerQueryPort", 'i', false }, { "host", 's', true } },
                         true,
-                        [&document, &answers, leading] (CommandContext& context, const std::vector<osc::Value>& args)
+                        [&document, &answers, leading, isThisMachine] (CommandContext& context, const std::vector<osc::Value>& args)
                         {
                             const auto prefix = args[0].getString();
                             const auto role = args[1].getString();
-                            const auto peerHost = args[2].getString();
+                            auto peerHost = args[2].getString();
                             const auto peerPort = args[3].getInt32();
                             const auto peerQueryPort = args[4].getInt32();
                             auto host = args.size() > 5 ? args[5].getString() : std::string {};
@@ -586,6 +633,9 @@ namespace wfg::tree
                             //  No device at this root: nobody declared, and there is no port to answer at.
                             if (deviceId.empty())
                                 return Outcome::rejected (reason::unknownId);
+
+                            host = asTheDeviceHasIt (document, deviceId, host, isThisMachine);
+                            peerHost = asTheDeviceHasIt (document, deviceId, peerHost, isThisMachine);
 
                             const auto declared = mountDeclarationFor (document, deviceId);
 
@@ -676,6 +726,7 @@ namespace wfg::tree
 
                             auto applied = args;
                             applied.resize (6, osc::Value::string ({}));
+                            applied[2] = osc::Value::string (peerHost);
                             applied[5] = osc::Value::string (host);
                             return Outcome::ok (std::move (applied));
                         } });

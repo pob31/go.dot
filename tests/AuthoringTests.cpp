@@ -1683,7 +1683,9 @@ namespace
             engine.log().openInMemory ({});
             doc::registerDocumentCommands (engine.commands(), document);
             tree::registerAuthoringCommands (engine.commands(), document, answers, {}, {},
-                                             { &leaders, [this] (const std::string& mountId) { moved.push_back (mountId); } });
+                                             { &leaders, [this] (const std::string& mountId) { moved.push_back (mountId); } },
+                                             [this] (const std::string& address)
+                                             { return std::find (thisMachine.begin(), thisMachine.end(), address) != thisMachine.end(); });
 
             engine.setBeforeApply ([this] (const Command& command, const Event& submitted,
                                            const std::vector<osc::Value>& coerced, std::int64_t tickIndex)
@@ -1728,6 +1730,7 @@ namespace
         tree::RawSender answers;
         tree::MountLeaders leaders;
         std::vector<std::string> moved;
+        std::vector<std::string> thisMachine;
         Engine engine;
         doc::ShowDocument document;
         std::int64_t tick = 1;
@@ -1857,6 +1860,117 @@ TEST_CASE ("authoring: the device's other machine declaring leads it, with nothi
         CHECK (replayed.attribute ("secondHost") == "127.0.0.1");
         CHECK (replayed.leaders.secondLeads (sameDevice));
     }
+}
+
+TEST_CASE ("authoring: a processor beside Go.dot is one machine, called by 127.0.0.1 or by its place on the network (audit 2027-01-02, C77)")
+{
+    //  The main runs on this computer and declares from 127.0.0.1; its backup knows it by the network's address.
+    PairedRig rig;
+    rig.thisMachine = { "127.0.0.1", elsewhereToo };
+    REQUIRE (rig.declareHere().applied == 1u);
+    const auto deviceId = onlyMount (rig.document);
+    const auto port = rig.here.port();
+
+    REQUIRE (rig.apply (rig.fromHere(), "mount.pair",
+                        { text ("/proc"), text ("main"), text (elsewhere), number (port), number (0) }).applied == 1u);
+    REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+
+    //  The backup has taken over and says so, naming its main as it knows it: nothing of the show moves.
+    CHECK (rig.apply ("cli", "mount.pair",
+                      { text ("/proc"), text ("backup"), text (elsewhereToo), number (port), number (0), text (elsewhere) }).applied == 1u);
+    CHECK (rig.attribute ("host") == "127.0.0.1");
+    CHECK (rig.attribute ("secondHost") == elsewhere);
+    CHECK (rig.leaders.secondLeads (deviceId));
+
+    //  Recorded as the show calls it, for a log read on another computer.
+    CHECK (rig.engine.log().contents().find (elsewhereToo) == std::string::npos);
+
+    //  It declares too; then the main leads again, heard from either of its addresses.
+    CHECK (rig.declareElsewhere (port).applied == 1u);
+    CHECK (rig.leaders.secondLeads (deviceId));
+
+    SUBCASE ("from 127.0.0.1")
+    {
+        CHECK (rig.declareHere().applied == 1u);
+    }
+
+    SUBCASE ("from the network's")
+    {
+        CHECK (rig.apply ("cli", "mount.declare",
+                          { text ("/proc"), number (port), number (0), text ("Processor"), text (""), text (elsewhereToo) }).applied == 1u);
+    }
+
+    CHECK_FALSE (rig.leaders.secondLeads (deviceId));
+    CHECK (rig.attribute ("host") == "127.0.0.1");
+    CHECK (rig.attribute ("secondHost") == elsewhere);
+
+    PairedRig replayed;
+    const auto parsed = LogFile::parse (rig.engine.log().contents());
+
+    for (const auto& record : parsed.records)
+        if (record.kind == LogRecord::Kind::applied
+              && (record.command == "mount.declare" || record.command == "mount.pair"))
+            CHECK (replayed.apply ("replay", record.command, record.args).applied == 1u);
+
+    CHECK (replayed.attribute ("host") == "127.0.0.1");
+    CHECK (replayed.attribute ("secondHost") == elsewhere);
+    CHECK_FALSE (replayed.leaders.secondLeads (onlyMount (replayed.document)));
+}
+
+TEST_CASE ("authoring: two machines that are neither of them this computer are never taken for one another (audit 2027-01-02, C77)")
+{
+    PairedRig rig;
+    rig.thisMachine = { "127.0.0.1" };
+    REQUIRE (rig.declareHere().applied == 1u);
+
+    //  The backup names a main nobody here answers for: that is what it says, and it is written.
+    CHECK (rig.apply ("cli", "mount.pair",
+                      { text ("/proc"), text ("main"), text (elsewhereToo), number (9000), number (0), text ("127.0.0.1") }).applied == 1u);
+    CHECK (rig.attribute ("secondHost") == elsewhereToo);
+}
+
+TEST_CASE ("mount: an edit of the show leaves the devices' tree alone while a device's second machine leads (audit 2027-01-02, C76)")
+{
+    PairedRig rig;
+    REQUIRE (rig.declareHere().applied == 1u);
+    const auto deviceId = onlyMount (rig.document);
+    REQUIRE (rig.apply (rig.fromHere(), "mount.pair",
+                        { text ("/proc"), text ("main"), text (elsewhere), number (8000), number (0) }).applied == 1u);
+
+    const auto folder = freshBundleFolder ("wfg-second-leads");
+    tree::MountTable mounts;
+    mounts.follow (&rig.leaders);
+    tree::refreshMountDeclarations (rig.document, mounts, folder);
+    REQUIRE (mounts.isLoaded (deviceId));
+
+    for (const bool second : { false, true, false })
+    {
+        CAPTURE (second);
+        rig.leaders.set (deviceId, second);
+        mounts.leaderMoved (deviceId);
+        CHECK (mounts.declarationOf (deviceId)->host == (second ? elsewhere : "127.0.0.1"));
+
+        const auto revision = mounts.revision();
+
+        for (const auto* name : { "One", "Two", "Three" })
+        {
+            REQUIRE (rig.document.createList (name).ok);
+            tree::refreshMountDeclarations (rig.document, mounts, folder);
+        }
+
+        CHECK (mounts.revision() == revision);
+        CHECK (mounts.declarationOf (deviceId)->secondLeads == second);
+    }
+
+    //  A row of it retyped reaches it, still turned.
+    rig.leaders.set (deviceId, true);
+    mounts.leaderMoved (deviceId);
+    REQUIRE (rig.document.setAttribute ("/godot/mount/" + deviceId + "/secondPort", "8001").ok);
+    tree::refreshMountDeclarations (rig.document, mounts, folder);
+    CHECK (mounts.declarationOf (deviceId)->port == 8001);
+    CHECK (mounts.declarationOf (deviceId)->secondLeads);
+
+    folder.deleteRecursively();
 }
 
 TEST_CASE ("authoring: saying one is of a pair is refused for what does not read, and under the lock for what would edit (§208)")

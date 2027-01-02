@@ -115,7 +115,8 @@ namespace wfg::tree
     /** Adds mount.declare, cue.capture, cue.fireNumber and standby.setNumber, answering through `answers`. */
     void registerAuthoringCommands (CommandRegistry& registry, doc::ShowDocument& document, RawSender& answers,
                                     DescribeRequest describe = {}, HandsPlaceRead handsPlace = {},
-                                    MountLeading leading = {});
+                                    MountLeading leading = {},
+                                    std::function<bool (const std::string& address)> isThisMachine = {});
 
     /*  Adds mount.described: a fetched description adopted - the device's
         `namespace` row pointed at the file, the file loaded into `mounts` from

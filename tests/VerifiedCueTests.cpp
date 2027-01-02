@@ -679,6 +679,46 @@ TEST_CASE ("verified: the device agrees, and the cue says so")
     CHECK (run->error.empty());
 }
 
+TEST_CASE ("verified: a cue waiting while a device's other machine takes over asks the one that leads (audit 2027-01-02, C44)")
+{
+    VerifiedRig rig;
+    FakeDevice backup;
+    tree::MountLeaders leaders;
+
+    //  One device, two machines: both sent to, the first asked until the second leads.
+    rig.mountDeclaration.secondHost = "127.0.0.1";
+    rig.mountDeclaration.secondPort = rig.socket.boundPort();
+    rig.mountDeclaration.secondQueryPort = backup.port();
+    rig.mounts.follow (&leaders);
+    REQUIRE (rig.mounts.load (rig.mountDeclaration, deskJson).ok);
+
+    //  The first has died with the write in it and says nothing; the second heard it.
+    rig.device.target.says ({});
+    backup.target.says ({ osc::Value::float32 (0.75f) });
+
+    const auto cueId = rig.makeVerified ("f:0.75");
+    rig.fire (cueId);
+
+    for (int i = 0; i < 20; ++i)
+    {
+        rig.tickOnce();
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+
+    REQUIRE (rig.runOf (cueId) != nullptr);
+    CHECK_FALSE (rig.runOf (cueId)->isFinished());
+
+    REQUIRE (leaders.set (rig.mountDeclaration.id, true));
+    rig.mounts.leaderMoved (rig.mountDeclaration.id);
+
+    const auto* run = rig.runUntilFinished (cueId);
+    REQUIRE (run != nullptr);
+
+    INFO ("state " << run->state << ", error " << run->error);
+    CHECK (run->state == cue::runState::done);
+    CHECK (run->error.empty());
+}
+
 TEST_CASE ("verified: the device disagrees, and that is a different failure from silence")
 {
     /*  THE ONE FAILURE THAT MEANS THE DEVICE IS THERE and is not doing what it

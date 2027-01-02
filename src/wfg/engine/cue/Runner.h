@@ -4475,6 +4475,9 @@ namespace wfg::cue
         bool askTarget (const std::string& mountId, const std::string& host, int queryPort,
                         const std::string& address, const std::string& typeTag,
                         bool observation, std::int64_t writesWhenAsked);
+
+        /** The host and the query port a device is asked at now: of one that is two machines, the one that leads. */
+        std::pair<std::string, int> whereToAsk (const std::string& mountId) const;
         std::map<std::string, std::uint64_t> wireAskedAt;
         std::uint64_t askClock = 0;
         midi::MidiSink* midiOut = nullptr;

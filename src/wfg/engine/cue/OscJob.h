@@ -198,10 +198,6 @@ namespace wfg::cue
         std::string typeTag;
         osc::Values expected;
 
-        /** Where to ask, copied so a reload cannot move the question. */
-        std::string host;
-        int queryPort = 0;
-
         /*  Ticks spent waiting, against `timeout` seconds turned into ticks
             (oscPatienceTicks). A timeout of nought means the first answer or
             nothing, which is a real thing to want from a device on a local

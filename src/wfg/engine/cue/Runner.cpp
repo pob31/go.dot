@@ -18326,12 +18326,6 @@ namespace wfg::cue
         if (const auto* node = mounts->nodeAt (address))
             job.typeTag = node->typeTags;
 
-        if (const auto* declaration = mounts->declarationOf (job.mountId))
-        {
-            job.host = declaration->host;
-            job.queryPort = declaration->queryPort;
-        }
-
         /*  FORGOTTEN BEFORE IT IS ASKED FOR, exactly as the verify does and for
             the same reason one step earlier: an answer left over from an
             earlier cue on this node would be taken for what the target holds
@@ -18491,12 +18485,6 @@ namespace wfg::cue
 
             if (const auto* node = mounts->nodeAt (job.address))
                 job.typeTag = node->typeTags;
-
-            if (declaration != nullptr)
-            {
-                job.host = declaration->host;
-                job.queryPort = declaration->queryPort;
-            }
         }
     }
 
@@ -20201,8 +20189,6 @@ namespace wfg::cue
                 if (const auto* declaration = mounts->declarationOf (done.mountId))
                 {
                     done.notSent = ! declaration->tx;
-                    done.host = declaration->host;
-                    done.queryPort = declaration->queryPort;
                 }
 
                 /*  NOBODY TO ANSWER A HELD MACHINE (RD.1), as `writeOscNow`
@@ -20243,6 +20229,16 @@ namespace wfg::cue
     pair::Hold::Answer Runner::deviceAnswer() const noexcept
     {
         return pair::answerOf (machineHold);
+    }
+
+    std::pair<std::string, int> Runner::whereToAsk (const std::string& mountId) const
+    {
+        /*  READ AT EACH QUESTION (audit 2027-01-02, C44): copied as the cue fired, it
+            went on asking a processor that had died while its backup, which had
+            heard the write, held the value. The same for a device whose address is
+            retyped while a cue waits. */
+        const auto* declaration = mounts != nullptr ? mounts->declarationOf (mountId) : nullptr;
+        return declaration != nullptr ? std::pair { declaration->host, declaration->queryPort } : std::pair { std::string {}, 0 };
     }
 
     bool Runner::askTarget (const std::string& mountId, const std::string& host, int queryPort,
@@ -20484,10 +20480,11 @@ namespace wfg::cue
                 };
 
                 const auto before = lastAsked();
+                const auto [host, queryPort] = whereToAsk (job.mountId);
 
                 if ((! job.asked || askedByMessage
-                       || (asker != nullptr && asker->wentUnanswered ({ job.mountId, job.host, job.queryPort, job.address, job.typeTag })))
-                      && askTarget (job.mountId, job.host, job.queryPort, job.address, job.typeTag, false, -1))
+                       || (asker != nullptr && asker->wentUnanswered ({ job.mountId, host, queryPort, job.address, job.typeTag })))
+                      && askTarget (job.mountId, host, queryPort, job.address, job.typeTag, false, -1))
                 {
                     //  One that left, or another cue's a moment ago, whose answer does for this one.
                     if (askedByMessage && (! job.asked || lastAsked() != before))
@@ -20672,12 +20669,14 @@ namespace wfg::cue
                     unless the last question has come back. "Keep one question
                     outstanding" rather than "ask fifty times a second" - one
                     for each address still to answer. */
+                const auto [host, queryPort] = whereToAsk (job.mountId);
+
                 if (mounts == nullptr || mounts->readbackOf (job.address) == nullptr)
-                    askTarget (job.mountId, job.host, job.queryPort, job.address, job.typeTag, false, -1);
+                    askTarget (job.mountId, host, queryPort, job.address, job.typeTag, false, -1);
 
                 for (const auto& next : job.further)
                     if (mounts == nullptr || mounts->readbackOf (next.address) == nullptr)
-                        askTarget (job.mountId, job.host, job.queryPort, next.address, next.typeTag, false, -1);
+                        askTarget (job.mountId, host, queryPort, next.address, next.typeTag, false, -1);
 
                 continue;
             }

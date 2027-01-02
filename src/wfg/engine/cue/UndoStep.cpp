@@ -105,7 +105,10 @@ namespace wfg::cue
             when its interface answered - and a step opened for a record that
             changes no row of the show ended an operator's drag on one machine
             of a pair and not the other. See `ShowDocument::beginEngineEdit`. */
-        if (submitted.origin == origin::engine)
+        /*  NOR WHAT A PROCESSOR SAYS OF ITSELF (audit 2027-01-02, C62): one of two
+            says so every ten seconds all evening, and a fader dragged meanwhile was
+            two steps, though nothing of the show had moved. */
+        if (submitted.origin == origin::engine || command.name == "mount.pair" || command.name == "mount.declare")
         {
             document.beginEngineEdit (command.name, tick, args);
             return;

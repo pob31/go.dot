@@ -528,7 +528,11 @@ namespace wfg::tree
 
             /*  EVERYTHING ELSE KEEPS THE NODES. A retyped port is a different
                 destination for the same device, not a different device. */
-            if (! (*held == *wanted))
+            /*  As the table holds it, turned to the machine that leads (audit
+                2027-01-02, C76): compared with the rows, which never say that, a
+                device whose backup leads differed at every edit of the show, and the
+                tree of every device was made again fifty times a second in a drag. */
+            if (! (*held == asReached (*wanted, held->secondLeads)))
             {
                 /*  BUT NOT INTO A DECLARATION THE LOADER REFUSES FOR ITS ADDRESS
                     (audit 2026-12-24, A38): an address retyped as a name came

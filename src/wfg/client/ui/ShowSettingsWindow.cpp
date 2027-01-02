@@ -3827,8 +3827,11 @@ namespace wfg::client::ui
                     /*  A DEVICE THAT IS TWO MACHINES (namespace draft §208): the
                         one that leads, in full, then the other by the end of
                         its address - `192.168.1.10 + .11`. The cell is the width
-                        of one address; the menu behind it says both whole. */
-                    const auto other = entry.followingHost();
+                        of one address; the menu behind it says both whole. ONLY
+                        WHERE THE OTHER IS SENT TO (audit 2027-01-02, C75), which
+                        is over UDP: on a TCP connection both were drawn and the
+                        backup was fed nothing. */
+                    const auto other = entry.transport == "udp" ? entry.followingHost() : std::string {};
                     const auto lastDot = other.rfind ('.');
 
                     g.drawText (other.empty() ? juce::String (entry.host)
@@ -4093,12 +4096,13 @@ namespace wfg::client::ui
                     processor that says it is one of two fills this itself;
                     typed empty, the device is one machine again. Which of the
                     two leads is said, never chosen here: the machines decide. */
-                if (entry.transport == "udp")
+                if (entry.transport == "udp" || ! entry.secondHost.empty())
                 {
                     menu.addSeparator();
                     menu.addItem (firstMqtt + 3,
                                   entry.secondHost.empty() ? juce::String ("It is two machines: the other one, at an address...")
-                                                           : "Its other machine: " + juce::String (entry.secondHost) + "...",
+                                                           : "Its other machine: " + juce::String (entry.secondHost)
+                                                                 + (entry.transport == "udp" ? "..." : " (sent to over UDP only)..."),
                                   true, ! entry.secondHost.empty());
 
                     if (! entry.secondHost.empty())

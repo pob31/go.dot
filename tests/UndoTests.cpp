@@ -64,6 +64,7 @@
 #include <wfg/engine/document/ShowDocument.h>
 #include <wfg/engine/log/EventLog.h>
 #include <wfg/engine/cue/UndoStep.h>
+#include <wfg/engine/tree/AuthoringCommands.h>
 #include <wfg/engine/tree/Mount.h>
 #include <wfg/engine/tree/Touches.h>
 #include <wfg/engine/tree/TreeCommands.h>
@@ -1828,6 +1829,58 @@ TEST_CASE ("undo: a held run ends at the last let-go, a pause or another hand, a
 
         CHECK (rig.drainUndoSteps() == 6);
     }
+}
+
+TEST_CASE ("undo: a processor saying again that it is one of two ends nobody's drag (audit 2027-01-02, C62)")
+{
+    //  It says so every ten seconds all evening, and nothing of the show moves.
+    HoldRig rig;
+    tree::RawSender answers;
+    tree::MountLeaders leaders;
+    tree::registerAuthoringCommands (rig.engine.commands(), rig.document, answers, {}, {}, { &leaders, {} });
+
+    const std::string processor = "udp:192.0.2.21:9000";
+    const auto declare = [&] (std::int64_t tick)
+    {
+        rig.from (tick, processor, "mount.declare", { text ("/proc"), osc::Value::int32 (9000), osc::Value::int32 (0), text ("Processor") });
+    };
+    const auto sayPair = [&] (std::int64_t tick)
+    {
+        rig.from (tick, processor, "mount.pair",
+                  { text ("/proc"), text ("main"), text ("192.0.2.22"), osc::Value::int32 (9000), osc::Value::int32 (0) });
+    };
+
+    //  Each of the two that did change the show is a step of its own, taken back like any other.
+    declare (10);
+    sayPair (11);
+
+    SUBCASE ("in a drag")
+    {
+        rig.set (30, firstCue, 1.0);
+        sayPair (31);
+        rig.set (32, firstCue, 2.0);
+        declare (33);
+        rig.set (34, firstCue, 3.0);
+    }
+
+    SUBCASE ("while a hand holds the value")
+    {
+        rig.hand (30, "node.touch", firstCue);
+        rig.set (31, firstCue, 1.0);
+        sayPair (32);
+        rig.set (33, firstCue, 2.0);
+        rig.hand (34, "node.release", firstCue);
+    }
+
+    SUBCASE ("with no drag at all")
+    {
+        sayPair (31);
+        declare (33);
+        rig.set (34, firstCue, 3.0);
+    }
+
+    //  The rig's three, the processor's two, and the drag's one.
+    CHECK (rig.drainUndoSteps() == 6);
 }
 
 TEST_CASE ("undo: a hold breaks an inspector's drag as it always did, and another origin's hold breaks nothing held")
