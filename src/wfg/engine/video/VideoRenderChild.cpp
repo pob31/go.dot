@@ -4750,7 +4750,7 @@ namespace wfg::video
                 if (! std::exchange (seatsRemembered, true))
                     for (const auto& state : r.outputs)
                         displaySeats.remember (region::readText (state.outputId), region::readText (state.display),
-                                               region::readText (state.unit));
+                                               region::readText (state.unit), state.unitHow.load (std::memory_order_relaxed));
 
                 const auto seats = windowed ? displaySeats.seat (wishes, displays) : std::vector<DisplaySeats::Seat> (wishes.size());
 
@@ -4762,11 +4762,15 @@ namespace wfg::video
                     std::string why;
                     int display = -1;
                     std::string unit;       // its own display, lit or not
+                    unsigned how = 0;
 
                     for (std::size_t w = 0; w < wishes.size(); ++w)
                         if (wishes[w].output == output.id && seats[w].unit.size() < region::nameChars
                               && wishes[w].name.size() < region::nameChars)
+                        {
                             unit = seats[w].unit;
+                            how = seats[w].how;
+                        }
 
                     /*  A SENDER (§44, YA) needs no display, and is never put
                         away for editing: what it feeds is another program's. */
@@ -4842,6 +4846,7 @@ namespace wfg::video
                     region::writeText (state.problem, why);     // lit too: its display has another name now
                     region::writeText (state.display, output.display);
                     region::writeText (state.unit, unit);
+                    state.unitHow.store (how, std::memory_order_relaxed);
                     region::endWrite (state.seq);
 
                     if (display >= 0)

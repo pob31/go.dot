@@ -154,14 +154,21 @@ namespace wfg::video
             int display = -1;
             std::string why;        ///< for a person, when there is none; or that its display has another name now
             std::string unit;       ///< its own, by `DisplayInfo::self`, there or away: what `remember` is told
+            unsigned how = 0;       ///< and how it has it, of the words below
         };
+
+        /*  HOW AN OUTPUT HAS ITS DISPLAY, told to the next of these with its name
+            (audit 2027-01-02, C36): kept dark, its own being gone; over the desktop;
+            a guess; and switched off since it was dark, which is somebody saying to
+            use the one that is here. */
+        static constexpr unsigned wasDark = 1, wasOverDesktop = 2, wasAGuess = 4, wasAskedAgain = 8;
 
         //  One for each wish, in their order.
         std::vector<Seat> seat (const std::vector<Wish>& wishes, const std::vector<DisplayInfo>& displays);
 
         /*  WHAT ANOTHER OF THESE KNEW, before the first `seat`: a renderer started
             again in the middle of a show goes on where the one before it was. */
-        void remember (const std::string& output, const std::string& name, const std::string& unit);
+        void remember (const std::string& output, const std::string& name, const std::string& unit, unsigned how = 0);
 
     private:
         struct Last

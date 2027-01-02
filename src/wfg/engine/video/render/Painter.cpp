@@ -628,8 +628,11 @@ namespace wfg::video::render
             bool q = false;
             bool opaque = false;        ///< plain Hap, whose alpha is not read (audit 2026-12-26, B129)
 
-            //  The layer it was last drawn for: what that layer goes on showing while its next frame is read (B35).
-            std::string lastLayer;
+            /*  The layers drawn from this very frame: what each goes on showing while
+                its next one is read (B35). ALL OF THEM (audit 2027-01-02, C39): with one
+                name kept, two cues on one file each took it from the other at every
+                refresh, and the first of them was black at every loop point. */
+            std::set<std::string> shownBy;
             bool used = false;
             std::chrono::steady_clock::time_point lastUsed {};
         };
@@ -649,6 +652,7 @@ namespace wfg::video::render
 
             release (held.view);
             release (held.image);
+            held.shownBy.clear();
 
             const auto paddedWidth = raw ? frame.width : (frame.width + 3) / 4 * 4;
             const auto paddedHeight = raw ? frame.height : (frame.height + 3) / 4 * 4;
@@ -687,7 +691,7 @@ namespace wfg::video::render
         const HeldMovie* lastShown (const region::LayerReading& layer) const
         {
             const auto last = movies.find (layer.file);
-            return last != movies.end() && last->second.lastLayer == layer.id && last->second.view.id != SG_INVALID_ID
+            return last != movies.end() && last->second.shownBy.count (layer.id) > 0 && last->second.view.id != SG_INVALID_ID
                      ? &last->second : nullptr;
         }
 
@@ -698,7 +702,7 @@ namespace wfg::video::render
             if (frame != nullptr && frame->drawable() && frame->width > 0 && frame->height > 0)
                 if (auto* held = movie (layer.file, *frame))
                 {
-                    held->lastLayer = layer.id;
+                    held->shownBy.insert (layer.id);
                     return held;
                 }
 

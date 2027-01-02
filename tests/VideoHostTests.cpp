@@ -4652,6 +4652,53 @@ TEST_CASE ("video displays: an output whose projector has gone stays dark, whate
         CHECK (onto (last.seat ({ both[0] }, all)[0], all) == "s2");
     }
 
+    SUBCASE ("the only output: its renderer stops as it is switched off, and the next one does what that one would have (audit 2027-01-02, C36)")
+    {
+        const std::vector<Seats::Wish> one { both[0] };
+
+        for (const bool heard : { true, false })
+        {
+            CAPTURE (heard);
+            Seats first;
+            first.seat (one, all);
+            auto dark = first.seat (one, onlyB)[0];
+            REQUIRE (onto (dark, onlyB) == "dark");
+            REQUIRE ((dark.how & Seats::wasDark) != 0);
+
+            //  Switched off: the renderer heard it before it stopped, or the host says so for it.
+            const auto how = heard ? first.seat ({ { "O1", "EPSON PJ", "", false } }, onlyB)[0].how : dark.how | Seats::wasAskedAgain;
+            CHECK ((how & Seats::wasAskedAgain) != 0);
+
+            Seats next;
+            next.remember ("O1", "EPSON PJ", dark.unit, how);
+            CHECK (onto (next.seat (one, onlyB)[0], onlyB) == "s2");
+        }
+
+        //  One that died in the middle of it stays dark, and says the same.
+        Seats first;
+        first.seat (one, all);
+        const auto dark = first.seat (one, onlyB)[0];
+        Seats next;
+        next.remember ("O1", "EPSON PJ", dark.unit, dark.how);
+        CHECK (next.seat (one, onlyB)[0].why == dark.why);
+    }
+
+    SUBCASE ("opened over the desktop, switched off and on by a renderer of its own each time, it goes to its own (audit 2027-01-02, C36)")
+    {
+        const std::vector<Seats::Wish> one { { "O1", "DELL", "" } };
+        auto desk = with ({ { "DELL", "d2" } });
+        desk[0].isMain = true;
+        Seats first;
+        const auto over = first.seat (one, desk)[0];
+        REQUIRE (onto (over, desk) == "d2");
+
+        auto two = with ({ { "DELL", "d1" }, { "DELL", "d2" } });
+        two[1].isMain = true;
+        Seats next;
+        next.remember ("O1", "DELL", over.unit, over.how);
+        CHECK (onto (next.seat (one, two)[0], two) == "d1");
+    }
+
     SUBCASE ("the desk's monitor off, the system calls the projector the main display: it stays on it")
     {
         Seats seats;
@@ -4743,6 +4790,27 @@ TEST_CASE ("video displays: an output whose projector has gone stays dark, whate
         const auto left = seats.seat (mac, { b });
         CHECK (left[0].display == -1);
         CHECK (left[1].display == 0);
+    }
+
+    SUBCASE ("on a Mac, a second of the model takes the name from both, and the one that is lit says it will be dark (audit 2027-01-02, C70)")
+    {
+        Seats seats;
+        const std::vector<Seats::Wish> one { { "O1", "EPSON PJ", "" } };
+        video::DisplayInfo a, b;
+        a.id = b.id = "CG:4:9:0";
+        a.unit = "UUID-A";
+        b.unit = "UUID-B";
+        a.name = "EPSON PJ";
+        CHECK (seats.seat (one, { a })[0].why.empty());
+        a.name = "EPSON PJ (1)";
+        b.name = "EPSON PJ (2)";
+        const auto now = seats.seat (one, { a, b })[0];
+        CHECK (now.display == 0);
+        CHECK (now.why == "it is on the EPSON PJ (1) now; choose that one for it, or it is dark the next time the show is opened");
+
+        //  As it says: nothing has that name then.
+        Seats again;
+        CHECK (again.seat (one, { a, b })[0].display == -1);
     }
 }
 

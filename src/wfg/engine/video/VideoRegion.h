@@ -485,6 +485,7 @@ namespace wfg::video::region
             a show (second reading, 2026-12-28). */
         char display[nameChars];
         char unit[nameChars];
+        std::atomic<std::uint32_t> unitHow;         // `DisplaySeats::Seat::how`
 
         std::atomic<std::uint64_t> framesPresented;
         std::atomic<std::uint64_t> framesLate;

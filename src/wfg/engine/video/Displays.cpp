@@ -389,7 +389,7 @@ namespace wfg::video
         }
     }
 
-    void DisplaySeats::remember (const std::string& output, const std::string& name, const std::string& unit)
+    void DisplaySeats::remember (const std::string& output, const std::string& name, const std::string& unit, unsigned how)
     {
         if (output.empty() || unit.empty())
             return;
@@ -398,6 +398,10 @@ namespace wfg::video
         last.name = name;
         last.unit = unit;
         last.told = true;
+        last.dark = (how & wasDark) != 0;
+        last.overDesktop = (how & wasOverDesktop) != 0;
+        last.guessed = (how & wasAGuess) != 0;
+        last.askedAgain = (how & wasAskedAgain) != 0;
         known[output] = std::move (last);
     }
 
@@ -663,7 +667,10 @@ namespace wfg::video
                 continue;
 
             auto& seat = seats[n];
-            seat.unit = known[wish.output].unit;
+            const auto& last = known[wish.output];
+            seat.unit = last.unit;
+            seat.how = (last.dark ? wasDark : 0u) | (last.overDesktop ? wasOverDesktop : 0u) | (last.guessed ? wasAGuess : 0u)
+                         | (last.askedAgain ? wasAskedAgain : 0u);
 
             if (seat.display < 0)
                 continue;
@@ -677,6 +684,16 @@ namespace wfg::video
                 now != wish.name && named (wish.name))
                 seat.why = std::string (ownDisplayRenamed) + now + " now; choose that one for it, or it goes to the " + wish.name
                              + " the next time the show is opened";
+
+            /*  OR NOTHING HAS IT (audit 2027-01-02, C70): a Mac numbers both of a model
+                once there are two, and the output went on, lit, and was dark the next
+                time the show was opened. One that was alone and has another name
+                with no twin in the room says nothing: the name may come back. */
+            else if (now != wish.name && ! named (wish.name) && modelOf (now) == modelOf (wish.name)
+                       && std::count_if (displays.begin(), displays.end(), [&now] (const DisplayInfo& display)
+                                         { return modelOf (display.name) == modelOf (now); }) > 1)
+                seat.why = std::string (ownDisplayRenamed) + now + " now; choose that one for it, or it is dark the next time"
+                             " the show is opened";
         }
 
         return seats;

@@ -21,6 +21,7 @@
 #include <wfg/engine/osc/OscValue.h>
 #include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/plugin/ProcessUtil.h>
+#include <wfg/engine/video/Displays.h>
 #include <wfg/engine/video/RegionSink.h>
 #include <wfg/engine/video/SendNames.h>
 #include <wfg/engine/video/VideoModes.h>
@@ -204,7 +205,18 @@ namespace wfg::video
             if (! wanted)
             {
                 if (child != nullptr)
+                {
                     stopChild();
+
+                    /*  STOPPED BECAUSE NOTHING IS ON, AND NOT DEAD (audit 2027-01-02,
+                        C36): an output it had kept dark has been switched off, which
+                        is somebody saying to use the display that is here when it is
+                        on again. It may not have lived to hear it. */
+                    if (r != nullptr)
+                        for (auto& output : r->outputs)
+                            if (const auto how = output.unitHow.load (std::memory_order_relaxed); (how & DisplaySeats::wasDark) != 0)
+                                output.unitHow.store (how | DisplaySeats::wasAskedAgain, std::memory_order_relaxed);
+                }
 
                 setStatus ("stopped", {});
                 failures = 0;

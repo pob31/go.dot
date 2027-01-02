@@ -1498,6 +1498,65 @@ TEST_CASE ("video gpu: a movie whose next frame is not read yet goes on showing 
     }
 }
 
+TEST_CASE ("video gpu: one movie shown by two cues on two canvases is on both through a loop point (audit 2027-01-02, C39)")
+{
+    Device device;
+
+    if (! device.open)
+        return;
+
+    Pictures pictures;
+    pictures.frames["movie.mov"] = dxt1Frame (50, redBlock);
+
+    std::vector<region::LayerReading> both;
+
+    for (const auto* canvas : { "C1", "C2" })
+    {
+        auto layer = layerOf (canvas == std::string ("C1") ? "L1" : "L2", region::Source::movie, 1.0, 2);
+        layer.file = "movie.mov";
+        layer.fit = region::Fit::stretch;
+        layer.canvas = canvas;
+        both.push_back (layer);
+    }
+
+    region::ConfigReading config;
+    config.canvases.push_back ({ "C1", 32, 32 });
+    config.canvases.push_back ({ "C2", 32, 32 });
+
+    video::render::Painter painter (pictures);
+    std::string why;
+    REQUIRE_MESSAGE (painter.make (why), why);
+
+    const auto pass = [&]
+    {
+        painter.beginFrame (config, both, {});
+        painter.canvas ("C1", 100);
+        painter.canvas ("C2", 100);
+        sg_commit();
+
+        std::vector<std::uint32_t> out;
+
+        for (const auto* canvas : { "C1", "C2" })
+        {
+            std::vector<float> rgba;
+            int w = 0, h = 0;
+            REQUIRE (video::gpu::readBack (painter.canvasImage (canvas), rgba, w, h));
+            out.push_back (rgbOf (rgba.data() + 4 * (static_cast<std::size_t> (h / 2) * static_cast<std::size_t> (w) + static_cast<std::size_t> (w / 2))));
+        }
+
+        painter.endFrame();
+        return out;
+    };
+
+    const std::vector<std::uint32_t> red { 0xFF0000u, 0xFF0000u };
+    CHECK (pass() == red);
+    pictures.frames.erase ("movie.mov");        // the jump back: nothing read at the in point yet
+    CHECK (pass() == red);
+    CHECK (pass() == red);
+    pictures.frames["movie.mov"] = dxt1Frame (10, redBlock);
+    CHECK (pass() == red);
+}
+
 TEST_CASE ("video gpu: a plain Hap movie's black written as DXT1's fourth code is black on the canvas (audit 2026-12-27, gpu-5)")
 {
     Device device;
