@@ -1311,6 +1311,78 @@ TEST_CASE ("prepare: a scene whose first sound the disk had not answered for is 
     folder.deleteRecursively();
 }
 
+/*  A MISSING FILE PUT RIGHT BY HAND (audit 2027-01-02, C4): the cue relinked, or
+    the file copied in where it was looked for. Nothing asks for the scene again,
+    so its GO must not take the sound that failed for the one it has played. */
+TEST_CASE ("go: a scene on standby plays a sound whose missing file was put right since, a member's or its header's (audit 2027-01-02, C4)")
+{
+    for (const auto* mode : { "timeline", "sequence" })
+        for (const auto* where : { "a member", "the header" })
+            for (const auto* how : { "relinked", "copied in", "still missing" })
+            {
+                const auto word = std::string (how);
+                CAPTURE (std::string (mode));
+                CAPTURE (std::string (where));
+                CAPTURE (word);
+
+                const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                        .getChildFile ("wfg-scene-relinked-" + juce::Uuid().toDashedString());
+                REQUIRE (folder.createDirectory());
+                REQUIRE (folder.getChildFile ("here.wav").replaceWithText ("not really a sound"));
+
+                Rig rig;
+                rig.runner.setMediaFolder (folder.getFullPathName().toStdString());
+                const auto scene = rig.document.createCue (rig.listId, 2, "group", "Storm").id;
+                REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/mode", mode).ok);
+
+                if (std::string (mode) == "sequence")
+                    REQUIRE (rig.document.setAttribute ("/godot/cue/" + scene + "/advance", "auto").ok);
+
+                const auto inHeader = std::string (where) == "the header";
+
+                if (inHeader)
+                    REQUIRE (rig.document.createCue (scene, 0, "memo", "Lights").ok);
+
+                const auto holder = inHeader ? rig.document.createRole (scene, "header").id : scene;
+                const auto thunder = rig.document.createCue (holder, 0, "media", "Thunder").id;
+                REQUIRE (rig.document.setAttribute ("/godot/cue/" + thunder + "/file", "gone.wav").ok);
+
+                rig.setStandby (scene);
+
+                for (int n = 0; n < 5; ++n)
+                    rig.tickOnce();
+
+                REQUIRE (rig.audio.arms.empty());
+
+                if (word == "relinked")
+                    REQUIRE (rig.document.setAttribute ("/godot/cue/" + thunder + "/file", "here.wav").ok);
+                else if (word == "copied in")
+                    REQUIRE (folder.getChildFile ("gone.wav").replaceWithText ("not really a sound"));
+
+                REQUIRE (rig.submitAndTick ("go").rejected == 0);
+
+                for (int n = 0; n < 40; ++n)
+                {
+                    rig.audio.completeArms (rig.engine);
+                    rig.tickOnce();
+                }
+
+                CHECK (rig.audio.launches.size() == (word == "still missing" ? 0u : 1u));
+
+                if (word == "still missing")
+                {
+                    auto ended = false;
+
+                    for (const auto& run : rig.runs.all())
+                        ended = ended || (run.cue == scene && run.isFinished());
+
+                    CHECK (ended);
+                }
+
+                folder.deleteRecursively();
+            }
+}
+
 TEST_CASE ("go: a second GO on a running cue is applied, and there is still one run")
 {
     /*  DECISION B, 2026-09-05, end to end this time: standby advances, the log
@@ -25636,4 +25708,356 @@ TEST_CASE ("jump: a script a load has kept is ended by its own scene's next GO, 
     REQUIRE (rig.liveRunOf (first) != nullptr);
     CHECK (rig.runs.find (after.front())->parent == rig.liveRunOf (first)->id);
     CHECK (replayedStandby (rig) == rig.standby());
+}
+
+//==============================================================================
+/*  WHAT A SCRUB, A LOAD AND DOH! PUT BACK (audit 2027-01-02). */
+namespace
+{
+    /*  A JumpRig whose sounds last half a minute, with a desk that takes back, and
+        what was written to it read off the log. */
+    struct SceneNight : JumpRig
+    {
+        SceneNight()
+        {
+            clockRuns = true;
+            durations["thunder.wav"] = 30.0;
+
+            tree::MountDeclaration desk;
+            desk.id = "QX7DESK0";
+            desk.prefix = "/lx";
+            desk.host = "127.0.0.1";
+            desk.port = 9;
+            REQUIRE (mounts.declare (desk).ok);
+            runner.setMounts (&mounts, nullptr);
+            REQUIRE (document.createMount ("/lx", "", "QX7DESK0").ok);
+            REQUIRE (document.setAttribute ("/godot/mount/QX7DESK0/port", "9").ok);
+            REQUIRE (document.setAttribute ("/godot/mount/QX7DESK0/doh", "takeBack").ok);
+        }
+
+        void set (const std::string& cueId, const char* row, const std::string& value)
+        {
+            const auto done = document.setAttribute ("/godot/cue/" + cueId + "/" + row, value);
+            INFO (row << " " << value << " " << done.reason);
+            REQUIRE (done.ok);
+        }
+
+        std::string make (const std::string& parent, int index, const char* kind, const char* name,
+                          std::vector<std::pair<const char*, std::string>> rows = {})
+        {
+            const auto id = document.createCue (parent, index, kind, name).id;
+            REQUIRE_FALSE (id.empty());
+
+            for (const auto& [row, value] : rows)
+                set (id, row, value);
+
+            return id;
+        }
+
+        void fire (const std::string& cueId) { REQUIRE (submitAndTick ("cue.fire", { osc::Value::string (cueId) }).rejected == 0); }
+
+        void press (const std::string& cueId)
+        {
+            parkFor (*this, cueId);
+            REQUIRE (submitAndTick ("go").rejected == 0);
+        }
+
+        void seek (const std::string& runId, double second)
+        {
+            REQUIRE (submitAndTick ("run.seek", { osc::Value::string (runId), osc::Value::float64 (second) }).rejected == 0);
+        }
+
+        void play (double seconds) { runOn (*this, tick + static_cast<std::int64_t> (seconds * 50.0), durations["thunder.wav"], since); }
+
+        bool going (const std::string& cueId) const
+        {
+            const auto* live = liveRunOf (cueId);
+            return live != nullptr && live->state == cue::runState::playing;
+        }
+
+        double levelOf (const std::string& cueId) const
+        {
+            const auto* live = liveRunOf (cueId);
+            return live != nullptr ? live->ownLevel : -999.0;
+        }
+
+        //  The value last written at an address by a record, or nothing.
+        std::string sentTo (const std::string& address)
+        {
+            std::string found;
+
+            for (const auto& record : LogFile::parse (engine.log().contents()).records)
+                if (record.command == "node.set" && record.args.size() >= 2 && record.args[0].isString()
+                      && record.args[0].getString() == address)
+                    found = record.args[1].isNumber() ? osc::formatDouble (record.args[1].asDouble()) : "?";
+
+            return found;
+        }
+
+        tree::MountTable mounts;
+        std::map<std::string, std::int64_t> since;
+    };
+}
+
+TEST_CASE ("seek: in an automatic sequence, what follows a member with no end waits for it after a scrub and a load (audit 2027-01-02, C8)")
+{
+    for (const auto* vamp : { "a range round for ever", "a still" })
+        for (const auto* how : { "played", "scrubbed", "loaded" })
+        {
+            const auto word = std::string (how);
+            CAPTURE (std::string (vamp));
+            CAPTURE (word);
+
+            SceneNight rig;
+            rig.durations["thunder.wav"] = 4.0;
+            rig.set (rig.scene, "mode", "sequence");
+            rig.set (rig.scene, "advance", "auto");
+            rig.set (rig.middle, "preWait", "0");
+            rig.set (rig.late, "preWait", "0");
+
+            auto between = rig.middle;
+
+            if (std::string (vamp) == "a still")
+            {
+                REQUIRE (rig.document.remove (rig.middle).ok);
+                between = rig.make (rig.scene, 1, "video", "Still", { { "source", "fill" }, { "canvas", rig.document.createCanvas ("Wall").id } });
+            }
+            else
+            {
+                const auto range = rig.document.createRange (between, 0.0, 2.0);
+                REQUIRE (range.ok);
+                REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+            }
+
+            if (word == "loaded")
+            {
+                REQUIRE (rig.jumpTo (rig.scene, 2.0).rejected == 0);
+            }
+            else
+            {
+                rig.fire (rig.scene);
+                rig.play (1.0);
+
+                if (word == "scrubbed")
+                    rig.seek (newestRunOf (rig, rig.scene), 2.0);
+            }
+
+            //  The vamp plays alone for as long as it likes - the audio side never ends a range that goes round.
+            for (int n = 0; n < 300; ++n)
+            {
+                const auto was = rig.audio.playing;
+                rig.play (0.02);
+
+                if (const auto* loop = rig.liveRunOf (between); loop != nullptr && loop->track >= 0 && was.count (loop->track) > 0)
+                    rig.audio.playing.insert (loop->track);
+            }
+
+            CHECK (rig.going (between));
+            CHECK (rig.liveRunOf (rig.late) == nullptr);
+
+            //  And once it is stopped the next one comes, once.
+            REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (rig.liveRunOf (between)->id) }).rejected == 0);
+            rig.play (0.6);
+            CHECK (rig.going (rig.late));
+            CHECK (runsOfCue (rig, rig.late) == 1u);
+        }
+}
+
+TEST_CASE ("go.doh: a scene put back has its sounds where its own fades had them, and a fade under way goes on (audit 2027-01-02, C10)")
+{
+    for (const auto* how : { "a fade that is over", "a fade-out under way", "a stop cue under way", "a fade under way", "the scene's own fade under way" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        const auto over = word == "a fade that is over";
+        const auto stops = word == "a stop cue under way";
+        const auto itself = word == "the scene's own fade under way";
+        const auto plain = itself || word == "a fade under way";
+
+        SceneNight rig;
+
+        if (stops)
+            rig.make (rig.scene, 3, "transport", "Out", { { "target", rig.early }, { "verb", "fade" }, { "duration", "10" }, { "preWait", "1" } });
+        else
+            rig.make (rig.scene, 3, "fade", "Down", { { "target", itself ? rig.scene : rig.early }, { "level", over ? "-30" : plain ? "-40" : "-120" },
+                                                      { "duration", over ? "0.5" : "10" }, { "preWait", "1" },
+                                                      { "stopWhenDone", over || plain ? "false" : "true" } });
+
+        const auto stop = rig.make (rig.listId, 4, "transport", "Scene out", { { "target", rig.scene } });
+        rig.fire (rig.scene);
+        rig.play (4.0);
+
+        const auto before = itself ? rig.levelOf (rig.scene) : rig.levelOf (rig.early);
+        REQUIRE (before < -5.0);
+        rig.press (stop);
+        rig.play (0.5);
+        REQUIRE (rig.liveRunOf (rig.scene) == nullptr);
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (1.5);                                     // past the panic fade it arrives over
+
+        REQUIRE (rig.liveRunOf (rig.scene) != nullptr);
+        REQUIRE (rig.liveRunOf (rig.early) != nullptr);
+        const auto after = itself ? rig.levelOf (rig.scene) : rig.levelOf (rig.early);
+        CAPTURE (before);
+        CAPTURE (after);
+
+        if (over)
+        {
+            CHECK (after == doctest::Approx (-30.0));
+            continue;
+        }
+
+        CHECK (after < before + 0.5);
+
+        //  And it lands where it was going, and stops what it was to stop.
+        rig.play (10.0);
+
+        if (plain)
+            CHECK (rig.levelOf (itself ? rig.scene : rig.early) == doctest::Approx (-40.0));
+        else
+            CHECK (rig.liveRunOf (rig.early) == nullptr);
+    }
+}
+
+TEST_CASE ("go.doh: a scene comes back though a MIDI note, an endless code or a switch stands above it in the list (audit 2027-01-02, C18 and C13)")
+{
+    for (const auto* above : { "a note", "a note inside it", "a switch nobody fired" })
+    {
+        const auto word = std::string (above);
+        CAPTURE (word);
+        SceneNight rig;
+
+        if (word == "a switch nobody fired")
+            rig.make (rig.listId, 0, "transport", "TWO off", { { "verb", "disable" }, { "target", rig.middle } });
+        else
+            rig.make (word == "a note" ? rig.listId : rig.scene, 0, "midi", "Note", { { "type", "noteOn" }, { "data1", "60" }, { "data2", "100" } });
+
+        const auto stop = rig.make (rig.listId, 5, "transport", "Scene out", { { "target", rig.scene } });
+        rig.fire (rig.scene);
+        rig.play (4.0);
+        rig.press (stop);
+        rig.play (0.5);
+        REQUIRE (rig.liveRunOf (rig.scene) == nullptr);
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (1.5);
+
+        INFO (reportOf (rig));
+        CHECK (rig.going (rig.scene));
+        CHECK (rig.going (rig.early));
+        CHECK (rig.going (rig.middle));
+    }
+}
+
+TEST_CASE ("seek: past an inner scene, its header's messages are sent and one that is over has said all of its (audit 2027-01-02, C12)")
+{
+    for (const auto loops : { "1", "2" })
+        for (const auto* to : { "inside it", "past its end" })
+        {
+            CAPTURE (std::string (loops));
+            CAPTURE (std::string (to));
+
+            SceneNight rig;
+            rig.set (rig.scene, "loops", loops);
+            const auto inner = rig.make (rig.scene, 3, "group", "Inner", { { "mode", "timeline" }, { "preWait", "5" } });
+            const auto header = rig.document.createRole (inner, "header").id;
+            rig.make (header, 0, "osc", "Head", { { "address", "/lx/head" }, { "value", "f:0.5" } });
+            rig.make (inner, 0, "osc", "Member", { { "address", "/lx/member" }, { "value", "f:0.25" } });
+            const auto song = rig.make (inner, 1, "media", "Song", { { "file", "short.wav" } });
+            rig.durations["short.wav"] = 8.0;
+
+            rig.fire (rig.scene);
+            rig.play (2.0);
+            REQUIRE (rig.sentTo ("/lx/head") == "");
+
+            rig.seek (newestRunOf (rig, rig.scene), std::string (to) == "inside it" ? 9.0 : 20.0);
+            rig.play (0.1);
+            CHECK (rig.sentTo ("/lx/head") == "0.5");
+            CHECK (rig.sentTo ("/lx/member") == "0.25");
+            CHECK ((rig.liveRunOf (song) != nullptr) == (std::string (to) == "inside it"));
+        }
+}
+
+TEST_CASE ("seek: a scene is scrubbed with the members its round has, whatever is switched elsewhere (audit 2027-01-02, C13)")
+{
+    for (const auto* how : { "a disable above it nobody fired", "switched off since", "written off, switched on" })
+        for (const auto* loops : { "1", "2" })
+        {
+            const auto word = std::string (how);
+            CAPTURE (word);
+            CAPTURE (std::string (loops));
+
+            SceneNight rig;
+            rig.set (rig.scene, "loops", loops);
+
+            if (word == "a disable above it nobody fired")
+                rig.make (rig.listId, 0, "transport", "TWO off", { { "verb", "disable" }, { "target", rig.middle } });
+
+            const auto turn = rig.make (rig.listId, 5, "transport", "TWO", { { "verb", word == "switched off since" ? "disable" : "enable" }, { "target", rig.middle } });
+
+            if (word == "written off, switched on")
+            {
+                rig.set (rig.middle, "enabled", "false");
+                rig.fire (turn);
+                rig.play (0.1);
+            }
+
+            rig.fire (rig.scene);
+            rig.play (4.0);
+            REQUIRE (rig.going (rig.middle));
+
+            if (word == "switched off since")
+            {
+                rig.fire (turn);
+                rig.play (0.1);
+            }
+
+            const auto scene = newestRunOf (rig, rig.scene);
+            rig.seek (scene, 5.0);
+            rig.play (0.2);
+            CHECK (rig.going (rig.early));
+            CHECK (rig.going (rig.middle));
+
+            //  And the scene ends - or its round does - when its last member has.
+            rig.play (37.0);
+            CHECK ((std::string (loops) == "1" ? rig.liveRunOf (rig.scene) == nullptr
+                                               : rig.runs.find (scene)->iteration == 2));
+        }
+}
+
+TEST_CASE ("seek: what a later GO had made of a member's level goes with it wherever its scene is scrubbed (audit 2027-01-02, C19)")
+{
+    for (const auto* loops : { "1", "2" })
+    {
+        CAPTURE (std::string (loops));
+        SceneNight rig;
+        rig.set (rig.scene, "loops", loops);
+
+        //  The scene's own fade of its second sound, from five seconds on.
+        rig.make (rig.scene, 3, "fade", "Under", { { "target", rig.middle }, { "level", "-12" }, { "duration", "2" }, { "preWait", "5" } });
+        const auto dip = rig.make (rig.listId, 5, "fade", "Dip", { { "target", rig.early }, { "level", "-30" }, { "duration", "0.5" } });
+
+        rig.fire (rig.scene);
+        rig.play (3.0);
+        rig.fire (dip);
+        rig.play (1.0);
+        REQUIRE (rig.levelOf (rig.early) == doctest::Approx (-30.0));
+
+        const auto scene = newestRunOf (rig, rig.scene);
+
+        for (const auto second : { 5.5, 6.0, 6.5, 3.0, 12.0, 4.0 })
+        {
+            CAPTURE (second);
+            rig.seek (scene, second);
+            rig.play (0.1);
+            CHECK (rig.levelOf (rig.early) == doctest::Approx (-30.0));
+        }
+
+        //  The one its own scene fades is where the scene has it, no lower for the hand having gone through the fade.
+        rig.seek (scene, 9.0);
+        rig.play (0.1);
+        CHECK (rig.levelOf (rig.middle) == doctest::Approx (-12.0));
+        rig.seek (scene, 3.0);
+        rig.play (0.1);
+        CHECK (rig.levelOf (rig.middle) == doctest::Approx (0.0));
+    }
 }

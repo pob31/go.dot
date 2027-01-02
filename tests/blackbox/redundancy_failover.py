@@ -303,6 +303,27 @@ def run() -> int:
             report.check(wait_for(lambda: read_backup("/godot/pair/inStep") == "true", 6.0),
                          "and is seated in step before anything is asked of it",
                          f"backup {pair_rows(read_backup)}")
+            # === TAKEN OVER BEFORE ANYTHING HAS RUN ==================================
+            # The machine that took over acted on the other's last word, said before the order reached it, and
+            # took its own seat back: one press in four, nobody sending for a second (audit 2027-01-02, C21).
+            undone = []
+            for turn in range(8):
+                taker, read_taker, read_other = ((backup, read_backup, read_main) if turn % 2 == 0
+                                                 else (main, read_main, read_backup))
+                sender(taker)("pair.takeOver")
+                wait_for(lambda: read_taker("/godot/pair/sending") == "true"
+                         and read_other("/godot/pair/state") == "following", 3.0)
+                until = time.monotonic() + 0.4
+                while time.monotonic() < until:
+                    if read_taker("/godot/pair/sending") != "true" or read_other("/godot/pair/state") != "following":
+                        undone.append(turn)
+                        break
+                    time.sleep(0.02)
+            report.equal(undone, [], "Take over pressed on each in turn, nothing played yet: it stands every time")
+            report.check(wait_for(lambda: read_main("/godot/pair/state") == "leading"
+                                  and read_backup("/godot/pair/inStep") == "true", 6.0),
+                         "and the main has the show again, its backup in step", f"backup {pair_rows(read_backup)}")
+
             report.check(aim_at_the_device(send_main, read_backup),
                          "the two devices retyped at the main are retyped on the backup")
 

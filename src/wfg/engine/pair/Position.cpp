@@ -250,8 +250,15 @@ namespace wfg::pair
         {
             grid.anchorTick += by;
 
-            if (grid.anchorSample > 0 && grid.sampleRate > 0)
+            /*  BELOW NOUGHT on a machine started since (audit 2027-01-02, C23), which
+                is a sample like another: nought alone is "not placed yet". */
+            if (grid.anchorSample != 0 && grid.sampleRate > 0)
+            {
                 grid.anchorSample = map.sampleOnThisClock (grid.anchorSample, by, grid.sampleRate);
+
+                if (grid.anchorSample == 0)
+                    grid.anchorSample = 1;
+            }
         }
 
         //  A CODE MAP'S ANCHOR IS A SAMPLE of the leader's clock, moved with its ticks (TG.5).

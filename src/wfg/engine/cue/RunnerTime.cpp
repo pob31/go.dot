@@ -1246,7 +1246,7 @@ namespace wfg::cue
         const auto slot = static_cast<std::size_t> (run.range);
 
         if (target.range != run.range || slot >= run.playingSlices.size() || run.bent || run.passSamples <= 0
-              || run.rangeStartedAtSample <= 0 || now < run.rangeStartedAtSample)
+              || ! run.inASlice() || now < run.rangeStartedAtSample)
             return false;
 
         const auto playing = run.playingSlices[slot];

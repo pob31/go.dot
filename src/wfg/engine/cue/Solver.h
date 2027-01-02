@@ -95,6 +95,13 @@ namespace wfg::cue
             operator asks for both: "back to cue 12" is -1, and "back to where
             we were in the underscore" is a number. */
         double offset = -1.0;
+
+        /*  WHAT IS SWITCHED ON AND OFF, AS IT REALLY IS (audit 2027-01-02, C13),
+            for a scene that is running: each cue whose state is not its row's.
+            None, and the enable and disable cues before the place are read for
+            it, as if each had been fired - which a scrub of a scene fired from
+            its own row took for the truth, and dropped a member that played. */
+        const std::map<std::string, bool>* switches = nullptr;
     };
 
     /*  WHERE A PLANNED RUN IS IN ITS OWN LIFE.
@@ -412,7 +419,8 @@ namespace wfg::cue
                           const std::map<std::string, double>* durations,
                           const juce::ValueTree& group,
                           const std::vector<std::string>& round,
-                          double seconds);
+                          double seconds,
+                          const std::map<std::string, bool>* switches = nullptr);
 
     /*  WHETHER THE WALK TIMES THIS GROUP'S MEMBERS AS IT IS WRITTEN - a
         timeline or an automatic sequence, one round, every member, in order,

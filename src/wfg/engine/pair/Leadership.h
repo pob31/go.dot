@@ -120,6 +120,13 @@ namespace wfg::pair
             silent, still counted its dead leader as there and sending. */
         bool peerHeardHere = true;
 
+        /*  TOLD TO HOLD, AND NOT YET HEARD TO (audit 2027-01-02, C21): this
+            machine's seat is its operator's choice, or the other's, made less than
+            a timeout ago. What the other last said it is was said before it had
+            the order, and words of its still on their way are no sign that it
+            goes on sending (`byAnOperator`). */
+        bool peerToldToHold = false;
+
         //  This machine.
         bool fresh = true;                      // AGA: no GO applied, no cue run, since it started
         std::string stream;                     // its own stream's identity, for a tie between two fresh mains
@@ -158,6 +165,9 @@ namespace wfg::pair
     enum class Ask { takeOver, handOver, keep };
 
     std::optional<Move> asked (const Seated& now, Ask ask, const Situation& situation);
+
+    /** Whether a sending seat was taken by an operator, on either machine, the other then told to hold or holding. */
+    bool byAnOperator (const std::string& reason) noexcept;
 
     /** What the other machine's operator chose, told to this one. */
     std::optional<Move> ordered (const Seated& now, const Ordered& order, const Situation& situation);

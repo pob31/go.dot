@@ -8395,6 +8395,8 @@ namespace
                                      situation.linked = pairRole != wfg::pair::Role::none && presence.linked (now, timeout);
                                      situation.fresh = ranNothing;
                                      situation.peerHeardHere = presence.heardSince (seatTakenAt);
+                                     situation.peerToldToHold = wfg::pair::byAnOperator (seated.reason)
+                                                                  && std::chrono::duration<double> (now - seatTakenAt).count() <= timeout;
 
                                      if (presence.saidCount() != peerSaidSeen)
                                      {

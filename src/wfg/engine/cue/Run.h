@@ -60,6 +60,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -425,6 +426,11 @@ namespace wfg::cue
         }
     };
 
+    /*  NO SAMPLE, where one may lie below nought: what a backup is seated in can
+        have begun before this machine's own count did (audit 2027-01-02, C20, C23),
+        and "nought or less" read such a start as one that had not happened. */
+    inline constexpr std::int64_t noSample = std::numeric_limits<std::int64_t>::min();
+
     struct Run
     {
         /** Generated, and logged as applied like every generated identifier. */
@@ -562,6 +568,11 @@ namespace wfg::cue
             the jump is, and a replay solves the same trim. */
         double seatedTrimDb = 0.0;
 
+        /*  WHAT OF ITS LEVEL SOMETHING OUTSIDE ITS SCENE MADE, as the last seek of
+            the scene reckoned it (audit 2027-01-02, C19): a later GO's dip, which
+            goes with the sound wherever a hand puts its scene. */
+        double outsideDb = 0.0;
+
         /*  THE CUE'S LEVEL LANE (namespace draft §20): a volume curve over the
             FILE, and the fourth term of this run's sum, beside `ownLevel`,
             `trim` and the DCAs. A term of THIS run's sum and of nobody else's:
@@ -689,10 +700,10 @@ namespace wfg::cue
             at the incoming in-point - and wrong for a level, which would take
             the incoming slice's value before the sound had left the outgoing
             one. So the outgoing clock is kept here until the crossing: its
-            origin, where it began and how long a pass of it is. Nought
+            origin, where it began and how long a pass of it is. `noSample` in
             `laneOutgoingAt` is "no boundary pending". */
         double laneOutgoingOrigin = 0.0;
-        std::int64_t laneOutgoingAt = 0;
+        std::int64_t laneOutgoingAt = noSample;
         std::int64_t laneOutgoingPass = 0;
 
         /*  And, when the outgoing clock is a slice moved under itself (§33),
@@ -949,8 +960,13 @@ namespace wfg::cue
 
             Scheduler bookkeeping rather than model state, like
             `launchedAtSample`: the pass arithmetic is a division from here, and
-            a replay never does it because it has no sample counter. */
-        std::int64_t rangeStartedAtSample = 0;
+            a replay never does it because it has no sample counter. BELOW NOUGHT
+            for a slice carried on that began before the count did; `noSample`
+            before any. */
+        std::int64_t rangeStartedAtSample = noSample;
+
+        /** Whether a slice's clock runs: one of the cue's ranges was entered. */
+        bool inASlice() const noexcept { return rangeStartedAtSample != noSample; }
 
         /*  How many passes the current range was asked for when it was entered,
             and how long one pass is in samples. Both RE-READ at every boundary

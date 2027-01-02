@@ -3669,6 +3669,344 @@ TEST_CASE ("video: a movie with its own sound, faded out twice or its sound fade
     }
 }
 
+/*  THE AUDIT OF 2027-01-02, on a movie with its own sound: one place for the rig
+    they share, a player whose disk answers when told. */
+namespace
+{
+    struct MovieNight
+    {
+        MovieNight (const char* delay = "none")
+        {
+            rig.runner.setPlayer (&audio);
+            rig.runner.setMediaDurations (&lengths);
+            makeLockedMovie (rig, delay, "100");
+            REQUIRE (rig.submitAndTick ("list.focus", { str ("VD000001") }).applied >= 1);
+        }
+
+        static osc::Value str (const std::string& s) { return osc::Value::string (s); }
+
+        void run (int ticks, bool diskAnswers = true)
+        {
+            for (int n = 0; n < ticks; ++n)
+            {
+                if (diskAnswers)
+                    audio.completeArms (rig.engine);
+
+                audio.now = rig.tick * 960;
+                rig.tickOnce();
+            }
+        }
+
+        void send (const std::string& name, std::vector<osc::Value> args = {})
+        {
+            REQUIRE (rig.engine.submit ("cli", name, std::move (args)));
+        }
+
+        //  How many of the sound's runs play on under the newest run of the movie.
+        int soundsUnderTheMovie() const
+        {
+            const auto* movie = rig.runOf ("VD000060");
+            auto count = 0;
+
+            for (const auto& run : rig.runs.all())
+                if (run.cue == "VD000061" && movie != nullptr && run.parent == movie->id && ! run.isFinished()
+                      && run.state == cue::runState::playing && ! run.takenBack && ! run.stopAsked)
+                    ++count;
+
+            return count;
+        }
+
+        std::map<std::string, double> lengths { { "clip.mov", 60.0 }, { "clip (sound).wav", 60.0 } };
+        LaunchingPlayer audio;
+        VideoRig rig;
+    };
+}
+
+TEST_CASE ("video: a movie given its GO again while its last run goes out has its own sound, by itself and in a scene (audit 2027-01-02, C1)")
+{
+    const auto str = MovieNight::str;
+
+    for (const auto* where : { "by itself", "in a scene" })
+        for (const auto* how : { "Doh!", "Esc", "Esc Esc", "its fade-out", "all in one tick" })
+            for (const auto later : { 1, 5, 20, 45, 80 })
+            {
+                const auto word = std::string (how);
+                const auto inAScene = std::string (where) == "in a scene";
+                CAPTURE (std::string (where));
+                CAPTURE (word);
+                CAPTURE (later);
+
+                MovieNight night;
+                auto& rig = night.rig;
+
+                if (inAScene)
+                {
+                    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (0), str ("group"), str ("Scene"),
+                                                                str ("VD000070"), str ("mode"), str ("timeline") }).applied >= 1);
+                    REQUIRE (rig.submitAndTick ("object.move", { str ("VD000060"), str ("VD000070"), osc::Value::int32 (0) }).applied >= 1);
+                }
+
+                const auto* fired = inAScene ? "VD000070" : "VD000060";
+                REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (3), str ("fade"), str (""), str ("VD000050"),
+                                                            str ("stopWhenDone"), str ("true"), str ("duration"), str ("3"),
+                                                            str ("target"), str (fired) }).applied >= 1);
+
+                REQUIRE (rig.submitAndTick ("standby.set", { str (fired) }).applied >= 1);
+                night.run (5);
+                night.send ("go");
+                night.run (50);
+                REQUIRE (night.soundsUnderTheMovie() == 1);
+                const auto first = rig.runOf ("VD000060")->id;
+
+                if (word == "Doh!")
+                    night.send ("go.doh");
+                else if (word == "Esc")
+                    night.send ("run.stopAll");
+                else if (word == "its fade-out")
+                    night.send ("cue.fire", { str ("VD000050") });
+                else
+                    night.send ("run.killAll");
+
+                if (word != "all in one tick")
+                    night.run (later);
+
+                if (word == "Doh!")
+                    night.send ("go");
+                else
+                    night.send ("cue.fire", { str (fired) });
+
+                night.run (60);
+                REQUIRE (rig.runOf ("VD000060")->id != first);
+                CHECK_FALSE (rig.runOf ("VD000060")->isFinished());
+                CHECK (night.soundsUnderTheMovie() == 1);
+            }
+}
+
+TEST_CASE ("video: a movie fired while its sound plays by itself leaves that sound as it is (namespace draft 37.5)")
+{
+    const auto str = MovieNight::str;
+    MovieNight night;
+    night.send ("cue.fire", { str ("VD000061") });
+    night.run (20);
+    night.send ("cue.fire", { str ("VD000060") });
+    night.run (20);
+    CHECK (night.soundsUnderTheMovie() == 0);
+    CHECK (night.audio.launches.size() == 1u);
+}
+
+TEST_CASE ("video: a movie fired by name while the standby holds its sound for a scene has a sound of its own, and so has the scene (audit 2027-01-02, beside C1)")
+{
+    const auto str = MovieNight::str;
+    MovieNight night;
+    auto& rig = night.rig;
+    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (0), str ("group"), str ("Scene"),
+                                                str ("VD000070"), str ("mode"), str ("timeline") }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("object.move", { str ("VD000060"), str ("VD000070"), osc::Value::int32 (0) }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("standby.set", { str ("VD000070") }).applied >= 1);
+    night.run (10);
+    REQUIRE (rig.runOf ("VD000061") != nullptr);            // made ready under the scene
+
+    night.send ("cue.fire", { str ("VD000060") });
+    night.run (20);
+    CHECK (night.soundsUnderTheMovie() == 1);
+}
+
+TEST_CASE ("video: Doh! on a fade-out fired while the movie waited its pre-wait puts back the picture with the sound, and says one it could not (audit 2027-01-02, C2)")
+{
+    const auto str = MovieNight::str;
+
+    for (const auto* kind : { "opacity:0", "names nothing", "a stop cue" })
+        for (const auto* fadeIn : { "0", "0.5" })
+            for (const auto* when : { "under way", "over", "over before it came up" })
+            {
+                const auto word = std::string (kind);
+                const auto moment = std::string (when);
+                CAPTURE (word);
+                CAPTURE (std::string (fadeIn));
+                CAPTURE (moment);
+
+                MovieNight night;
+                auto& rig = night.rig;
+                REQUIRE (rig.document.setAttribute ("/godot/cue/VD000060/preWait", "1").ok);
+                REQUIRE (rig.document.setAttribute ("/godot/cue/VD000060/fadeIn", fadeIn).ok);
+                const auto* seconds = moment == "over before it came up" ? "0.3" : "2";
+
+                if (word == "a stop cue")
+                    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("transport"), str (""), str ("VD000050"),
+                                                                str ("verb"), str ("fade"), str ("duration"), str (seconds),
+                                                                str ("target"), str ("VD000060") }).applied >= 1);
+                else
+                    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("fade"), str (""), str ("VD000050"),
+                                                                str ("stopWhenDone"), str ("true"), str ("duration"), str (seconds),
+                                                                str ("target"), str ("VD000060"),
+                                                                str ("video"), str (word == "opacity:0" ? "opacity:0" : "") }).applied >= 1);
+
+                REQUIRE (rig.submitAndTick ("standby.set", { str ("VD000060") }).applied >= 1);
+                night.run (5);
+                night.send ("go");
+                night.run (25);
+                REQUIRE (rig.submitAndTick ("standby.set", { str ("VD000050") }).applied >= 1);
+                night.send ("go");
+                night.run (moment == "under way" ? 50 : 130);
+                REQUIRE (rig.runOf ("VD000060") != nullptr);
+                const auto movie = rig.runOf ("VD000060")->id;
+
+                if (moment == "under way")
+                {
+                    REQUIRE_FALSE (rig.sink.points[movie].empty());
+                    REQUIRE (rig.sink.points[movie].back().value < 0.95);
+                }
+
+                night.send ("go.doh");
+                night.run (150);
+                const auto report = rig.runner.listState().dohReport().text;
+                CAPTURE (report);
+
+                if (moment == "under way")
+                {
+                    CHECK (rig.sink.points[movie].back().value == doctest::Approx (1.0));
+                    CHECK_FALSE (rig.runs.find (movie)->isFinished());
+                    CHECK (rig.runOf ("VD000061")->ownLevel == doctest::Approx (0.0));
+                    CHECK_FALSE (rig.runOf ("VD000061")->isFinished());
+                    CHECK (report.empty());
+                    continue;
+                }
+
+                CHECK (rig.runs.find (movie)->isFinished());
+                CHECK (report.find ("a picture the GO stopped - not put back") != std::string::npos);
+                CHECK (report.find ("inside a scene") == std::string::npos);
+            }
+}
+
+TEST_CASE ("video: a movie's fade-out takes it down though its sound's cue was deleted since, and never another run of that sound (audit 2027-01-02, C3)")
+{
+    const auto str = MovieNight::str;
+
+    for (const auto* kind : { "a fade cue", "a stop cue" })
+        for (const auto* how : { "deleted", "fired by name too" })
+        {
+            const auto word = std::string (how);
+            CAPTURE (std::string (kind));
+            CAPTURE (word);
+            MovieNight night;
+            auto& rig = night.rig;
+
+            if (std::string (kind) == "a fade cue")
+                REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("fade"), str (""), str ("VD000050"),
+                                                            str ("stopWhenDone"), str ("true"), str ("duration"), str ("2"),
+                                                            str ("target"), str ("VD000060"), str ("video"), str ("opacity:0") }).applied >= 1);
+            else
+                REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("transport"), str (""), str ("VD000050"),
+                                                            str ("verb"), str ("fade"), str ("duration"), str ("2"),
+                                                            str ("target"), str ("VD000060") }).applied >= 1);
+
+            night.send ("cue.fire", { str ("VD000060") });
+            night.run (50);
+            REQUIRE (night.soundsUnderTheMovie() == 1);
+            const auto movie = rig.runOf ("VD000060")->id;
+            const auto sound = rig.runOf ("VD000061")->id;
+
+            if (word == "deleted")
+                REQUIRE (rig.submitAndTick ("object.delete", { str ("VD000061") }).applied >= 1);
+
+            night.send ("cue.fire", { str ("VD000050") });
+            night.run (50);
+            CHECK (rig.sink.points[movie].back().value < 0.7);
+            CHECK (rig.runs.find (sound)->ownLevel < -3.0);
+
+            night.run (100);
+            CHECK (rig.runs.find (movie)->isFinished());
+            CHECK (rig.runs.find (sound)->isFinished());
+            CHECK (rig.runOf ("VD000050")->state == cue::runState::done);
+            CHECK (rig.sink.removed.size() == 1);
+        }
+}
+
+TEST_CASE ("video: a picture on its way to black keeps its own pace under a slower fade-out of its scene (audit 2027-01-02, C5)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+
+    for (const auto* scene : { "a stop cue", "a fade cue" })
+        for (const auto* inner : { "the picture's own", "the scene inside" })
+        {
+            CAPTURE (std::string (scene));
+            CAPTURE (std::string (inner));
+            const auto inside = std::string (inner) == "the scene inside";
+            VideoRig rig;
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (0), str ("group"), str ("Scene"),
+                                                        str ("VD000070"), str ("mode"), str ("timeline") }).applied >= 1);
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000070"), osc::Value::int32 (0), str ("group"), str ("Inside"),
+                                                        str ("VD000072"), str ("mode"), str ("timeline") }).applied >= 1);
+            REQUIRE (rig.submitAndTick ("object.move", { str ("VD000002"), str ("VD000072"), osc::Value::int32 (0) }).applied >= 1);
+
+            const auto fadeOut = [&] (const char* id, const char* target, const char* seconds, bool byFade)
+            {
+                if (byFade)
+                    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("fade"), str (""), str (id),
+                                                                str ("stopWhenDone"), str ("true"), str ("duration"), str (seconds),
+                                                                str ("target"), str (target) }).applied >= 1);
+                else
+                    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("transport"), str (""), str (id),
+                                                                str ("verb"), str ("fade"), str ("duration"), str (seconds),
+                                                                str ("target"), str (target) }).applied >= 1);
+            };
+
+            fadeOut ("VD000050", inside ? "VD000072" : "VD000002", "4", true);
+            fadeOut ("VD000051", "VD000070", "10", std::string (scene) == "a fade cue");
+
+            rig.submitAndTick ("cue.fire", { str ("VD000070") });
+            rig.ticks (80);
+            REQUIRE (rig.runOf ("VD000002") != nullptr);
+            const auto picture = rig.runOf ("VD000002")->id;
+
+            rig.submitAndTick ("cue.fire", { str ("VD000050") });
+            rig.ticks (50);
+            rig.submitAndTick ("cue.fire", { str ("VD000051") });
+            rig.ticks (100);
+            CHECK (rig.sink.points[picture].back().value == doctest::Approx (0.25).epsilon (0.1));
+            CHECK (rig.sink.removed.empty());
+            rig.ticks (60);
+            CHECK (rig.sink.points[picture].back().value < 0.02);
+            CHECK (rig.sink.removed.size() == 1);
+        }
+}
+
+TEST_CASE ("video: a movie's pre-wait keeps the sound the standby made ready, and lets it go with the movie (audit 2027-01-02, C7)")
+{
+    const auto str = MovieNight::str;
+    MovieNight night;
+    auto& rig = night.rig;
+    REQUIRE (rig.document.setAttribute ("/godot/cue/VD000060/preWait", "1").ok);
+    REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("media"), str ("Next"), str ("VD000062"),
+                                                str ("file"), str ("clip (sound).wav") }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("standby.set", { str ("VD000060") }).applied >= 1);
+    night.run (10);
+    REQUIRE (rig.runOf ("VD000061") != nullptr);
+    const auto armed = rig.runOf ("VD000061")->id;
+
+    night.send ("go");
+    night.run (20);
+    CHECK_FALSE (rig.runs.find (armed)->isFinished());
+
+    SUBCASE ("the movie comes up, and takes it")
+    {
+        night.run (50, false);                              // whatever were asked of the disk now would not be answered
+        REQUIRE (rig.runOf ("VD000060") != nullptr);
+        CHECK (rig.runOf ("VD000061")->id == armed);
+        CHECK (night.soundsUnderTheMovie() == 1);
+        REQUIRE (night.audio.launches.size() == 1u);
+        CHECK (night.audio.launches.front().second == rig.sink.points[rig.runOf ("VD000060")->id].front().sample);
+    }
+
+    SUBCASE ("the movie is stopped in its wait, and the sound is given back")
+    {
+        night.send ("run.stop", { str (rig.runOf ("VD000060")->id) });
+        night.run (10);
+        CHECK (rig.runs.find (armed)->isFinished());
+        CHECK (night.audio.launches.empty());
+    }
+}
+
 TEST_CASE ("video: a movie holds back its sound or its picture by its delay, on the sample (namespace draft 70)")
 {
     struct Placed { std::int64_t picture = -1; std::int64_t sound = -1; };

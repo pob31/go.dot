@@ -2283,17 +2283,47 @@ namespace wfg::cue
                           const std::map<std::string, double>* durations,
                           const juce::ValueTree& group,
                           const std::vector<std::string>& round,
-                          double seconds)
+                          double seconds,
+                          const std::map<std::string, bool>* switches)
     {
+        std::optional<Reader> own;
+
+        if (switches != nullptr)
+            own.emplace().startFrom (*switches);
+
         /*  WHAT THE ROUND HAS STOPPED OF ITS OWN BY THEN is over in it (proofread
             2026-12-28, 01-cues 5), for a scrub as for a load. */
-        const auto& read = sharedReader();
+        const auto& read = own.has_value() ? *own : sharedReader();
         SceneClock clock;
         reckonScene (read, durations, group, round, seconds, false, -1.0, clock);
 
-        return planRound (read, document, durations, group, round, seconds,
-                          endedIn (clock, stopsIn (read, document, clock)), false);
+        auto out = planRound (read, document, durations, group, round, seconds,
+                              endedIn (clock, stopsIn (read, document, clock)), false);
+
+        /*  AND WHAT NO RUN OF THE ROUND SAYS (audit 2027-01-02, C12): the header's
+            messages of a scene in it, or its own, all of one that is over. A load
+            had them and a scrub did not, so a hand that went past a scene whose
+            header opens the lamps left them shut. Before the round's own, which
+            are later and win. */
+        std::vector<PlannedValue> values;
+        std::vector<PlannedMidi> midi;
+        std::vector<PlannedTrim> trims;
+        std::vector<Confusion> confused;
+        Placing before { values, midi, &trims, confused };
+        placeSaidBefore (read, document, nullptr, clock, before);
+
+        std::erase_if (values, [&out] (const PlannedValue& said)
+                       { return std::any_of (out.values.begin(), out.values.end(),
+                                             [&said] (const PlannedValue& later) { return later.address == said.address; }); });
+        std::erase_if (midi, [&out] (const PlannedMidi& said)
+                       { return std::any_of (out.midi.begin(), out.midi.end(),
+                                             [&said] (const PlannedMidi& later) { return midiKeyOf (later) == midiKeyOf (said); }); });
+
+        out.values.insert (out.values.begin(), values.begin(), values.end());
+        out.midi.insert (out.midi.begin(), midi.begin(), midi.end());
+        return out;
     }
+
     //==============================================================================
     Plan solve (const doc::ShowDocument& document,
                 const std::map<std::string, double>* durations,
@@ -2316,6 +2346,10 @@ namespace wfg::cue
 
         if (! list.isValid())
             return plan;
+
+        //  Before the walk too: a member written off and switched on since has its place in time.
+        if (aim.switches != nullptr)
+            read.startFrom (*aim.switches);
 
         walk.visitList (list);
 
@@ -2390,18 +2424,29 @@ namespace wfg::cue
             return neverReached (read, entry.node, target->ancestors);
         };
 
-        const auto pass = [&read, &notReached] (const Placed& entry)
+        const auto pass = [&read, &notReached, &aim] (const Placed& entry)
         {
-            if (entry.element == "Transport" && ! notReached (entry))
+            if (aim.switches == nullptr && entry.element == "Transport" && ! notReached (entry))
                 read.pass (entry.node);
         };
+
+        //  As they were at the top - or as they are, for a scene that is running.
+        const auto switchesAfresh = [&read, &aim]
+        {
+            read.forgetSwitches();
+
+            if (aim.switches != nullptr)
+                read.startFrom (*aim.switches);
+        };
+
+        switchesAfresh();
 
         for (const auto& entry : walk.placed)
             if (entry.row < target->row)
                 pass (entry);
 
         const auto happened = fired ? happenedIn (read, document, durations, walk, *target, aim.offset) : Happened {};
-        read.forgetSwitches();
+        switchesAfresh();
 
         const auto inScene = [&happened] (const Placed& entry) { return happened.clock.count (entry.id) > 0; };
 
@@ -2441,7 +2486,7 @@ namespace wfg::cue
             after the scene aimed at long gone, and a stop that fades has stopped
             nothing until it lands - and outside it by its row. */
         std::vector<std::pair<std::string, const Placed*>> stopped;
-        read.forgetSwitches();
+        switchesAfresh();
 
         for (const auto& entry : walk.placed)
         {
@@ -2466,7 +2511,7 @@ namespace wfg::cue
             stopped.push_back ({ what, &entry });
         }
 
-        read.forgetSwitches();
+        switchesAfresh();
 
         /*  A STOP OF A CUE, OR OF A GROUP IT IS IN, fired after it began. Two in
             one scene the machine paces are in the order of its clock, where it

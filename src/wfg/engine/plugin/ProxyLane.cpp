@@ -526,8 +526,8 @@ namespace wfg::plugin
         //  The fence `AudioHost::setBeatClock` has, for its reason (audit 2026-12-24, A3).
         std::atomic_thread_fence (std::memory_order_release);
 
-        header->gridAnchorSample.store (static_cast<std::uint64_t> (std::max<std::int64_t> (0, state.anchorSample)),
-                                        std::memory_order_relaxed);
+        //  Its sign kept: below nought on a backup started after the bars began (audit 2027-01-02, C23).
+        header->gridAnchorSample.store (static_cast<std::uint64_t> (state.anchorSample), std::memory_order_relaxed);
         header->gridAnchorBeat.store (state.clock.anchorBeat, std::memory_order_relaxed);
         header->gridBpmFrom.store (state.clock.bpmFrom, std::memory_order_relaxed);
         header->gridBpmTo.store (state.clock.bpmTo, std::memory_order_relaxed);

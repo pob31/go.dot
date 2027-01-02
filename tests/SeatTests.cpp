@@ -123,6 +123,8 @@ namespace
         }
 
         int slotCount() const override                      { return 2; }
+        void setBeatClock (const cue::BeatClockState& state) override { beatClock = state; }
+        cue::BeatClockState beatClock;
         bool launchAtSample (int track, int, std::int64_t) override { playing.insert (track); return true; }
         bool stop (int track) override                      { playing.erase (track); return true; }
         bool stopAtSample (int track, int, std::int64_t) override { playing.erase (track); return true; }
@@ -3114,6 +3116,23 @@ namespace
             follower.tickOnce (tick + apart, false);
         }
 
+        /*  THE FOLLOWER STARTED LATE (audit 2027-01-02, C20): the leader alone so
+            far, and the other's own count beginning `age` ticks before the next
+            tick - so what plays here began before this machine did. */
+        void leaderAlone (int ticks)
+        {
+            for (int n = 0; n < ticks; ++n)
+                leader.tickOnce (++tick);
+        }
+
+        void startFollower (std::int64_t age = 5)
+        {
+            apart = age - tick;
+
+            for (std::int64_t at = 1; at < age; ++at)
+                follower.tickOnce (at);
+        }
+
         void tell (Machine& machine, const std::string& command, const std::vector<osc::Value>& args)
         {
             REQUIRE (machine.engine.submit (std::string (origin::cli), command, args));
@@ -3324,6 +3343,122 @@ TEST_CASE ("seat: a seat moves what the check calls out and leaves the rest, on 
             //  A whole file played backwards can only be started from its end: left where it is.
             CHECK (launchOf (back) == backAt);
             CHECK (ahead (back) == -out);
+        }
+}
+
+TEST_CASE ("seat: a machine started while a song with ranges plays is in the leader's pass, at its second, and goes on to the next range with it (audit 2027-01-02, C20)")
+{
+    INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
+
+    struct Shape { const char* name; double out; const char* loops; const char* speed; };
+
+    for (const auto& shape : { Shape { "once", 20.0, "1", "1" }, Shape { "four passes", 5.0, "4", "1" }, Shape { "for ever", 20.0, "0", "1" },
+                               Shape { "once, at a speed", 30.0, "1", "1.5" } })
+        for (const std::int64_t age : { std::int64_t { 5 }, std::int64_t { 300 }, std::int64_t { 5000 } })
+        {
+            CAPTURE (std::string (shape.name));
+            CAPTURE (age);
+
+            doc::ShowDocument made;
+            const auto list = made.createList ("Sound").id;
+            const auto song = made.createCue (list, 0, "media", "Song").id;
+            setRow (made, song, "file", "song.wav");
+            setRow (made, song, "rate", shape.speed);
+            const auto first = made.createRange (song, 0.0, shape.out);
+            REQUIRE (first.ok);
+            REQUIRE (made.setAttribute ("/godot/range/" + first.id + "/loops", shape.loops).ok);
+            REQUIRE (made.createRange (song, shape.out, 60.0).ok);
+
+            SeatPair two { doc::CanonicalXml::write (made), { { "song.wav", 600.0 } } };
+            two.leaderAlone (5);
+            two.tell (two.leader, "cue.fire", { s (song) });
+            two.leaderAlone (600);                              // twelve seconds in
+            two.startFollower (age);
+            two.seat();
+            two.step (40);
+
+            CHECK (two.follower.runner.seatNotes().empty());
+            CHECK (two.secondsApart (song) < 0.05);
+            CHECK (SeatPair::runOn (two.follower, song).rangeIteration == SeatPair::runOn (two.leader, song).rangeIteration);
+            CHECK (two.differs() == "");
+
+            //  Past the end of the first range, and five seconds more: never more than a tick or two apart.
+            auto furthest = 0.0;
+            auto leaderAt = -1, followerAt = -1;
+
+            for (int n = 0; n < 700; ++n)
+            {
+                two.step (1);
+                furthest = std::max (furthest, two.secondsApart (song));
+
+                if (leaderAt < 0 && SeatPair::runOn (two.leader, song).range == 1)
+                    leaderAt = n;
+
+                if (followerAt < 0 && SeatPair::runOn (two.follower, song).range == 1)
+                    followerAt = n;
+            }
+
+            CHECK (furthest < 0.07);
+            CHECK (std::abs (leaderAt - followerAt) <= 2);
+            CHECK ((leaderAt >= 0) == (std::string (shape.loops) != "0"));
+            CHECK (two.differs() == "");
+        }
+}
+
+TEST_CASE ("seat: a machine started while clips play on the bar starts the next one on the leader's bar (audit 2027-01-02, C23)")
+{
+    for (const std::int64_t age : { std::int64_t { 5 }, std::int64_t { 5000 } })
+        for (const bool tempoMoves : { false, true })
+        {
+            CAPTURE (age);
+            CAPTURE (tempoMoves);
+
+            doc::ShowDocument made;
+            const auto list = made.createList ("Sound").id;
+            const auto first = made.createCue (list, 0, "media", "First").id;
+            const auto second = made.createCue (list, 1, "media", "Second").id;
+            const auto tempo = made.createCue (list, 2, "transport", "Tempo").id;
+
+            for (const auto& clip : { first, second })
+            {
+                setRow (made, clip, "file", "clip.wav");
+                setRow (made, clip, "quantise", "bar");
+            }
+
+            setRow (made, tempo, "verb", "tempo");
+            setRow (made, tempo, "bpm", "90");
+
+            SeatPair two { doc::CanonicalXml::write (made), { { "clip.wav", 600.0 } } };
+            two.leaderAlone (5);
+            two.tell (two.leader, "cue.fire", { s (first) });
+            two.leaderAlone (1013);
+            two.startFollower (age);
+            two.seat();
+            two.step (40);
+
+            REQUIRE (two.leader.runner.beatGrid().anchored);
+            REQUIRE (two.follower.runner.beatGrid().anchored);
+            CHECK (two.follower.runner.beatGrid().anchorSample == two.leader.runner.beatGrid().anchorSample + two.apart * 960);
+
+            if (tempoMoves)
+            {
+                two.tell (two.leader, "cue.fire", { s (tempo) });
+                two.tell (two.follower, "cue.fire", { s (tempo) });
+                two.step (20);
+            }
+
+            two.tell (two.leader, "cue.fire", { s (second) });
+            two.tell (two.follower, "cue.fire", { s (second) });
+            two.step (200);
+
+            const auto theirs = SeatPair::runOn (two.leader, second).launchedAtSample;
+            const auto ours = SeatPair::runOn (two.follower, second).launchedAtSample;
+            REQUIRE (theirs > 0);
+            CHECK (ours == theirs + two.apart * 960);
+            CHECK (two.differs() == "");
+
+            //  And what the plugins are told of the bars.
+            CHECK (two.follower.audio.beatClock.anchorSample == two.leader.audio.beatClock.anchorSample + two.apart * 960);
         }
 }
 

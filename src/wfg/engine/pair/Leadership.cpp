@@ -56,7 +56,7 @@ namespace wfg::pair
 
         bool peerSends (const Situation& s) noexcept
         {
-            return s.linked && s.peerHeardHere && s.peerSeat.has_value() && sends (*s.peerSeat);
+            return s.linked && s.peerHeardHere && ! s.peerToldToHold && s.peerSeat.has_value() && sends (*s.peerSeat);
         }
 
         bool peerFollows (const Situation& s) noexcept
@@ -324,6 +324,11 @@ namespace wfg::pair
         }
 
         return std::nullopt;
+    }
+
+    bool byAnOperator (const std::string& reason) noexcept
+    {
+        return reason == "take-over" || reason == "keep" || reason == "peer-hand-over";
     }
 
     std::optional<Move> ordered (const Seated& now, const Ordered& order, const Situation& s)

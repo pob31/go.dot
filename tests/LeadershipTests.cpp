@@ -487,6 +487,44 @@ TEST_CASE ("leadership: a machine that took over counts nothing the other said b
     }
 }
 
+TEST_CASE ("leadership: a take-over stands though the other machine's last words were said before the order reached it (audit 2027-01-02, C21)")
+{
+    for (const auto* reason : { "take-over", "keep", "peer-hand-over" })
+        for (const auto role : { Role::backup, Role::main })
+            for (const auto fresh : { true, false })
+            {
+                CAPTURE (std::string (reason));
+                CAPTURE (fresh);
+                CAPTURE (std::string (pair::wordOf (role)));
+
+                //  The other said "leading", and a beat of its arrives after the seat was taken.
+                pair::Situation situation;
+                situation.role = role;
+                situation.linked = true;
+                situation.peerSeat = Seat::leading;
+                situation.peerRole = role == Role::backup ? Role::main : Role::backup;
+                situation.fresh = fresh;
+                situation.peerFresh = false;
+                situation.peerHeardHere = true;
+                situation.peerToldToHold = pair::byAnOperator (reason);
+
+                CHECK_FALSE (pair::decide ({ role, Seat::leading, reason }, situation).has_value());
+                CHECK_FALSE (pair::decide ({ role, Seat::alone, reason }, situation).has_value());
+
+                //  It obeyed: nothing to do. It never did, a timeout later: it counts as it did.
+                situation.peerToldToHold = false;
+                situation.peerSeat = Seat::following;
+                CHECK_FALSE (pair::decide ({ role, Seat::leading, reason }, situation).has_value());
+
+                situation.peerSeat = Seat::leading;
+                CHECK (pair::decide ({ role, Seat::leading, reason }, situation).has_value());
+            }
+
+    //  A seat nobody chose has nobody told: the one a silent stream gave is §211's.
+    for (const auto* reason : { "link-lost", "leader-restarted", "started", "follower-linked", "peer-lost", "peer-take-over" })
+        CHECK_FALSE (pair::byAnOperator (reason));
+}
+
 TEST_CASE ("leadership: the operator's commands are refused where the seat makes them meaningless")
 {
     using pair::Ask;

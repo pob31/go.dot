@@ -347,6 +347,56 @@ TEST_CASE ("edit playback: a scene on standby whose first sound was still being 
     }
 }
 
+/*  THE SAME, OF THE BED IN ITS HEADER (audit 2027-01-02, C4): a block that stands
+    was asked again for its members alone. */
+TEST_CASE ("edit playback: a scene on standby whose header's bed was still being rendered has it made ready again when the render lands, and GO plays it (audit 2027-01-02, C4)")
+{
+    for (const bool lands : { true, false })
+    {
+        CAPTURE (lands);
+        EditShow show;
+
+        const auto scene = show.document.createCue (show.listId, 1, "group", "Storm").id;
+        REQUIRE (show.document.setAttribute ("/godot/cue/" + scene + "/mode", "timeline").ok);
+        REQUIRE (show.document.createCue (scene, 0, "memo", "Lights").ok);
+        show.cueId = show.document.createCue (show.document.createRole (scene, "header").id, 0, "media", "Bed").id;
+        REQUIRE (show.document.setAttribute ("/godot/cue/" + show.cueId + "/file", "night.wav").ok);
+        REQUIRE (show.document.splitSection (show.cueId, 10.0, 30.0, {}).ok);
+        REQUIRE (show.document.setAttribute (cue::standbyAddressOf (show.listId), scene).ok);
+        show.ticks (5);
+
+        REQUIRE (show.lastRun() != nullptr);
+        CHECK (show.lastRun()->error == "rendering");
+
+        if (lands)
+        {
+            show.renderLands (".edits/first.wav");
+            show.ticks (5);
+
+            REQUIRE (show.audio.arms.size() == 1u);
+            CHECK (show.lastRun()->error.empty());
+
+            const auto* block = show.runs.preparedRunOf (scene);
+            REQUIRE (block != nullptr);
+            show.audio.completeArms (show.engine);
+            show.ticks (2);
+            CHECK (show.runs.preparedRunOf (scene)->prepare == cue::preparedness::armed);
+
+            show.submitAndTick ("go");
+            show.ticks (20);
+            CHECK (show.lastRun()->state == cue::runState::playing);
+            CHECK (show.audio.playing.size() == 1u);
+            continue;
+        }
+
+        //  GO before it has: said once more, and the scene goes on without it.
+        show.submitAndTick ("go");
+        show.ticks (20);
+        CHECK (show.lastRun() != nullptr);
+        CHECK (show.audio.playing.empty());
+    }
+}
+
 TEST_CASE ("edit playback: a cue on standby follows a new render once the edits stop, and a launched one follows it at once")
 {
     EditShow show;

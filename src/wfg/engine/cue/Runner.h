@@ -1648,7 +1648,7 @@ namespace wfg::cue
             std::int64_t anchorTick = 0;
             BeatClock clock;
             std::string anchorRun;
-            std::int64_t anchorSample = 0;
+            std::int64_t anchorSample = noSample;
         };
 
         /** The grid as it stands, for a test to read. */
@@ -2025,7 +2025,35 @@ namespace wfg::cue
                 a Doh, fades back in over the panic fade (the author, 2026-09-30,
                 (d)) - a sound and a mic's gate alike. */
             int arrivalTicks = 0;
+
+            /*  Whether the plan's own fades go on under it (audit 2027-01-02, C10):
+                in a scene the GO stopped, put back at its second, those that ride
+                no sound's arrival - on a picture, a scene, a DCA. */
+            bool fadesGoOn = false;
         };
+
+        /*  THE REST OF EACH FADE OF A SCENE'S OWN SOUNDS the second lands inside,
+            taken off the plan and into how each sound arrives (`carryOn`,
+            `micFades`): a fade fired beside an arrival takes it over (HG). */
+        void fadesRideArrivals (std::vector<PlannedRun>& plan, SeatResume& arrival) const;
+
+        //  The mics' of them, each a job of its own once its mic is seated.
+        void beginMicFades (const SeatResume& arrival, const std::map<std::string, std::string>& runFor);
+
+        /*  WHAT IS SWITCHED ON AND OFF IN A SCENE THAT RUNS, as it is (audit
+            2027-01-02, C13): the members of its round on, its others off, and the
+            live marks of the rest. What a scrub and a put-back read, where a jump
+            reads the enable and disable cues of the list. */
+        std::map<std::string, bool> switchesIn (const Run& scene) const;
+
+        /*  What something outside a scene made of its members' levels, added to the
+            trims a scrub of it seats them at, and said by cue (audit 2027-01-02,
+            C19); and what its own fades have made of them at the second it is at. */
+        std::map<std::string, double> keepOutsideLevels (std::int64_t tick, const Run& scene, const juce::ValueTree& group,
+                                                         const std::map<std::string, bool>& switches,
+                                                         std::vector<PlannedTrim>& trims) const;
+        std::vector<PlannedTrim> sceneTrimsNow (std::int64_t tick, const Run& scene, const juce::ValueTree& group,
+                                                const std::map<std::string, bool>& switches) const;
 
         struct DohRoot
         {
@@ -2841,6 +2869,11 @@ namespace wfg::cue
                                std::vector<std::string>& used, std::int64_t tick,
                                const std::set<std::string>& leaveOut);
 
+        /*  The sounds of a standing block's header that had no file, made ready
+            again (audit 2027-01-02, C4). Identifiers as `beginPreparation`'s. */
+        void prepareWhatLackedItsFile (Engine& engine, const std::string& blockRun, const juce::ValueTree& group,
+                                       const NameDraw& drawId, std::vector<std::string>& used, std::int64_t tick);
+
         /*  Whether everything a `preparing` phase issued has arrived: a media
             arm armed, a network cue finished. */
         bool preparationSettled (const GroupJob& job) const;
@@ -3085,13 +3118,14 @@ namespace wfg::cue
             moves; `selfRunId` is the fade or stop cue's own run, made already
             by `armInternal` - a run says which cue it instantiates, and the
             fade's is not its target's. `ticksGone` is how much of the fade is
-            behind it already, for a sound that comes up under it. */
+            behind it already, for a sound that comes up under it. `onRun` is the
+            one run to move, where the newest of the cue's may be another. */
         void beginFade (std::int64_t tick,
                         const std::string& targetCueId,
                         const std::string& selfRunId,
                         double toDb, double seconds, const FadeShapes&, bool stopWhenDone,
                         std::vector<doc::FadePoint> points,
-                        int stopLagTicks = 0, int ticksGone = 0);
+                        int stopLagTicks = 0, int ticksGone = 0, const std::string& onRun = {});
 
         /*  A FADE ON A SPEED (namespace draft §22.6): the target's own speed,
             from wherever it stands to `toRate`, straight or S in the ratio. A
@@ -3494,6 +3528,10 @@ namespace wfg::cue
             anything. Handler state, so a handler may decide by it. */
         bool beingKilled (const Run& run) const;
 
+        /*  Whether a run of a movie's sound is playing, or about to, by itself:
+            not one made ready, going out, or taken back. */
+        bool playsOn (const Run& run) const;
+
         /*  WHETHER A RUN HANGS FROM A ROOT THE DOUBLE ESC SPARES: one only made
             ready, nobody having reached into it - the rule `stopEveryRoot`
             spares by (§23.3). What its pre-sends have queued goes out (§23.10). */
@@ -3893,6 +3931,11 @@ namespace wfg::cue
             it leads to is a record in the log. */
         std::vector<std::string> blocksToGiveBack;
 
+        /*  Sounds the pointer has left that a movie in its pre-wait will take as
+            it comes up (audit 2027-01-02, C7); given back if it never does. */
+        std::vector<std::string> soundsKeptForMovies;
+        bool keptForAWaitingMovie (const Run& sound) const;
+
         /*  RUNS A CLOCK MOVE OR A SETTINGS OPERATION (`audio.apply`,
             `audio.setup`, `plugin.load`) REVOKED, whose pre-sent values are
             still to be put back - or were submitted and not yet seen to land
@@ -4167,6 +4210,11 @@ namespace wfg::cue
                 picture away before it was ever seen. */
             std::int64_t upAt = -1;
 
+            /*  AND THE ONE ITS OWN FADE-IN ENDS ON: before it the picture is not
+                where its cue has it, and a Doh! brings it back there, not to
+                where a fade of the GO caught it. Spent once a fade has it. */
+            std::int64_t risenAt = -1;
+
             int fadeOutTicks = -1;          // asked by Esc, not yet placed
             std::int64_t endsAtTick = -1;   // the fade-out's last tick
             bool removed = false;
@@ -4351,6 +4399,11 @@ namespace wfg::cue
         /*  A fade of a video run begun: noted for a Doh!, what it moves taken
             from the fades before it. */
         void startVideoFade (VideoFade job, const std::string& targetRun, std::int64_t tick);
+
+        /*  What a fade of the GO moves on a picture the GO did not start, noted
+            for a Doh!: as the fade begins for a picture that is up, as it comes
+            up for one the fade was waiting for (audit 2027-01-02, C2). */
+        void notePictureMoved (const VideoFade& job, const VideoJob& shown, std::int64_t tick);
 
         void advanceVideoFades (Engine& engine, std::int64_t tick);
 

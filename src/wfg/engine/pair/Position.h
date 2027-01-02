@@ -250,7 +250,7 @@ namespace wfg::pair
             std::int64_t anchorTick = 0;
             cue::BeatClock clock;
             std::string anchorRun;
-            std::int64_t anchorSample = 0;
+            std::int64_t anchorSample = 0;      // nought: not placed yet; below it, before this machine's count began
             int sampleRate = 0;
         };
 

@@ -232,6 +232,9 @@ namespace wfg::cue
 
         void forgetSwitches() const { switched.clear(); }
 
+        /** Or as they really stand, for a scene that is running (`Aim::switches`). */
+        void startFrom (const std::map<std::string, bool>& asTheyAre) const { switched = asTheyAre; }
+
         const std::map<std::string, bool>& switches() const noexcept { return switched; }
 
     private:

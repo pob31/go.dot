@@ -579,7 +579,8 @@ namespace wfg::cue
         /*  THE BEAT GRID, and which runs are on it (audit 2026-12-26, B121): a
             backup seated without it took the next quantised clip for the first,
             and started it at once on a grid of its own. */
-        at.grid = { grid.anchored, grid.tempoSet, grid.anchorTick, grid.clock, grid.anchorRun, grid.anchorSample,
+        at.grid = { grid.anchored, grid.tempoSet, grid.anchorTick, grid.clock, grid.anchorRun,
+                    grid.anchorSample == noSample ? 0 : grid.anchorSample == 0 ? 1 : grid.anchorSample,
                     audio != nullptr ? audio->sampleRate() : 0 };
 
         for (const auto& run : runs.current())
@@ -1804,7 +1805,7 @@ namespace wfg::cue
         grid.anchorTick = at.grid.anchorTick;
         grid.clock = at.grid.clock;
         grid.anchorRun = at.grid.anchorRun;
-        grid.anchorSample = at.grid.anchorSample;
+        grid.anchorSample = at.grid.anchorSample == 0 ? noSample : at.grid.anchorSample;
 
         for (const auto& [runId, place] : at.onGrid)
             if (auto* run = runs.find (runId))
