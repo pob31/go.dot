@@ -337,6 +337,11 @@ namespace wfg::cue
         double from = 0.0;
         double to = 0.0;
 
+        /*  CURVES THAT GO ROUND: placed, with a start and no end of its own, `to`
+            only its start (B91) - and a scene with one in it is not over when its
+            last sound is (audit 2027-01-02, C11). */
+        bool goesRound = false;
+
         /*  THE CHAIN ITS START IS COUNTED IN, when its start is known whether
             or not its end is (namespace draft §59, TC.7): a timecode cue that
             runs until it is stopped, inside a timeline or an automatic
@@ -483,6 +488,7 @@ namespace wfg::cue
             const auto loops = element == "Osc" && ! length.has_value();
 
             entry.timed = timing.known && (length.has_value() || loops);
+            entry.goesRound = loops;
             entry.chain = entry.timed ? timing.origin : std::string {};
             entry.startChain = timing.known ? timing.origin : std::string {};
             entry.from = timing.at;

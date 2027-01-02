@@ -467,6 +467,9 @@ namespace wfg::cue
         {
             takeReleased (slotId, toRun);
         };
+
+        //  A step is kept for as long as what it started runs (audit 2027-01-02, C9).
+        lists.stillRuns = [this] (const std::string& cueId) { return runs.liveRunOf (cueId) != nullptr; };
     }
 
     Runner::~Runner()
@@ -3453,6 +3456,10 @@ namespace wfg::cue
         if (plan.how == "history")
             lists.retimed (listId, plan.instant, tick);
 
+        //  Before the cue nothing is held, and the GO is its own: the mark is made now (C9).
+        else if (aim.offset < 0.0)
+            lists.loadedFrom (listId, aim.cue, tick);
+
         /*  AND A KILLED PERSISTENT CUE COMES BACK (decision S). A suspension is
             run-local and for the session, and a load-to-time is the operator
             asking the same question again with a new answer - so it is the one
@@ -4550,6 +4557,22 @@ namespace wfg::cue
             fired there; the jobs count the kept members as the round's. */
         seatPlan (engine, tick, holding.plan.runs, runFor, nextId, nullptr, &holding.plan.trims);
 
+        /*  WHAT IT BRINGS UP BESIDE THE CUE, for a Doh! and the corrected GO (audit
+            2027-01-02, C15): the beds of the scenes before it, this GO's as well. */
+        const auto inTheLoaded = [&, played = cue::positionOf (document.findById (listId), holding.cue)] (const PlannedRun& root)
+        {
+            return std::any_of (holding.plan.runs.begin(), holding.plan.runs.end(), [&] (const PlannedRun& wants)
+            {
+                return wants.cue == played && (root.cue == played || (! wants.ancestors.empty() && wants.ancestors.front() == root.cue));
+            });
+        };
+
+        for (const auto& wants : holding.plan.runs)
+            if (const auto made = runFor.find (wants.cue);
+                wants.ancestors.empty() && made != runFor.end() && ! inTheLoaded (wants))
+                if (const auto* run = runs.find (made->second); run != nullptr && run->goSerial == serial && ! run->isFinished())
+                    goRecord.broughtUp.push_back (made->second);
+
         /*  AND THE POINTER LANDS AFTER THE TARGET, positionally (§3.5), as the
             jump's did: after the whole scene when the target is in one, since
             the scene is about to fire its next member itself. */
@@ -4564,13 +4587,20 @@ namespace wfg::cue
             history is the clock) - the loaded cue's among them, which lands
             at `offset` before now, and its own pre-wait before that. A cue never
             fired gets its GO's step. */
-        const auto loaded = document.findById (holding.cue);
+        //  An act's row is its first member (audit 2027-01-02, C17).
+        const auto loaded = document.findById (cue::positionOf (document.findById (listId), holding.cue));
         const auto waited = loaded.hasType ("Group") ? 0.0 : std::max (numberOf (loaded, "preWait"), 0.0);
 
         if (holding.plan.how == "history")
+        {
             lists.retimed (listId, holding.at, tick);
+        }
         else
-            lists.steppedAt (listId, { tick - ticksFor (waited + holding.offset), holding.cue, 'g', serial });
+        {
+            const auto from = tick - ticksFor (waited + holding.offset);
+            lists.loadedFrom (listId, holding.cue, from - 1);
+            lists.steppedAt (listId, { from, holding.cue, 'g', serial });
+        }
 
         return used;
     }
@@ -12673,6 +12703,14 @@ namespace wfg::cue
             const auto listId = entry.first;
             auto& root = *entry.second.root;
 
+            //  What a load had brought up beside it (audit 2027-01-02, C15).
+            for (auto& beside : root.beside)
+                if (beside.heardRuns.count (runId) > 0)
+                {
+                    playheadInto (beside, runId, from, range);
+                    return;
+                }
+
             if (root.kind == DohRoot::Kind::media && root.run == runId)
             {
                 if (range >= 0)
@@ -12737,57 +12775,120 @@ namespace wfg::cue
             if (root.kind != DohRoot::Kind::tree)
                 continue;
 
-            const auto heard = root.heardRuns.find (runId);
-
-            if (heard == root.heardRuns.end())
+            if (root.heardRuns.count (runId) == 0)
                 continue;
 
-            const auto cueId = heard->second;
-            const auto heardCue = document.findById (cueId);
-
-            for (auto& wants : root.plan)
-            {
-                if (wants.cue != cueId || wants.when != planned::sounding)
-                    continue;
-
-                /*  A SCENE'S CODE (TC.7): re-seated at the frame its stop landed
-                    on, or over when that is past its length. */
-                if (heardCue.hasType ("Timecode"))
-                {
-                    if (timecodeOverAt (heardCue, from))
-                        wants.when = planned::finished;
-                    else
-                        wants.offset = from;
-
-                    continue;
-                }
-
-                //  A movie's, a second of its file whatever its ranges: `seatMovie` finds the one it is in.
-                if (heardCue.hasType ("Video"))
-                {
-                    wants.offset = from;
-                    continue;
-                }
-
-                if (! notOver (heardCue, range, from))
-                {
-                    wants.when = planned::finished;
-                }
-                else if (range >= 0)
-                {
-                    wants.range = range;
-                    wants.offset = 0.0;
-                    root.arrival.sliceFrom[cueId] = from;
-                }
-                else
-                {
-                    wants.offset = from;
-                }
-            }
-
+            playheadInto (root, runId, from, range);
             publishResume (listId);
             return;
         }
+    }
+
+    void Runner::playheadInto (DohRoot& root, const std::string& runId, double from, int range)
+    {
+        const auto cueId = root.heardRuns[runId];
+        const auto heardCue = document.findById (cueId);
+
+        for (auto& wants : root.plan)
+        {
+            if (wants.cue != cueId || wants.when != planned::sounding)
+                continue;
+
+            /*  A SCENE'S CODE (TC.7): re-seated at the frame its stop landed
+                on, or over when that is past its length. */
+            if (heardCue.hasType ("Timecode"))
+            {
+                if (timecodeOverAt (heardCue, from))
+                    wants.when = planned::finished;
+                else
+                    wants.offset = from;
+
+                continue;
+            }
+
+            //  A movie's, a second of its file whatever its ranges: `seatMovie` finds the one it is in.
+            if (heardCue.hasType ("Video"))
+            {
+                wants.offset = from;
+                continue;
+            }
+
+            if (! notOver (heardCue, range, from))
+            {
+                wants.when = planned::finished;
+            }
+            else if (range >= 0)
+            {
+                wants.range = range;
+                wants.offset = 0.0;
+                root.arrival.sliceFrom[cueId] = from;
+            }
+            else
+            {
+                wants.offset = from;
+            }
+        }
+    }
+
+    void Runner::bringAlong (DohRoot& root, const std::string& runId, std::uint64_t serial, std::int64_t tick,
+                             const std::vector<std::string>& leftCues, int fadeTicks) const
+    {
+        /*  WHAT A LOAD'S GO HAD BROUGHT UP BESIDE THE CUE IT WAS FOR (audit
+            2027-01-02, C15): the beds and the backdrop of the scenes before it. The
+            Doh! took them down with it, and the corrected GO carried on the loaded
+            cue alone. Kept as one scene with nothing above it, where each was. */
+        const auto* run = runs.find (runId);
+
+        if (run == nullptr || run->isFinished() || run->stopAsked)
+            return;
+
+        DohRoot also;
+        PlannedRun wants;
+        wants.cue = run->cue;
+
+        if (run->kind == "video")
+        {
+            wants.since = static_cast<double> (tick - run->launchRequestedAtTick) / static_cast<double> (TickClock::rateHz);
+            also.plan.push_back (wants);
+
+            if (hasASecond (document.findById (run->cue)))
+                also.heardRuns[runId] = run->cue;
+        }
+        else if (auto one = rootFor (runId, serial, tick, leftCues, fadeTicks); ! one.has_value())
+        {
+            return;
+        }
+        else if (one->kind == DohRoot::Kind::tree)
+        {
+            also = std::move (*one);
+        }
+        else
+        {
+            wants.range = one->range;
+            wants.offset = one->range >= 0 ? 0.0 : one->offset;
+            also.plan.push_back (wants);
+            also.heardRuns[runId] = run->cue;
+
+            if (one->kind != DohRoot::Kind::timecode)
+                also.arrival.levels[run->cue] = one->levelDb;
+
+            if (one->range >= 0)
+                also.arrival.sliceFrom[run->cue] = one->sliceFrom;
+        }
+
+        if (root.beside.empty())
+        {
+            root.beside.emplace_back();
+            root.beside.front().kind = DohRoot::Kind::tree;
+        }
+
+        auto& beside = root.beside.front();
+        beside.plan.insert (beside.plan.end(), also.plan.begin(), also.plan.end());
+        beside.heardRuns.insert (also.heardRuns.begin(), also.heardRuns.end());
+        beside.arrival.levels.insert (also.arrival.levels.begin(), also.arrival.levels.end());
+        beside.arrival.carryOn.insert (also.arrival.carryOn.begin(), also.arrival.carryOn.end());
+        beside.arrival.sliceFrom.insert (also.arrival.sliceFrom.begin(), also.arrival.sliceFrom.end());
+        beside.arrival.micFades.insert (also.arrival.micFades.begin(), also.arrival.micFades.end());
     }
 
     std::optional<Runner::DohRoot> Runner::rootFor (const std::string& rootId, std::uint64_t serial,
@@ -13387,6 +13488,43 @@ namespace wfg::cue
     Runner::Resumed Runner::resumeStandby (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
                                            const DohMark& mark, const std::vector<std::string>& supplied)
     {
+        auto out = resumeRootOf (engine, tick, list, mark, supplied);
+
+        /*  AND WHAT A LOAD HAD BROUGHT UP BESIDE IT (audit 2027-01-02, C15), seated
+            where each was, under names drawn after the cue's own. */
+        if (! out.resumed || mark.root->beside.empty())
+            return out;
+
+        auto taken = out.made.size();
+
+        const NameDraw nextId = [&] (const std::string& under, const std::string& ofCue)
+        {
+            auto id = taken < supplied.size() ? supplied[taken] : std::string {};
+            ++taken;
+
+            if (id.empty())
+                id = namer.next (RunNames::causeOf (under, ofCue), ofCue);
+
+            out.made.push_back (id);
+            return id;
+        };
+
+        for (const auto& beside : mark.root->beside)
+        {
+            std::map<std::string, std::string> runFor;
+            seatPaused (engine, tick, beside, runFor, nextId);
+
+            for (const auto& wants : beside.plan)
+                if (const auto made = runFor.find (wants.cue); wants.ancestors.empty() && made != runFor.end())
+                    goRecord.broughtUp.push_back (made->second);
+        }
+
+        return out;
+    }
+
+    Runner::Resumed Runner::resumeRootOf (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
+                                          const DohMark& mark, const std::vector<std::string>& supplied)
+    {
         Resumed out;
 
         /*  COPIED: the seat below grows the run table, and `endGo` drops the
@@ -13456,60 +13594,7 @@ namespace wfg::cue
             behind its own reverb (L10). */
         if (root.kind == DohRoot::Kind::tree)
         {
-            for (const auto& wants : root.plan)
-                if (wants.when == planned::sounding && document.findById (wants.cue).hasType ("Mic"))
-                {
-                    std::vector<std::string> tails;
-
-                    for (const auto& snapshot : runs.all())
-                        if (snapshot.cue == wants.cue && ! snapshot.isFinished() && snapshot.takenBack)
-                            tails.push_back (snapshot.id);
-
-                    for (const auto& id : tails)
-                        if (auto* tail = runs.find (id))
-                        {
-                            tail->skipFooter = true;
-                            resolveTakeover (id);
-                        }
-                }
-
-            auto arrival = root.arrival;
-            seatPlan (engine, tick, root.plan, runFor, nextId, &arrival);
-
-            const auto seated = runFor.count (root.cue) > 0 ? runFor[root.cue] : std::string {};
-
-            if (! root.underRun.empty() && ! seated.empty())
-                adoptIntoParentJob (root.underRun, seated);
-
-            /*  ITS SOUNDS STILL TO COME, armed now - a scene armed them at its
-                entry - and kept waiting (`requestArmOn`). */
-            for (const auto& wants : root.plan)
-            {
-                if (wants.when != planned::due)
-                    continue;
-
-                const auto found = runFor.find (wants.cue);
-
-                if (found == runFor.end())
-                    continue;
-
-                const auto node = document.findById (wants.cue);
-
-                if (node.hasType ("Media"))
-                    armMedia (engine, node, found->second);
-                else if (node.hasType ("Mic"))
-                    armMic (engine, node, found->second);
-            }
-
-            beginMicFades (arrival, runFor);
-
-            /*  AND A MIC'S TAKE HEARS THIS GO, as a seated mic's does (EP). */
-            for (const auto& wants : root.plan)
-                if (wants.when == planned::sounding)
-                    if (const auto node = document.findById (wants.cue); node.hasType ("Mic"))
-                        if (const auto found = runFor.find (wants.cue); found != runFor.end())
-                            applyTakeOnGo (node, found->second);
-
+            const auto seated = seatPaused (engine, tick, root, runFor, nextId);
             out.resumed = ! seated.empty();
             out.carriedOn = seated;
             return out;
@@ -13647,6 +13732,66 @@ namespace wfg::cue
         out.resumed = ! seated.empty();
         out.carriedOn = seated;
         return out;
+    }
+
+    std::string Runner::seatPaused (Engine& engine, std::int64_t tick, const DohRoot& root,
+                                    std::map<std::string, std::string>& runFor, const NameDraw& nextId)
+    {
+        for (const auto& wants : root.plan)
+            if (wants.when == planned::sounding && document.findById (wants.cue).hasType ("Mic"))
+            {
+                std::vector<std::string> tails;
+
+                for (const auto& snapshot : runs.all())
+                    if (snapshot.cue == wants.cue && ! snapshot.isFinished() && snapshot.takenBack)
+                        tails.push_back (snapshot.id);
+
+                for (const auto& id : tails)
+                    if (auto* tail = runs.find (id))
+                    {
+                        tail->skipFooter = true;
+                        resolveTakeover (id);
+                    }
+            }
+
+        auto arrival = root.arrival;
+        seatPlan (engine, tick, root.plan, runFor, nextId, &arrival);
+
+        const auto seated = runFor.count (root.cue) > 0 ? runFor[root.cue] : std::string {};
+
+        if (! root.underRun.empty() && ! seated.empty())
+            adoptIntoParentJob (root.underRun, seated);
+
+        /*  ITS SOUNDS STILL TO COME, armed now - a scene armed them at its
+            entry - and kept waiting (`requestArmOn`). */
+        for (const auto& wants : root.plan)
+        {
+            if (wants.when != planned::due)
+                continue;
+
+            const auto found = runFor.find (wants.cue);
+
+            if (found == runFor.end())
+                continue;
+
+            const auto node = document.findById (wants.cue);
+
+            if (node.hasType ("Media"))
+                armMedia (engine, node, found->second);
+            else if (node.hasType ("Mic"))
+                armMic (engine, node, found->second);
+        }
+
+        beginMicFades (arrival, runFor);
+
+        /*  AND A MIC'S TAKE HEARS THIS GO, as a seated mic's does (EP). */
+        for (const auto& wants : root.plan)
+            if (wants.when == planned::sounding)
+                if (const auto node = document.findById (wants.cue); node.hasType ("Mic"))
+                    if (const auto found = runFor.find (wants.cue); found != runFor.end())
+                        applyTakeOnGo (node, found->second);
+
+        return seated;
     }
 
     std::string Runner::goDoh (Engine& engine, doc::ShowDocument& editable, std::int64_t tick,
@@ -14163,6 +14308,12 @@ namespace wfg::cue
                 break;
             }
 
+        //  And what a load's GO had brought up beside it (C15), but for what another hand is stopping.
+        if (resumeRoot.has_value())
+            for (const auto& id : record.broughtUp)
+                if (otherHands.count (id) == 0)
+                    bringAlong (*resumeRoot, id, serial, tick, leftCues, ticks);
+
         //  9. THE UN-ADOPT: what nobody heard, handed back as it was.
         for (const auto* adoption : unadopting)
             unadopt (engine, tick, *adoption, serial);
@@ -14556,6 +14707,10 @@ namespace wfg::cue
 
             for (const auto& heard : mark.root->heardRuns)
                 playheadsOwed.push_back (heard.first);
+
+            for (const auto& beside : mark.root->beside)
+                for (const auto& heard : beside.heardRuns)
+                    playheadsOwed.push_back (heard.first);
         }
 
         setMark (tick, record.list, std::move (mark));

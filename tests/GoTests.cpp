@@ -25695,9 +25695,23 @@ TEST_CASE ("jump: a script a load has kept is ended by its own scene's next GO, 
     const auto before = going();
     REQUIRE (before.size() == 1u);
 
-    REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+    /*  Since the audit of 2027-01-02 (C16) the GO puts its scene back round it, as
+        it was; by itself it goes on only while the load is held, or walked away from. */
+    SUBCASE ("the load played: its scene is round it again")
+    {
+        REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+        playOn (rig, [] { return false; }, since, 10);
+        CHECK (going() == before);
+        REQUIRE (rig.liveRunOf (first) != nullptr);
+        CHECK (rig.runs.find (before.front())->parent == rig.liveRunOf (first)->id);
+        CHECK (replayedStandby (rig) == rig.standby());
+        return;
+    }
+
+    REQUIRE (rig.loadAt (rig.scene, 3.0).rejected == 0);
     playOn (rig, [] { return false; }, since, 10);
     CHECK (going() == before);
+    CHECK (rig.runs.find (before.front())->parent.empty());
 
     REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (first) }).rejected == 0);
     REQUIRE (rig.submitAndTick ("go").rejected == 0);
@@ -25721,6 +25735,7 @@ namespace
         SceneNight()
         {
             clockRuns = true;
+            audio.tracks = 16;
             durations["thunder.wav"] = 30.0;
 
             tree::MountDeclaration desk;
@@ -26060,4 +26075,168 @@ TEST_CASE ("seek: what a later GO had made of a member's level goes with it wher
         rig.play (0.1);
         CHECK (rig.levelOf (rig.middle) == doctest::Approx (0.0));
     }
+}
+
+TEST_CASE ("load: a second load keeps what the first had brought up, in a show just opened and sixty-five steps on (audit 2027-01-02, C9)")
+{
+    for (const auto* how : { "loaded twice", "sixty-five GOs", "a pad seventy times" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+
+        //  A bed above the scene, and a value.
+        const auto range = rig.document.createRange (rig.mediaId, 0.0, 2.0);
+        REQUIRE (range.ok);
+        REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+        const auto memo = rig.make (rig.listId, 1, "memo", "Turn");
+
+        if (word != "loaded twice")
+        {
+            rig.press (rig.mediaId);
+            rig.play (0.5);
+
+            for (int n = 0; n < 70; ++n)
+            {
+                if (word == "sixty-five GOs")
+                    rig.fire (memo);
+                else
+                    rig.runner.listState().stepped (rig.listId, { rig.tick, memo, 'p' });
+
+                rig.play (0.04);
+            }
+        }
+
+        for (int times = 0; times < 3; ++times)
+        {
+            CAPTURE (times);
+            REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+            rig.play (1.0);
+            CHECK (rig.going (rig.mediaId));
+            CHECK (rig.going (rig.scene));
+            CHECK (rig.going (rig.early));
+        }
+
+        CHECK (rig.runner.listState().historyOf (rig.listId).size() <= cue::ListState::kept + 2);
+    }
+}
+
+TEST_CASE ("go.doh: the corrected GO after a load brings back the beds the load had brought up with the cue (audit 2027-01-02, C15)")
+{
+    for (const auto* how : { "played first", "in a show just opened" })
+        for (const auto later : { 0.3, 3.0 })
+        {
+            const auto word = std::string (how);
+            CAPTURE (word);
+            CAPTURE (later);
+            SceneNight rig;
+            rig.durations["thunder.wav"] = 300.0;
+            const auto range = rig.document.createRange (rig.mediaId, 0.0, 2.0);
+            REQUIRE (range.ok);
+            REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+            const auto still = rig.make (rig.listId, 1, "video", "Backdrop", { { "source", "fill" }, { "canvas", rig.document.createCanvas ("Wall").id } });
+
+            if (word == "played first")
+            {
+                rig.press (rig.mediaId);
+                rig.play (0.5);
+                rig.press (still);
+                rig.play (0.5);
+            }
+
+            REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+            rig.play (1.0);
+            REQUIRE (rig.going (rig.mediaId));
+            REQUIRE (rig.going (still));
+
+            REQUIRE (doh (rig).rejected == 0);
+            rig.play (later);
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            rig.play (2.0);
+            CHECK (rig.going (rig.scene));
+            CHECK (rig.going (rig.early));
+            CHECK (rig.going (rig.mediaId));
+            CHECK (rig.going (still));
+            CHECK (runsOfCue (rig, rig.mediaId) <= 3u);
+
+            //  And once more, the same.
+            REQUIRE (doh (rig).rejected == 0);
+            rig.play (later);
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            rig.play (2.0);
+            CHECK (rig.going (rig.mediaId));
+            CHECK (rig.going (still));
+            replaysTheSame (rig, &rig.durations);
+        }
+}
+
+TEST_CASE ("load: an act loaded by its row plays at the GO, and a later load has its cue still (audit 2027-01-02, C17 and C14)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto act = rig.make (rig.listId, 2, "group", "Act");
+    const auto bed = rig.make (act, 0, "media", "Bed", { { "file", "thunder.wav" } });
+    const auto range = rig.document.createRange (bed, 0.0, 2.0);
+    REQUIRE (range.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+    const auto footer = rig.document.createRole (act, "footer").id;
+    const auto release = rig.make (footer, 0, "memo", "Release");
+
+    SUBCASE ("loaded by its row")
+    {
+        REQUIRE (rig.jumpTo (act, 0.0).rejected == 0);
+        rig.play (0.5);
+        CHECK (rig.going (act));
+        CHECK (rig.going (bed));
+        REQUIRE (rig.jumpTo (rig.scene, 1.0).rejected == 0);
+        rig.play (0.5);
+        CHECK (rig.going (bed));
+        CHECK (rig.going (rig.scene));
+    }
+
+    SUBCASE ("started by its row, and ended")
+    {
+        const auto out = rig.make (rig.listId, 3, "transport", "Bed out", { { "target", bed } });
+        rig.press (act);
+        rig.play (0.5);
+        REQUIRE (rig.going (bed));
+        rig.press (out);
+        rig.play (0.5);
+        REQUIRE (rig.liveRunOf (act) == nullptr);
+        REQUIRE (runsOfCue (rig, release) == 1u);
+
+        rig.press (rig.scene);
+        rig.play (1.0);
+        REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+        rig.play (0.5);
+        CHECK (rig.liveRunOf (act) == nullptr);
+        REQUIRE (rig.submitAndTick ("run.stopAll").rejected == 0);
+        rig.play (2.0);
+        CHECK (runsOfCue (rig, release) == 1u);
+    }
+}
+
+TEST_CASE ("load: a scene that fades out an earlier one finds it after a load in a show just opened (audit 2027-01-02, C16)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto range = rig.document.createRange (rig.early, 0.0, 2.0);
+    REQUIRE (range.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+    const auto song = rig.make (rig.listId, 3, "media", "Song", { { "file", "thunder.wav" } });
+    const auto out = rig.make (rig.listId, 4, "transport", "Scene 1 out", { { "target", rig.scene }, { "verb", "fade" }, { "duration", "1" } });
+
+    REQUIRE (rig.jumpTo (song, 2.0).rejected == 0);
+    rig.play (0.5);
+    REQUIRE (rig.going (rig.early));
+    CHECK (rig.going (rig.scene));
+    CHECK (rig.going (song));
+
+    REQUIRE (rig.standby() == out);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    rig.play (2.0);
+    CHECK (rig.liveRunOf (rig.early) == nullptr);
+    CHECK (rig.liveRunOf (rig.scene) == nullptr);
+    CHECK (rig.going (song));
 }

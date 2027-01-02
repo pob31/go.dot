@@ -79,6 +79,9 @@ namespace wfg::client::model
                 rather than a bare letter. */
             case 'p': return "press";
             case 'd': return "Doh!";
+
+            //  Where a load put the show at a cue never fired (audit 2027-01-02, C9).
+            case 'l': return "loaded";
             default:  return std::string (1, origin);
         }
     }
@@ -227,7 +230,7 @@ namespace wfg::client::model
         std::size_t own = steps.size();
 
         for (std::size_t n = 0; n < steps.size(); ++n)
-            if (steps[n].cue == aimCue && steps[n].origin != 'd')
+            if (steps[n].cue == aimCue && steps[n].origin != 'd' && steps[n].origin != 'l')
             {
                 own = n;
                 break;
@@ -240,8 +243,8 @@ namespace wfg::client::model
 
         for (std::size_t n = own; n-- > 0;)
         {
-            /*  A Doh! fired nothing, so nothing of it sits under the cue. */
-            if (steps[n].origin == 'd')
+            /*  A Doh! fired nothing, so nothing of it sits under the cue, nor of a load's mark. */
+            if (steps[n].origin == 'd' || steps[n].origin == 'l')
                 continue;
 
             StepLine line;

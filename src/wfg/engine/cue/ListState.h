@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -78,6 +79,7 @@ namespace wfg::cue
         (Phase 6), and `d` for a Doh! (2026-10-01, PRD §3.32) - the GO it
         took back is gone from the history, and this says it was taken back.
         A `d` is not a firing: every reader that places what fired skips it.
+        NOR IS AN `l` (audit 2027-01-02), which is where a load put the show.
 
         `serial` IS THE GO THAT CAUSED THE STEP (namespace draft §24): the `go`
         handler's own `g`, and the `f` a start cue's target writes under the GO
@@ -146,9 +148,30 @@ namespace wfg::cue
             if (recordingSince >= 0)
                 recorded.push_back (step);
 
-            while (steps.size() > kept)
-                steps.erase (steps.begin());
+            forgetTheOldest (steps);
         }
+
+        /*  WHERE A LOAD READ FROM THE ORDER OF THE LIST HAS PUT THE SHOW (audit
+            2027-01-02, C9): at a cue never fired, or in a show just opened, with
+            everything the rows before it would have left - which no step says. So a
+            mark does, `l`, just before the loaded cue's own: what was going and set
+            there is the order's, and the steps before it are no longer in force.
+            They are kept, moved back behind it, to be gone back to. Not a step. */
+        void loadedFrom (const std::string& list, const std::string& cue, std::int64_t at)
+        {
+            auto& steps = histories[list];
+
+            if (! steps.empty())
+                if (const auto by = steps.back().tick - (at - 1); by > 0)
+                    for (auto& step : steps)
+                        step.tick -= by;
+
+            steps.push_back ({ at, cue, 'l' });
+            forgetTheOldest (steps);
+        }
+
+        /** Whether a cue still runs, asked before its step is forgotten: the Runner's to say. */
+        std::function<bool (const std::string& cue)> stillRuns;
 
         /*  A STEP PUT WHERE ITS TICK SAYS, not at the end (2026-10-02, Doh!
             D2, namespace draft §24): the corrected GO that carries a paused
@@ -175,8 +198,7 @@ namespace wfg::cue
             if (recordingSince >= 0)
                 placeIn (recorded);
 
-            while (steps.size() > kept)
-                steps.erase (steps.begin());
+            forgetTheOldest (steps);
         }
 
         /*  A JUMP RETIMES THE HISTORY (2026-09-19). The steps are on the wall
@@ -208,7 +230,7 @@ namespace wfg::cue
             auto& steps = histories[list];
 
             for (auto step = steps.rbegin(); step != steps.rend(); ++step)
-                if (step->cue == cue && step->origin != 'd')
+                if (step->cue == cue && step->origin != 'd' && step->origin != 'l')
                 {
                     step->tick = firedAt;
                     return;
@@ -405,6 +427,37 @@ namespace wfg::cue
         static constexpr std::size_t kept = 64;
 
     private:
+        /*  NEVER ONE WHOSE CUE STILL RUNS (audit 2027-01-02, C9): a load ends what
+            the steps do not name, and a bed of the top of the act was silenced by
+            the sixty-fifth GO after it - or by as many taps on a pad, which go
+            first: a load does not go back into them. Nor the last load's mark,
+            which says what the steps after it stand on. */
+        void forgetTheOldest (std::vector<Step>& steps) const
+        {
+            while (steps.size() > kept)
+            {
+                const auto presses = static_cast<std::size_t> (std::count_if (steps.begin(), steps.end(), [] (const Step& step) { return step.origin == 'p'; }));
+                const auto lastLoad = std::find_if (steps.rbegin(), steps.rend(), [] (const Step& step) { return step.origin == 'l'; });
+                const auto inForce = lastLoad == steps.rend() ? steps.begin() : std::prev (lastLoad.base());
+
+                const auto oldest = std::find_if (steps.begin(), steps.end(), [&] (const Step& step)
+                {
+                    if (presses > kept / 2)
+                        return step.origin == 'p';
+
+                    if (step.origin == 'p' || step.origin == 'd' || &step < &*inForce)
+                        return true;
+
+                    return step.origin != 'l' && (stillRuns == nullptr || ! stillRuns (step.cue));
+                });
+
+                if (oldest == steps.end())
+                    return;
+
+                steps.erase (oldest);
+            }
+        }
+
         static ListAim lookUp (const std::map<std::string, ListAim>& from,
                                const std::string& list)
         {

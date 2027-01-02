@@ -115,7 +115,7 @@ list,aim,"A point to look ahead to: a cue identifier and seconds into it, separa
 list,solve,"What the show would be at list/aim, as JSON: the standby, what would be sounding and how far in, the values the desk would hold, and what Go.dot could not be sure of, with the guess it made."
 list,statePosition,"Where the last load to time actually landed, written like list/aim. It differs from aim once something has been done by hand since."
 list,loaded,"What a load to time is holding ready: the standby cue and the second it is ready at, written like list/aim. The next GO plays it from there. Empty when nothing is held."
-list,history,"The last 64 steps this list took, newest first, each as when:cue:how - g a GO, f fired by name, t a trigger, p a sampler pad, d Doh!. Each step can be a load-to-time target. Not saved."
+list,history,"The last 64 steps this list took, newest first, each as when:cue:how - g a GO, f fired by name, t a trigger, p a sampler pad, d Doh!, l where a load to time put the show. Each step can be a load-to-time target. Not saved."
 list,resume,The cue a Doh! paused and the second it will carry on from at the next GO on this list. Empty when the next GO starts its cue from the top. Not saved.
 cue,kind,"What kind of cue this is: media (a sound), video, mic, fade, group, osc, midi and so on. Set when the cue is made and never changed."
 cue,number,"The cue's number as the operator reads it, such as 12 or 12.5.1. It can be changed at any time, for example renumbered in technical rehearsal."

@@ -2088,7 +2088,17 @@ namespace wfg::cue
             std::vector<PlannedRun> plan;
             SeatResume arrival;
             std::map<std::string, std::string> heardRuns;
+
+            /*  WHAT A LOAD'S GO HAD BROUGHT UP BESIDE IT (audit 2027-01-02, C15),
+                one scene with nothing above it, or none. */
+            std::vector<DohRoot> beside;
         };
+
+        void bringAlong (DohRoot& root, const std::string& runId, std::uint64_t serial, std::int64_t tick,
+                         const std::vector<std::string>& leftCues, int fadeTicks) const;
+
+        //  Where a paused run had got to, into the scene that holds it.
+        void playheadInto (DohRoot& root, const std::string& runId, double from, int range);
 
         struct DohMark
         {
@@ -2131,6 +2141,10 @@ namespace wfg::cue
 
         Resumed resumeStandby (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
                                const DohMark& mark, const std::vector<std::string>& supplied);
+
+        //  The cue the mark is for, without what a load had brought up beside it.
+        Resumed resumeRootOf (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
+                              const DohMark& mark, const std::vector<std::string>& supplied);
 
         /*  WHERE A RUN THE DOH PAUSED HAD GOT TO, read off its playhead by the
             hook on the tick after the press: `go.dohPlayhead`'s handler, which
@@ -2346,6 +2360,10 @@ namespace wfg::cue
             group spawns minutes later belongs to that GO too, so counting by
             serial would tie a name to when the hook happened to ask. */
         using NameDraw = std::function<std::string (const std::string& parentRun, const std::string& cueId)>;
+
+        //  A scene a Doh! paused, seated again (§24.12), and its run under `root.cue`.
+        std::string seatPaused (Engine& engine, std::int64_t tick, const DohRoot& root,
+                                std::map<std::string, std::string>& runFor, const NameDraw& nextId);
 
     private:
         std::string armInternal (Engine& engine, std::int64_t tick,
@@ -5106,6 +5124,7 @@ namespace wfg::cue
             bool escapedAfter = false;          ///< Esc or double Esc since
             bool firedAfter = false;            ///< a fire, a trigger or a pad of its bank since
             std::vector<std::string> made;
+            std::vector<std::string> broughtUp; ///< beside the cue it was for, by a load to time
             std::vector<std::string> touched;   ///< older manual groups it reached (§24, HE)
             std::optional<DohMark> markBefore;  ///< the list's mark as this GO found it
 

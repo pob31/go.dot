@@ -26,6 +26,7 @@
 #include <wfg/engine/tree/Mount.h>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <cmath>
 #include <string>
@@ -283,6 +284,9 @@ namespace wfg::cue
             };
 
             std::vector<Moved> moved;
+
+            /*  WHAT ANOTHER READING HAD FOUND, the writers from here on after it. */
+            void takeUp (const Plan& before, double since);
         };
 
         /*  A MOMENT BEFORE THE SCENE THE INSTANT IS IN, where all that is known is
@@ -298,6 +302,32 @@ namespace wfg::cue
             const auto& spec = message.spec;
             return message.port + "|" + std::to_string (spec.channel) + "|" + spec.type + "|"
                      + (spec.type == "sysex" ? spec.sysex : std::to_string (spec.data1));
+        }
+
+        void Placing::takeUp (const Plan& before, double since)
+        {
+            for (const auto& value : before.values)
+            {
+                writtenAt[value.address] = values.size();
+                values.push_back (value);
+            }
+
+            for (const auto& message : before.midi)
+            {
+                midiAt[midiKeyOf (message)] = midi.size();
+                midi.push_back (message);
+            }
+
+            if (trims != nullptr)
+                for (const auto& trim : before.trims)
+                {
+                    trimmedAt[trim.cue] = trims->size();
+                    trims->push_back (trim);
+                }
+
+            for (const auto& run : before.runs)
+                for (const auto& move : run.moves)
+                    moved.push_back ({ run.cue, move, since });
         }
 
         /*  A MESSAGE CUE'S MESSAGES INTO THE PLAN: an OSC cue's, each at the
@@ -963,7 +993,7 @@ namespace wfg::cue
 
                     const auto goesOn = walk.unbounded.find (entry.id);
 
-                    if (! entry.timed || (goesOn != walk.unbounded.end() && goesOn->second))
+                    if (! entry.timed || entry.goesRound || (goesOn != walk.unbounded.end() && goesOn->second))
                         length.reset();
                     else if (length.has_value())
                         length = std::max (*length, entry.to - lead + read.number (entry.node, "cue", "postWait"));
@@ -1497,6 +1527,202 @@ namespace wfg::cue
             return join == "gapless" || join == "crossfade" ? act : juce::ValueTree {};
         }
 
+        /*  A RUN ALREADY PLANNED IS NOT PLANNED TWICE: what stands for a cue in the
+            plan before `from` is it, and one added after is taken out again. */
+        void dropTwins (std::vector<PlannedRun>& runs, std::size_t from)
+        {
+            for (auto index = runs.size(); index > from; --index)
+            {
+                const auto& twin = runs[index - 1];
+
+                if (std::any_of (runs.begin(), runs.begin() + static_cast<std::ptrdiff_t> (from),
+                                 [&twin] (const PlannedRun& run) { return run.cue == twin.cue; }))
+                    runs.erase (runs.begin() + static_cast<std::ptrdiff_t> (index - 1));
+            }
+        }
+
+        /*  THE SCENES AND ACTS ABOVE A CUE THAT GOES ON, when the instant is in none
+            of them: each there, its other members over - a sequence's as far as the
+            one that goes on, which the rest of it waits for. One that goes on too
+            takes the place of its `finished` as its own turn comes. */
+        void planAbove (const Reader& read, const doc::ShowDocument& document, const Walk& walk, const Placed& entry,
+                        const std::function<bool (const std::string&)>& isTheTargets, std::vector<PlannedRun>& runs)
+        {
+            std::erase_if (runs, [&entry] (const PlannedRun& run) { return run.cue == entry.id; });
+
+            std::vector<std::string> above;
+
+            for (const auto& groupId : entry.ancestors)
+            {
+                const auto planned = std::any_of (runs.begin(), runs.end(), [&groupId] (const PlannedRun& run)
+                                                  { return run.cue == groupId && run.when != planned::finished; });
+
+                if (! planned && ! isTheTargets (groupId))
+                {
+                    std::erase_if (runs, [&groupId] (const PlannedRun& run) { return run.cue == groupId; });
+
+                    const auto node = document.findById (groupId);
+                    PlannedRun scene;
+                    scene.cue = groupId;
+                    scene.ancestors = above;
+
+                    //  As old as its members that end took.
+                    for (const auto& member : walk.placed)
+                        if (member.timed && member.chain == groupId)
+                            scene.offset = std::max (scene.offset, member.to);
+
+                    runs.push_back (scene);
+
+                    for (const auto& memberId : enabledMembers (read, node))
+                    {
+                        const auto goesOn = memberId == entry.id
+                                              || std::find (entry.ancestors.begin(), entry.ancestors.end(), memberId) != entry.ancestors.end();
+
+                        if (goesOn && ! isTimeline (read.groupMode (node)) && roundSolvable (node))
+                            break;
+
+                        if (goesOn)
+                            continue;
+
+                        PlannedRun over;
+                        over.cue = memberId;
+                        over.ancestors = above;
+                        over.ancestors.push_back (groupId);
+                        over.when = planned::finished;
+                        over.offset = scene.offset;
+                        runs.push_back (over);
+                    }
+                }
+
+                above.push_back (groupId);
+            }
+        }
+
+        /*  A RUN THE ORDER HAD GOING AT A LOAD, `since` seconds on (C9). */
+        void goOnWith (const Reader& read, const Walk& walk, const doc::ShowDocument& document,
+                       const std::map<std::string, double>* durations, const Placed& entry, PlannedRun run, double since, Plan& plan)
+        {
+            const auto inARound = std::any_of (run.ancestors.begin(), run.ancestors.end(), [&] (const std::string& groupId)
+            {
+                const auto group = document.findById (groupId);
+                return roundSolvable (group) && read.integer (group, "group", "loops") <= 0;
+            });
+
+            if (inARound)
+                return;
+
+            if (entry.element == "Group" && run.when == planned::sounding && roundSolvable (entry.node)
+                  && read.integer (entry.node, "group", "loops") <= 0)
+            {
+                const auto from = plan.runs.size();
+                planTarget (read, document, durations, walk, entry, since, {}, plan);
+                dropTwins (plan.runs, from);
+                return;
+            }
+
+            if (run.since >= 0.0)
+                run.since += since;
+
+            if (run.when != planned::sounding)
+                run.offset = run.offset < 0.0 ? run.offset : run.offset + since;
+            else if (entry.element == "Media")
+                placeInRanges (read, entry.node, since, run, plan.confused, durations);
+            else if (entry.element == "Video" && read.text (entry.node, "video", "source") == "movie")
+            {
+                const auto lasts = materialOf (read, entry.node, durations).value_or (0.0);
+                placeInRanges (read, entry.node, (std::isfinite (lasts) ? lasts : 0.0) + since, run, plan.confused, durations);
+            }
+            else if (entry.element == "Timecode" || entry.element == "Group")
+                run.offset += since;
+
+            plan.runs.push_back (run);
+        }
+
+        /*  THE CURVES AND FADES OF MESSAGES A LATER CUE HAS WRITTEN OVER, `by` it: every
+            value each was moving has another writer now. */
+        std::vector<std::string> overwritten (const doc::ShowDocument& document, const Plan& plan, const std::string& by)
+        {
+            std::vector<std::string> out;
+
+            for (const auto& run : plan.runs)
+            {
+                const auto node = document.findById (run.cue);
+
+                if (run.cue == by || run.when != planned::sounding || (! node.hasType ("Osc") && ! node.hasType ("Midi")))
+                    continue;
+
+                const auto stillIts = [&run] (const auto& value) { return value.writer == run.cue; };
+
+                if (std::none_of (plan.values.begin(), plan.values.end(), stillIts)
+                      && std::none_of (plan.midi.begin(), plan.midi.end(), stillIts))
+                    out.push_back (run.cue);
+            }
+
+            return out;
+        }
+
+        /*  AN ACT WHOSE LAST CUE HAS BEEN FIRED AND IS OVER HAS ENDED, its footer run
+            (audit 2027-01-02, C14): it stood in the plan with nothing in it, and the
+            GO made a run of it that nothing could end but Esc, which ran the footer
+            again. One still waiting for a cue is there for it. */
+        void endActsThatAreOver (const Reader& read, const doc::ShowDocument& document, const std::map<std::string, double>& began,
+                                 const std::map<std::string, double>& lastFired, Plan& plan)
+        {
+            //  The innermost first: an act inside one may have been its last.
+            for (auto index = plan.runs.size(); index-- > 0;)
+            {
+                if (index >= plan.runs.size())
+                    continue;
+
+                const auto act = plan.runs[index];
+                const auto node = document.findById (act.cue);
+
+                if (act.when != planned::sounding || ! node.hasType ("Group") || ! isManual (read.groupMode (node))
+                      || read.integer (node, "group", "loops") != 1)
+                    continue;
+
+                const auto inIt = [&act] (const PlannedRun& run)
+                {
+                    return std::find (run.ancestors.begin(), run.ancestors.end(), act.cue) != run.ancestors.end();
+                };
+
+                if (std::any_of (plan.runs.begin(), plan.runs.end(), [&] (const PlannedRun& run) { return inIt (run) && run.when != planned::finished; }))
+                    continue;
+
+                const auto members = enabledMembers (read, node);
+
+                if (members.empty())
+                    continue;
+
+                //  Fired since somebody entered it, by itself or by a cue in it - or over already where a load found it.
+                const auto entered = began.find (act.cue);
+                const auto& lastOne = members.back();
+
+                const auto hasFired = std::any_of (plan.runs.begin(), plan.runs.end(), [&] (const PlannedRun& run)
+                                                   { return run.cue == lastOne && inIt (run); })
+                                        || std::any_of (lastFired.begin(), lastFired.end(), [&] (const auto& fired)
+                {
+                    const auto cue = document.findById (fired.first);
+                    const auto last = document.findById (lastOne);
+                    return (cue == last || cue.isAChildOf (last)) && (entered == began.end() || fired.second <= entered->second);
+                });
+
+                if (! hasFired)
+                    continue;
+
+                std::erase_if (plan.runs, [&] (const PlannedRun& run) { return run.cue == act.cue || inIt (run); });
+            }
+        }
+
+        juce::ValueTree listNamed (const doc::ShowDocument& document, const std::string& listId)
+        {
+            for (const auto& candidate : document.root().getChildWithName (juce::Identifier ("Lists")))
+                if (candidate.hasType ("List") && candidate[idProperty].toString().toStdString() == listId)
+                    return candidate;
+
+            return {};
+        }
+
         /*  A PATCH OR A SCRIPT BEGUN BEFORE THE INSTANT IS NOT BEGUN AGAIN BY A LOAD
             (second reading 2026-12-28), for what it sent as it began is an event, as
             a note is (§115): one that is running goes on, and one that is not is
@@ -1511,7 +1737,7 @@ namespace wfg::cue
                 if (run.when != planned::sounding || (! node.hasType ("Process") && ! node.hasType ("Script")))
                     continue;
 
-                if (run.cue == plan.aim.cue)
+                if (run.cue == positionOf (listNamed (document, plan.aim.list), plan.aim.cue))
                     run.offset = run.since = 0.0;
                 else if (hadBegun (run))
                     plan.confused.push_back ({ run.cue, confusion::eventKind, "it goes on if it is running - not started again" });
@@ -1982,7 +2208,7 @@ namespace wfg::cue
             if (startKnown)
                 out.starts[entry.id] = entry.from;
 
-            if (! entry.timed)
+            if (! entry.timed || entry.goesRound)
             {
                 everyLength = false;
 
@@ -2336,13 +2562,7 @@ namespace wfg::cue
         const Reader read;
         Walk walk { read, durations };
 
-        const auto lists = document.root().getChildWithName (juce::Identifier ("Lists"));
-        auto list = juce::ValueTree {};
-
-        for (const auto& candidate : lists)
-            if (candidate.getType().toString() == "List"
-                 && candidate[idProperty].toString().toStdString() == aim.list)
-                list = candidate;
+        const auto list = listNamed (document, aim.list);
 
         if (! list.isValid())
             return plan;
@@ -2353,10 +2573,14 @@ namespace wfg::cue
 
         walk.visitList (list);
 
+        /*  AN ACT'S ROW IS ITS FIRST MEMBER (audit 2027-01-02, C17), which is what a
+            GO on it plays: planned as the act alone, a load of it had nothing to
+            play, and the first press was silent. */
         const Placed* target = nullptr;
+        const auto played = positionOf (list, aim.cue);
 
         for (const auto& entry : walk.placed)
-            if (entry.id == aim.cue)
+            if (entry.id == played)
                 target = &entry;
 
         if (target == nullptr)
@@ -2564,6 +2788,23 @@ namespace wfg::cue
             });
         };
 
+        /*  A SCENE THAT GOES ROUND FOR EVER BY ITSELF, its sounds ending (audit
+            2027-01-02, C16): a pre-show playlist. It was left out, its sounds not
+            being beds. From its top, as a bed from the start of its range. */
+        std::vector<std::string> goingRound;
+
+        const auto inARound = [&goingRound] (const Placed& entry)
+        {
+            return std::any_of (entry.ancestors.begin(), entry.ancestors.end(), [&goingRound] (const std::string& groupId)
+                                { return std::find (goingRound.begin(), goingRound.end(), groupId) != goingRound.end(); });
+        };
+
+        //  The groups above the target are its own part of the plan's to place.
+        const auto aboveTarget = [&target] (const std::string& groupId)
+        {
+            return groupId == target->id || std::find (target->ancestors.begin(), target->ancestors.end(), groupId) != target->ancestors.end();
+        };
+
         for (const auto& entry : walk.placed)
         {
             if (entry.row >= target->row)
@@ -2571,12 +2812,30 @@ namespace wfg::cue
 
             pass (entry);
 
+            const auto round = entry.element == "Group" && roundSolvable (entry.node) && read.integer (entry.node, "group", "loops") <= 0
+                                 && ! aboveTarget (entry.id);
+
             /*  Not one of the target's own scene: where that one has got to is
                 arithmetic, not an actor's pace, and the target's part of the plan
                 places it at its second. */
-            if (! staysUntilStopped (read, walk, entry) || ! read.flag (entry.node, "cue", "enabled")
+            if ((! round && ! staysUntilStopped (read, walk, entry)) || ! read.flag (entry.node, "cue", "enabled") || inARound (entry)
                   || inScene (entry) || notReached (entry) || wasStopped (entry) || placeTaken (entry))
                 continue;
+
+            /*  UNDER ITS SCENE OR ITS ACT (audit 2027-01-02, C16), with what of that
+                is over: made a run of its own, the bed of an earlier scene played on
+                past the cue that fades the scene out. */
+            planAbove (read, document, walk, entry, aboveTarget, plan.runs);
+
+            if (round)
+            {
+                const auto from = plan.runs.size();
+                planTarget (read, document, durations, walk, entry, 0.0, {}, plan);
+                dropTwins (plan.runs, from);
+                plan.confused.push_back ({ entry.id, confusion::unknownRound, "its start" });
+                goingRound.push_back (entry.id);
+                continue;
+            }
 
             /*  Still going, and where in it is operator-timed. `placeInRanges`
                 lands it at the start of its endless range and says so. A mic
@@ -2649,19 +2908,39 @@ namespace wfg::cue
                        const Aim& aim,
                        const std::vector<Step>& steps)
     {
+        const auto list = listNamed (document, aim.list);
+
         /*  WHEN THE AIMED CUE WAS FIRED, most recently. Without that there is
             no clock to read the rest against, and the order is the answer. */
         std::int64_t firedAt = -1;
+        auto firing = steps.size();
 
         /*  NEVER A DOH! STEP (2026-10-01, PRD §3.32): a `d` records that a GO
             was taken back, and the GO's own step is gone with it - read as a
-            firing, it would place the cue at the moment it was taken back. */
-        for (const auto& step : steps)
-            if (step.cue == aim.cue && step.origin != 'd')
-                firedAt = step.tick;
+            firing, it would place the cue at the moment it was taken back. NOR
+            WHERE A LOAD PUT THE SHOW (`l`). AN ACT'S ROW IS ITS FIRST MEMBER
+            (audit 2027-01-02, C17), which is what a GO on it plays. */
+        for (std::size_t n = 0; n < steps.size(); ++n)
+            if (steps[n].origin != 'd' && steps[n].origin != 'l' && positionOf (list, steps[n].cue) == positionOf (list, aim.cue))
+            {
+                firedAt = steps[n].tick;
+                firing = n;
+            }
 
-        if (firedAt < 0)
+        if (firing == steps.size())
             return solve (document, durations, mounts, aim);
+
+        /*  FROM THE LOAD THE SHOW WAS PUT SOMEWHERE BY, before that firing, to the
+            next one (audit 2027-01-02, C9): what was going and what was set there
+            is the order's to say, as it said it then, and no step fired before it
+            is in force. */
+        auto first = firing, last = firing;
+
+        while (first > 0 && steps[first - 1].origin != 'l')
+            --first;
+
+        while (last < steps.size() && steps[last].origin != 'l')
+            ++last;
 
         Plan plan;
         plan.aim = aim;
@@ -2669,14 +2948,6 @@ namespace wfg::cue
 
         const Reader read;
         Walk walk { read, durations };
-
-        const auto lists = document.root().getChildWithName (juce::Identifier ("Lists"));
-        auto list = juce::ValueTree {};
-
-        for (const auto& candidate : lists)
-            if (candidate.getType().toString() == "List"
-                 && candidate[idProperty].toString().toStdString() == aim.list)
-                list = candidate;
 
         if (! list.isValid())
             return plan;
@@ -2692,7 +2963,7 @@ namespace wfg::cue
             return nullptr;
         };
 
-        const auto* target = placedOf (aim.cue);
+        const auto* target = placedOf (positionOf (list, aim.cue));
 
         if (target == nullptr)
             return plan;
@@ -2725,9 +2996,9 @@ namespace wfg::cue
             run, a fire after a stop is a new one. */
         std::vector<Step> past;
 
-        for (const auto& step : steps)
-            if (step.tick <= plan.instant)
-                past.push_back (step);
+        for (auto n = first; n < last; ++n)
+            if (steps[n].tick <= plan.instant)
+                past.push_back (steps[n]);
 
         std::stable_sort (past.begin(), past.end(),
                           [] (const Step& a, const Step& b) { return a.tick < b.tick; });
@@ -2754,6 +3025,28 @@ namespace wfg::cue
         /*  HOW LONG BEFORE THE INSTANT EACH CUE BEGAN, by the steps read so far: a
             scene's members and the act round a cue among them. */
         std::map<std::string, double> began;
+
+        //  And how long before it each cue of a step was last fired, over since or not.
+        std::map<std::string, double> lastFired;
+
+        /*  WHAT THE LOAD BEFORE THEM FOUND, gone on with since (C9). */
+        std::map<std::string, bool> switched;
+
+        if (first > 0)
+        {
+            const auto& loaded = steps[first - 1];
+            const auto then = solve (document, durations, mounts, { aim.list, loaded.cue, -1.0 });
+            const auto since = std::max (static_cast<double> (plan.instant - loaded.tick) / static_cast<double> (TickClock::rateHz), 0.0);
+            switched = then.switched;
+            placing.takeUp (then, since);
+
+            for (const auto& run : then.runs)
+                if (const auto* entry = placedOf (run.cue); entry != nullptr)
+                {
+                    goOnWith (read, walk, document, durations, *entry, run, since, plan);
+                    began[run.cue] = since;
+                }
+        }
 
         /*  AND ONE STOPPED GOES THE SAME WAY - unless a scene the machine paces
             has it: that scene counts its members by their runs, and waited for
@@ -2820,7 +3113,7 @@ namespace wfg::cue
             if (step.origin == 'd')
                 continue;
 
-            const auto* entry = placedOf (step.cue);
+            const auto* entry = placedOf (positionOf (list, step.cue));
 
             if (entry == nullptr || ! read.flag (entry->node, "cue", "enabled"))
                 continue;
@@ -2956,6 +3249,8 @@ namespace wfg::cue
             if (one.origin == 'g')
                 lastGo = entry->id;
 
+            lastFired[entry->id] = one.ago;
+
             //  It starts at its own level, and an act nobody was in at its own.
             for (const auto& groupId : entry->ancestors)
                 if (began.count (groupId) == 0)
@@ -3009,10 +3304,29 @@ namespace wfg::cue
 
             /*  A MESSAGE FIRED AT A STEP IS A VALUE, last writer by time: an OSC
                 cue's messages, a MIDI cue's state (namespace draft §115). Over
-                by the instant - what it holds is its end state. */
+                by the instant, what it holds is its end state; A CURVE OR A FADE
+                STILL ON ITS WAY goes on from there (audit 2027-01-02, C11), as one
+                in the target's scene does: a sunset of a minute jumped to its end
+                at the first load after it, and one that goes round for ever was
+                stopped. Unless a later step writes what it was moving. */
             if (entry->element == "Osc" || entry->element == "Midi")
             {
-                placeMessages (read, entry->node, std::nullopt, false, mounts, placing);
+                unplan (entry->id);
+                const auto from = plan.runs.size();
+
+                if (entry->startChain.empty() && messageStillGoing (read, *entry, seconds))
+                {
+                    planTarget (read, document, durations, walk, *entry, seconds, {}, plan);
+                    placeRunMessages (read, document, mounts, plan.runs, from, placing);
+                }
+                else
+                {
+                    placeMessages (read, entry->node, std::nullopt, false, mounts, placing);
+                }
+
+                for (const auto& id : overwritten (document, plan, entry->id))
+                    unplan (id);
+
                 continue;
             }
 
@@ -3166,13 +3480,14 @@ namespace wfg::cue
         }
 
         endBefore (-1.0);
+        endActsThatAreOver (read, document, began, lastFired, plan);
         giveMoves (placing, plan.runs);
         sayWhatIsNotBegun (document, plan);
 
         /*  THE POINTER, where the last GO in the instant's past left it:
             positionally after the cue it fired (§3.5), or after the aimed cue
             when nothing in the past was a GO. */
-        const auto* after = placedOf (lastGo.empty() ? aim.cue : lastGo);
+        const auto* after = placedOf (lastGo.empty() ? target->id : lastGo);
 
         if (after != nullptr)
             for (const auto& entry : walk.placed)
@@ -3187,9 +3502,11 @@ namespace wfg::cue
             Worked out last and on its own, because the steps above are things
             that DID fire: a bed disabled after it started is still playing,
             and asking the switches about its step would have dropped it. */
+        read.startFrom (switched);
+
         for (const auto& step : past)
             if (step.origin != 'p' && step.origin != 'd')
-                if (const auto* entry = placedOf (step.cue); entry != nullptr)
+                if (const auto* entry = placedOf (positionOf (list, step.cue)); entry != nullptr)
                     read.pass (entry->node);
 
         plan.switched = read.switches();

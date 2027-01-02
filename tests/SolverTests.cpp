@@ -2122,8 +2122,9 @@ TEST_CASE ("solve: what an earlier step put up is up, unless it was stopped afte
     CHECK (rig.said (plan.runs, backdrop) == cue::planned::sounding);
     CHECK (rig.said (plan.runs, patch) == cue::planned::sounding);
     CHECK (rig.said (plan.runs, bed) == "not there");
-    CHECK (rig.said (plan.runs, first) == "not there");
+    CHECK (rig.said (plan.runs, first) == cue::planned::finished);      // over, in the act that has the second up
     CHECK (rig.said (plan.runs, second) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, joined) == cue::planned::sounding);
 
     //  Before the act was stopped its bed plays; and a stop written before what it names has stopped nothing of it.
     CHECK (rig.said (rig.solve (reset, -1.0).runs, bed) == cue::planned::sounding);
@@ -2138,6 +2139,230 @@ TEST_CASE ("solve: what an earlier step put up is up, unless it was stopped afte
     CHECK (rig.said (history.runs, backdrop) == cue::planned::sounding);
     CHECK (rig.said (history.runs, first) == "not there");
     CHECK (rig.said (history.runs, second) == cue::planned::sounding);
+}
+
+/*  THE AUDIT OF 2027-01-02, on what a load puts back: C16, C17, C14, C11, C9. */
+TEST_CASE ("solve: what goes on in an earlier scene or act goes on in it, and one that goes round for ever is there (audit 2027-01-02, C16)")
+{
+    PlaceRig rig;
+    const auto scene = rig.document.createCue (rig.listId, 0, "group", "Scene 1", {}, { { "mode", "timeline" } }).id;
+    const auto bed = rig.bed (scene, 0, "Bed");
+    const auto sting = rig.sound (scene, 1, "Sting");
+    const auto act = rig.document.createCue (rig.listId, 1, "group", "Act").id;
+    const auto line = rig.sound (act, 0, "Line");
+    const auto air = rig.bed (act, 1, "Air");
+    const auto playlist = rig.document.createCue (rig.listId, 2, "group", "Playlist", {}, { { "advance", "auto" }, { "loops", "0" } }).id;
+    const auto one = rig.sound (playlist, 0, "One");
+    const auto two = rig.sound (playlist, 1, "Two");
+    const auto chain = rig.document.createCue (rig.listId, 3, "group", "Chain", {}, { { "advance", "auto" } }).id;
+    const auto before = rig.sound (chain, 0, "Before");
+    const auto vamp = rig.bed (chain, 1, "Vamp");
+    const auto never = rig.sound (chain, 2, "Never");
+    const auto song = rig.sound (rig.listId, 4, "Song");
+    const auto out = rig.stopOf (rig.listId, 5, scene);
+    const auto here = rig.document.createCue (rig.listId, 6, "memo", "Here").id;
+
+    const auto plan = rig.solve (song, 0.0);
+    CHECK (rig.said (plan.runs, scene) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, sting) == cue::planned::finished);
+    CHECK (rig.said (plan.runs, act) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, line) == cue::planned::finished);
+    CHECK (rig.said (plan.runs, air) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, playlist) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, one) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, two) == cue::planned::due);
+    CHECK (rig.said (plan.runs, before) == cue::planned::finished);
+    CHECK (rig.said (plan.runs, vamp) == cue::planned::sounding);
+    CHECK (rig.said (plan.runs, never) == "not there");
+
+    for (const auto& run : plan.runs)
+    {
+        CAPTURE (run.cue);
+        CHECK (std::count_if (plan.runs.begin(), plan.runs.end(), [&run] (const cue::PlannedRun& other) { return other.cue == run.cue; }) == 1);
+    }
+
+    //  Stopped, the scene and its bed are gone together.
+    CHECK_FALSE (out.empty());
+    CHECK (rig.said (rig.solve (here, 0.0).runs, scene) == "not there");
+    CHECK (rig.said (rig.solve (here, 0.0).runs, bed) == "not there");
+}
+
+TEST_CASE ("solve: an act aimed at by its row is its first member, in both readings (audit 2027-01-02, C17)")
+{
+    PlaceRig rig;
+    const auto act = rig.document.createCue (rig.listId, 0, "group", "Act").id;
+    const auto inner = rig.document.createCue (act, 0, "group", "Inner").id;
+    const auto bed = rig.bed (inner, 0, "Bed");
+    const auto next = rig.sound (inner, 1, "Next");
+    const auto scene = rig.document.createCue (rig.listId, 1, "group", "Scene", {}, { { "mode", "timeline" } }).id;
+    const auto song = rig.sound (scene, 0, "Song");
+
+    for (const auto& plan : { rig.solve (act, 0.5), rig.happened (act, 0.5, { { 1000, act, 'g', 1 } }) })
+    {
+        CAPTURE (plan.how);
+        CHECK (rig.said (plan.runs, act) == cue::planned::sounding);
+        CHECK (rig.said (plan.runs, inner) == cue::planned::sounding);
+        CHECK (rig.said (plan.runs, bed) == cue::planned::sounding);
+        CHECK (plan.standby == next);
+    }
+
+    const auto later = rig.happened (scene, 1.0, { { 1000, act, 'g', 1 }, { 2000, scene, 'g', 2 } });
+    CHECK (rig.said (later.runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (later.runs, song) == cue::planned::sounding);
+}
+
+TEST_CASE ("solve: read from what happened, an act whose last cue is over has ended, and one still waiting for a cue has not (audit 2027-01-02, C14)")
+{
+    PlaceRig rig;
+    const auto act = rig.document.createCue (rig.listId, 0, "group", "Act").id;
+    const auto line = rig.sound (act, 0, "Line");
+    const auto bed = rig.bed (act, 1, "Bed");
+    const auto out = rig.stopOf (rig.listId, 1, bed);
+    const auto song = rig.sound (rig.listId, 2, "Song");
+
+    const auto ended = rig.happened (song, 1.0, { { 1000, line, 'g', 1 }, { 1200, bed, 'g', 2 }, { 1400, out, 'g', 3 }, { 9000, song, 'g', 4 } });
+    CHECK (rig.said (ended.runs, line) == "not there");
+    CHECK (rig.said (ended.runs, act) == "not there");
+
+    //  With the line still to run, the act has that.
+    const auto running = rig.happened (song, 1.0, { { 1000, line, 'g', 1 }, { 1200, bed, 'g', 2 }, { 1400, out, 'g', 3 }, { 2000, song, 'g', 4 } });
+    CHECK (rig.said (running.runs, act) == cue::planned::sounding);
+
+    //  And with a cue still to come it waits for it, though nothing in it plays.
+    const auto open = rig.document.createCue (rig.listId, 3, "group", "Open").id;
+    const auto air = rig.bed (open, 0, "Air");
+    rig.sound (open, 1, "Later");
+    const auto airOut = rig.stopOf (rig.listId, 4, air);
+    const auto waiting = rig.happened (song, 1.0, { { 1000, air, 'g', 1 }, { 1200, airOut, 'g', 2 }, { 9000, song, 'g', 3 } });
+    CHECK (rig.said (waiting.runs, open) == cue::planned::sounding);
+
+    const auto going = rig.happened (song, 1.0, { { 1000, line, 'g', 1 }, { 1200, bed, 'g', 2 }, { 2000, song, 'g', 4 } });
+    CHECK (rig.said (going.runs, act) == cue::planned::sounding);
+    CHECK (rig.said (going.runs, bed) == cue::planned::sounding);
+}
+
+TEST_CASE ("solve: read from what happened, a curve and a MIDI fade on their way go on, until something writes over them (audit 2027-01-02, C11)")
+{
+    PlaceRig rig;
+    const auto sunset = rig.document.createCue (rig.listId, 0, "osc", "Sunset").id;
+    rig.set (sunset, "address", "/lx/sun");
+    rig.set (sunset, "value", "f:0");
+    const auto curve = rig.document.createCurve (sunset, 0);
+    REQUIRE (curve.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/curve/" + curve.id + "/points", "0 0 60 1").ok);
+
+    const auto port = rig.document.createPort ("Desk").id;
+    const auto slide = rig.document.createCue (rig.listId, 1, "midi", "Slide").id;
+    rig.set (slide, "port", port);
+    rig.set (slide, "type", "controlChange");
+    rig.set (slide, "data1", "7");
+    rig.set (slide, "data2", "0");
+    rig.set (slide, "fadeTo", "100");
+    rig.set (slide, "fadeTime", "60");
+
+    const auto song = rig.sound (rig.listId, 2, "Song");
+    const auto noon = rig.document.createCue (rig.listId, 3, "osc", "Noon").id;
+    rig.set (noon, "address", "/lx/sun");
+    rig.set (noon, "value", "f:1");
+
+    const auto lx = [] (const cue::Plan& plan)
+    {
+        for (const auto& value : plan.values)
+            if (value.address == "/lx/sun")
+                return value;
+
+        return cue::PlannedValue {};
+    };
+
+    const std::vector<cue::Step> steps { { 1000, sunset, 'g', 1 }, { 1000, slide, 'g', 2 }, { 1500, song, 'g', 3 } };
+    const auto plan = rig.happened (song, 1.0, steps);
+    CHECK (rig.said (plan.runs, sunset) == cue::planned::sounding);
+    CHECK (rig.offsetOf (plan.runs, sunset) == doctest::Approx (11.0));
+    CHECK (lx (plan).live);
+    CHECK (rig.said (plan.runs, slide) == cue::planned::sounding);
+
+    //  Over by then, its end is what is set; written over since, it is nobody's.
+    auto later = steps;
+    later.back().tick = 1000 + 61 * 50;
+    const auto over = rig.happened (song, 1.0, later);
+    CHECK (rig.said (over.runs, sunset) == "not there");
+    CHECK_FALSE (lx (over).live);
+
+    const auto taken = rig.happened (song, 1.0, { { 1000, sunset, 'g', 1 }, { 1200, noon, 'g', 2 }, { 1500, song, 'g', 3 } });
+    CHECK (rig.said (taken.runs, sunset) == "not there");
+    CHECK (lx (taken).writer == noon);
+
+    //  One that goes round for ever, by itself and as all that is left of a scene.
+    rig.set (sunset, "loop", "true");
+    const auto round = rig.happened (song, 1.0, later);
+    CHECK (rig.said (round.runs, sunset) == cue::planned::sounding);
+
+    const auto scene = rig.document.createCue (rig.listId, 4, "group", "Scene", {}, { { "mode", "timeline" } }).id;
+    REQUIRE (rig.document.move (sunset, scene, 0).ok);
+    const auto sting = rig.sound (scene, 1, "Sting");
+    const auto after = rig.sound (rig.listId, 5, "After");
+
+    for (const auto& whole : { rig.solve (scene, 300.0), rig.happened (scene, 300.0, { { 1000, scene, 'g', 1 } }),
+                               rig.happened (after, 1.0, { { 1000, scene, 'g', 1 }, { 20000, after, 'g', 2 } }) })
+    {
+        CAPTURE (whole.how);
+        CAPTURE (whole.aim.cue);
+        CHECK (rig.said (whole.runs, scene) == cue::planned::sounding);
+        CHECK (rig.said (whole.runs, sunset) == cue::planned::sounding);
+        CHECK (rig.said (whole.runs, sting) == cue::planned::finished);
+    }
+}
+
+TEST_CASE ("solve: after a load read from the order, what it found is what the steps since stand on (audit 2027-01-02, C9)")
+{
+    PlaceRig rig;
+    const auto bed = rig.bed (rig.listId, 0, "Bed");
+    const auto lamp = rig.document.createCue (rig.listId, 1, "osc", "Lamp").id;
+    rig.set (lamp, "address", "/lx/lamp");
+    rig.set (lamp, "value", "f:0.2");
+    const auto still = rig.at (rig.listId, 2, "video", "Backdrop");
+    const auto out = rig.stopOf (rig.listId, 3, bed);
+    const auto brighter = rig.document.createCue (rig.listId, 4, "osc", "Brighter").id;
+    rig.set (brighter, "address", "/lx/lamp");
+    rig.set (brighter, "value", "f:0.8");
+    const auto song = rig.sound (rig.listId, 5, "Song");
+    const auto dark = rig.document.createCue (rig.listId, 6, "osc", "Dark").id;
+    rig.set (dark, "address", "/lx/lamp");
+    rig.set (dark, "value", "f:0");
+    const auto after = rig.sound (rig.listId, 7, "After");
+    CHECK_FALSE (out.empty());
+
+    const auto lampIn = [] (const cue::Plan& plan)
+    {
+        for (const auto& value : plan.values)
+            if (value.address == "/lx/lamp")
+                return value.value.empty() ? -1.0 : value.value.front().asDouble();
+
+        return -1.0;
+    };
+
+    //  The bed and the lamp played; then a load past what stops the one and moves the other; then on.
+    const std::vector<cue::Step> steps { { 1000, bed, 'g', 1 }, { 1100, lamp, 'g', 2 }, { 1999, song, 'l' }, { 2000, song, 'g', 3 },
+                                         { 2100, dark, 'g', 4 }, { 2200, after, 'g', 5 } };
+
+    const auto again = rig.happened (song, 1.0, steps);
+    CHECK (again.how == "history");
+    CHECK (rig.said (again.runs, bed) == "not there");
+    CHECK (rig.said (again.runs, still) == cue::planned::sounding);
+    CHECK (rig.said (again.runs, song) == cue::planned::sounding);
+    CHECK (lampIn (again) == doctest::Approx (0.8));
+
+    const auto further = rig.happened (after, 1.0, steps);
+    CHECK (rig.said (further.runs, still) == cue::planned::sounding);
+    CHECK (rig.said (further.runs, bed) == "not there");
+    CHECK (lampIn (further) == doctest::Approx (0.0));
+
+    //  And a cue fired before the load is gone back to as it was then.
+    const auto back = rig.happened (lamp, 0.0, steps);
+    CHECK (rig.said (back.runs, bed) == cue::planned::sounding);
+    CHECK (rig.said (back.runs, still) == "not there");
+    CHECK (lampIn (back) == doctest::Approx (0.2));
 }
 
 TEST_CASE ("solve: read from what happened, a cue is as far in as its own pre-wait leaves it (proofread 2026-12-28, 01-cues 5)")
