@@ -98,6 +98,9 @@ namespace wfg::pair
         /** Whether the other machine's engine was heard within the timeout, on any channel. */
         bool linked (LinkClock::time_point now, double timeoutSeconds) const;
 
+        /** Whether it was heard after this moment, on any channel (`Situation::peerHeardHere`). */
+        bool heardSince (LinkClock::time_point moment) const;
+
         /*  What it last said it is; `described` false until an RD.7 hello has
             come. Kept after the link is lost, so a machine knows what it lost.
             `saidCount` moves with every hello, so a reader copies only then. */

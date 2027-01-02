@@ -56,7 +56,7 @@ namespace wfg::pair
 
         bool peerSends (const Situation& s) noexcept
         {
-            return s.linked && s.peerSeat.has_value() && sends (*s.peerSeat);
+            return s.linked && s.peerHeardHere && s.peerSeat.has_value() && sends (*s.peerSeat);
         }
 
         bool peerFollows (const Situation& s) noexcept
@@ -439,7 +439,8 @@ namespace wfg::pair
                 {
                     const std::string other = otherOf (now.role);
 
-                    if (now.reason == "link-lost")
+                    //  Lost while both sent, a backup's main is as lost (§211); a main whose backup went goes on, as ever.
+                    if (now.reason == "link-lost" || (now.reason == "peer-lost" && now.role == Role::backup))
                         own = "The " + other + " was lost and this machine took over: it sends now.";
                     else if (now.reason == "leader-restarted")
                         own = "The " + other + " started again and this machine took over: it sends now.";

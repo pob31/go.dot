@@ -42314,3 +42314,23 @@ a command (M62's "left", and the question to the author after M64). What ended G
 **Tests.** `MachinePowerTests`: a thread born of a real-time one is ordinary; the nap; and, in a process of its own held to the limit,
 a real-time thread that works for three times as long goes on, in its class. `ProcessTests`: three saves within a second, each read.
 `blackbox.client-page`: what a serve says goes into `--messages`' file. The whole Linux suite is green with them, and the strict build.
+
+## 211. A backup that took over said nothing
+
+*Found 2027-01-02 by the macOS job of 0.2.17's CI (`blackbox.redundancy-failover`), and seen on the Mac: in 4 takeovers of 32 the main was
+closed, the backup took over in time and sent, and its alarm was empty for good. Not new: it is in every version with a pair.* The
+decision is mine and proposed.
+
+The stream's last beat is often some hundredths of a second older than the last word of any kind from the main. The backup took over
+when the stream had been silent for the timeout (`link-lost`), and on the next tick still counted the main as there and sending: it
+went to *both sending*, and, that word too old in its turn, back to leading for a reason with no sentence (`peer-lost`). By the same
+reading a backup that had run nothing would have followed the dead main for another timeout before it took over.
+
+- **CAG** *(proposed)* **Once a machine has taken its seat, the other counts as sending only when it has been heard since**
+  (`Situation::peerHeardHere`, `Presence::heardSince`). A cable that comes back is heard within a tick, and both sending is said as
+  before (AFQ).
+- **Lost while both were sending**, a backup's main is said lost in the same sentence. A main whose backup went goes on with nothing
+  said, as ever.
+
+**Tests.** `LeadershipTests`: the Mac's timing through `Presence` and `decide`, for a backup that has run cues and for one that has run
+none; the sentence. `blackbox.redundancy-failover` reads the alarm again after the backup's own GOs.

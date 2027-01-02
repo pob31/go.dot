@@ -114,6 +114,12 @@ namespace wfg::pair
         Role peerRole = Role::none;
         std::string peerStream;                 // its own stream's identity
 
+        /*  HEARD SINCE THIS MACHINE TOOK ITS SEAT (namespace draft §211). The
+            stream's last beat is often a few hundredths of a second older than
+            the last word of any kind, so a follower that took over, the stream
+            silent, still counted its dead leader as there and sending. */
+        bool peerHeardHere = true;
+
         //  This machine.
         bool fresh = true;                      // AGA: no GO applied, no cue run, since it started
         std::string stream;                     // its own stream's identity, for a tie between two fresh mains

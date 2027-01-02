@@ -271,6 +271,15 @@ namespace wfg::pair
         return false;
     }
 
+    bool Presence::heardSince (LinkClock::time_point moment) const
+    {
+        for (const auto& entry : known)
+            if (entry.second.heardAny && entry.second.lastHeard > moment)
+                return true;
+
+        return false;
+    }
+
     std::vector<Ordered> Presence::takeOrders()
     {
         std::vector<Ordered> out;

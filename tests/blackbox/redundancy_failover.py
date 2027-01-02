@@ -346,6 +346,10 @@ def run() -> int:
             page.send_osc("/godot/cmd/go")
             report.check(wait_for(lambda: heard_since(base) == (1, 1), 3.0),
                          "GOs sent to the backup's WebSocket are heard once each", f"heard {heard_since(base)}")
+            # And goes on saying it: a second later it had been "both sending", then leading for a reason with
+            # no sentence, one takeover in eight on a Mac (namespace draft 211).
+            report.check("took over" in read_backup("/godot/pair/alarm"),
+                         "and it still says so after them", f"backup {pair_rows(read_backup)}")
 
             # === THE MAIN STARTED AGAIN ON ITS PORT ==================================
             main = start_main(main_bundle, main_engine, port=port, attempts_for=10.0)

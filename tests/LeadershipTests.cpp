@@ -438,6 +438,55 @@ TEST_CASE ("leadership: a role in force seats the machine as it starts; two fres
     CHECK_FALSE (pair::decide ({ Role::main, Seat::alone, "started" }, fresh).has_value());
 }
 
+TEST_CASE ("leadership: a machine that took over counts nothing the other said before, so it goes on leading and says why (namespace draft 211)")
+{
+    /*  AS THE MAC'S LOG HAD IT: the main's last beat, and a pong eighty
+        milliseconds after it. The stream is silent for the second of the
+        timeout, and the main still reads as linked when the backup takes over. */
+    for (const auto fresh : { false, true })
+    {
+        CAPTURE (fresh);
+        pair::Presence presence;
+        presence.heard ("main", osc::Packet::bundle (osc::TimeTag {}, { osc::Packet::message (pair::wire::beat,
+                                                                                              { osc::Value::int64 (100), osc::Value::int64 (1) }) }), t0);
+        presence.heard ("main", osc::Packet::message (pair::wire::pong, { osc::Value::int64 (0), osc::Value::int64 (100) }),
+                        t0 + std::chrono::milliseconds (80));
+        presence.drain();
+
+        const auto taken = t0 + std::chrono::milliseconds (1020);
+        const auto next = t0 + std::chrono::milliseconds (1040);
+        REQUIRE (presence.linked (next, 1.0));
+
+        pair::Situation situation;
+        situation.role = Role::backup;
+        situation.linked = true;
+        situation.peerSeat = Seat::leading;
+        situation.peerRole = Role::main;
+        situation.fresh = fresh;
+        situation.streamLive = false;
+
+        const auto lost = pair::decide ({ Role::backup, Seat::following, "main-found" }, situation);
+        REQUIRE (lost.has_value());
+        CHECK (lost->to == Seat::leading);
+        CHECK (lost->reason == "link-lost");
+
+        /*  THE NEXT TICK it was "both sending", and then "peer-lost", with no
+            alarm; and a backup that had run nothing followed the dead main for
+            another timeout. */
+        situation.peerHeardHere = presence.heardSince (taken);
+        CHECK_FALSE (pair::decide ({ Role::backup, Seat::leading, "link-lost" }, situation).has_value());
+        CHECK_FALSE (pair::alarm ({ Role::backup, Seat::leading, "link-lost" }, situation, {}).empty());
+
+        //  Heard again - a cable back, the main never gone - it counts as it did.
+        presence.heard ("main", osc::Packet::message (pair::wire::pong, { osc::Value::int64 (0), osc::Value::int64 (160) }), next);
+        presence.drain();
+        situation.peerHeardHere = presence.heardSince (taken);
+        const auto found = pair::decide ({ Role::backup, Seat::leading, "link-lost" }, situation);
+        REQUIRE (found.has_value());
+        CHECK (found->to == (fresh ? Seat::following : Seat::bothSending));
+    }
+}
+
 TEST_CASE ("leadership: the operator's commands are refused where the seat makes them meaningless")
 {
     using pair::Ask;
@@ -503,6 +552,11 @@ TEST_CASE ("leadership: the alarm in front of the operator, and empty when there
     CHECK (pair::alarm ({ Role::backup, Seat::leading, "link-lost" }, nobody, inStep)
            == "The main was lost and this machine took over: it sends now.");
     CHECK (pair::alarm ({ Role::backup, Seat::leading, "link-lost" }, linkedFollower, inStep).empty());
+
+    //  Lost while both were sending: said as well on a backup (namespace draft 211); a main whose backup went goes on.
+    CHECK (pair::alarm ({ Role::backup, Seat::leading, "peer-lost" }, nobody, inStep)
+           == "The main was lost and this machine took over: it sends now.");
+    CHECK (pair::alarm ({ Role::main, Seat::alone, "peer-lost" }, nobody, inStep).empty());
     CHECK (pair::alarm ({ Role::main, Seat::alone, "link-lost" }, nobody, inStep)
            == "The backup was lost and this machine took over: it sends now.");
     CHECK (pair::alarm ({ Role::backup, Seat::leading, "leader-restarted" }, nobody, inStep)

@@ -7570,6 +7570,7 @@ namespace
         auto actedSeat = pairing.seated.seat;
         std::string followedStream;
         wfg::pair::LinkClock::time_point followSince {};
+        wfg::pair::LinkClock::time_point seatTakenAt {};    // what the other machine said before is not news of it (§211)
         wfg::pair::NotInStep behind;
         const std::string noDifference;
         const wfg::pair::FollowerVerdict noVerdict;
@@ -8393,6 +8394,7 @@ namespace
                                      situation.role = pairRole;
                                      situation.linked = pairRole != wfg::pair::Role::none && presence.linked (now, timeout);
                                      situation.fresh = ranNothing;
+                                     situation.peerHeardHere = presence.heardSince (seatTakenAt);
 
                                      if (presence.saidCount() != peerSaidSeen)
                                      {
@@ -9497,6 +9499,7 @@ namespace
                                     const auto& seated = pairing.seated;
                                     seatActedOn = pairing.seatCount;
                                     actedSeat = seated.seat;
+                                    seatTakenAt = wfg::pair::LinkClock::now();
 
                                     machineHold.set (forcedHold || ! wfg::pair::sends (seated.seat));
                                     machineHold.setAnswersFromElsewhere (seated.seat == wfg::pair::Seat::following);
