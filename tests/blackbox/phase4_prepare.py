@@ -697,6 +697,23 @@ def run(locale: "str | None") -> int:
                 report.equal(value_of(server, f"/godot/list/{FOYER}/standby"), foyer_before,
                              "and moves nobody's pointer")
 
+                # --- a load walked away from --------------------------------
+                #  And come back to: it is no load any more, and the replay
+                #  below, which runs no hook, has to know it too (audit
+                #  2027-01-02, C51).
+                command(server, "list.aim", [LIST, AFTER, 1.0])
+                command(server, "list.loadToTime", [LIST])
+                wait_ticks(server, 10)
+                known_runs = set(runs_in(server))
+                park(server, SCENE)
+                wait_ticks(server, 10)
+                park(server, AFTER)
+                wait_ticks(server, 10)
+                go(server)
+                report.check(bool(fresh_run_for_cue(server, AFTER, known_runs)),
+                             "a cue loaded, left and come back to is fired afresh")
+                wait_ticks(server, 25)
+
                 report.equal(value_of(server, "/godot/engine/rtViolations"), 0,
                              "nothing of Go.dot's allocated on the audio thread")
 

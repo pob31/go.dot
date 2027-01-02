@@ -2161,6 +2161,11 @@ namespace wfg::cue
             goes on in it, its run the scene's again. */
         void takeUpWhatPlays (std::vector<PlannedRun>& plan, std::map<std::string, std::string>& runFor) const;
 
+        /*  And what had gone on through the load in a scene the Doh! paused, which it left
+            going and is no part of what it paused: in the scene's rows again. */
+        void putInWhatWentOn (std::vector<PlannedRun>& plan, const std::vector<PlannedRun>& loaded,
+                              std::map<std::string, std::string>& runFor) const;
+
         //  Runs a load had ready, ended in the handler that gives them back.
         void giveBackLoaded (const std::vector<std::string>& held, std::int64_t tick);
 
@@ -5213,6 +5218,7 @@ namespace wfg::cue
             std::vector<std::string> broughtUp; ///< beside the cue it was for, by a load to time
             std::vector<PlannedRun> loadedRuns; ///< and that load's rows, and its trims
             std::vector<PlannedTrim> loadedTrims;
+            std::int64_t loadedTicks = 0;       ///< and how far into its cue it was: as long before this GO as the cue reads as fired
             std::vector<std::string> touched;   ///< older manual groups it reached (§24, HE)
             std::optional<DohMark> markBefore;  ///< the list's mark as this GO found it
 
@@ -5774,4 +5780,9 @@ namespace wfg::cue
     */
     void registerGoCommands (CommandRegistry& registry, Engine& engine, Runner& runner,
                              doc::ShowDocument& document, Focus& focus);
+
+    /*  THE COMMANDS THAT CAN MOVE A STANDBY LET GO OF THE LOAD IT LEAVES
+        (`Runner::forgetLeftLoads`). Called by `registerGoCommands` for those that are
+        there by then, and by `wfg replay`, which registers them after it, once they are. */
+    void letGoOfLeftLoads (CommandRegistry& registry, Runner& runner);
 }

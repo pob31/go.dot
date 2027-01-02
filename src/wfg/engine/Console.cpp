@@ -969,6 +969,7 @@ namespace
                 wfg::cue::liveSideFor (liveEdits));
 
             wfg::cue::registerCueCommands (engine.commands(), document, focus, &liveEdits);
+            wfg::cue::letGoOfLeftLoads (engine.commands(), runner);
             wfg::surface::registerSurfaceCommands (engine.commands(), document, surfaceTable);
             wfg::cue::registerLiveCommands (engine.commands(), document, liveEdits);
             wfg::tree::registerTreeCommands (engine.commands(), touches);

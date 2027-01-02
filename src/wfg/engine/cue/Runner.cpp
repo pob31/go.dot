@@ -4950,6 +4950,9 @@ namespace wfg::cue
         const auto loaded = document.findById (cue::positionOf (document.findById (listId), holding.cue));
         const auto waited = loaded.hasType ("Group") ? 0.0 : std::max (numberOf (loaded, "preWait"), 0.0);
 
+        if (isItsGo)
+            goRecord.loadedTicks = ticksFor (waited + holding.offset);
+
         if (holding.plan.how == "history")
         {
             lists.retimed (listId, holding.at, tick);
@@ -14019,22 +14022,8 @@ namespace wfg::cue
 
         for (auto beside : mark.root->beside)
         {
-            /*  And what had gone on through the load in it, which the Doh! left going and is
-                no part of what it paused: in it again. */
-            for (const auto& wants : mark.root->loadedRuns)
-            {
-                const auto* live = wants.ancestors.empty() || wants.when != planned::sounding ? nullptr : liveUntakenRunOf (wants.cue);
-
-                if (live == nullptr || ! live->parent.empty() || live->isGroup() || ! standsThrough (*live) || hasASecond (document.findById (wants.cue))
-                      || std::none_of (beside.plan.begin(), beside.plan.end(), [&wants] (const PlannedRun& one)
-                                       { return one.cue == wants.ancestors.back() && one.when == planned::sounding; }))
-                    continue;
-
-                std::erase_if (beside.plan, [&wants] (const PlannedRun& one) { return one.cue == wants.cue; });
-                beside.plan.push_back (wants);
-            }
-
             std::map<std::string, std::string> runFor;
+            putInWhatWentOn (beside.plan, mark.root->loadedRuns, runFor);
             takeUpWhatPlays (beside.plan, runFor);
 
             if (beside.plan.empty())
@@ -14065,6 +14054,25 @@ namespace wfg::cue
             out.backTo = tick - (mark.goTick - mark.stepTick);
 
         return out;
+    }
+
+    void Runner::putInWhatWentOn (std::vector<PlannedRun>& plan, const std::vector<PlannedRun>& loaded,
+                                  std::map<std::string, std::string>& runFor) const
+    {
+        for (const auto& wants : loaded)
+        {
+            const auto* live = wants.ancestors.empty() || wants.when != planned::sounding ? nullptr : liveUntakenRunOf (wants.cue);
+
+            if (live == nullptr || ! live->parent.empty() || live->isGroup() || ! standsThrough (*live) || hasASecond (document.findById (wants.cue))
+                  || std::none_of (plan.begin(), plan.end(), [&wants] (const PlannedRun& one)
+                                   { return one.cue == wants.ancestors.back() && one.when == planned::sounding; }))
+                continue;
+
+            std::erase_if (plan, [&wants] (const PlannedRun& one) { return one.cue == wants.cue; });
+            plan.push_back (wants);
+            plan.back().isLeaving = true;
+            runFor[wants.cue] = live->id;
+        }
     }
 
     void Runner::takeUpWhatPlays (std::vector<PlannedRun>& plan, std::map<std::string, std::string>& runFor) const
@@ -14115,7 +14123,7 @@ namespace wfg::cue
 
         /*  COPIED: the seat below grows the run table, and `endGo` drops the
             mark this came from. */
-        const auto root = *mark.root;
+        auto root = *mark.root;
         const auto standby = mark.cue;
 
         //  Nothing of the cue's own: the load's rows are, every one (`resumeStandby`).
@@ -14187,6 +14195,7 @@ namespace wfg::cue
             behind its own reverb (L10). */
         if (root.kind == DohRoot::Kind::tree)
         {
+            putInWhatWentOn (root.plan, root.loadedRuns, runFor);
             const auto seated = seatPaused (engine, tick, root, runFor, nextId);
             out.resumed = ! seated.empty();
             out.carriedOn = seated;
@@ -14924,7 +14933,9 @@ namespace wfg::cue
         /*  NOTHING OF THE CUE TO CARRY ON - a scene that goes round, a lamp cue, one nobody
             had heard yet - and its GO was a load's: the next one is that load's again,
             beds and all, where it started the cue from its top and the beds stayed silent. */
-        else if (! record.escapedAfter && ! record.loadedRuns.empty())
+        //  But not over one that was being carried on, which nobody had heard: it is given back as it was.
+        else if (! record.escapedAfter && ! record.loadedRuns.empty()
+                   && ! (record.markBefore.has_value() && record.markBefore->root.has_value()))
         {
             DohRoot again;
             again.kind = DohRoot::Kind::loaded;
@@ -14947,7 +14958,7 @@ namespace wfg::cue
         /*  WHAT HAD GONE ON THROUGH THE LOAD IS NOT THE GO'S, though the scene it is in is the
             GO's making: a patch, a still, a microphone. Out of that scene first, or the
             scene's end was its own; the corrected GO puts it back in. */
-        if (! record.loadedRuns.empty())
+        if (! record.loadedRuns.empty() && ! record.escapedAfter)
         {
             std::vector<std::string> older;
 
@@ -15339,7 +15350,7 @@ namespace wfg::cue
 
             /*  The `g` the Doh erased, as a seek may have moved it; the GO's own
                 tick when sixty-four later steps had pushed it out. */
-            mark.stepTick = erased.has_value() ? erased->tick : record.tick;
+            mark.stepTick = erased.has_value() ? erased->tick : record.tick - record.loadedTicks;
             mark.wasLoaded = wasLoaded;
             mark.root = std::move (resumeRoot);
 
@@ -24220,7 +24231,8 @@ namespace wfg::cue
             A paused sound is made ready, at its point, by the roads below. */
         const auto listId = list.isValid() ? list[idProperty].toString().toStdString() : std::string {};
         const auto* markHere = markFor (listId, standby);
-        const auto pausedScene = markHere != nullptr && markHere->root->kind == DohRoot::Kind::tree;
+        const auto pausedScene = markHere != nullptr && (markHere->root->kind == DohRoot::Kind::tree
+                                                           || markHere->root->kind == DohRoot::Kind::loaded);
 
         if (pausedScene)
             waitingForVoice.clear();
@@ -31859,6 +31871,24 @@ namespace wfg::cue
     }
 
     //==============================================================================
+    void letGoOfLeftLoads (CommandRegistry& registry, Runner& runner)
+    {
+        for (const auto* name : { "standby.set", "standby.next", "standby.previous", "standby.clear",
+                                  "node.set", "node.setMany", "object.delete", "undo", "redo" })
+            if (const auto* plain = registry.find (name); plain != nullptr && plain->handler)
+            {
+                auto wrapped = *plain;
+                wrapped.handler = [&runner, before = plain->handler] (CommandContext& context, const std::vector<osc::Value>& args)
+                {
+                    auto outcome = before (context, args);
+                    runner.forgetLeftLoads (context.tick);
+                    return outcome;
+                };
+
+                registry.add (std::move (wrapped));
+            }
+    }
+
     void registerGoCommands (CommandRegistry& registry, Engine& engine, Runner& runner,
                              doc::ShowDocument& document, Focus& focus)
     {
@@ -31876,21 +31906,7 @@ namespace wfg::cue
             return args;
         };
 
-        //  A standby that moves off what was loaded lets go of the load (`forgetLeftLoads`).
-        for (const auto* name : { "standby.set", "standby.next", "standby.previous", "standby.clear",
-                                  "node.set", "node.setMany", "object.delete", "undo", "redo" })
-            if (const auto* plain = registry.find (name); plain != nullptr && plain->handler)
-            {
-                auto wrapped = *plain;
-                wrapped.handler = [&runner, before = plain->handler] (CommandContext& context, const std::vector<osc::Value>& args)
-                {
-                    auto outcome = before (context, args);
-                    runner.forgetLeftLoads (context.tick);
-                    return outcome;
-                };
-
-                registry.add (std::move (wrapped));
-            }
+        letGoOfLeftLoads (registry, runner);
 
         //  What the release of a load named, carried at the end of a fire's record for a replay (audit 2027-01-02, C51).
         const auto heldNamesFrom = [] (const std::vector<osc::Value>& args, std::size_t at)

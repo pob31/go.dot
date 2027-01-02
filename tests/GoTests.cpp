@@ -27337,6 +27337,92 @@ TEST_CASE ("go.doh: a script that had gone on through the load goes on, and is i
     replaysTheSame (rig, &rig.durations);
 }
 
+TEST_CASE ("go.doh: after a load in an act nothing is made ready beside what the corrected GO brings, and a second Doh! at once keeps its place (audit 2027-01-02, C15 read by others)")
+{
+    SUBCASE ("nothing beside it")
+    {
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        const auto act = rig.make (rig.listId, 1, "group", "Act");
+        const auto house = rig.make (rig.document.createRole (act, "header").id, 0, "memo", "House");
+        const auto playlist = rig.make (act, 0, "group", "Foyer", { { "mode", "sequence" }, { "advance", "auto" }, { "loops", "0" } });
+        rig.make (playlist, 0, "media", "One", { { "file", "thunder.wav" } });
+        const auto memo = rig.make (act, 1, "memo", "Turn");
+        rig.make (act, 2, "memo", "And on");
+        rig.press (playlist);
+        rig.play (1.0);
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        rig.play (0.5);
+        REQUIRE (rig.jumpTo (memo, 0.0).rejected == 0);
+        rig.play (1.0);
+        REQUIRE (rig.going (playlist));
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (3.0);
+        CHECK (std::none_of (rig.runs.current().begin(), rig.runs.current().end(),
+                             [&act] (const cue::Run& run) { return run.cue == act && ! run.isFinished(); }));
+        const auto houses = runsOfCue (rig, house);
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        rig.play (1.0);
+        CHECK (rig.going (playlist));
+        CHECK (runsOfCue (rig, house) <= houses + 1);
+        CHECK (std::count_if (rig.runs.current().begin(), rig.runs.current().end(),
+                              [&act] (const cue::Run& run) { return run.cue == act && ! run.isFinished(); }) == 1);
+        replaysTheSame (rig, &rig.durations);
+    }
+
+    SUBCASE ("its place")
+    {
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        REQUIRE (rig.jumpTo (rig.scene, 30.0).rejected == 0);
+        rig.play (8.0);
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (3.0);
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (3.0);
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        rig.play (1.0);
+        REQUIRE (rig.going (rig.scene));
+        CHECK (std::abs (rig.liveRunOf (rig.scene)->position - 39.0) < 0.6);
+        replaysTheSame (rig, &rig.durations);
+    }
+}
+
+TEST_CASE ("go.doh: a script of the loaded scene itself is the scene's again at the corrected GO, and a cue loaded from the history reads as fired when it was (audit 2027-01-02, C9, C15 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto script = rig.make (rig.scene, 3, "script", "Watch");
+    rig.press (rig.scene);
+    rig.play (2.0);
+    REQUIRE (rig.going (script));
+    const auto its = rig.liveRunOf (script)->id;
+    REQUIRE (rig.jumpTo (rig.scene, 30.0).rejected == 0);
+    rig.play (1.0);
+    REQUIRE (rig.liveRunOf (script) != nullptr);
+    REQUIRE (rig.liveRunOf (script)->id == its);
+    REQUIRE (doh (rig).rejected == 0);
+    rig.play (3.0);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    rig.play (1.0);
+    REQUIRE (rig.going (rig.scene));
+    REQUIRE (rig.going (script));
+    CHECK (rig.liveRunOf (script)->id == its);
+    CHECK (rig.liveRunOf (script)->parent == rig.liveRunOf (rig.scene)->id);
+
+    //  Its step: thirty-two seconds ago, and so a later load finds it there.
+    const auto& steps = rig.runner.listState().historyOf (rig.listId);
+    const auto last = std::find_if (steps.rbegin(), steps.rend(), [&rig] (const cue::Step& step) { return step.cue == rig.scene && step.origin == 'g'; });
+    REQUIRE (last != steps.rend());
+    CHECK (std::abs (static_cast<double> (rig.tick - last->tick) / 50.0 - rig.liveRunOf (rig.scene)->position) < 0.6);
+
+    REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (rig.liveRunOf (rig.scene)->id) }).rejected == 0);
+    rig.play (1.0);
+    CHECK (rig.liveRunOf (script) == nullptr);
+    replaysTheSame (rig, &rig.durations);
+}
+
 TEST_CASE ("go.doh: a bed somebody has started again before the corrected GO is not started beside itself (audit 2027-01-02, C15 read by others)")
 {
     for (const bool round : { false, true })
