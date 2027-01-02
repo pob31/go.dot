@@ -343,9 +343,14 @@ namespace wfg::pair
             for (const auto& [entry, value] : run.moved)
                 Line (out, "moved").s (entry).d (value);
 
-            //  What had moved its level from outside each scene above it (audit 2027-01-02, C19).
-            for (const auto& [scene, decibels] : run.outsideMoves)
-                Line (out, "outside").s (scene).d (decibels);
+            //  Whose fade last took its level: the scenes that fade is in, or none (audit 2027-01-02, C19).
+            if (run.levelTakenIn.has_value())
+            {
+                Line line (out, "levelin");
+
+                for (const auto& scene : *run.levelTakenIn)
+                    line.s (scene);
+            }
 
             /*  WHERE A POOL IS (namespace draft §168, BQW): the member its next
                 press plays, the clip its last press started, and a shuffled
@@ -406,14 +411,6 @@ namespace wfg::pair
                 .b (fade.waitsForLaunch);
 
             writeShapes (out, "fadeshape", fade.curve);
-
-            if (fade.onBehalf.has_value())
-            {
-                Line line (out, "fadefor");
-
-                for (const auto& scene : *fade.onBehalf)
-                    line.s (scene);
-            }
 
             for (const auto& point : fade.points)
                 Line (out, "fadepoint").d (point.t).d (point.levelDb);
@@ -777,16 +774,15 @@ namespace wfg::pair
 
                 run->moved[entry] = value;
             }
-            else if (word == "outside")
+            else if (word == "levelin")
             {
                 auto* run = lastRun();
-                const auto scene = a.s();
-                const auto decibels = a.d();
+                auto scenes = a.rest();
 
                 if (run == nullptr || ! a.ok())
                     return bad();
 
-                run->outsideMoves[scene] = decibels;
+                run->levelTakenIn = std::move (scenes);
             }
             else if (word == "pool")
             {
@@ -983,16 +979,6 @@ namespace wfg::pair
                     return bad();
 
                 shapes->law = static_cast<cue::FadeLaw> (law);
-            }
-            else if (word == "fadefor")
-            {
-                auto* fade = lastFade();
-                auto scenes = a.rest();
-
-                if (fade == nullptr || ! a.ok())
-                    return bad();
-
-                fade->onBehalf = std::move (scenes);
             }
             else if (word == "fadepoint" || word == "fadethenpoint")
             {

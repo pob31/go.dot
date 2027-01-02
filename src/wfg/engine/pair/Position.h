@@ -148,7 +148,7 @@ namespace wfg::pair
 
         //  Tonight's on it.
         double ownLevel = 0.0;
-        std::map<std::string, double> outsideMoves;     // what each scene above it did not make of that level
+        std::optional<std::vector<std::string>> levelTakenIn;       // whose fade last took that level
         double trim = 0.0;
         std::string strip;
         bool sampler = false;

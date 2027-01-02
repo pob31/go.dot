@@ -478,16 +478,16 @@ namespace wfg::cue
             const auto part = seconds.has_value() && duration > 0.0 && *seconds < duration
                                 ? std::max (*seconds, 0.0) / duration
                                 : 1.0;
-            const auto trim = whole * part;
+            const PlannedTrim trim { targetCue, whole * part, fade[idProperty].toString().toStdString() };
 
             if (const auto seen = into.trimmedAt.find (targetCue); seen != into.trimmedAt.end())
             {
-                (*into.trims)[seen->second].decibels = trim;
+                (*into.trims)[seen->second] = trim;
                 return;
             }
 
             into.trimmedAt[targetCue] = into.trims->size();
-            into.trims->push_back ({ targetCue, trim });
+            into.trims->push_back (trim);
         }
 
         /*  WHAT A CHAIN'S MEMBERS HAD SAID BY THE INSTANT (namespace draft

@@ -1955,6 +1955,24 @@ TEST_CASE ("authoring: two processors on this computer, each at its port, are tw
     CHECK (rig.attribute ("secondHost") == elsewhere);
     REQUIRE (rig.declareHere().applied == 1u);
     CHECK_FALSE (rig.leaders.secondLeads (deviceId));
+
+    //  Heard from 127.0.0.1 as well, each is the one at its port, in a show that is locked.
+    REQUIRE (rig.document.setAttribute ("/godot/document/locked", "true").ok);
+
+    for (const auto* names : { "127.0.0.1", "the network's" })
+    {
+        CAPTURE (std::string (names));
+        const auto main = std::string (names) == "127.0.0.1" ? std::string (names) : std::string (elsewhere);
+        REQUIRE (rig.apply (rig.fromHere(), "mount.declare", { text ("/proc"), number (port + 1), number (0), text ("Processor") }).applied == 1u);
+        CHECK (rig.leaders.secondLeads (deviceId));
+        REQUIRE (rig.apply (rig.fromHere(), "mount.pair", { text ("/proc"), text ("backup"), text (main), number (port), number (0) }).applied == 1u);
+        CHECK (rig.leaders.secondLeads (deviceId));
+        CHECK (rig.attribute ("host") == "127.0.0.1");
+        CHECK (rig.attribute ("port") == std::to_string (port));
+        CHECK (rig.attribute ("secondHost") == elsewhere);
+        REQUIRE (rig.declareHere().applied == 1u);
+        CHECK_FALSE (rig.leaders.secondLeads (deviceId));
+    }
 }
 
 TEST_CASE ("mount: an edit of the show leaves the devices' tree alone while a device's second machine leads (audit 2027-01-02, C76)")

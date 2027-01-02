@@ -26216,6 +26216,178 @@ TEST_CASE ("seek: what a dip and Doh! had made of a member's level is where they
     CHECK (rig.levelOf (rig.early) == doctest::Approx (0.0));
 }
 
+TEST_CASE ("seek: a sound a fade from elsewhere has had is never louder after a scrub than where that fade, or its scene, puts it (audit 2027-01-02, C19 read by others)")
+{
+    for (const auto* how : { "a stop taken back", "a stop killed, and a fade back up", "raised, sought before it, raised again",
+                              "raised, then over its scene's own fade", "dipped, and the show loaded on", "dipped, loaded on and brought back",
+                              "dipped by a cue above its scene", "raised by a cue above its scene" })
+    {
+        const auto word = std::string (how);
+        const auto has = [&word] (const char* part) { return word.find (part) != std::string::npos; };
+        CAPTURE (word);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        const auto raises = has ("raised");
+        auto level = raises ? 0.0 : -30.0;
+
+        if (raises)
+            rig.set (rig.early, "level", "-20");
+
+        const auto move = rig.make (rig.listId, has ("above its scene") ? 0 : 5, "fade", "Move", { { "target", rig.early }, { "level", raises ? "0" : "-30" }, { "duration", "0.5" } });
+        const auto back = rig.make (rig.listId, 6, "fade", "Back", { { "target", rig.early }, { "level", "0" }, { "duration", "0.5" } });
+        const auto out = rig.make (rig.listId, 6, "transport", "Out", { { "target", rig.early }, { "verb", "fade" }, { "duration", "10" } });
+
+        if (has ("own fade"))
+            rig.make (rig.scene, 3, "fade", "Up", { { "target", rig.early }, { "level", "0" }, { "duration", "1" }, { "preWait", "12" } });
+
+        if (has ("sought before it"))
+            rig.set (rig.early, "preWait", "2");
+
+        rig.press (rig.scene);
+        rig.play (4.0);
+
+        if (word == "a stop taken back")
+        {
+            rig.press (out);
+            rig.play (4.0);
+            REQUIRE (rig.levelOf (rig.early) < -20.0);
+            REQUIRE (doh (rig).rejected == 0);
+            rig.play (3.0);
+            level = 0.0;
+        }
+        else if (word == "a stop killed, and a fade back up")
+        {
+            rig.fire (out);
+            rig.play (4.0);
+            REQUIRE (rig.submitAndTick ("run.kill", { osc::Value::string (newestRunOf (rig, out)) }).rejected == 0);
+            rig.play (0.1);
+            rig.fire (back);
+            rig.play (1.0);
+            level = 0.0;
+        }
+        else
+        {
+            rig.fire (move);
+            rig.play (1.0);
+        }
+
+        if (has ("sought before it"))
+        {
+            rig.seek (newestRunOf (rig, rig.scene), 0.5);
+            rig.play (2.0);
+            REQUIRE (rig.going (rig.early));
+            CHECK (rig.levelOf (rig.early) == doctest::Approx (-20.0));        // begun again, as its cue says
+            rig.fire (move);
+            rig.play (1.0);
+        }
+
+        if (has ("loaded on"))
+        {
+            rig.press (rig.after);
+            rig.play (1.0);
+            REQUIRE (rig.jumpTo (rig.after, 0.5).rejected == 0);
+            rig.play (0.5);
+            REQUIRE (rig.going (rig.scene));
+            CHECK (rig.levelOf (rig.early) == doctest::Approx (-30.0));
+
+            if (has ("brought back"))
+            {
+                rig.fire (back);
+                rig.play (1.0);
+                level = 0.0;
+            }
+        }
+
+        REQUIRE (rig.levelOf (rig.early) == doctest::Approx (level));
+
+        for (const auto second : { 15.0, 8.0, 14.0 })
+        {
+            CAPTURE (second);
+            rig.seek (newestRunOf (rig, rig.scene), second);
+            rig.play (0.1);
+            CHECK (rig.levelOf (rig.early) == doctest::Approx (has ("own fade") && second < 12.0 ? -20.0 : level));
+        }
+
+        replaysTheSame (rig, &rig.durations);
+    }
+}
+
+TEST_CASE ("seek: an inner scene's sound is where a fade beside that scene has it, scrubbed in either (audit 2027-01-02, C19 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto inner = rig.make (rig.scene, 3, "group", "Inner", { { "mode", "timeline" } });
+    const auto bed = rig.make (inner, 0, "media", "Bed", { { "file", "thunder.wav" } });
+    rig.make (rig.scene, 4, "fade", "Under", { { "target", bed }, { "level", "-30" }, { "duration", "1" }, { "preWait", "3" } });
+
+    rig.press (rig.scene);
+    rig.play (6.0);
+    REQUIRE (rig.levelOf (bed) == doctest::Approx (-30.0));
+
+    for (const auto second : { 8.0, 2.0, 5.0 })
+    {
+        CAPTURE (second);
+        rig.seek (newestRunOf (rig, inner), second);
+        rig.play (0.1);
+        CHECK (rig.levelOf (bed) == doctest::Approx (-30.0));
+    }
+
+    //  Of the outer scene the fade is its own.
+    rig.seek (newestRunOf (rig, rig.scene), 2.0);
+    rig.play (0.1);
+    CHECK (rig.levelOf (bed) == doctest::Approx (0.0));
+    rig.seek (newestRunOf (rig, rig.scene), 9.0);
+    rig.play (0.1);
+    CHECK (rig.levelOf (bed) == doctest::Approx (-30.0));
+    rig.seek (newestRunOf (rig, inner), 12.0);
+    rig.play (0.1);
+    CHECK (rig.levelOf (bed) == doctest::Approx (-30.0));
+}
+
+TEST_CASE ("go.doh: a scene the GO had stopped comes back with its sounds where a fade from elsewhere had them (audit 2027-01-02, C19)")
+{
+    for (const auto later : { 0.2, 9.0 })
+    {
+        CAPTURE (later);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        const auto dip = rig.make (rig.listId, 5, "fade", "Dip", { { "target", rig.early }, { "level", "-30" }, { "duration", "0.5" } });
+        const auto out = rig.make (rig.listId, 6, "transport", "Out", { { "target", rig.scene } });
+        rig.press (rig.scene);
+        rig.play (4.0);
+        rig.press (dip);
+        rig.play (1.0);
+        rig.press (out);
+        rig.play (later);
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (4.0);
+        REQUIRE (rig.going (rig.scene));
+        CHECK (rig.levelOf (rig.early) == doctest::Approx (-30.0));
+        CHECK (rig.levelOf (rig.middle) == doctest::Approx (0.0));
+
+        rig.seek (newestRunOf (rig, rig.scene), 12.0);
+        rig.play (0.1);
+        CHECK (rig.levelOf (rig.early) == doctest::Approx (-30.0));
+    }
+}
+
+TEST_CASE ("seek: a stop cue's run that is killed leaves the member to its scene, in a replay as well (audit 2027-01-02, C19 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto out = rig.make (rig.listId, 5, "transport", "Out", { { "target", rig.early }, { "verb", "fade" }, { "duration", "20" } });
+    rig.fire (rig.scene);
+    rig.play (3.0);
+    rig.fire (out);
+    rig.play (1.0);
+    REQUIRE (rig.submitAndTick ("run.kill", { osc::Value::string (newestRunOf (rig, out)) }).rejected == 0);
+    rig.play (0.5);
+    rig.seek (newestRunOf (rig, rig.scene), 8.0);
+    rig.play (0.5);
+    CHECK (rig.going (rig.early));
+    replaysTheSame (rig, &rig.durations);
+}
+
 TEST_CASE ("seek: what a stop from elsewhere is taking down goes on going wherever its scene is scrubbed (audit 2027-01-02, C19)")
 {
     for (const auto* how : { "a sound", "a picture", "a scene in it" })
@@ -26581,6 +26753,100 @@ TEST_CASE ("load: a second load keeps what the first had brought up, in a show j
     }
 }
 
+TEST_CASE ("load: walked away from, a load is no more, and a fire by name after it is from the top, in a replay as well (audit 2027-01-02, C51 read by others)")
+{
+    for (const auto* how : { "another cue", "another and back" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        REQUIRE (rig.loadAt (rig.scene, 3.0).rejected == 0);
+        rig.play (0.5);
+        REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (rig.after) }).rejected == 0);
+        rig.play (0.5);
+
+        if (word == "another and back")
+        {
+            REQUIRE (rig.submitAndTick ("standby.set", { osc::Value::string (rig.scene) }).rejected == 0);
+            rig.play (0.5);
+        }
+
+        rig.fire (rig.scene);
+        rig.play (0.5);
+        REQUIRE (rig.going (rig.early));
+        CHECK (rig.liveRunOf (rig.early)->startOffset == doctest::Approx (0.0));
+        replaysTheSame (rig, &rig.durations);
+    }
+}
+
+TEST_CASE ("load: a scene of an act, loaded and fired by name, is on its own, and its step is after the load before it (audit 2027-01-02, C51 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto act = rig.make (rig.listId, 2, "group", "Act");
+    const auto inAct = rig.make (act, 0, "group", "Scene of it", { { "mode", "timeline" } });
+    const auto song = rig.make (inAct, 0, "media", "Song", { { "file", "thunder.wav" } });
+    const auto memo = rig.make (rig.listId, 3, "memo", "Turn");
+
+    //  A load and its GO, and ten seconds on another, a minute in, fired by name.
+    REQUIRE (rig.jumpTo (rig.scene, 2.0).rejected == 0);
+    rig.play (10.0);
+    REQUIRE (rig.loadAt (inAct, 60.0).rejected == 0);
+    rig.play (0.5);
+    rig.fire (inAct);
+    rig.play (0.5);
+    REQUIRE (rig.going (inAct));
+    CHECK (rig.going (song));
+    CHECK (rig.liveRunOf (song)->startOffset == doctest::Approx (60.0));
+    CHECK (rig.liveRunOf (inAct)->parent == "");
+    CHECK (rig.liveRunOf (act) == nullptr);
+
+    const auto& steps = rig.runner.listState().historyOf (rig.listId);
+    const auto mark = std::find_if (steps.begin(), steps.end(), [] (const cue::Step& step) { return step.origin == 'l'; });
+    const auto its = std::find_if (steps.begin(), steps.end(), [&inAct] (const cue::Step& step) { return step.cue == inAct; });
+    REQUIRE (mark != steps.end());
+    REQUIRE (its != steps.end());
+    CHECK (mark < its);
+    CHECK (std::is_sorted (steps.begin(), steps.end(), [] (const cue::Step& a, const cue::Step& b) { return a.tick < b.tick; }));
+
+    //  So a later load of another cue finds it playing.
+    rig.fire (memo);
+    rig.play (0.5);
+    REQUIRE (rig.jumpTo (memo, 0.0).rejected == 0);
+    rig.play (0.5);
+    CHECK (rig.going (song));
+    replaysTheSame (rig, &rig.durations);
+}
+
+TEST_CASE ("load: a bed moved all evening keeps its GO in the history, and the history its length (audit 2027-01-02, C9 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 3000.0;
+    const auto up = rig.make (rig.listId, 1, "fade", "Up", { { "target", rig.mediaId }, { "level", "-3" }, { "duration", "0.1" } });
+    const auto down = rig.make (rig.listId, 2, "fade", "Down", { { "target", rig.mediaId }, { "level", "-20" }, { "duration", "0.1" } });
+    rig.press (rig.mediaId);
+    rig.play (0.5);
+
+    for (int n = 0; n < 100; ++n)
+    {
+        rig.fire (up);
+        rig.play (0.2);
+        rig.fire (down);
+        rig.play (0.2);
+    }
+
+    const auto& steps = rig.runner.listState().historyOf (rig.listId);
+    CHECK (steps.size() <= cue::ListState::kept + 1);
+    CHECK (steps.front().cue == rig.mediaId);
+    CHECK (steps.back().cue == down);
+
+    //  And another machine has all of it.
+    cue::ListState other;
+    other.seatHistory (rig.listId, steps);
+    CHECK (other.historyOf (rig.listId).size() == steps.size());
+}
+
 TEST_CASE ("load: a bed a fade took down long ago is brought up where the fade left it (audit 2027-01-02, C9)")
 {
     SceneNight rig;
@@ -26649,6 +26915,82 @@ TEST_CASE ("go.doh: a Doh! on the GO of a load takes the load out of the history
         CHECK (now.front().tick < std::prev (now.end(), 2)->tick);
     }
 
+}
+
+TEST_CASE ("go.doh: of an act a load had brought up, the playlist going round in it comes back, and not the act from its first cue (audit 2027-01-02, C15 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 30.0;
+    const auto act = rig.make (rig.listId, 1, "group", "Act");
+    const auto header = rig.document.createRole (act, "header").id;
+    const auto house = rig.make (header, 0, "memo", "House");
+    const auto first = rig.make (act, 0, "media", "First", { { "file", "thunder.wav" } });
+    const auto playlist = rig.make (act, 1, "group", "Foyer", { { "mode", "sequence" }, { "advance", "auto" }, { "loops", "0" } });
+    rig.make (playlist, 0, "media", "One", { { "file", "thunder.wav" } });
+    rig.press (first);
+    rig.play (1.0);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    rig.play (35.0);
+    REQUIRE (rig.going (playlist));
+    REQUIRE_FALSE (rig.going (first));
+    REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+    rig.play (1.0);
+    REQUIRE (rig.going (rig.scene));
+    REQUIRE (rig.going (playlist));
+    const auto firsts = runsOfCue (rig, first), houses = runsOfCue (rig, house);
+
+    REQUIRE (doh (rig).rejected == 0);
+    rig.play (3.0);
+    REQUIRE (rig.submitAndTick ("go").rejected == 0);
+    rig.play (1.0);
+    CHECK (rig.going (rig.scene));
+    CHECK (rig.going (playlist));
+    CHECK_FALSE (rig.going (first));
+    CHECK (runsOfCue (rig, first) <= firsts);
+    CHECK (runsOfCue (rig, house) <= houses);
+    replaysTheSame (rig, &rig.durations);
+}
+
+TEST_CASE ("go.doh: a bed somebody has started again before the corrected GO is not started beside itself (audit 2027-01-02, C15 read by others)")
+{
+    for (const bool round : { false, true })
+    {
+        CAPTURE (round);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        auto bed = rig.mediaId;
+
+        if (round)
+        {
+            bed = rig.make (rig.listId, 1, "group", "Foyer", { { "mode", "sequence" }, { "advance", "auto" }, { "loops", "0" } });
+            rig.make (bed, 0, "media", "One", { { "file", "thunder.wav" } });
+        }
+        else
+        {
+            const auto range = rig.document.createRange (bed, 0.0, 2.0);
+            REQUIRE (range.ok);
+            REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+        }
+
+        rig.press (bed);
+        rig.play (1.0);
+        REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+        rig.play (1.0);
+        REQUIRE (rig.going (bed));
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (3.0);
+        rig.fire (bed);
+        rig.play (1.0);
+        REQUIRE (rig.going (bed));
+        const auto its = rig.liveRunOf (bed)->id;
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        rig.play (1.0);
+        CHECK (rig.going (rig.scene));
+        CHECK (rig.liveRunOf (bed)->id == its);
+        CHECK (std::count_if (rig.runs.current().begin(), rig.runs.current().end(),
+                              [&bed] (const cue::Run& run) { return run.cue == bed && ! run.isFinished(); }) == 1);
+        replaysTheSame (rig, &rig.durations);
+    }
 }
 
 TEST_CASE ("go.doh: a playlist going round that a load had brought up comes back with the corrected GO (audit 2027-01-02, C15)")

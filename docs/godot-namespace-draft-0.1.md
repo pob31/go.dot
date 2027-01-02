@@ -1437,7 +1437,7 @@ Operator commands, write-only method nodes as in §2.6:
 |---|---|---|---|
 | `go` | `/godot/cmd/go` | — | acts on the focused list's standby and **advances it** (§3.5); the run ID it created is the record's last argument |
 | `go.from` | `/godot/cmd/go/from` | `s` cue `[s run…]` | *(2026-12-03, §162)* a GO from that cue: its own list's standby put on it, where a park would land, and GO done there - what a key given to the cue does (§104); refused `not-in-list` for a cart's cue, `unknown-id` for nothing by that name |
-| `cue.fire` | `/godot/cmd/cue/fire` | `s` cue id | fires a named cue and **does not touch standby** — only GO moves it. *(2026-10-01, D1: `[s run]` `[h cause]` - the cause, read only from the engine's own fires, is the GO whose start cue fired it; a cause Doh! took back fires nothing - §24.4)* |
+| `cue.fire` | `/godot/cmd/cue/fire` | `s` cue id | fires a named cue and **does not touch standby** — only GO moves it. *(2026-10-01, D1: `[s run]` `[h cause]` - the cause, read only from the engine's own fires, is the GO whose start cue fired it; a cause Doh! took back fires nothing - §24.4; 2027-01-02: `[s held…]` after it, the names the cue's own runs take when it was loaded at a second, written by the engine for a replay - §212.2)* |
 | `run.kill` | `/godot/cmd/run/kill` | `s` run id | hard stop; the primitive Phase 10's stop levels will use |
 | `audio.arm` | `/godot/cmd/audio/arm` | `s` cue id | explicit arm; standby arms implicitly |
 
@@ -36774,7 +36774,8 @@ each. The page only: no command, node or engine behaviour changes, and `gestures
   lock, and the keys listed. A tap anywhere else shuts the panel, and so does pressing one of its buttons. Esc does
   not shut it: Esc is PANIC's everywhere on this page (§4.4). Every `data-cmd` button is still in `index.html`, so
   `client_page.py`'s check against `commands.json` holds as it was. The keys hint left the row: what stays there is
-  *typing in a box - space still GO - esc gives the keyboard back*, said only while a box holds the keys. *(Mine.)*
+  *typing in a box - space still GO - esc gives the keyboard back*, said only while a box holds the keys. *(Mine; in a box of words it
+  says *space is not GO* since §212.6.)*
 - **BIW** **The desktop's transport tokens on the page**: `--go`, `--go-ink`, `--go-idle`, `--doh`, `--paused` (Play's
   blue, until now written as a bare hex twice) and `--gutter`, at `clients/desktop/theme.json`'s values. The page's
   three greys stay its own. The theme file records why they differ: a browser and JUCE lay type down differently, and

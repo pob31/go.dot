@@ -504,7 +504,7 @@ namespace wfg::cue
             seated.stopAfter = run->stopAfter;
             seated.enterAt = run->enterAt;
             seated.ownLevel = run->ownLevel;
-            seated.outsideMoves = run->outsideMoves;
+            seated.levelTakenIn = run->levelTakenIn;
             seated.trim = run->trim;
             seated.strip = run->strip;
             seated.sampler = run->sampler;
@@ -1553,7 +1553,7 @@ namespace wfg::cue
             }
 
             run->ownLevel = their.ownLevel;
-            run->outsideMoves = their.outsideMoves;
+            run->levelTakenIn = their.levelTakenIn;
             run->trim = their.trim;
             run->held = their.held;
             run->heldBy = their.heldBy;

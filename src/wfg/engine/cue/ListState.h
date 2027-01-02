@@ -175,8 +175,8 @@ namespace wfg::cue
             forgetTheOldest (steps);
         }
 
-        /** Whether a cue still runs, or what a fade or a stop of it moved does, asked before its step is forgotten: the Runner's to say. */
-        std::function<bool (const std::string& cue)> stillRuns;
+        /** Whether what a step did is still going, asked before it is forgotten, of the steps and its place among them: the Runner's to say. */
+        std::function<bool (const std::vector<Step>& steps, std::size_t at)> stillRuns;
 
         /*  A STEP PUT WHERE ITS TICK SAYS, not at the end (2026-10-02, Doh!
             D2, namespace draft §24): the corrected GO that carries a paused
@@ -223,6 +223,25 @@ namespace wfg::cue
                 recorded.pop_back();
 
             return step;
+        }
+
+        /*  And written there: after the mark of the last load, which goes back before it
+            with the steps it is ahead of, as they did for a load's own GO. */
+        void firedFromLoad (const std::string& list, const Step& step)
+        {
+            auto& steps = histories[list];
+            const auto mark = std::find_if (steps.rbegin(), steps.rend(), [] (const Step& one) { return one.origin == 'l'; });
+
+            if (mark != steps.rend())
+                if (const auto by = mark->tick - (step.tick - 1); by > 0)
+                {
+                    mark->movedBack += by;
+
+                    for (auto at = steps.begin(); at != mark.base(); ++at)
+                        at->tick -= by;
+                }
+
+            steppedAt (list, step);
         }
 
         /*  A JUMP RETIMES THE HISTORY (2026-09-19). The steps are on the wall
@@ -405,9 +424,7 @@ namespace wfg::cue
             act here and not on the leader. */
         void seatHistory (const std::string& list, std::vector<Step> steps)
         {
-            while (steps.size() > kept)
-                steps.erase (steps.begin());
-
+            //  As long as it is there: the oldest it has past sixty-four are of what still runs (C9).
             histories[list] = std::move (steps);
         }
 
@@ -480,7 +497,7 @@ namespace wfg::cue
                     if (step.origin == 'p' || step.origin == 'd' || &step < &*inForce)
                         return true;
 
-                    return step.origin != 'l' && (stillRuns == nullptr || ! stillRuns (step.cue));
+                    return step.origin != 'l' && (stillRuns == nullptr || ! stillRuns (steps, static_cast<std::size_t> (&step - steps.data())));
                 });
 
                 if (oldest == steps.end())

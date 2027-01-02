@@ -4057,6 +4057,128 @@ TEST_CASE ("walk: a song whose own send has closed early on is stopped as its bu
     CHECK (saidOf (walked, "its own clip has closed another by then"));
 }
 
+TEST_CASE ("walk: a curve that outlasts its song, or steps away on the song's last beat, is not the song's end (audit 2027-01-02, C28 read by others)")
+{
+    //  5 into 6 into 7. What 6 does is over two hundred beats after the song is; then 7 is moved.
+    for (const auto* how : { "a clip on the bus", "its switch", "a MIDI clip's", "the song's own fader, a step", "the song's own send, a step" })
+        for (const bool closes : { false, true })
+        {
+            const auto word = std::string (how);
+            CAPTURE (word);
+            CAPTURE (closes);
+            auto set = setOf (2);
+            auto [source, bus] = pairOf (2);
+            auto last = bus;
+            last.id = "7";
+            last.name = "7 track in";
+            last.input.trackId = "6";
+            bus.sends[0] = floorGain;
+            bus.output.kind = Routing::Kind::track;
+            bus.output.trackId = "7";
+            auto iac = midiTrackOf ("50", 2);
+            set.mappings.push_back (mappingOf (20, "6", Parameter::volume));
+            auto song = clipOf ("song", 0.0, songBeats);
+
+            if (word == "a clip on the bus")
+                bus.slots[0].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 584.0, 1.0 }, { 600.0, floorGain } }, -1, 600.0);
+            else if (word == "its switch")
+                bus.slots[0].clip = moverOf ("6", Parameter::active, { { 0.0, 1.0 }, { 590.0, 0.0 } }, -1, 600.0);
+            else if (word == "a MIDI clip's")
+                iac.slots[0].clip = midiClipOf ("closing", "50", 20, { { 0.0, 109.0 }, { 584.0, 109.0 }, { 600.0, 0.0 } }, 600.0);
+            else if (word == "the song's own fader, a step")
+                song = with (std::move (song), "5", Parameter::volume, { { 0.0, 1.0 }, { 400.0, 1.0 }, { 400.0, floorGain } });
+            else
+            {
+                source.sends[1] = 1.0;
+                song = with (std::move (song), "5", Parameter::send, { { 0.0, 1.0 }, { 400.0, 1.0 }, { 400.0, floorGain } }, 1);
+            }
+
+            source.slots[0].clip = song;
+            last.slots[1].clip = moverOf ("7", Parameter::volume, { { 0.0, 1.0 }, { 8.0, closes ? floorGain : minus6 } });
+            set.tracks = { source, bus, last, iac };
+            const auto walked = walk (set);
+            REQUIRE (walked.steps.size() == 2u);
+            const auto key = walked.steps[0].sounds.at (0).key;
+            CHECK (heardOn (walked, key, "return:0", 0, 60.0) == doctest::Approx (0.0).epsilon (0.01));
+
+            if (closes)
+                CHECK (heardOn (walked, key, "return:0", 1, 60.0) < -69.0);
+            else
+                CHECK (heardOn (walked, key, "return:0", 1, 60.0) == doctest::Approx (-6.0).epsilon (0.01));
+
+            CHECK_FALSE (saidOf (walked, "fades out at its very end"));
+            CHECK_FALSE (saidOf (walked, "has closed another by then"));
+
+            //  One that is heard on a send of its own still is not stopped.
+            if (word == "the song's own send, a step")
+            {
+                CHECK (stopsOf (walked) == 0);
+                CHECK (heardOn (walked, key, "return:1", 1, 60.0) == doctest::Approx (0.0).epsilon (0.01));
+            }
+        }
+}
+
+TEST_CASE ("walk: a curve still on its way that a later scene's move takes the place of is said (audit 2027-01-02, C28 read by others)")
+{
+    auto set = setOf (2);
+    auto [source, bus] = pairOf (2);
+    auto last = bus;
+    last.id = "7";
+    last.name = "7 track in";
+    last.input.trackId = "6";
+    bus.sends[0] = floorGain;
+    bus.output.kind = Routing::Kind::track;
+    bus.output.trackId = "7";
+    auto iac = midiTrackOf ("50", 2);
+    set.mappings.push_back (mappingOf (20, "6", Parameter::volume));
+    source.slots[0].clip = clipOf ("song", 0.0, songBeats);
+    last.slots[1].clip = moverOf ("7", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+    auto isSaid = true;
+
+    SUBCASE ("down to -20 over its second half")
+    { iac.slots[0].clip = midiClipOf ("sinking", "50", 20, { { 0.0, 109.0 }, { 230.0, 109.0 }, { 400.0, 78.0 } }, songBeats); }
+
+    SUBCASE ("and not one that is over by then")
+    {
+        iac.slots[0].clip = midiClipOf ("sinking", "50", 20, { { 0.0, 109.0 }, { 10.0, 109.0 }, { 20.0, 78.0 } }, songBeats);
+        isSaid = false;
+    }
+
+    SUBCASE ("nor one both of whose ends the next scene has")
+    {
+        iac.slots[0].clip = midiClipOf ("sinking", "50", 20, { { 0.0, 109.0 }, { 230.0, 109.0 }, { 400.0, 78.0 } }, songBeats);
+        iac.slots[1].clip = midiClipOf ("held", "50", 20, { { 0.0, 109.0 } }, songBeats);
+        isSaid = false;
+    }
+
+    set.tracks = { source, bus, last, iac };
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 2u);
+    CHECK (saidOf (walked, "is still on its way along a curve of an earlier scene") == isSaid);
+}
+
+TEST_CASE ("walk: a song's own end is called off where another clip has its fader by then (audit 2027-01-02, C28 read by others)")
+{
+    //  Its fade-out is on no lane, a later MIDI clip having the fader; the scene between moves its bus.
+    auto set = setOf (3);
+    auto [source, bus] = pairOf (3);
+    auto iac = midiTrackOf ("50", 3);
+    set.mappings.push_back (mappingOf (20, "5", Parameter::volume));
+    source.slots[0].clip = with (clipOf ("song", 0.0, songBeats), "5", Parameter::volume, { { 0.0, 1.0 }, { 384.0, 1.0 }, { 400.0, floorGain } });
+    bus.slots[1].clip = moverOf ("6", Parameter::volume, { { 0.0, 1.0 }, { 8.0, minus6 } });
+    iac.slots[2].clip = midiClipOf ("held", "50", 20, { { 0.0, 109.0 } }, 600.0);
+    set.tracks = { source, bus, iac };
+    const auto walked = walk (set);
+    REQUIRE (walked.steps.size() == 3u);
+    const auto key = walked.steps[0].sounds.at (0).key;
+    CHECK (heardOn (walked, key, "return:0", 1, 60.0) == doctest::Approx (-6.0).epsilon (0.01));
+
+    const auto isOnALane = ! walked.steps[0].sounds.at (0).levelLane.empty();
+
+    if (! isOnALane)
+        CHECK (stopsOf (walked) >= 1);
+}
+
 TEST_CASE ("walk: a switch a clip was to turn some seconds on is turned by the clip that replaces it before then (audit 2027-01-02, C29)")
 {
     auto set = setOf (3);
@@ -4581,7 +4703,9 @@ TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its en
             //  A MIDI clip first, as a clip of the track's own is the one heard over it.
             if (roll (4) == 0)
             {
-                Clip clip = midiClipOf ("sent", "50", 0, { { 0.0, 0.0 } }, 24.0);
+                const auto isSongLong = ! isMic && ! isLoop && scene == 0 && roll (2) == 0;
+                const auto isLonger = isSongLong && roll (3) == 0;
+                Clip clip = midiClipOf ("sent", "50", 0, { { 0.0, 0.0 } }, isLonger ? 600.0 : isSongLong ? 400.0 : 24.0);
                 clip.envelopes.clear();
 
                 for (int one = 0; one < 2; ++one)
@@ -4589,7 +4713,17 @@ TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its en
                     const auto track = static_cast<std::size_t> (roll (3));
                     const auto what = roll (4);
                     const auto controller = 10 + 4 * static_cast<int> (track) + what;
-                    const auto curve = curveOf (what == 3);
+                    auto curve = curveOf (what == 3);
+                    const auto before = curve.points.back().second;
+
+                    //  And its end with the song's, or after it.
+                    if (isSongLong && roll (2) == 0)
+                    {
+                        const auto past = isLonger ? 200.0 : 0.0;
+                        curve.points.push_back ({ past + 376.0, before });
+                        curve.points.push_back ({ past + 400.0, what == 3 ? 0.0 : levels[static_cast<std::size_t> (roll (3) == 0 ? roll (3) : 3)] });
+                    }
+
                     std::vector<EnvelopePoint> points;
 
                     for (const auto& [beat, db] : curve.points)
@@ -4599,7 +4733,8 @@ TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its en
                                       { return other.target.path == std::to_string (controller); }))
                     {
                         clip.envelopes.push_back (midiClipOf ("sent", "50", controller, points).envelopes.front());
-                        mixer[track][static_cast<std::size_t> (what)] = ends[track][static_cast<std::size_t> (what)] = curve.points.back().second;
+                        mixer[track][static_cast<std::size_t> (what)] = before;
+                        ends[track][static_cast<std::size_t> (what)] = curve.points.back().second;
                         usesMidi = true;
 
                         if (track == 0)
@@ -4619,7 +4754,8 @@ TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its en
 
                 //  A bus's clip is as long as the sound one time in four, and may fade out with it.
                 const auto asLong = ! isSound && ! isMic && ! isLoop && scene == 0 && roll (4) == 0;
-                auto clip = isSound ? clipOf ("bed", 0.0, bedBeats) : clipOf ("move", 0.0, asLong ? 400.0 : 24.0);
+                const auto isLonger = asLong && roll (3) == 0;
+                auto clip = isSound ? clipOf ("bed", 0.0, bedBeats) : clipOf ("move", 0.0, isLonger ? 600.0 : asLong ? 400.0 : 24.0);
                 clip.loopOn = isSound && isLoop;
                 clip.file.frames = static_cast<std::int64_t> (48000.0 * 0.5 * clip.loopEnd);
 
@@ -4663,8 +4799,11 @@ TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its en
                     //  And its end, as a hand draws it: what the next scenes find is where it was before that.
                     if (((isSound && ! isLoop && itsOwn[static_cast<std::size_t> (what)].points.empty()) || asLong) && roll (2) == 0)
                     {
-                        curve.points.push_back ({ 376.0, curve.points.back().second });
-                        curve.points.push_back ({ roll (2) == 0 ? 400.0 : 392.0, what == 3 ? 0.0 : levels[static_cast<std::size_t> (roll (3) == 0 ? roll (3) : 3)] });
+                        //  A slope, over at the end or a little before it, or a step on the last beat; or after the song is over.
+                        const auto shape = roll (4);
+                        const auto past = isLonger ? 200.0 : 0.0;
+                        curve.points.push_back ({ past + (shape == 3 ? 400.0 : 376.0), curve.points.back().second });
+                        curve.points.push_back ({ past + (shape == 2 ? 392.0 : 400.0), what == 3 ? 0.0 : levels[static_cast<std::size_t> (roll (3) == 0 ? roll (3) : 3)] });
                         ends[at][static_cast<std::size_t> (what)] = curve.points.back().second;
                     }
 
@@ -4713,7 +4852,8 @@ TEST_CASE ("walk: and while it still plays, its own clip's curve drawn to its en
         //  What it cannot do it says.
         if (std::any_of (walked.notes.begin(), walked.notes.end(), [] (const Note& note)
                          {
-                             for (const auto* words : { "near it elsewhere", "stops at +12", "ends in silence", "is not there", "a direct out cannot", "Live lets go of" })
+                             for (const auto* words : { "near it elsewhere", "stops at +12", "ends in silence", "is not there", "a direct out cannot", "Live lets go of",
+                                                     "is still on its way along", "before Live's is there" })
                                  if (note.text.find (words) != std::string::npos)
                                      return true;
 

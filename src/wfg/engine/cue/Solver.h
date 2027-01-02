@@ -256,6 +256,9 @@ namespace wfg::cue
     {
         std::string cue;
         double decibels = 0.0;
+
+        /** The fade or the stop that says so. */
+        std::string by {};
     };
 
     /** Something the walk could not know, and what it did instead. */

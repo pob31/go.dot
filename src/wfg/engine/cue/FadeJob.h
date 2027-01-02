@@ -181,12 +181,6 @@ namespace wfg::cue
             clip it silenced ends, and that ending is the report. */
         bool reportsSelf = true;
 
-        /*  THE SCENES IT IS MADE FOR, by cue, where no fade cue's run says it (audit
-            2027-01-02, C19): a level a Doh! brings back, or the rest of a scene's own fade
-            carried on after an arrival. Empty for one that is in no scene, and nothing at
-            all for a job that only brings a sound up or lets it go (`Run::outsideMoves`). */
-        std::optional<std::vector<std::string>> onBehalf;
-
         double fromDb = 0.0;
         double toDb = 0.0;
 

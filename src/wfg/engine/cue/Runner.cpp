@@ -475,19 +475,34 @@ namespace wfg::cue
             takeReleased (slotId, toRun);
         };
 
-        //  A step is kept for as long as what it started runs (audit 2027-01-02, C9).
-        /*  A FADE OR A STOP FOR AS LONG AS WHAT IT MOVED (audit 2027-01-02, C9): its own run is
-            over as it lands, and forgotten first it left the bed it had taken down to be
-            brought back at full by the next load. */
-        lists.stillRuns = [this] (const std::string& cueId)
+        /*  A step is kept for as long as what it started runs (audit 2027-01-02, C9); a FADE'S
+            OR A STOP'S for as long as what it moved, until another has taken that over: its
+            own run is over as it lands, and forgotten first it left the bed it had taken down
+            to be brought back at full by the next load. */
+        lists.stillRuns = [this] (const std::vector<Step>& steps, std::size_t at)
         {
+            const auto& cueId = steps[at].cue;
+
             if (runs.liveRunOf (cueId) != nullptr)
                 return true;
 
             const auto cue = document.findById (cueId);
+            const auto moves = [this] (const juce::ValueTree& one) { return one.hasType ("Fade") || one.hasType ("Transport") ? textOf (one, "target") : std::string {}; };
+            const auto target = moves (cue);
 
-            return (cue.hasType ("Fade") || cue.hasType ("Transport")) && ! textOf (cue, "target").empty()
-                     && runs.liveRunOf (textOf (cue, "target")) != nullptr;
+            if (target.empty() || runs.liveRunOf (target) == nullptr)
+                return false;
+
+            const auto takesLevel = [this] (const juce::ValueTree& one) { return one.hasType ("Transport") || textOf (one, "levelOn") != "false"; };
+
+            return std::none_of (steps.begin() + static_cast<std::ptrdiff_t> (at) + 1, steps.end(), [&] (const Step& later)
+            {
+                if (later.origin == 'd' || later.origin == 'l')
+                    return false;
+
+                const auto other = document.findById (later.cue);
+                return later.cue == cueId || (moves (other) == target && takesLevel (cue) && takesLevel (other));
+            });
         };
     }
 
@@ -3549,6 +3564,22 @@ namespace wfg::cue
             return std::nullopt;
         };
 
+        //  And whose it is then (audit 2027-01-02, C19): the fade's that says it.
+        const auto takenByTrim = [this, trims] (Run& run)
+        {
+            if (trims != nullptr)
+                for (const auto& trim : *trims)
+                    if (trim.cue == run.cue && ! trim.by.empty())
+                        run.levelTakenIn = scenesAbove (document.findById (trim.by));
+        };
+
+        const auto takenByResume = [resume] (Run& run)
+        {
+            if (resume != nullptr)
+                if (const auto in = resume->takenIn.find (run.cue); in != resume->takenIn.end())
+                    run.levelTakenIn = in->second;
+        };
+
         /*  THE TREE, OUTERMOST FIRST.
 
             `RunTable::create` links a run into its parent's children only if
@@ -3736,13 +3767,18 @@ namespace wfg::cue
                 if (const auto level = resume->levels.find (wants.cue); level != resume->levels.end())
                     run->ownLevel = level->second;
 
+            takenByResume (*run);
+
             /*  A FADE AIMED AT THE SCENE BEFORE THE PLACE had trimmed it
                 (namespace draft §115): a group's own level is that trim, nought
                 until a fade moves it, so a scene made here starts where the
                 fade had taken it. One standing keeps its own. */
             if (madeHere)
                 if (const auto trim = trimFor (wants.cue); trim.has_value())
+                {
                     run->ownLevel = *trim;
+                    takenByTrim (*run);
+                }
 
             /*  HELD (§117): a block being got ready, as the horizon's is, with
                 its second on it for the pane to draw; the release writes
@@ -3948,6 +3984,9 @@ namespace wfg::cue
                 folded into the level the arm hands the voice. */
             if (const auto trim = trimFor (wants.cue); trim.has_value())
                 run->seatedTrimDb = *trim;
+
+            takenByTrim (*run);
+            takenByResume (*run);
 
             run->startOffset = wants.offset;
             run->startRange = std::max (wants.range, 0);
@@ -4577,8 +4616,24 @@ namespace wfg::cue
         return false;
     }
 
+    void Runner::forgetLeftLoads()
+    {
+        for (auto entry = holdings.begin(); entry != holdings.end();)
+            if (document.findById (entry->first)[juce::Identifier ("standby")].toString().toStdString() != entry->second.cue)
+            {
+                lists.loadedAt (entry->first, {});
+                entry = holdings.erase (entry);
+            }
+            else
+            {
+                ++entry;
+            }
+    }
+
     bool Runner::fireHeld (Engine& engine, std::int64_t tick, const std::string& cueId)
     {
+        forgetLeftLoads();
+
         for (auto entry = holdings.begin(); entry != holdings.end(); ++entry)
         {
             auto& holding = entry->second;
@@ -4594,6 +4649,11 @@ namespace wfg::cue
 
             if (! isLoaded && std::none_of (holding.plan.runs.begin(), holding.plan.runs.end(), isOf))
                 continue;
+
+            //  One that went on through the load and goes on still: a fire of it is one of what runs, and the load is as it was.
+            if (const auto stood = holding.standing.find (cueId); stood != holding.standing.end())
+                if (const auto* run = std::as_const (runs).find (stood->second); run != nullptr && ! run->isFinished())
+                    return false;
 
             /*  THE REST OF THE LOAD - for the cue that is loaded, what was ready beside it;
                 for another, that one and what is in it - is given back: ended here, in the
@@ -4660,6 +4720,23 @@ namespace wfg::cue
             if (! fromItsSecond)
                 return false;
 
+            /*  ON ITS OWN, as a cue fired by name is, where the act it is in was only got ready
+                for it. */
+            for (auto& wants : holding.plan.runs)
+            {
+                const auto at = std::find (wants.ancestors.begin(), wants.ancestors.end(), cueId);
+                const auto isAct = wants.cue == cueId ? wants.ancestors.end() : at;
+                const auto stands = [&] (const std::string& above) { return holding.standing.count (above) > 0; };
+
+                if (std::none_of (wants.ancestors.begin(), isAct, stands))
+                    wants.ancestors.erase (wants.ancestors.begin(), isAct);
+            }
+
+            for (const auto& id : holding.runs)
+                if (const auto* run = std::as_const (runs).find (id); run != nullptr && run->cue == cueId && ! run->parent.empty())
+                    if (const auto* above = std::as_const (runs).find (run->parent); above == nullptr || above->isFinished())
+                        putUnder (id, {});
+
             /*  AND ITS STEP IS DATED BACK BY THE SECOND, as its GO's would be: a later
                 load reads where it is from it. What plays beside it goes on, and so do
                 the steps that say so. */
@@ -4679,7 +4756,7 @@ namespace wfg::cue
                 else
                 {
                     step->tick = from;
-                    lists.steppedAt (listId, *step);
+                    lists.firedFromLoad (listId, *step);
                 }
             }
 
@@ -5719,8 +5796,9 @@ namespace wfg::cue
                 if (inTheScene (message.writer))
                     saidMidi.push_back (message);
 
+            //  What a fade that is not the scene's has made of them is on them already (C19, below).
             for (const auto& trim : plan.trims)
-                if (under (trim.cue))
+                if (under (trim.cue) && inTheScene (trim.by))
                     trims.push_back (trim);
 
             /*  NOTHING PLACED UNDER IT, NOTHING DONE (2026-10-01, the J1 review,
@@ -5847,7 +5925,8 @@ namespace wfg::cue
             trims = inRound.trims;
         }
 
-        const auto outside = keepOutsideLevels (*run, trims);
+        const auto takenLevels = keepTakenLevels (*run, wanted, static_cast<double> (tick - run->launchRequestedAtTick) / static_cast<double> (TickClock::rateHz),
+                                                  sceneSeconds, trims);
 
         /*  WHAT IT HELD IS ENDED FIRST, the way a jump ends what it abandons:
             every descendant, no footer, its jobs retired and its voices and
@@ -5991,13 +6070,18 @@ namespace wfg::cue
         /*  AT THE LEVEL ITS SCENE'S FADES HAD LEFT IT AT THAT SECOND, a mic or a bank
             that goes on; and a fade the seek has ended moves it no more. */
         for (const auto& [standingCue, standingRun] : standing)
-            if (auto* stood = runs.find (standingRun); stood != nullptr && ! stood->stopAsked && (stood->isGroup() || stood->kind == "mic"))
+            if (auto* stood = runs.find (standingRun); stood != nullptr && ! stood->stopAsked && takenLevels.count (standingCue) == 0
+                                                         && (stood->isGroup() || stood->kind == "mic"))
             {
                 const auto trim = std::find_if (trims.begin(), trims.end(), [stood] (const PlannedTrim& one)
                                                 { return one.cue == stood->cue; });
 
                 stood->ownLevel = (stood->isGroup() ? 0.0 : numberOf (document.findById (standingCue), "level"))
                                     + (trim != trims.end() ? trim->decibels : 0.0);
+                stood->levelTakenIn.reset();
+
+                if (trim != trims.end())
+                    stood->levelTakenIn = scenesAbove (document.findById (trim->by));
             }
 
         std::erase_if (running, [&kept, &cut] (const FadeJob& job)
@@ -6080,10 +6164,18 @@ namespace wfg::cue
         seatPlan (engine, tick, wanted, runFor, nextId, nullptr, &trims);
         stashPlanned (tick, said, saidMidi);
 
-        for (const auto& [cueId, moves] : outside)
+        for (const auto& [cueId, in] : takenLevels)
             if (const auto made = runFor.find (cueId); made != runFor.end())
                 if (auto* member = runs.find (made->second))
-                    member->outsideMoves = moves;
+                {
+                    member->levelTakenIn = in;
+
+                    //  A scene inside it, in its own closing fade: without that fade it is as far down as it was.
+                    if (member->levelBeforeOwnFade.has_value())
+                        for (const auto& trim : trims)
+                            if (trim.cue == cueId)
+                                member->levelBeforeOwnFade = trim.decibels;
+                }
 
         /*  AND WHAT ITS OLD JOB DECIDED IN THIS TICK IS NOBODY'S (K9's review,
             2026-10-03, MS). A seek drained in the tick a round ends finds the
@@ -9417,6 +9509,13 @@ namespace wfg::cue
                               job.stopsAtTick, wasStopping, wasWaiting, dueBefore, fromDb,
                               wasPostWait, job.ticksTotal > 0 },
                             targetParent);
+        }
+
+        //  And from here on the level is this fade's (`Run::levelTakenIn`): noted above as it was.
+        if (auto* moved = runs.find (targetId))
+        {
+            const auto* by = std::as_const (runs).find (self);
+            moved->levelTakenIn = by != nullptr ? scenesAbove (*by) : std::vector<std::string> {};
         }
 
         running.push_back (job);
@@ -13146,9 +13245,20 @@ namespace wfg::cue
         }
         else if (auto one = rootFor (runId, serial, tick, leftCues, fadeTicks); ! one.has_value())
         {
-            //  One that goes round, or shuffles: a playlist under the whole first act.
-            if (run->isGroup() && run->state == runState::playing && ! armedUntilStopped (groupMode (document.findById (run->cue))))
+            /*  One that goes round, or shuffles, which the machine runs: a playlist under the
+                whole first act. Of an act, or of a scene with such a one in it, what is going
+                in it: the act itself would begin at its first cue. */
+            const auto group = document.findById (run->cue);
+
+            if (! run->isGroup() || run->state != runState::playing || armedUntilStopped (groupMode (group)))
+                return;
+
+            if (roundSolvable (group) && ! walkTimes (group))
                 root.besideFromTheTop.push_back (run->cue);
+            else
+                for (const auto* child : runs.childrenOf (runId))
+                    if (! child->isFinished())
+                        bringAlong (root, child->id, serial, tick, leftCues, fadeTicks);
 
             return;
         }
@@ -13166,7 +13276,9 @@ namespace wfg::cue
             if (one->kind != DohRoot::Kind::timecode)
             {
                 also.arrival.levels[run->cue] = one->levelDb;
-                also.arrival.outside[run->cue] = one->outside;
+
+                if (one->levelTakenIn.has_value())
+                    also.arrival.takenIn[run->cue] = *one->levelTakenIn;
             }
 
             if (one->range >= 0)
@@ -13183,7 +13295,7 @@ namespace wfg::cue
         beside.plan.insert (beside.plan.end(), also.plan.begin(), also.plan.end());
         beside.heardRuns.insert (also.heardRuns.begin(), also.heardRuns.end());
         beside.arrival.levels.insert (also.arrival.levels.begin(), also.arrival.levels.end());
-        beside.arrival.outside.insert (also.arrival.outside.begin(), also.arrival.outside.end());
+        beside.arrival.takenIn.insert (also.arrival.takenIn.begin(), also.arrival.takenIn.end());
         beside.arrival.carryOn.insert (also.arrival.carryOn.begin(), also.arrival.carryOn.end());
         beside.arrival.sliceFrom.insert (also.arrival.sliceFrom.begin(), also.arrival.sliceFrom.end());
         beside.arrival.micFades.insert (also.arrival.micFades.begin(), also.arrival.micFades.end());
@@ -13248,7 +13360,7 @@ namespace wfg::cue
             /*  A level is a job's, read here to shape the arrival and nothing
                 else. */
             out.levelDb = root->ownLevel;
-            out.outside = root->outsideMoves;
+            out.levelTakenIn = root->levelTakenIn;
             return out;
         }
 
@@ -13256,7 +13368,7 @@ namespace wfg::cue
         {
             out.kind = DohRoot::Kind::mic;
             out.levelDb = root->ownLevel;
-            out.outside = root->outsideMoves;
+            out.levelTakenIn = root->levelTakenIn;
             return out;
         }
 
@@ -13432,7 +13544,8 @@ namespace wfg::cue
                     wants.when = planned::sounding;
                     wants.offset = seconds (tick - run->launchRequestedAtTick);
                     out.arrival.levels[cueId] = run->ownLevel;
-                    out.arrival.outside[cueId] = run->outsideMoves;
+                    if (run->levelTakenIn.has_value())
+                        out.arrival.takenIn[cueId] = *run->levelTakenIn;
                 }
                 else
                 {
@@ -13482,7 +13595,8 @@ namespace wfg::cue
                             out.arrival.sliceFrom[cueId] = at.from;
 
                         out.arrival.levels[cueId] = run->ownLevel;
-                        out.arrival.outside[cueId] = run->outsideMoves;
+                        if (run->levelTakenIn.has_value())
+                            out.arrival.takenIn[cueId] = *run->levelTakenIn;
                         out.heardRuns[run->id] = cueId;
                     }
                 }
@@ -13518,7 +13632,8 @@ namespace wfg::cue
                 {
                     wants.when = planned::sounding;
                     out.arrival.levels[cueId] = run->ownLevel;
-                    out.arrival.outside[cueId] = run->outsideMoves;
+                    if (run->levelTakenIn.has_value())
+                        out.arrival.takenIn[cueId] = *run->levelTakenIn;
                 }
                 else
                 {
@@ -13813,8 +13928,18 @@ namespace wfg::cue
             return id;
         };
 
-        for (const auto& beside : mark.root->beside)
+        for (auto beside : mark.root->beside)
         {
+            //  But for what somebody has started again since: it goes on, alone.
+            std::set<std::string> goes;
+
+            for (const auto& wants : beside.plan)
+                if (wants.ancestors.empty() && liveUntakenRunOf (wants.cue) != nullptr)
+                    goes.insert (wants.cue);
+
+            std::erase_if (beside.plan, [&goes] (const PlannedRun& wants)
+                           { return goes.count (wants.ancestors.empty() ? wants.cue : wants.ancestors.front()) > 0; });
+
             std::map<std::string, std::string> runFor;
             seatPaused (engine, tick, beside, runFor, nextId);
 
@@ -13824,8 +13949,9 @@ namespace wfg::cue
         }
 
         for (const auto& cueId : std::vector<std::string> (mark.root->besideFromTheTop))
-            if (const auto made = fire (engine, tick, cueId, nextId ({}, cueId)); ! made.empty())
-                goRecord.broughtUp.push_back (made);
+            if (liveUntakenRunOf (cueId) == nullptr)
+                if (const auto made = fire (engine, tick, cueId, nextId ({}, cueId)); ! made.empty())
+                    goRecord.broughtUp.push_back (made);
 
         return out;
     }
@@ -14023,7 +14149,9 @@ namespace wfg::cue
         if (root.kind == DohRoot::Kind::media)
         {
             arrival.levels[root.cue] = root.levelDb;
-            arrival.outside[root.cue] = root.outside;
+
+            if (root.levelTakenIn.has_value())
+                arrival.takenIn[root.cue] = *root.levelTakenIn;
 
             if (root.range >= 0)
                 arrival.sliceFrom[root.cue] = root.sliceFrom;
@@ -15312,13 +15440,27 @@ namespace wfg::cue
         touch.goTo = goTo;
         touch.atTick = tick;
         touch.superseded = superseded;
+
+        if (const auto* target = std::as_const (runs).find (key))
+            touch.levelTakenIn = target->levelTakenIn;
+
         goChanges.levels.push_back (touch);
     }
 
     void Runner::noteGoStop (const GoStop& stop, const std::string& targetParent)
     {
         if (goChanges.stops.size() < changesKept)
+        {
             goChanges.stops.push_back (stop);
+
+            if (const auto* target = std::as_const (runs).find (stop.target))
+            {
+                goChanges.stops.back().levelTakenIn = target->levelTakenIn;
+
+                if (target->isGroup())
+                    goChanges.stops.back().members = takenLevelsIn (*target);
+            }
+        }
 
         /*  AND THE ACT IT SITS IN IS REACHED (HE): a stop that lands on an
             older act's last sounding member ends the act, and the footer that
@@ -15713,15 +15855,14 @@ namespace wfg::cue
             else
                 job.fromDb = now;
 
-            job.onBehalf.emplace();
+            //  And it is whose it was.
+            if (! moved && ! touch.movesRate && touch.dca.empty() && touch.aux.empty())
+                if (auto* target = runs.find (touch.key))
+                    target->levelTakenIn = touch.levelTakenIn;
 
             if (touch.superseded.has_value())
             {
                 const auto& before = *touch.superseded;
-
-                if (const auto its = scenesOf (before); its.has_value())
-                    job.onBehalf = its;
-
                 const auto remaining = std::max<std::int64_t> (0, before.ticksTotal - before.ticksDone
                                                                     - (back.tick - touch.atTick));
 
@@ -15941,6 +16082,7 @@ namespace wfg::cue
                     pending.dohTick = back.tick;
                     pending.levelBefore = stop.levelBefore;
                     pending.left = leftCuesUnder (target->cue);
+                    pending.members = stop.members;
                     pendingRelaunches.push_back (pending);
 
                     back.items.push_back (cueLabel (target->cue) + " comes back once it has ended, unless a GO comes first");
@@ -15956,7 +16098,7 @@ namespace wfg::cue
                     target->closing = false;
 
                 if (target->endedAtTick >= stop.goTick)
-                    relaunchScene (engine, back, target->id, leftCuesUnder (target->cue), stop.levelBefore, stop.goTick);
+                    relaunchScene (engine, back, target->id, leftCuesUnder (target->cue), stop.levelBefore, stop.goTick, stop.members);
 
                 continue;
             }
@@ -16012,10 +16154,6 @@ namespace wfg::cue
             job.curve = segment.curve;
             job.points = segment.points;
             job.waitsForLaunch = true;
-
-            if (const auto* mic = std::as_const (runs).find (found->second))
-                job.onBehalf = scenesAbove (*mic);
-
             running.push_back (job);
         }
     }
@@ -16078,83 +16216,92 @@ namespace wfg::cue
         return out;
     }
 
-    std::optional<std::vector<std::string>> Runner::scenesOf (const FadeJob& job) const
+    std::vector<std::string> Runner::scenesAbove (const juce::ValueTree& cue) const
     {
-        //  What takes a sound down takes it away: the level it is heard at on the way is nobody's.
-        if (job.stopWhenDone)
-            return std::nullopt;
+        std::vector<std::string> out;
 
-        if (job.onBehalf.has_value())
-            return job.onBehalf;
+        for (auto up = cue.getParent(); up.isValid(); up = up.getParent())
+            if (up.hasType ("Group"))
+                out.push_back (up[idProperty].toString().toStdString());
 
-        if (const auto* fade = job.self.empty() ? nullptr : runs.find (job.self))
-            return scenesAbove (*fade);
-
-        return std::nullopt;
+        return out;
     }
 
-    void Runner::noteLevelMove (Run& target, const FadeJob& job, double db) const
+    bool Runner::takenFromOutside (const Run& run, const std::string& sceneCue) const
     {
-        if (target.parent.empty())
-            return;
-
-        const auto fadeIn = scenesOf (job);
-
-        if (! fadeIn.has_value())
-            return;
-
-        const auto left = static_cast<double> (std::max (job.ticksTotal - job.ticksDone, 0));
-
-        for (const auto& scene : scenesAbove (target))
-        {
-            if (std::find (fadeIn->begin(), fadeIn->end(), scene) == fadeIn->end())
-                target.outsideMoves[scene] += db;
-            else if (const auto by = target.outsideMoves.find (scene); by != target.outsideMoves.end())
-                by->second *= left / (left + 1.0);
-        }
-
-        std::erase_if (target.outsideMoves, [] (const auto& by) { return std::abs (by.second) < 1.0e-9; });
+        return run.levelTakenIn.has_value()
+                 && std::find (run.levelTakenIn->begin(), run.levelTakenIn->end(), sceneCue) == run.levelTakenIn->end();
     }
 
-    Runner::OutsideMoves Runner::keepOutsideLevels (const Run& scene, std::vector<PlannedTrim>& trims) const
+    double Runner::levelToBe (const Run& run) const
     {
-        /*  WHAT SOMETHING OUTSIDE THE SCENE HAD MADE OF A MEMBER'S LEVEL (audit
-            2027-01-02, C19): a bed a later GO had dipped came back at full under
-            the dialogue at the first move of a hand on the scene. The members are
-            made again at their cues' levels and the scene's own fades at the new
-            second, and what others did goes with them - as far as a fade that is on
-            its way now is going. */
-        OutsideMoves outside;
+        for (const auto& job : running)
+            if (! job.retired && ! job.movesRate && job.move.empty() && job.target == run.id && ! job.stopWhenDone)
+                return job.then.has_value() ? job.then->toDb : job.toDb;
+
+        return run.ownLevel;
+    }
+
+    std::map<std::string, Runner::TakenLevel> Runner::takenLevelsIn (const Run& scene) const
+    {
+        std::map<std::string, TakenLevel> out;
 
         for (const auto* below : runs.descendantsOf (scene.id))
+            if (! below->isFinished() && ! below->sampler && below->state != runState::waiting && below->state != runState::preparing
+                  && (below->kind == "media" || below->kind == "mic" || below->isGroup()) && takenFromOutside (*below, scene.cue))
+                out[below->cue] = { levelToBe (*below), *below->levelTakenIn };
+
+        return out;
+    }
+
+    Runner::TakenIn Runner::keepTakenLevels (const Run& scene, std::vector<PlannedRun>& wanted, double from, double to,
+                                             std::vector<PlannedTrim>& trims) const
+    {
+        TakenIn taken;
+
+        for (const auto& [cueId, level] : takenLevelsIn (scene))
         {
-            if (below->isFinished() || below->sampler || below->state == runState::waiting || below->state == runState::preparing
-                  || (below->kind != "media" && below->kind != "mic" && ! below->isGroup()))
+            const auto cue = document.findById (cueId);
+            const auto takesIt = [this, id = cueId] (const juce::ValueTree& by)
+            {
+                return textOf (by, "target") == id
+                         && ((by.hasType ("Fade") && textOf (by, "levelOn") != "false") || (by.hasType ("Transport") && textOf (by, "verb") == "fade"));
+            };
+
+            /*  ONE OF THE SCENE'S OWN ON IT, BEGUN BETWEEN WHERE THE SCENE WAS AND WHERE THE
+                HAND PUTS IT, has it then. Not a mic or a scene that goes on with the other's
+                fade still moving it: that fade has the last word. */
+            const auto* live = runs.liveRunOf (cueId);
+            const auto isMoving = live != nullptr && live->kind != "media"
+                                    && std::any_of (running.begin(), running.end(), [live] (const FadeJob& job)
+                                                    { return ! job.retired && ! job.movesRate && job.move.empty() && job.target == live->id; });
+
+            if (! isMoving && std::any_of (wanted.begin(), wanted.end(), [&] (const PlannedRun& wants)
+                                           {
+                                               return (wants.when == planned::finished || wants.when == planned::sounding)
+                                                        && to - wants.offset > from + 0.5 / static_cast<double> (TickClock::rateHz)
+                                                        && takesIt (document.findById (wants.cue));
+                                           }))
                 continue;
 
-            auto moves = below->outsideMoves;
+            //  And one it was taken from is not begun again for the rest of its way; its stop is.
+            for (auto& wants : wanted)
+                if (const auto by = document.findById (wants.cue);
+                    wants.when == planned::sounding && by.hasType ("Fade") && textOf (by, "stopWhenDone") != "true" && takesIt (by))
+                    wants.when = planned::finished;
 
-            for (const auto& job : running)
-                if (! job.retired && ! job.movesRate && job.move.empty() && job.target == below->id)
-                    if (const auto fadeIn = scenesOf (job); fadeIn.has_value())
-                        for (const auto& above : scenesAbove (*below))
-                            if (std::find (fadeIn->begin(), fadeIn->end(), above) == fadeIn->end())
-                                moves[above] += job.toDb - below->ownLevel;
+            const auto trim = level.decibels - (cue.hasType ("Group") ? 0.0 : numberOf (cue, "level"));
+            const auto found = std::find_if (trims.begin(), trims.end(), [id = cueId] (const PlannedTrim& one) { return one.cue == id; });
 
-            if (moves.empty())
-                continue;
+            if (found != trims.end())
+                *found = { cueId, trim, {} };
+            else
+                trims.push_back ({ cueId, trim, {} });
 
-            const auto by = moves.count (scene.cue) > 0 ? moves[scene.cue] : 0.0;
-            outside[below->cue] = std::move (moves);
-
-            if (const auto found = std::find_if (trims.begin(), trims.end(), [below] (const PlannedTrim& one) { return one.cue == below->cue; });
-                found != trims.end())
-                found->decibels += by;
-            else if (by != 0.0)
-                trims.push_back ({ below->cue, by });
+            taken[cueId] = level.in;
         }
 
-        return outside;
+        return taken;
     }
 
     bool Runner::goesByAnother (const Run& member, const std::string& sceneRun) const
@@ -16162,8 +16309,12 @@ namespace wfg::cue
         if (! member.stopAsked || member.isFinished())
             return false;
 
+        //  Not one whose own run is over or stopped: a replay, which advances none, has it here still.
         const auto another = [this, &sceneRun] (const std::string& self)
-        { return self.empty() || runs.find (self) == nullptr || ! inAncestryOf (sceneRun, self); };
+        {
+            const auto* by = self.empty() ? nullptr : runs.find (self);
+            return self.empty() || (by != nullptr && ! by->isFinished() && by->state != runState::stopping && ! inAncestryOf (sceneRun, self));
+        };
 
         return std::any_of (running.begin(), running.end(), [&] (const FadeJob& job)
                             { return ! job.retired && job.stopWhenDone && job.heldRun() == member.id && another (job.self); })
@@ -16175,7 +16326,7 @@ namespace wfg::cue
     {
         std::map<std::string, bool> out;
 
-        const auto live = [this, &out] (const juce::ValueTree& node, auto&& self) -> void
+        const auto live = [&out] (const juce::ValueTree& node, auto&& self) -> void
         {
             for (const auto& child : node)
             {
@@ -16385,7 +16536,8 @@ namespace wfg::cue
             if (! stop.wasWaiting)
                 arrival.levels[cueId] = level;
 
-            arrival.outside[cueId] = target->outsideMoves;
+            if (stop.levelTakenIn.has_value())
+                arrival.takenIn[cueId] = *stop.levelTakenIn;
         }
 
         makingForPutBack = true;
@@ -16418,7 +16570,8 @@ namespace wfg::cue
     }
 
     bool Runner::relaunchScene (Engine& engine, PutBack& back, const std::string& groupRun,
-                                const std::set<std::string>& left, double levelBefore, std::int64_t goTick)
+                                const std::set<std::string>& left, double levelBefore, std::int64_t goTick,
+                                const std::map<std::string, TakenLevel>& members)
     {
         const auto* scene = runs.find (groupRun);
 
@@ -16563,7 +16716,17 @@ namespace wfg::cue
             one fading out played on. */
         for (const auto& trim : plan.trims)
             if (const auto moved = document.findById (trim.cue); moved.isAChildOf (group))
+            {
                 arrival.levels[trim.cue] = (moved.hasType ("Group") ? 0.0 : numberOf (moved, "level")) + trim.decibels;
+                arrival.takenIn[trim.cue] = scenesAbove (document.findById (trim.by));
+            }
+
+        //  Or where a fade from outside the scene had it (C19).
+        for (const auto& [cueId, taken] : members)
+        {
+            arrival.levels[cueId] = taken.decibels;
+            arrival.takenIn[cueId] = taken.in;
+        }
 
         arrival.levels[sceneCue] = levelBefore;
         arrival.fadesGoOn = true;
@@ -17145,7 +17308,7 @@ namespace wfg::cue
         back.fadeSeconds = seconds;
         back.nextId = nextId;
 
-        relaunchScene (engine, back, groupRun, pending.left, pending.levelBefore, pending.goTick);
+        relaunchScene (engine, back, groupRun, pending.left, pending.levelBefore, pending.goTick, pending.members);
 
         /*  AND IT ALWAYS SAYS WHAT BECAME OF IT (D3's review): the Doh's report
             promised it would come back, and that promise is replaced. */
@@ -21352,7 +21515,6 @@ namespace wfg::cue
                 fade and the document it read. */
             if (! job.movesRate && job.move.empty())
             {
-                noteLevelMove (*target, job, job.currentDb() - target->ownLevel);
                 target->ownLevel = job.currentDb();
             }
 
@@ -21373,7 +21535,6 @@ namespace wfg::cue
             {
                 const auto segment = *job.then;
                 job.then.reset();
-                job.onBehalf = scenesAbove (*target);
 
                 job.fromDb = job.toDb;
                 job.toDb = segment.toDb;
@@ -31480,6 +31641,21 @@ namespace wfg::cue
             return args;
         };
 
+        //  A standby that moves off what was loaded lets go of the load (`forgetLeftLoads`).
+        for (const auto* name : { "standby.set", "standby.next", "standby.previous", "standby.clear" })
+            if (const auto* plain = registry.find (name); plain != nullptr && plain->handler)
+            {
+                auto wrapped = *plain;
+                wrapped.handler = [&runner, before = plain->handler] (CommandContext& context, const std::vector<osc::Value>& args)
+                {
+                    auto outcome = before (context, args);
+                    runner.forgetLeftLoads();
+                    return outcome;
+                };
+
+                registry.add (std::move (wrapped));
+            }
+
         //  What the release of a load named, carried at the end of a fire's record for a replay (audit 2027-01-02, C51).
         const auto heldNamesFrom = [] (const std::vector<osc::Value>& args, std::size_t at)
         {
@@ -32335,6 +32511,8 @@ namespace wfg::cue
                                 would bury the rejections that matter. */
                             if (standby.empty())
                                 return answer;
+
+                            runner.forgetLeftLoads();
 
                             /*  TOO SOON AFTER THE LAST ONE (PRD §3.7's GO
                                 debounce, a show setting since 2026-09-28): a

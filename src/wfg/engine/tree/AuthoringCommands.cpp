@@ -79,27 +79,34 @@ namespace wfg::tree
             is 127's, and only by the machine that heard the processor: a backup of
             Go.dot, or a replay, is another computer, and takes the record's word.
 
-            NOR ARE TWO ON ONE COMPUTER ONE: where the port is said, it is the one the
-            show has for that machine. */
+            NOR ARE TWO ON ONE COMPUTER ONE: where the port is said, the machine is the one
+            the show has at that port, and the one of a pair that speaks is not the one it
+            speaks of (`isNot`). */
         std::string asTheDeviceHasIt (const doc::ShowDocument& document, const std::string& deviceId, const std::string& address,
-                                      int port, const std::function<bool (const std::string&)>& isThisMachine)
+                                      int port, const std::string& isNot, const std::function<bool (const std::string&)>& isThisMachine)
         {
             const auto declared = mountDeclarationFor (document, deviceId);
 
-            if (! declared || address.empty() || declared->host == address || declared->secondHost == address)
+            if (! declared || address.empty())
                 return address;
 
             const auto loops = [] (const std::string& one) { return one.rfind ("127.", 0) == 0; };
             std::vector<std::string> its;
 
             for (const auto& [one, at] : { std::pair { declared->host, declared->port }, std::pair { declared->secondHost, declared->secondPortOrFirst() } })
-                if (! one.empty() && (port == 0 || port == at) && (loops (one) || loops (address)) && isThisMachine (one) && isThisMachine (address))
+            {
+                if (one.empty() || one == isNot || (port != 0 && port != at))
+                    continue;
+
+                if (one == address)
+                    return address;
+
+                if ((loops (one) || loops (address)) && isThisMachine (one) && isThisMachine (address))
                     its.push_back (one);
+            }
 
-            if (its.size() == 1)
-                return its.front();
-
-            return address;
+            //  An address it has is that machine whatever its port, when nothing else is at the port said.
+            return its.size() == 1 ? its.front() : address;
         }
 
         //  Heard on a socket of this Go.dot's, and not told by the other one of a pair.
@@ -473,7 +480,7 @@ namespace wfg::tree
                                 host = originHost (*context.origin);
 
                                 if (const auto known = mountWithRoot (document, prefix); ! known.empty() && isHeardHere (context))
-                                    host = asTheDeviceHasIt (document, known, host, port, isThisMachine);
+                                    host = asTheDeviceHasIt (document, known, host, port, {}, isThisMachine);
                             }
 
                             const auto answer = [&answers, &host, port] (const std::string& deviceId,
@@ -654,8 +661,8 @@ namespace wfg::tree
 
                             if (isDatagram && isHeardHere (context))
                             {
-                                host = asTheDeviceHasIt (document, deviceId, host, 0, isThisMachine);
-                                peerHost = asTheDeviceHasIt (document, deviceId, peerHost, peerPort, isThisMachine);
+                                peerHost = asTheDeviceHasIt (document, deviceId, peerHost, peerPort, {}, isThisMachine);
+                                host = asTheDeviceHasIt (document, deviceId, host, 0, peerHost, isThisMachine);
                             }
 
                             const auto declared = mountDeclarationFor (document, deviceId);

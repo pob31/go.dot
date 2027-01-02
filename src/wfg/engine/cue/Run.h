@@ -568,14 +568,13 @@ namespace wfg::cue
             the jump is, and a replay solves the same trim. */
         double seatedTrimDb = 0.0;
 
-        /*  BY HOW MUCH WHAT IS NOT IN EACH SCENE ABOVE IT HAS MOVED ITS LEVEL, by the
-            scene's cue (audit 2027-01-02, C19): a hand that puts a scene elsewhere takes
-            back what the scene's own fades did, and what a later GO's did goes with the
-            sound. Kept as the fades move it and never worked out afterwards: an edit of a
-            fade that has landed was read as somebody's dip, and a scrub played the sound
-            that much too loud. A fade of the scene's own says where the level goes, so it
-            spends what others had done on its way there. */
-        std::map<std::string, double> outsideMoves;
+        /*  WHOSE FADE LAST TOOK ITS LEVEL: the scenes that fade is in, by cue, or nothing
+            where none has (audit 2027-01-02, C19). A fade says where a level goes, so the
+            last one to take it is the whole of the account. A hand that puts a scene
+            elsewhere puts its sounds where the scene's own fades have them at that second,
+            and leaves alone one that a fade from outside the scene has taken: a bed a later
+            GO dipped came back at full under the dialogue. Handler state, as the fade is. */
+        std::optional<std::vector<std::string>> levelTakenIn;
 
         /*  THE CUE'S LEVEL LANE (namespace draft §20): a volume curve over the
             FILE, and the fourth term of this run's sum, beside `ownLevel`,

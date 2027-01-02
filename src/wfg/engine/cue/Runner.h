@@ -1429,6 +1429,11 @@ namespace wfg::cue
             ready beside it - a scene of an earlier step - that one is taken out of the load
             and ended, and the fire starts it from its top. */
         bool fireHeld (Engine& engine, std::int64_t tick, const std::string& cueId);
+
+        /*  A LOAD WHOSE LIST STANDS ON ANOTHER CUE NOW IS FORGOTTEN, by the handler that moved
+            it: left to the hook that gives its block back, a replay, which runs none, still
+            had it, and a fire by name played from its second there. */
+        void forgetLeftLoads();
         void setHeldNames (std::vector<std::string> names) { heldNames = std::move (names); }
         std::vector<std::string> takeHeldNames() { return std::exchange (heldNames, {}); }
 
@@ -2033,8 +2038,8 @@ namespace wfg::cue
             std::map<std::string, FadeSegment> carryOn;
             std::map<std::string, double> sliceFrom;
 
-            //  And what had moved it from outside its scenes (`Run::outsideMoves`).
-            std::map<std::string, std::map<std::string, double>> outside;
+            //  And whose fade had taken each (`Run::levelTakenIn`).
+            std::map<std::string, std::vector<std::string>> takenIn;
 
             /*  A carried plain fade on a sounding mic, pushed as a job of its
                 own once the mic is seated: the mic's arrival is its gate, not a
@@ -2067,16 +2072,30 @@ namespace wfg::cue
             reads the enable and disable cues of the list. */
         std::map<std::string, bool> switchesIn (const Run& scene) const;
 
-        /*  What something outside a scene has made of its members' levels (`Run::outsideMoves`),
-            added to the trims a scrub of it seats them at, and said by cue (audit 2027-01-02,
-            C19): each member's own account, as far as a fade on its way now is going. */
-        using OutsideMoves = std::map<std::string, std::map<std::string, double>>;
-        OutsideMoves keepOutsideLevels (const Run& scene, std::vector<PlannedTrim>& trims) const;
+        /*  THE MEMBERS OF A SCENE WHOSE LEVEL A FADE FROM OUTSIDE IT HAS TAKEN (audit
+            2027-01-02, C19; `Run::levelTakenIn`), by cue, with the scenes that fade is in: a
+            scrub leaves each where that fade has it, or is taking it, written into the trims
+            it seats them at - but one the hand has carried over a fade of the scene's own on
+            it, which takes it then as it does played through. */
+        using TakenIn = std::map<std::string, std::vector<std::string>>;
+        TakenIn keepTakenLevels (const Run& scene, std::vector<PlannedRun>& wanted, double from, double to,
+                                 std::vector<PlannedTrim>& trims) const;
 
-        //  The account kept, as a fade moves a run's level by so much; the scenes a run is in, and a fade's, by cue.
-        void noteLevelMove (Run& target, const FadeJob& job, double db) const;
+        //  A level, by where the last fade to take it leaves it; and the scenes a run is in, and a cue, by cue.
+        double levelToBe (const Run& run) const;
         std::vector<std::string> scenesAbove (const Run& run) const;
-        std::optional<std::vector<std::string>> scenesOf (const FadeJob& job) const;
+        std::vector<std::string> scenesAbove (const juce::ValueTree& cue) const;
+        bool takenFromOutside (const Run& run, const std::string& sceneCue) const;
+
+        /*  The members of a scene so taken, as they are: what a GO that stops it notes for
+            a Doh! to put it back by. */
+        struct TakenLevel
+        {
+            double decibels = 0.0;
+            std::vector<std::string> in;
+        };
+
+        std::map<std::string, TakenLevel> takenLevelsIn (const Run& scene) const;
 
         //  Whether a stop that is not of this scene's own is taking a member of it down.
         bool goesByAnother (const Run& member, const std::string& sceneRun) const;
@@ -2106,7 +2125,7 @@ namespace wfg::cue
             double sliceFrom = 0.0;
 
             double levelDb = 0.0;
-            std::map<std::string, double> outside;
+            std::optional<std::vector<std::string>> levelTakenIn;
             std::int64_t landsAt = 0;
 
             /*  A scene: one row per cue of it, how each sounding cue arrives,
@@ -5438,6 +5457,7 @@ namespace wfg::cue
             double from = 0.0, goTo = 0.0;
             std::int64_t atTick = 0;
             std::optional<FadeJob> superseded;
+            std::optional<std::vector<std::string>> levelTakenIn;       ///< a run's level: whose it was before (C19)
         };
 
         /*  A STOP THE GO ISSUED on a run not its own: when it lands, counted
@@ -5460,6 +5480,11 @@ namespace wfg::cue
                 review). Handler state, both. */
             bool wasPostWait = false;
             bool fades = false;
+
+            /*  Whose its level was, and its members' that something outside it had taken
+                (audit 2027-01-02, C19). */
+            std::optional<std::vector<std::string>> levelTakenIn {};
+            std::map<std::string, TakenLevel> members {};
         };
 
         /*  An advance or a boundary stop the GO asked of a run, as it was. */
@@ -5541,6 +5566,7 @@ namespace wfg::cue
             std::int64_t goTick = 0, dohTick = 0;
             double levelBefore = 0.0;
             std::set<std::string> left;
+            std::map<std::string, TakenLevel> members;
         };
 
         std::vector<PendingRelaunch> pendingRelaunches;
@@ -5635,7 +5661,8 @@ namespace wfg::cue
         bool relaunchStopped (Engine& engine, PutBack& back, const GoStop& stop,
                               const std::optional<FadeJob>& before);
         bool relaunchScene (Engine& engine, PutBack& back, const std::string& groupRun,
-                            const std::set<std::string>& left, double levelBefore, std::int64_t goTick);
+                            const std::set<std::string>& left, double levelBefore, std::int64_t goTick,
+                            const std::map<std::string, TakenLevel>& members);
 
         /*  WHERE A RELAUNCH SITS: at the top of its list, or under running acts
             a person runs (D3's review, OC). Fills the acts above it, outermost

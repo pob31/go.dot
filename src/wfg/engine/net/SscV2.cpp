@@ -195,10 +195,10 @@ namespace wfg::net
         /*  `forWork`: a command waiting ends it. NOT THE PAUSE BETWEEN TRIES
             (audit 2026-12-26, B53): with one waiting, a station restarting got
             hundreds of attempts a second. */
-        void waitFor (std::chrono::milliseconds pause, bool forWork = true)
+        void waitFor (std::chrono::milliseconds length, bool forWork = true)
         {
             std::unique_lock<std::mutex> held (lock);
-            woken.wait_for (held, pause, [this, forWork] { return stopping.load() || (forWork && ! outgoing.empty()); });
+            woken.wait_for (held, length, [this, forWork] { return stopping.load() || (forWork && ! outgoing.empty()); });
         }
 
         //  What was asked of a device that is not there is not asked of it later.
