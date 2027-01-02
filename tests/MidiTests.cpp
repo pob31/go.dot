@@ -1006,6 +1006,25 @@ TEST_CASE ("midi: a port changed while the show runs is put on its device then, 
     CHECK_FALSE (binder.want (show));
     CHECK (binder.take().empty());
 
+    /*  THE IDENTIFIER OF WHAT A PORT IS ON, WRITTEN DOWN SINCE IT WAS CHOSEN (audit
+        2027-01-02, C33), is the wish it was, and its device stays open. Another
+        name, another identifier, or one taken away, is another. */
+    {
+        auto chosen = wish ("PORT0009", "Synth", "X"), written = chosen;
+        written.inputDeviceId = "id-1";
+        CHECK (midi::PortBinder::sameSide (chosen, written, false, "id-1"));
+        CHECK (midi::PortBinder::sameSide (written, written, false, "id-1"));
+        CHECK_FALSE (midi::PortBinder::sameSide (chosen, written, false, "id-2"));
+        CHECK_FALSE (midi::PortBinder::sameSide (written, chosen, false, "id-1"));
+        CHECK (midi::PortBinder::sameSide (chosen, written, true, ""));
+
+        auto other = written;
+        other.inputDevice = "X-2";
+        CHECK_FALSE (midi::PortBinder::sameSide (written, other, false, "id-1"));
+    }
+
+    CHECK (atStart.front().inputFor == "no such desk, surely");
+
     SUBCASE ("a port added is tried, and the one already there is left alone")
     {
         show.push_back (wish ("PORT0002", "Surface", "no such surface, surely"));

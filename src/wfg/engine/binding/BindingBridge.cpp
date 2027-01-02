@@ -1087,6 +1087,20 @@ namespace wfg::binding
         }
     }
 
+    void BindingBridge::portReopened (const std::string& portId)
+    {
+        if (portId.empty())
+            return;
+
+        inputClosed (portId);
+
+        if (impl->index != nullptr)
+            for (const auto& binding : impl->index->bindings)
+                if (binding.port == portId)
+                    if (const auto state = impl->held.find (binding.id); state != impl->held.end())
+                        state->second.sent.reset();
+    }
+
     //==========================================================================
     void hearCommands (CommandRegistry& registry, BindingBridge& bridge)
     {

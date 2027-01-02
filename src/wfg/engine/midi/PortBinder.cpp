@@ -155,6 +155,15 @@ namespace wfg::midi
         return true;
     }
 
+    bool PortBinder::sameSide (const PortWish& was, const PortWish& now, bool output, const std::string& onId)
+    {
+        const auto& wasId = output ? was.outputDeviceId : was.inputDeviceId;
+        const auto& nowId = output ? now.outputDeviceId : now.inputDeviceId;
+
+        return (output ? was.outputDevice == now.outputDevice : was.inputDevice == now.inputDevice)
+                 && (wasId == nowId || (wasId.empty() && nowId == onId));
+    }
+
     void PortBinder::picked (const std::string& portId, bool output)
     {
         pickedNow.insert ({ portId, output });
@@ -187,8 +196,9 @@ namespace wfg::midi
         {
             const auto& sides = output ? lastOutputBound : lastInputOpen;
             const auto state = sides.find (now.id);
-            const auto same = output ? was.outputDevice == now.outputDevice && was.outputDeviceId == now.outputDeviceId
-                                     : was.inputDevice == now.inputDevice && was.inputDeviceId == now.inputDeviceId;
+            const auto& ids = output ? lastOutputId : lastInputId;
+            const auto on = ids.find (now.id);
+            const auto same = sameSide (was, now, output, on != ids.end() ? on->second : std::string {});
 
             return ! same || (again.count ({ now.id, output }) > 0 && (state == sides.end() || ! state->second));
         };
@@ -431,6 +441,15 @@ namespace wfg::midi
             2026-12-28): one just chosen had no identifier to be known by before,
             and pulled out before the next look, it went onto its twin. */
         noteBeside (ports, inputsNow, outputsNow, beside);
+
+        for (auto& result : results)
+            for (const auto& wish : all)
+                if (wish.id == result.id)
+                {
+                    result.inputFor = wish.inputDevice;
+                    result.outputFor = wish.outputDevice;
+                }
+
         return results;
     }
 

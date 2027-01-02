@@ -182,6 +182,13 @@ namespace wfg::binding
             held still, and is not let go of here. */
         void inputClosed (const std::string& portId);
 
+        /*  A PORT OPENED AGAIN, on the tick thread: its device back, switched on
+            after Go.dot, or another put behind it (audit 2027-01-02, C35). What a
+            hand had on it is let go of as when it went, and each control bound there
+            is sent where its value is: what had been sent to a port with nothing on
+            it was counted as told. */
+        void portReopened (const std::string& portId);
+
         /*  WITHIN A STEP OF THE VALUE, on the control's travel: one step of a
             seven-bit controller. Where a pickup catches (AQZ), and how far the
             value may have moved before something else is taken to have moved

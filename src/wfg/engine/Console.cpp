@@ -10194,6 +10194,24 @@ namespace
                                             midiPorts.forget (port.id);
                                         else
                                         {
+                                            //  What is on it now has been told nothing, and may be another (audit 2027-01-02, C35).
+                                            bindingBridge.portReopened (port.id);
+
+                                            /*  AND A DEVICE JUST CHOSEN IS WRITTEN DOWN by the
+                                                identifier it was found by (audit 2027-01-02, C33), as
+                                                at start: a state row, so on no history and nothing to
+                                                save. Only where the show has none, and still names it. */
+                                            const auto row = [&document, base = "/godot/port/" + port.id + "/"] (const char* name)
+                                            { return document.getAttribute (base + name).value_or (std::string {}); };
+
+                                            if (! port.inputMatched.empty() && row ("inputDeviceId").empty()
+                                                  && row ("inputDevice") == port.inputFor)
+                                                document.setAttribute ("/godot/port/" + port.id + "/inputDeviceId", port.inputMatched);
+
+                                            if (! port.outputMatched.empty() && row ("outputDeviceId").empty()
+                                                  && row ("outputDevice") == port.outputFor)
+                                                document.setAttribute ("/godot/port/" + port.id + "/outputDeviceId", port.outputMatched);
+
                                             reopened.push_back (port.id);
                                             midiPorts.setBinding (port.id, std::move (port.binding));
                                         }

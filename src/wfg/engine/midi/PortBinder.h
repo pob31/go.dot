@@ -38,10 +38,11 @@
     opened second - two ports swapping devices would otherwise each find the
     other's device still held, and Windows MIDI is one program, one owner.
 
-    THE IDENTIFIER MATCHED IS NOT WRITTEN BACK HERE. At start the engine
-    writes it into `inputDeviceId` / `outputDeviceId` before the tick thread
-    runs; mid-session that would be a document write outside a command. The
-    name binds it now, and the next start writes the identifier down.
+    THE IDENTIFIER MATCHED IS NOT WRITTEN BACK HERE, which the tick thread does
+    as it takes what came of a binding (audit 2027-01-02, C33): a device chosen
+    in the window had none in the show until the next start, and with two of a
+    make that start went by the name alone, onto the other port's. Written down,
+    it is the same wish (`sameSide`), and the device stays open.
 */
 
 #pragma once
@@ -104,6 +105,8 @@ namespace wfg::midi
         PortTable::Binding binding;
         std::string inputMatched;     ///< the identifiers found, for the caller to write down
         std::string outputMatched;
+        std::string inputFor;         ///< and the names they were found for: the show may have another by now
+        std::string outputFor;
         bool gone = false;            ///< the show no longer declares it: forget it
         bool inputOpen = false;       ///< each side as it came out, for the next rescan:
         bool outputBound = false;     ///< `binding.bound` is one word for the two
@@ -132,6 +135,10 @@ namespace wfg::midi
             identifier was not written down yet. A side that is on its device is
             left alone. `hearPicks` calls it. */
         void picked (const std::string& portId, bool output);
+
+        /*  WHETHER A SIDE IS ASKED FOR WHAT IT WAS, the identifier of what it is on
+            (`onId`) written down since it was chosen among the same. */
+        static bool sameSide (const PortWish& was, const PortWish& now, bool output, const std::string& onId);
 
         /** TICK THREAD: whether a pick waits for `want`, which a show that did not change would not ask. */
         bool pickWaits() const noexcept { return ! pickedNow.empty(); }

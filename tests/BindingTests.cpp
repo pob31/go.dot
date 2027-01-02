@@ -943,6 +943,39 @@ TEST_CASE ("binding bridge: feedback sends a control where its value is, when it
     CHECK (rig.feedback.sent.empty());
 }
 
+TEST_CASE ("binding bridge: a control whose port was opened again is sent where its value is, and picks it up again (audit 2027-01-02, C35)")
+{
+    BridgeRig rig;
+    const auto level = "/godot/cue/" + rig.cueId + "/level";
+
+    REQUIRE (rig.send ("binding.create", { s (""), s ("BNDFB001"), s ("port"), s ("PORT0002"), s ("channel"), s ("3"),
+                                            s ("number"), s ("7"), s ("target"), s (level), s ("pickup"), s ("true"),
+                                            s ("feedback"), s ("true") }).rejected == 0);
+
+    //  Told while nothing was there: counted as sent, and the port then opened.
+    rig.settle();
+    rig.feedback.sent.clear();
+    rig.step();
+    REQUIRE (rig.feedback.sent.empty());
+    rig.bridge.portReopened ("PORT0001");
+    rig.step();
+    CHECK (rig.feedback.sent.empty());              // another port's
+    rig.bridge.portReopened ("PORT0002");
+    rig.settle();
+    REQUIRE (rig.feedback.sent.size() == 1u);
+    CHECK (rig.feedback.sent[0].bytes == midi::Bytes { 0xB2, 7, 108 });
+
+    //  Another device behind it, its fader at the bottom: its first touch does not pull the level there.
+    rig.ccOn ("PORT0002", 3, 7, 108);
+    rig.step();
+    const auto before = rig.number (level);
+    rig.bridge.portReopened ("PORT0002");
+    rig.step();
+    rig.ccOn ("PORT0002", 3, 7, 2);
+    rig.step();
+    CHECK (rig.number (level) == doctest::Approx (before));
+}
+
 TEST_CASE ("binding bridge: Learn takes the next control that moves as the endpoint, in one step")
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
