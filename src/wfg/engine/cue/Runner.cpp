@@ -3128,17 +3128,25 @@ namespace wfg::cue
             takes them back with the rest, and the fire does not count as one
             after the GO. The step is a fire's, carrying its cause, as a start
             cue's is. */
-        const auto next = standbyAfterFiring (list, landed, &runs);
-        editable.setAttribute (standbyAddressOf (listId), next);
-        editable.setAttribute (finishedAddressOf (listId), next.empty() ? "true" : "false");
-        forgetLeftLoads (tick);
-
         noteFireOnList (landed, origin::engine, cause);
         markFire (tick, landed, origin::engine, cause);
-        lists.stepped (listId, { tick, landed, 'f', cause });
-
         setFireCause (cause);
-        made = fireStandby (engine, tick, list, landed, supplied);
+
+        if (heldFor (listId, landed) != nullptr)
+        {
+            //  Loaded at a second, it is let go of from there, pointer and step and all, as by GO (audit 2027-01-02, C51).
+            made = releaseHeld (engine, &editable, tick, listId, supplied, cause);
+        }
+        else
+        {
+            const auto next = standbyAfterFiring (list, landed, &runs);
+            editable.setAttribute (standbyAddressOf (listId), next);
+            editable.setAttribute (finishedAddressOf (listId), next.empty() ? "true" : "false");
+            forgetLeftLoads (tick);
+            lists.stepped (listId, { tick, landed, 'f', cause });
+            made = fireStandby (engine, tick, list, landed, supplied);
+        }
+
         setFireCause (0);
 
         /*  ON THE SAMPLE THE VAMP'S PASS ENDS (namespace draft §100, AYN): what
@@ -4662,9 +4670,27 @@ namespace wfg::cue
 
     void Runner::forgetLeftLoads (std::int64_t tick)
     {
+        forgetLoads (tick, [this] (const std::string& listId, const Held& held)
+                     { return document.findById (listId)[juce::Identifier ("standby")].toString().toStdString() != held.cue; });
+    }
+
+    void Runner::forgetLoadsAround (std::int64_t tick, const juce::ValueTree& cue)
+    {
+        forgetLoads (tick, [this, &cue] (const std::string&, const Held& held)
+        {
+            return std::any_of (held.runs.begin(), held.runs.end(), [&] (const std::string& id)
+            {
+                const auto* run = std::as_const (runs).find (id);
+                return run != nullptr && run->isGroup() && ! run->isFinished() && cue.isAChildOf (document.findById (run->cue));
+            });
+        });
+    }
+
+    void Runner::forgetLoads (std::int64_t tick, const std::function<bool (const std::string& listId, const Held& held)>& isLeft)
+    {
         for (auto entry = holdings.begin(); entry != holdings.end();)
         {
-            if (document.findById (entry->first)[juce::Identifier ("standby")].toString().toStdString() == entry->second.cue)
+            if (! isLeft (entry->first, entry->second))
             {
                 ++entry;
                 continue;
@@ -4891,14 +4917,20 @@ namespace wfg::cue
             });
         };
 
+        //  Of a GO on the cue itself, and not of one a jump cue gave: that one's Doh! is the jump cue's.
+        const auto isItsGo = goRecord.serial == serial && goRecord.cue == holding.cue;
+
         for (const auto& wants : holding.plan.runs)
             if (const auto made = runFor.find (wants.cue);
-                wants.ancestors.empty() && made != runFor.end() && ! inTheLoaded (wants))
+                isItsGo && wants.ancestors.empty() && made != runFor.end() && ! inTheLoaded (wants))
                 if (const auto* run = runs.find (made->second); run != nullptr && run->goSerial == serial && ! run->isFinished())
                     goRecord.broughtUp.push_back (made->second);
 
-        goRecord.loadedRuns = holding.plan.runs;
-        goRecord.loadedTrims = holding.plan.trims;
+        if (isItsGo)
+        {
+            goRecord.loadedRuns = holding.plan.runs;
+            goRecord.loadedTrims = holding.plan.trims;
+        }
 
         /*  AND THE POINTER LANDS AFTER THE TARGET, positionally (§3.5), as the
             jump's did: after the whole scene when the target is in one, since
@@ -6713,6 +6745,7 @@ namespace wfg::cue
                                                   const std::vector<std::string>& supplied)
     {
         std::vector<std::string> used;
+        forgetLoadsAround (tick, document.findById (cueId));
 
         /*  The identifiers, supplied by a replay or drawn fresh. Kept in one
             place so that "the next one" means the same thing on both roads. */
@@ -13976,20 +14009,37 @@ namespace wfg::cue
                 return found != runFor.end() ? found->second : std::string {};
             };
 
-            //  At the top of what was made, whatever it was in: an act that is not made again has no run.
+            //  At the top of what was made, whatever it was in: an act that is not made again has no run. And not the cue's own.
             for (const auto& wants : plan)
-                if (const auto made = madeFor (wants.cue); ! made.empty() && (wants.ancestors.empty() || madeFor (wants.ancestors.front()).empty()))
+                if (const auto made = madeFor (wants.cue);
+                    ! made.empty() && (wants.ancestors.empty() || madeFor (wants.ancestors.front()).empty())
+                      && wants.cue != goRecord.cue && ! isInside (goRecord.cue, wants.cue))
                     goRecord.broughtUp.push_back (made);
         };
 
         for (auto beside : mark.root->beside)
         {
-            leaveOutWhatPlays (beside.plan);
+            /*  And what had gone on through the load in it, which the Doh! left going and is
+                no part of what it paused: in it again. */
+            for (const auto& wants : mark.root->loadedRuns)
+            {
+                const auto* live = wants.ancestors.empty() || wants.when != planned::sounding ? nullptr : liveUntakenRunOf (wants.cue);
+
+                if (live == nullptr || ! live->parent.empty() || live->isGroup() || ! standsThrough (*live) || hasASecond (document.findById (wants.cue))
+                      || std::none_of (beside.plan.begin(), beside.plan.end(), [&wants] (const PlannedRun& one)
+                                       { return one.cue == wants.ancestors.back() && one.when == planned::sounding; }))
+                    continue;
+
+                std::erase_if (beside.plan, [&wants] (const PlannedRun& one) { return one.cue == wants.cue; });
+                beside.plan.push_back (wants);
+            }
+
+            std::map<std::string, std::string> runFor;
+            takeUpWhatPlays (beside.plan, runFor);
 
             if (beside.plan.empty())
                 continue;
 
-            std::map<std::string, std::string> runFor;
             seatPaused (engine, tick, beside, runFor, nextId);
             note (beside.plan, runFor);
         }
@@ -14001,36 +14051,61 @@ namespace wfg::cue
                 std::find (mark.root->asLoaded.begin(), mark.root->asLoaded.end(), its) != mark.root->asLoaded.end())
                 again.push_back (wants);
 
-        leaveOutWhatPlays (again);
+        std::map<std::string, std::string> runFor;
+        takeUpWhatPlays (again, runFor);
 
         if (! again.empty())
         {
-            std::map<std::string, std::string> runFor;
             seatPlan (engine, tick, again, runFor, nextId, nullptr, &mark.root->loadedTrims);
             note (again, runFor);
         }
 
+        //  The load's GO again: it says it was fired as long before this one as it did before that one.
+        if (mark.root->kind == DohRoot::Kind::loaded)
+            out.backTo = tick - (mark.goTick - mark.stepTick);
+
         return out;
     }
 
-    void Runner::leaveOutWhatPlays (std::vector<PlannedRun>& plan) const
+    void Runner::takeUpWhatPlays (std::vector<PlannedRun>& plan, std::map<std::string, std::string>& runFor) const
     {
-        std::set<std::string> goes;
-
-        for (const auto& wants : plan)
-            if (liveUntakenRunOf (wants.cue) != nullptr)
-                goes.insert (wants.cue);
-
-        //  A scene with all that is in it; a cue of one is over, as far as its scene goes.
-        std::erase_if (plan, [&] (const PlannedRun& wants)
-        {
-            return (goes.count (wants.cue) > 0 && (wants.ancestors.empty() || document.findById (wants.cue).hasType ("Group")))
-                     || std::any_of (wants.ancestors.begin(), wants.ancestors.end(), [&goes] (const std::string& above) { return goes.count (above) > 0; });
-        });
+        std::set<std::string> alone, whole;
 
         for (auto& wants : plan)
-            if (goes.count (wants.cue) > 0)
+        {
+            //  Not an arm waiting for a GO: that is given back when the standby has moved on.
+            const auto* live = liveUntakenRunOf (wants.cue);
+
+            if (live == nullptr || (live->state == runState::armed && live->launchRequestedAtTick == 0))
+                continue;
+
+            if (wants.ancestors.empty())
+            {
+                alone.insert (wants.cue);
+                continue;
+            }
+
+            if (live->isGroup())
+                whole.insert (wants.cue);
+
+            //  In another scene that goes, it is that one's.
+            if (! live->parent.empty())
+            {
                 wants.when = planned::finished;
+                continue;
+            }
+
+            runFor[wants.cue] = live->id;
+            wants.when = planned::sounding;
+            wants.isLeaving = true;
+        }
+
+        std::erase_if (plan, [&] (const PlannedRun& wants)
+        {
+            return alone.count (wants.cue) > 0
+                     || std::any_of (wants.ancestors.begin(), wants.ancestors.end(), [&] (const std::string& above)
+                                     { return alone.count (above) > 0 || whole.count (above) > 0; });
+        });
     }
 
     Runner::Resumed Runner::resumeRootOf (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
@@ -14042,6 +14117,13 @@ namespace wfg::cue
             mark this came from. */
         const auto root = *mark.root;
         const auto standby = mark.cue;
+
+        //  Nothing of the cue's own: the load's rows are, every one (`resumeStandby`).
+        if (root.kind == DohRoot::Kind::loaded)
+        {
+            out.resumed = true;
+            return out;
+        }
 
         std::size_t taken = 0;
 
@@ -14837,6 +14919,44 @@ namespace wfg::cue
             for (const auto& id : record.broughtUp)
                 if (otherHands.count (id) == 0)
                     bringAlong (*resumeRoot, id, serial, tick, leftCues, ticks);
+        }
+
+        /*  NOTHING OF THE CUE TO CARRY ON - a scene that goes round, a lamp cue, one nobody
+            had heard yet - and its GO was a load's: the next one is that load's again,
+            beds and all, where it started the cue from its top and the beds stayed silent. */
+        else if (! record.escapedAfter && ! record.loadedRuns.empty())
+        {
+            DohRoot again;
+            again.kind = DohRoot::Kind::loaded;
+            again.cue = record.cue;
+            again.loadedRuns = record.loadedRuns;
+            again.loadedTrims = record.loadedTrims;
+
+            for (const auto& wants : record.loadedRuns)
+                if (wants.ancestors.empty() && (wants.cue == record.cue || isInside (record.cue, wants.cue)))
+                    again.asLoaded.push_back (wants.cue);
+
+            for (const auto& id : record.broughtUp)
+                if (const auto* run = runs.find (id); run != nullptr && ! run->isFinished() && ! run->stopAsked && otherHands.count (id) == 0)
+                    again.asLoaded.push_back (run->cue);
+
+            if (! again.asLoaded.empty())
+                resumeRoot = std::move (again);
+        }
+
+        /*  WHAT HAD GONE ON THROUGH THE LOAD IS NOT THE GO'S, though the scene it is in is the
+            GO's making: a patch, a still, a microphone. Out of that scene first, or the
+            scene's end was its own; the corrected GO puts it back in. */
+        if (! record.loadedRuns.empty())
+        {
+            std::vector<std::string> older;
+
+            for (const auto& run : runs.all())
+                if (! run.isFinished() && ! run.parent.empty() && goOfRun (run.id) != serial && goOfRun (run.parent) == serial)
+                    older.push_back (run.id);
+
+            for (const auto& id : older)
+                putUnder (id, {});
         }
 
         //  9. THE UN-ADOPT: what nobody heard, handed back as it was.
@@ -31757,7 +31877,8 @@ namespace wfg::cue
         };
 
         //  A standby that moves off what was loaded lets go of the load (`forgetLeftLoads`).
-        for (const auto* name : { "standby.set", "standby.next", "standby.previous", "standby.clear" })
+        for (const auto* name : { "standby.set", "standby.next", "standby.previous", "standby.clear",
+                                  "node.set", "node.setMany", "object.delete", "undo", "redo" })
             if (const auto* plain = registry.find (name); plain != nullptr && plain->handler)
             {
                 auto wrapped = *plain;
@@ -32740,6 +32861,7 @@ namespace wfg::cue
                                 const auto paused = *mark;
                                 backTo = paused.stepTick + (context.tick - paused.dohTick);
                                 outcome = runner.resumeStandby (engine, context.tick, list, paused, supplied);
+                                backTo = outcome.backTo.value_or (backTo);
                             }
                             else if (runner.heldFor (listId, standby) != nullptr)
                             {

@@ -1434,6 +1434,10 @@ namespace wfg::cue
             it, its block given back there and then: left to the hook, a replay, which runs
             none, still had it, and a fire by name played from its second there. */
         void forgetLeftLoads (std::int64_t tick);
+
+        /*  And one that has made ready the act, or the scene, another cue of it is fired in:
+            the act is that cue's now, and a load let go of later took it down. */
+        void forgetLoadsAround (std::int64_t tick, const juce::ValueTree& cue);
         void setHeldNames (std::vector<std::string> names) { heldNames = std::move (names); }
         std::vector<std::string> takeHeldNames() { return std::exchange (heldNames, {}); }
 
@@ -2110,7 +2114,9 @@ namespace wfg::cue
                 and re-seated by the corrected GO from that frame, `offset`
                 seconds past its start. Never carried on in place: its run ends
                 with its code, on the tick after the press. */
-            enum class Kind { media, mic, tree, timecode };
+            /*  Or nothing of the cue itself can be carried on, and its GO was a load's
+                (audit 2027-01-02, C15): the corrected GO is that load's again. */
+            enum class Kind { media, mic, tree, timecode, loaded };
 
             Kind kind = Kind::media;
             std::string cue, run;
@@ -2150,8 +2156,10 @@ namespace wfg::cue
             std::vector<PlannedTrim> loadedTrims;
         };
 
-        //  Not what somebody has started again since: it goes on, and its scene takes it for over.
-        void leaveOutWhatPlays (std::vector<PlannedRun>& plan) const;
+        /*  What plays already - started again by somebody since, or never the GO's - is not
+            made beside itself: at the top of the list it goes on alone, and a cue of a scene
+            goes on in it, its run the scene's again. */
+        void takeUpWhatPlays (std::vector<PlannedRun>& plan, std::map<std::string, std::string>& runFor) const;
 
         //  Runs a load had ready, ended in the handler that gives them back.
         void giveBackLoaded (const std::vector<std::string>& held, std::int64_t tick);
@@ -2204,6 +2212,7 @@ namespace wfg::cue
             bool stepped = false;
 
             bool wasLoaded = false;     ///< the GO the Doh undid had let go of a load (`DohMark`)
+            std::optional<std::int64_t> backTo;     ///< when it says it was fired, if not as long ago as it was paused
         };
 
         Resumed resumeStandby (Engine& engine, std::int64_t tick, const juce::ValueTree& list,
@@ -3134,6 +3143,7 @@ namespace wfg::cue
 
         /** The holds, by list (namespace draft §117). */
         std::map<std::string, Held> holdings;
+        void forgetLoads (std::int64_t tick, const std::function<bool (const std::string& listId, const Held& held)>& isLeft);
         std::vector<std::string> heldNames;     ///< in and out of a fire by name (`fireHeld`)
 
         /*  THE SECOND A SEAT FIRES A MESSAGE CUE AT (namespace draft §115),

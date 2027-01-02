@@ -26931,6 +26931,67 @@ TEST_CASE ("load: walked away from and back to with no tick between, or by anoth
     }
 }
 
+TEST_CASE ("load: a GO from another cue of the act a load has made ready plays it, and every one after it (audit 2027-01-02, C51 read by others)")
+{
+    for (const auto* how : { "the one after it", "the one before it" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        const auto act = rig.make (rig.listId, 2, "group", "Act");
+        std::vector<std::string> songs;
+
+        for (int n = 0; n < 4; ++n)
+            songs.push_back (rig.make (act, n, "media", ("Song " + std::to_string (n)).c_str(), { { "file", "thunder.wav" } }));
+
+        const auto footer = rig.make (rig.document.createRole (act, "footer").id, 0, "memo", "Release");
+        REQUIRE (rig.loadAt (songs[1], 30.0).rejected == 0);
+        rig.play (0.5);
+        const std::size_t first = word == "the one after it" ? 2 : 0;
+        REQUIRE (rig.submitAndTick ("go.from", { osc::Value::string (songs[first]) }).rejected == 0);
+        rig.play (1.0);
+        CHECK (rig.going (act));
+        CHECK (rig.going (songs[first]));
+
+        for (auto n = first + 1; n < songs.size(); ++n)
+        {
+            CAPTURE (n);
+            REQUIRE (rig.submitAndTick ("go").rejected == 0);
+            rig.play (1.0);
+            CHECK (rig.going (songs[n]));
+            CHECK (rig.liveRunOf (songs[n])->parent == rig.liveRunOf (act)->id);
+        }
+
+        //  Its songs over, the act ends and lets go.
+        for (const auto& song : songs)
+            if (const auto* live = rig.liveRunOf (song))
+                rig.submitAndTick ("run.stop", { osc::Value::string (live->id) });
+
+        rig.play (3.0);
+        CHECK (rig.liveRunOf (act) == nullptr);
+        CHECK (runsOfCue (rig, footer) == 1u);
+        replaysTheSame (rig, &rig.durations);
+    }
+}
+
+TEST_CASE ("load: a jump cue that gives the GO of a loaded cue lets go of it from its second (audit 2027-01-02, C51 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto jump = rig.make (rig.listId, 5, "transport", "To it", { { "verb", "jump" }, { "target", rig.scene }, { "andGo", "true" } });
+    REQUIRE (rig.loadAt (rig.scene, 3.0).rejected == 0);
+    rig.play (0.5);
+    rig.fire (jump);
+    rig.play (0.5);
+    REQUIRE (rig.going (rig.scene));
+    REQUIRE (rig.going (rig.early));
+    CHECK (rig.liveRunOf (rig.early)->startOffset == doctest::Approx (3.0));
+    CHECK (rig.document.getAttribute (cue::standbyAddressOf (rig.listId)) == std::optional<std::string> (rig.after));
+    CHECK_FALSE (rig.runner.listState().loadedOf (rig.listId).isSet());
+    replaysTheSame (rig, &rig.durations);
+}
+
 TEST_CASE ("load: a scene of an act, loaded and fired by name, is on its own, and its step is after the load before it (audit 2027-01-02, C51 read by others)")
 {
     SceneNight rig;
@@ -27173,6 +27234,107 @@ TEST_CASE ("go.doh: what a load had brought up in a scene with a loop in it, or 
 
         replaysTheSame (rig, &rig.durations);
     }
+}
+
+TEST_CASE ("go.doh: the beds of a load come back with a cue that cannot itself be carried on, which is as the load had it (audit 2027-01-02, C15 read by others)")
+{
+    for (const auto* how : { "a scene that goes round", "a memo", "before anything is heard" })
+    {
+        const auto word = std::string (how);
+        CAPTURE (word);
+        SceneNight rig;
+        rig.durations["thunder.wav"] = 300.0;
+        const auto range = rig.document.createRange (rig.mediaId, 0.0, 2.0);
+        REQUIRE (range.ok);
+        REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+        auto loaded = rig.scene;
+
+        if (word == "a scene that goes round")
+            rig.set (rig.scene, "loops", "0");
+        else if (word == "a memo")
+            loaded = rig.make (rig.listId, 2, "memo", "Turn");
+
+        rig.press (rig.mediaId);
+        rig.play (1.0);
+
+        for (int times = 0; times < 2; ++times)
+        {
+            CAPTURE (times);
+
+            if (times == 0)
+                REQUIRE (rig.jumpTo (loaded, word == "a memo" ? 0.0 : 3.0).rejected == 0);
+            else
+                REQUIRE (rig.submitAndTick ("go").rejected == 0);
+
+            if (word == "before anything is heard")
+                rig.tickOnce();
+            else
+                rig.play (1.0);
+
+            REQUIRE (doh (rig).rejected == 0);
+            rig.play (3.0);
+            CHECK_FALSE (rig.going (rig.mediaId));
+            CHECK_FALSE (rig.going (loaded));       // got ready for the next GO, as any standby
+        }
+
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        rig.play (1.0);
+        CHECK (rig.going (rig.mediaId));
+        CHECK (runsOfCue (rig, loaded) >= 1u);
+
+        if (word != "a memo")
+        {
+            CHECK (rig.going (rig.scene));
+            CHECK (rig.going (rig.early));
+            CHECK (std::abs (rig.runs.find (newestRunOf (rig, rig.early))->position - 4.0) < 0.5);
+        }
+
+        CHECK (rig.document.getAttribute (cue::standbyAddressOf (rig.listId)).value_or ("") != loaded);
+        replaysTheSame (rig, &rig.durations);
+    }
+}
+
+TEST_CASE ("go.doh: a script that had gone on through the load goes on, and is its scene's again at the corrected GO (audit 2027-01-02, C15 read by others)")
+{
+    SceneNight rig;
+    rig.durations["thunder.wav"] = 300.0;
+    const auto setting = rig.make (rig.listId, 1, "group", "Setting", { { "mode", "timeline" } });
+    const auto script = rig.make (setting, 0, "script", "Watch");
+    const auto bed = rig.make (setting, 1, "media", "Bed", { { "file", "thunder.wav" } });
+    const auto range = rig.document.createRange (bed, 0.0, 2.0);
+    REQUIRE (range.ok);
+    REQUIRE (rig.document.setAttribute ("/godot/range/" + range.id + "/loops", "0").ok);
+    rig.press (setting);
+    rig.play (1.0);
+    REQUIRE (rig.going (script));
+    const auto its = rig.liveRunOf (script)->id;
+    REQUIRE (rig.jumpTo (rig.scene, 3.0).rejected == 0);
+    rig.play (1.0);
+    REQUIRE (rig.going (script));
+    REQUIRE (rig.liveRunOf (script)->id == its);
+
+    for (int times = 0; times < 2; ++times)
+    {
+        CAPTURE (times);
+        REQUIRE (doh (rig).rejected == 0);
+        rig.play (3.0);
+        CHECK (rig.going (script));
+        CHECK (rig.liveRunOf (script)->id == its);
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        rig.play (1.0);
+        CHECK (rig.going (rig.scene));
+        CHECK (rig.going (setting));
+        CHECK (rig.going (bed));
+        REQUIRE (rig.going (script));
+        CHECK (rig.liveRunOf (script)->id == its);
+        CHECK (rig.liveRunOf (script)->parent == rig.liveRunOf (setting)->id);
+    }
+
+    //  And goes with it.
+    REQUIRE (rig.submitAndTick ("run.stop", { osc::Value::string (rig.liveRunOf (setting)->id) }).rejected == 0);
+    rig.play (1.0);
+    CHECK (rig.liveRunOf (script) == nullptr);
+    replaysTheSame (rig, &rig.durations);
 }
 
 TEST_CASE ("go.doh: a bed somebody has started again before the corrected GO is not started beside itself (audit 2027-01-02, C15 read by others)")
