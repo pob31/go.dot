@@ -1943,7 +1943,7 @@ TEST_CASE ("solve: a stop inside a scene with a header, rounds or a shuffle is r
         const auto own = rig.sound (scene, 2, "Own");
         rig.stopOf (scene, 3, own, "10");
         const auto again = rig.sound (scene, 4, "Later", "12");
-        rig.stopOf (scene, 5, again, "4");         // before it has begun: nothing to stop
+        rig.stopOf (scene, 5, again, "4");         // in its wait: called off, and it never begins (audit 2027-01-02, C50)
 
         for (const auto second : { 5.0, 15.0, 24.5, 26.0 })
         {
@@ -1956,7 +1956,7 @@ TEST_CASE ("solve: a stop inside a scene with a header, rounds or a shuffle is r
                 REQUIRE (plan.ok);
                 CHECK (rig.said (plan.runs, outside) == (second < 25.0 ? cue::planned::sounding : "not there"));
                 CHECK (rig.said (plan.runs, own) == (second < 10.0 ? cue::planned::sounding : cue::planned::finished));
-                CHECK (rig.said (plan.runs, again) == (second < 12.0 ? cue::planned::due : cue::planned::sounding));
+                CHECK (rig.said (plan.runs, again) == cue::planned::finished);
             }
         }
 

@@ -310,7 +310,8 @@ namespace wfg::timecode
         void noteStanding (std::int64_t where, std::size_t every) noexcept;
 
         void restartCounting (Rate counting) noexcept;
-        void noteField (int field, bool rightAfter) noexcept;
+        /** `framesSince`: how many frames after the one before it this one began, by its own time; nought for unknown. */
+        void noteField (int field, int framesSince) noexcept;
         std::optional<double> previousStart;        ///< where the last LTC frame began
         Rate ltcCounting (bool drop) const noexcept;
 

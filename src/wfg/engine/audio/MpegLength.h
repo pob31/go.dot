@@ -41,6 +41,19 @@ namespace wfg::audio
     {
         std::int64_t samples = 0;   ///< per channel; nought is not known
         int sampleRate = 0;
+        int channels = 0;
+
+        /*  WHERE THE FIRST FRAME IS, past what comes before it (audit 2027-01-02, C69):
+            a file cut out of a stream begins in the middle of one, and the decoder took
+            its rate and its channels from four bytes of that which look like a header. */
+        std::int64_t firstFrameAt = 0;
+        bool isLookedFor = false;       ///< after anything but one tag, which the decoder passes over by itself
+
+        /*  AND WHAT LIES BETWEEN TWO FRAMES AND IS NONE (C71), a hole the decoder jumps:
+            the sound that would have been there, as large as its frames are, and how far in
+            the first such hole is. A tag of its own is no hole. In samples. */
+        std::int64_t missing = 0;
+        std::int64_t holeAt = 0;
     };
 
     /*  From the start of the file. The frames are counted as JUCE's decoder

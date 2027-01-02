@@ -1493,6 +1493,11 @@ namespace wfg::cue
         bool onGrid = false;
         bool anchorsGrid = false;
 
+        /*  How far into itself one that anchors the grid starts, in seconds of the
+            room: the bars count from its top, and not from where a load or a Doh! has it
+            begin (audit 2027-01-02, C47). Nought for one that starts at its top. */
+        double gridSeconds = 0.0;
+
         /*  A SOUND THAT FOLLOWS THE TEMPO (namespace draft §123, BEK): the
             cue's `followTempo`, copied at the arm beside its rate, and the
             factor the grid's tempo over the show's puts on its speed, set each

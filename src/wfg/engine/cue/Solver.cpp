@@ -1102,21 +1102,42 @@ namespace wfg::cue
             return out;
         }
 
+        constexpr auto sameTick = 0.5 / static_cast<double> (TickClock::rateHz);
+
+        /** Whether one a stop has ended, so long ago, had still been in its wait then, and never began. */
+        bool neverBegan (double since, double stoppedAgo) { return since < stoppedAgo - sameTick; }
+
         /*  WHICH OF ITS OWN CUES A SCENE HAS STOPPED BY THE INSTANT, and how
             long before it: those that were going when the stop was fired. One
             that begins after it - later in the scene, or again in this round -
             is not. Two on one tick are in the order they are written, which is
             the order the scheduler fires them in. */
-        std::map<std::string, double> endedIn (const SceneClock& clock, const std::vector<Stop>& stops)
+        std::map<std::string, double> endedIn (const Reader& read, const SceneClock& clock, const std::vector<Stop>& stops)
         {
-            constexpr auto sameTick = 0.5 / static_cast<double> (TickClock::rateHz);
             std::map<std::string, double> out;
 
             for (const auto& stop : stops)
             {
                 const auto found = clock.find (stop.what);
 
-                if (found == clock.end() || stop.atABoundary || found->second.since < 0.0)
+                if (found == clock.end() || stop.atABoundary)
+                    continue;
+
+                /*  OR WAITING, its pre-wait begun and not over when the stop was fired: it
+                    never begins, and is there for its scene to count (audit 2027-01-02, C50).
+                    A bed a stop had called off was back after a load. */
+                const auto& began = found->second;
+                const auto waited = read.number (began.node, "cue", "preWait");
+                const auto fired = began.since + waited - stop.asked;
+
+                if (waited > 0.0 && began.since < stop.asked - sameTick
+                      && (fired > sameTick || (fired >= -sameTick && stop.order > began.order)))
+                {
+                    out[stop.what] = std::max (out[stop.what], stop.asked);
+                    continue;
+                }
+
+                if (began.since < 0.0)
                     continue;
 
                 const auto played = found->second.since - stop.asked;
@@ -1279,7 +1300,7 @@ namespace wfg::cue
 
             const auto findEnded = [&]
             {
-                out.ended = endedIn (out.clock, out.stops);
+                out.ended = endedIn (read, out.clock, out.stops);
 
                 //  A sound aimed at is where the operator says it is, and so are the scenes round it.
                 for (const auto& groupId : target.ancestors)
@@ -1309,7 +1330,8 @@ namespace wfg::cue
                 for (const auto& below : cuesUnder (read, out.clock[stopped.first].node))
                     if (const auto member = out.clock.find (below[idProperty].toString().toStdString()); member != out.clock.end())
                     {
-                        if (inFooterOf (below, stopped.first))
+                        //  Nor the footer of one that never began.
+                        if (inFooterOf (below, stopped.first) && ! neverBegan (out.clock[stopped.first].since, stopped.second))
                             member->second.since = stopped.second;
 
                         member->second.behind = member->second.since >= stopped.second;
@@ -1934,13 +1956,26 @@ namespace wfg::cue
                         const auto since = chain->second - entry.from;
                         const auto stopped = ended.find (entry.id);
 
-                        if (inner == planned::finished
+                        const auto calledOff = stopped != ended.end() && neverBegan (since, stopped->second);
+
+                        if (calledOff || inner == planned::finished
                               || (entry.timed && entry.to <= chain->second && ! messageStillGoing (read, entry, since)))
                         {
                             /*  One its scene was stopped before never began, and said
                                 nothing (second reading 2026-12-28): below nought. */
                             beside.when = planned::finished;
-                            beside.offset = since < stoppedAbove ? -1.0 : std::max (since, 0.0);
+                            beside.offset = calledOff || since < stoppedAbove ? -1.0 : std::max (since, 0.0);
+
+                            /*  IN THE WAIT WRITTEN AFTER IT, as in a scene that goes round (`planRound`;
+                                audit 2027-01-02, C50): one that plays once had lost it, and ended
+                                that much too soon. */
+                            const auto after = entry.to + read.number (entry.node, "cue", "postWait") - chain->second;
+
+                            if (inner.empty() && stopped == ended.end() && after > 0.0)
+                            {
+                                beside.when = planned::postWait;
+                                beside.startsIn = after;
+                            }
                         }
                         else if (since < 0.0)
                         {
@@ -2524,7 +2559,7 @@ namespace wfg::cue
         reckonScene (read, durations, group, round, seconds, false, -1.0, clock);
 
         auto out = planRound (read, document, durations, group, round, seconds,
-                              endedIn (clock, stopsIn (read, document, clock)), false);
+                              endedIn (read, clock, stopsIn (read, document, clock)), false);
 
         /*  AND WHAT NO RUN OF THE ROUND SAYS (audit 2027-01-02, C12): the header's
             messages of a scene in it, or its own, all of one that is over. A load

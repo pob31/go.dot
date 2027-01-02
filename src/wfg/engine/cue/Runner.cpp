@@ -136,7 +136,11 @@ namespace wfg::cue
             double at = 0.0;
         };
 
-        SeekLanding landingAmong (const std::vector<RangeSpec>& ranges, double seconds) noexcept
+        /*  `current` is the range it is in, or -1: that one first, where it holds the
+            second (audit 2027-01-02, C48), since a list may come back to one piece of a
+            file - and the last time round it went back to the first, and played the whole
+            list again. */
+        SeekLanding landingAmong (const std::vector<RangeSpec>& ranges, double seconds, int current = -1) noexcept
         {
             SeekLanding landing { -1, seconds };
             const auto count = static_cast<int> (ranges.size());
@@ -148,6 +152,9 @@ namespace wfg::cue
             {
                 return ranges[static_cast<std::size_t> (index)];
             };
+
+            if (current >= 0 && current < count && seconds >= sliceAt (current).in && seconds < sliceAt (current).out)
+                landing.range = current;
 
             for (auto index = 0; index < count && landing.range < 0; ++index)
                 if (seconds >= sliceAt (index).in && seconds < sliceAt (index).out)
@@ -1338,6 +1345,16 @@ namespace wfg::cue
             if (const auto* ready = runs.preparedRunOf (cueId))
             {
                 const auto adopted = ready->id;
+
+                /*  LOADED AT A SECOND, IT PLAYS FROM THERE, fired by name or by a trigger as
+                    by GO (audit 2027-01-02, C51), and as a sound loaded by itself does:
+                    entered at its top, it played its sounds from where they were armed. */
+                for (const auto& [listId, holding] : holdings)
+                    if (std::find (holding.runs.begin(), holding.runs.end(), adopted) != holding.runs.end())
+                    {
+                        releaseHeld (engine, nullptr, tick, std::string (listId), {}, currentGo);
+                        return adopted;
+                    }
 
                 /*  AND IT STILL WAITS, and starts on its bar (audit 2026-12-26,
                     B5), as a sound armed at standby does just above: the waits
@@ -3340,14 +3357,17 @@ namespace wfg::cue
             const auto anywhere = isProcessLike (snapshot.kind);
 
             if (snapshot.isGroup() || (! anywhere && ! snapshot.parent.empty()) || ! standsThrough (snapshot)
-                  || hasASecond (document.findById (snapshot.cue)) || listOf (snapshot.cue) != listId)
+                  || listOf (snapshot.cue) != listId)
                 continue;
 
+            //  And a movie that is where the plan has it, but for the one loaded (audit 2027-01-02, C49).
+            const auto cue = document.findById (snapshot.cue);
             const auto stillPlanned = std::any_of (plan.runs.begin(), plan.runs.end(),
-                                              [&snapshot, anywhere] (const PlannedRun& wants)
+                                              [&, anywhere] (const PlannedRun& wants)
                                               {
                                                   return wants.cue == snapshot.cue && (anywhere || wants.ancestors.empty())
-                                                           && wants.when == planned::sounding;
+                                                           && wants.when == planned::sounding
+                                                           && (! hasASecond (cue) || (snapshot.cue != aim.cue && staysWhereItIs (cue, wants)));
                                               });
 
             if (stillPlanned)
@@ -3442,7 +3462,20 @@ namespace wfg::cue
             holding.offset = aim.offset;
             holding.plan = plan;
             holding.runs = used;
+
+            for (auto& wants : holding.plan.runs)
+                if (const auto cue = document.findById (wants.cue); runFor.count (wants.cue) > 0 && hasASecond (cue))
+                    wants.isLeft = staysWhereItIs (cue, wants);
+
             holding.at = tick;
+
+            {
+                const auto loaded = positionOf (document.findById (listId), aim.cue);
+                const auto kind = kindOfCue (document.findById (loaded));
+                holding.isOver = aim.offset > 0.0 && (kind == "media" || kind == "video" || kind == "group" || kind == "timecode")
+                                   && std::none_of (plan.runs.begin(), plan.runs.end(), [&loaded] (const PlannedRun& wants) { return wants.cue == loaded; });
+            }
+
             holdings[listId] = std::move (holding);
 
             /*  AND THE STANDBY IS THIS BLOCK: `armStandby` would otherwise
@@ -3749,7 +3782,7 @@ namespace wfg::cue
                         if (job.self == standingRun)
                             placePictureMoves (job, wants, tick);
 
-                    if (hasASecond (cue))
+                    if (hasASecond (cue) && ! wants.isLeft)
                         seatMovie (engine, tick, standingRun, wants);
                 }
 
@@ -4311,6 +4344,33 @@ namespace wfg::cue
 
             scheduled.push_back (job);
         }
+
+        /*  AND THE BARS COUNT FROM THE TOP OF WHAT STARTS ON THE BAR (audit 2027-01-02,
+            C47), with nothing on the grid yet: loaded into its middle it had no bars, and
+            the next cue that waits for one started at once. Not in a backup's seat, which
+            is given the main's. */
+        if (hold)
+            return;
+
+        for (const auto& wants : wanted)
+        {
+            if (! wants.run.empty() || ! wants.ancestors.empty() || wants.when != planned::sounding)
+                continue;
+
+            const auto cue = document.findById (wants.cue);
+            const auto asked = textOf (cue, "quantise");
+            const auto made = runFor.find (wants.cue);
+            auto* run = made != runFor.end() ? runs.find (made->second) : nullptr;
+
+            if (asked.empty() || run == nullptr || run->isFinished() || run->onGrid || (run->kind != "media" && ! run->isGroup()))
+                continue;
+
+            run->quantise = asked;
+
+            if (quantiseBeatsOf (asked, barNow()) > 0 && ! gridLive())
+                anchorGrid (*run, tick, run->isGroup() ? std::max (wants.offset - std::max (numberOf (cue, "preWait"), 0.0), 0.0)
+                                                       : secondsInto (*run));
+        }
     }
 
     //==============================================================================
@@ -4324,6 +4384,40 @@ namespace wfg::cue
             return textOf (cue, "source") == "movie";
 
         return ! cue.hasType ("Mic") && ! cue.hasType ("Process") && ! cue.hasType ("Script") && ! cue.hasType ("Radio");
+    }
+
+    bool Runner::staysWhereItIs (const juce::ValueTree& cue, const PlannedRun& wants) const
+    {
+        if (! cue.hasType ("Video") || textOf (cue, "source") != "movie" || wants.when != planned::sounding)
+            return false;
+
+        const auto ranges = rangesOf (cue);
+
+        if (wants.range >= 0 && static_cast<std::size_t> (wants.range) < ranges.size()
+              && ranges[static_cast<std::size_t> (wants.range)].loops <= 0)
+            return soundsLockedTo (wants.cue).empty();
+
+        const auto rate = osc::parseDouble (textOf (cue, "rate")).value_or (1.0);
+
+        if (! static_cast<bool> (cue[juce::Identifier ("holdLast")]) || std::abs (rate) < 1.0e-6)
+            return false;
+
+        auto lasts = 0.0;
+
+        for (const auto& range : ranges)
+            lasts += (range.out - range.in) * static_cast<double> (std::max (range.loops, 1));
+
+        if (ranges.empty())
+        {
+            const auto length = playedLengthOf (cue, handlerDurations());
+
+            if (! length.has_value())
+                return false;
+
+            lasts = rate < 0.0 ? *length : *length - numberOf (cue, "startOffset");
+        }
+
+        return wants.since * std::abs (rate) >= lasts;
     }
 
     bool Runner::standsThrough (const Run& run) const
@@ -4458,7 +4552,7 @@ namespace wfg::cue
         const auto goesOn = std::any_of (held.plan.runs.begin(), held.plan.runs.end(), [] (const PlannedRun& wants)
                                          { return wants.when == planned::sounding; });
 
-        return held.runs.empty() && ! goesOn ? nullptr : &held;
+        return held.runs.empty() && ! goesOn && ! held.isOver ? nullptr : &held;
     }
 
     bool Runner::isHeldAt (const std::string& listId, const std::string& cueId) const
@@ -4476,7 +4570,7 @@ namespace wfg::cue
         return false;
     }
 
-    std::vector<std::string> Runner::releaseHeld (Engine& engine, doc::ShowDocument& editable, std::int64_t tick,
+    std::vector<std::string> Runner::releaseHeld (Engine& engine, doc::ShowDocument* editable, std::int64_t tick,
                                                   const std::string& listId, const std::vector<std::string>& supplied,
                                                   std::uint64_t serial)
     {
@@ -4557,6 +4651,9 @@ namespace wfg::cue
             fired there; the jobs count the kept members as the round's. */
         seatPlan (engine, tick, holding.plan.runs, runFor, nextId, nullptr, &holding.plan.trims);
 
+        if (editable == nullptr)
+            return used;
+
         /*  WHAT IT BRINGS UP BESIDE THE CUE, for a Doh! and the corrected GO (audit
             2027-01-02, C15): the beds of the scenes before it, this GO's as well. */
         const auto inTheLoaded = [&, played = cue::positionOf (document.findById (listId), holding.cue)] (const PlannedRun& root)
@@ -4576,8 +4673,8 @@ namespace wfg::cue
         /*  AND THE POINTER LANDS AFTER THE TARGET, positionally (§3.5), as the
             jump's did: after the whole scene when the target is in one, since
             the scene is about to fire its next member itself. */
-        editable.setAttribute (standbyAddressOf (listId), holding.plan.standby);
-        editable.setAttribute (finishedAddressOf (listId), holding.plan.standby.empty() ? "true" : "false");
+        editable->setAttribute (standbyAddressOf (listId), holding.plan.standby);
+        editable->setAttribute (finishedAddressOf (listId), holding.plan.standby.empty() ? "true" : "false");
 
         /*  THE STEP, DATED BACK BY THE SECOND: the cue reads as fired that
             long ago, which is where a later load will place it. A hold read
@@ -4872,7 +4969,7 @@ namespace wfg::cue
               last (RH), so a seek past the end is the end, never the top. */
         const auto ranges = rangesOf (cue);
         const auto count = static_cast<int> (ranges.size());
-        const auto landing = landingAmong (ranges, seconds);
+        const auto landing = landingAmong (ranges, seconds, keepPass ? run->range : -1);
         auto range = landing.range;
         auto at = landing.at;
         auto into = 0.0;
@@ -4997,7 +5094,9 @@ namespace wfg::cue
             the ranges are the movie's own, which its locked sounds carry copies
             of, so the picture and the sound land on the same second. */
         const auto ranges = rangesOf (document.findById (job->cue));
-        const auto landing = landingAmong (ranges, std::max (0.0, seconds));
+        const auto inIt = std::find_if (ranges.begin(), ranges.end(), [job] (const RangeSpec& one) { return one.id == job->rangeId; });
+        const auto landing = landingAmong (ranges, std::max (0.0, seconds),
+                                           keepPass && inIt != ranges.end() ? static_cast<int> (inIt - ranges.begin()) : -1);
         auto target = landing.at;
         auto index = landing.range;
         auto pass = 0;
@@ -11147,18 +11246,7 @@ namespace wfg::cue
             left it, a ramp still running carried on from where it is. */
         if (! gridLive())
         {
-            const auto bpm = tempoNow (tick);
-            const auto bar = barNow();
-            grid.anchored = true;
-            grid.anchorTick = tick + run.preWaitTicks;
-            grid.clock = {};
-            grid.clock.bpmFrom = grid.clock.bpmTo = bpm;
-            grid.clock.beatsPerBar = bar;
-            grid.anchorRun = run.id;
-            grid.anchorSample = noSample;
-            run.onGrid = true;
-            run.anchorsGrid = true;
-            run.gridBeat = 0.0;
+            anchorGrid (run, tick + run.preWaitTicks, secondsInto (run));
             return;
         }
 
@@ -11177,6 +11265,52 @@ namespace wfg::cue
         run.preWaitTicks = static_cast<int> (std::max<std::int64_t> (run.preWaitTicks, fireTick - tick));
         run.gridBeat = boundary;
         run.onGrid = true;
+    }
+
+    void Runner::anchorGrid (Run& run, std::int64_t tick, double seconds)
+    {
+        const auto bpm = tempoNow (tick);
+        const auto bar = barNow();
+        grid.anchored = true;
+        grid.anchorTick = tick - ticksFor (seconds);
+        grid.clock = {};
+        grid.clock.bpmFrom = grid.clock.bpmTo = bpm;
+        grid.clock.beatsPerBar = bar;
+        grid.anchorRun = run.id;
+        grid.anchorSample = noSample;
+        run.onGrid = true;
+        run.anchorsGrid = true;
+        run.gridBeat = 0.0;
+        run.gridSeconds = seconds;
+    }
+
+    double Runner::secondsInto (const Run& run) const
+    {
+        const auto cue = document.findById (run.cue);
+        const auto speed = std::abs (osc::parseDouble (textOf (cue, "rate")).value_or (1.0));
+
+        if (run.kind != "media" || ! cue.isValid() || speed < 1.0e-6)
+            return 0.0;
+
+        auto seconds = 0.0;
+
+        if (const auto ranges = rangesOf (cue); ! ranges.empty())
+        {
+            //  The passes of the ranges before its own, unless one of them goes round for ever: then from the top of this one.
+            for (int n = 0; n < run.startRange && static_cast<std::size_t> (n) < ranges.size(); ++n)
+            {
+                const auto& before = ranges[static_cast<std::size_t> (n)];
+                seconds = before.loops > 0 ? seconds + (before.out - before.in) * static_cast<double> (before.loops) : 0.0;
+            }
+
+            seconds += run.sliceFrom;
+        }
+        else if (run.startOffset > 0.0)
+        {
+            seconds = run.startOffset - numberOf (cue, "startOffset");
+        }
+
+        return std::isfinite (seconds) ? std::max (seconds / speed, 0.0) : 0.0;
     }
 
     void Runner::gridTick (std::int64_t tick)
@@ -20457,6 +20591,7 @@ namespace wfg::cue
                     }
 
                     job.reading = false;
+                    job.readTicks = job.ticksWaited;
                     job.ticksWaited = 0;
                     job.questions = std::max (0, job.questions - 1);     // the others may still be answered
                     writeOscNow (job);
@@ -20652,16 +20787,22 @@ namespace wfg::cue
                     each question of the pre-send's still out. Passed over and
                     asked again, so a device that did keep its old value is still
                     found out; one given the value it had agrees at once. */
-                if (job.questions > 0 && mounts != nullptr)
+                const auto isTold = deviceAnswer() == pair::Hold::Answer::fromElsewhere
+                                      && job.readTicks >= static_cast<int> (TickClock::rateHz) / 2;
+
+                if ((job.questions > 0 || isTold) && mounts != nullptr)
                     if (const auto* said = mounts->readbackOf (job.address); said != nullptr && *said != job.expected
                           && selfRun != nullptr && osc::atomsOf (*said) == selfRun->restoreAtom)
                     {
-                        --job.questions;
+                        job.questions = std::max (0, job.questions - 1);
+                        job.oldSaidAt = isTold ? job.ticksWaited : -1;
                         mounts->forgetReadback (job.address);
                     }
 
                 auto answered = 0u;
-                auto disagreed = false;
+
+                //  Nothing since, for longer than the main leaves between two questions: that was its answer.
+                auto disagreed = isTold && job.oldSaidAt >= 0 && job.ticksWaited - job.oldSaidAt > static_cast<int> (TickClock::rateHz) * 3 / 4;
 
                 const auto judge = [&] (const std::string& address, const osc::Values& expected)
                 {
@@ -26408,7 +26549,7 @@ namespace wfg::cue
 
                 //  THE GRID'S ANCHOR, where its anchoring sound starts (§122, BEC).
                 if (run->anchorsGrid && grid.anchorRun == run->id && grid.anchorSample == noSample)
-                    grid.anchorSample = target;
+                    grid.anchorSample = target - std::llround (run->gridSeconds * static_cast<double> (audio->sampleRate()));
 
                 /*  ON THE LEADER'S SAMPLES OR NOT (RD.9): a summary laid
                     against the leader's takes this back off its playhead -
@@ -32103,7 +32244,7 @@ namespace wfg::cue
                                     ago, which is where the history will place
                                     it. The pointer the release sets lands after
                                     the target, as a jump's did. */
-                                outcome.made = runner.releaseHeld (engine, document, context.tick, listId, supplied,
+                                outcome.made = runner.releaseHeld (engine, &document, context.tick, listId, supplied,
                                                                    runner.goInHand());
                                 outcome.stepped = true;
                             }

@@ -5976,6 +5976,112 @@ TEST_CASE ("video: a load leaves a picture from an earlier step up, and the GO d
     CHECK (rig.runOf ("VD000072")->startOffset == doctest::Approx (30.0));
 }
 
+TEST_CASE ("video: a movie an earlier GO left up - at its last frame, or going round for ever - stays up through a load (audit 2027-01-02, C49)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+    const std::map<std::string, double> lengths { { "song.wav", 120.0 }, { "storm.mov", 4.0 } };
+    auto goesOn = true;
+
+    for (const auto* how : { "holding", "for ever", "for ever, with a sound", "playing" })
+    {
+        const std::string word { how };
+        CAPTURE (word);
+        LaunchingPlayer audio;
+        VideoRig rig;
+        rig.runner.setPlayer (&audio);
+        rig.runner.setMediaDurations (&lengths);
+
+        const auto run = [&] (int ticks)
+        {
+            for (int n = 0; n < ticks; ++n)
+            {
+                audio.completeArms (rig.engine);
+                audio.now = rig.tick * 960;
+                rig.tickOnce();
+            }
+        };
+
+        const auto set = [&rig] (const std::string& address, const std::string& value)
+        {
+            INFO (address);
+            REQUIRE (rig.document.setAttribute (address, value).ok);
+        };
+
+        set ("/godot/cue/VD000002/source", "movie");
+        set ("/godot/cue/VD000002/file", "storm.mov");
+
+        if (word == "holding")
+        {
+            set ("/godot/cue/VD000002/holdLast", "true");
+        }
+        else if (word != "playing")
+        {
+            const auto range = rig.document.createRange ("VD000002", 1.0, 3.0);
+            REQUIRE (range.ok);
+            set ("/godot/range/" + range.id + "/loops", "0");
+        }
+
+        REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (1), str ("media"), str ("Song"), str ("VD000072"),
+                                                    str ("file"), str ("song.wav") }).applied >= 1);
+
+        if (word == "for ever, with a sound")
+            REQUIRE (rig.submitAndTick ("cue.create", { str ("VD000001"), osc::Value::int32 (2), str ("media"), str ("Its sound"), str ("VD000073"),
+                                                        str ("file"), str ("song.wav"), str ("lockedTo"), str ("VD000002") }).applied >= 1);
+
+        REQUIRE (rig.submitAndTick ("list.focus", { str ("VD000001") }).applied >= 1);
+        REQUIRE (rig.submitAndTick ("standby.set", { str ("VD000002") }).applied >= 1);
+        rig.submitAndTick ("go");
+        run (word == "playing" ? 50 : 300);
+        REQUIRE (rig.runOf ("VD000002") != nullptr);
+        REQUIRE_FALSE (rig.runOf ("VD000002")->isFinished());
+        const auto film = rig.runOf ("VD000002")->id;
+        goesOn = word == "holding" || word == "for ever";
+
+        REQUIRE (rig.submitAndTick ("list.aim", { str ("VD000001"), str ("VD000072"), osc::Value::float64 (30.0) }).applied >= 1);
+        REQUIRE (rig.submitAndTick ("list.loadToTime", { str ("VD000001") }).rejected == 0);
+        run (10);
+        CHECK (rig.sink.removed.empty() == goesOn);
+        CHECK (rig.runs.find (film)->isFinished() == ! goesOn);
+
+        rig.submitAndTick ("go");
+        run (20);
+        REQUIRE (rig.runOf ("VD000072") != nullptr);
+        CHECK (rig.runOf ("VD000072")->startOffset == doctest::Approx (30.0));
+
+        if (goesOn)
+        {
+            CHECK (rig.sink.shown.size() == 1u);
+            CHECK_FALSE (rig.runs.find (film)->isFinished());
+        }
+    }
+}
+
+TEST_CASE ("video: a movie whose ranges come back to one piece of it, loaded in the last of them, plays that one (audit 2027-01-02, C48)")
+{
+    const auto str = [] (const std::string& s) { return osc::Value::string (s); };
+    const std::map<std::string, double> lengths { { "storm.mov", 60.0 } };
+    VideoRig rig;
+    rig.runner.setMediaDurations (&lengths);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/VD000002/source", "movie").ok);
+    REQUIRE (rig.document.setAttribute ("/godot/cue/VD000002/file", "storm.mov").ok);
+    REQUIRE (rig.document.createRange ("VD000002", 0.0, 10.0).ok);
+    REQUIRE (rig.document.createRange ("VD000002", 20.0, 30.0).ok);
+    REQUIRE (rig.document.createRange ("VD000002", 0.0, 10.0).ok);
+
+    REQUIRE (rig.submitAndTick ("list.focus", { str ("VD000001") }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("list.aim", { str ("VD000001"), str ("VD000002"), osc::Value::float64 (25.0) }).applied >= 1);
+    REQUIRE (rig.submitAndTick ("list.loadToTime", { str ("VD000001") }).rejected == 0);
+    rig.submitAndTick ("go");
+    rig.ticks (10);
+    REQUIRE (rig.runOf ("VD000002") != nullptr);
+    CHECK (rig.runOf ("VD000002")->range == 2);
+    CHECK (rig.runOf ("VD000002")->position == doctest::Approx (5.2).epsilon (0.05));
+
+    //  Five seconds of it left, and it is over.
+    rig.ticks (260);
+    CHECK ((rig.runOf ("VD000002") == nullptr || rig.runOf ("VD000002")->isFinished()));
+}
+
 TEST_CASE ("video: a still a fade brings up in its scene is as bright as the fade had it at the second sought or loaded (second reading 2026-12-28)")
 {
     const auto str = [] (const std::string& s) { return osc::Value::string (s); };

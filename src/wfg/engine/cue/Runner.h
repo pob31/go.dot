@@ -1407,6 +1407,11 @@ namespace wfg::cue
 
             /** The tick the hold was made on: the history stood still from then. */
             std::int64_t at = 0;
+
+            /*  LOADED PAST ITS END, with nothing of it left to make ready (audit
+                2027-01-02, C51): a hold all the same, whose GO plays nothing and moves the
+                pointer on, as one never fired tonight has had it. */
+            bool isOver = false;
         };
 
         /** The hold a GO on `standby` would release, or null. */
@@ -1422,8 +1427,9 @@ namespace wfg::cue
             asked for - launched where they were armed, the scenes carried on
             from their second, the members still to come made due - and the
             pointer lands after the target as a jump's did. Returns the
-            identifiers it drew. */
-        std::vector<std::string> releaseHeld (Engine& engine, doc::ShowDocument& editable, std::int64_t tick,
+            identifiers it drew. With no document, what a fire by name does of it:
+            the pointer, the history and the Doh! are then not its to touch. */
+        std::vector<std::string> releaseHeld (Engine& engine, doc::ShowDocument* editable, std::int64_t tick,
                                               const std::string& listId, const std::vector<std::string>& supplied,
                                               std::uint64_t serial);
 
@@ -3053,6 +3059,11 @@ namespace wfg::cue
             fired, its fade-in as far behind it as the plan says, a movie at its
             second; `seatMovie`: a movie to its second, on its pass. */
         bool hasASecond (const juce::ValueTree& cue) const;
+
+        /*  And whether a movie from an earlier step is where the plan has it, whatever
+            second that is: holding its last frame, or going round for ever - with no sound
+            of its own, which a load ends. From the show and the plan alone. */
+        bool staysWhereItIs (const juce::ValueTree& cue, const PlannedRun& wants) const;
         bool standsThrough (const Run& run) const;
         void putUnder (const std::string& runId, const std::string& parentRun);
         void seatPicture (Engine& engine, std::int64_t tick, const std::string& runId, const PlannedRun& wants,
@@ -5227,6 +5238,11 @@ namespace wfg::cue
         /*  A quantised run at its fire: anchors the grid, or lengthens its
             pre-wait to the grid's next boundary and notes the beat. */
         void quantiseLaunch (Run& run, std::int64_t tick);
+
+        /*  The grid anchored by a run that starts at a tick, so many seconds of the room into
+            itself; and how many those are for a sound that is not at its top. */
+        void anchorGrid (Run& run, std::int64_t tick, double seconds);
+        double secondsInto (const Run& run) const;
 
         /*  The hook's side, each tick: the anchor's sample for an anchor that
             places no launch of its own, a quantised group's start on its beat,

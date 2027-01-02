@@ -34,6 +34,7 @@
 
 #include <3rd_party/doctest/tracktion_doctest.hpp>
 
+#include <wfg/engine/pair/Hold.h>
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/cue/CueCommands.h>
 #include <wfg/engine/cue/CueList.h>
@@ -5109,96 +5110,108 @@ TEST_CASE ("prepare: a slow device that answers a question put before the write 
     /*  A ROUND TRIP ABOVE HALF A SECOND: the second question has left when the
         first is answered, and its answer - the old value once more - comes after
         the new one is written, to a cue that waits to be verified. */
-    auto had = -3.0f;
-    SUBCASE ("the device takes the value")               { had = -3.0f; }
-    SUBCASE ("the device keeps its own")                 { had = -4.0f; }
-    SUBCASE ("the value sent is the one it had already") { had = -6.0f; }
+    //  The device takes the value; keeps its own; had the value sent already. And what a backup that follows makes of it,
+    //  which asks nothing and is told each of the main's answers (audit 2027-01-02, C46).
+    for (const auto isBackup : { false, true })
+        for (const auto had : { -3.0f, -4.0f, -6.0f })
+        {
+            CAPTURE (isBackup);
+            CAPTURE (had);
+            NetworkRig rig;
+            pair::Hold hold;
 
-    NetworkRig rig;
+            if (isBackup)
+            {
+                hold.set (true);
+                hold.setAnswersFromElsewhere (true);
+                rig.sender.setHold (&hold);
+                rig.runner.setHold (&hold);
+            }
 
-    tree::MountDeclaration holo;
-    holo.id = "HOLO0001";
-    holo.prefix = "/track";
-    holo.namespaceFile = "namespaces/holo.json";
-    holo.transport = "tcp";
-    holo.host = "127.0.0.1";
-    holo.port = 9000;
-    holo.readback = "get";
-    holo.rx = true;
-    holo.anticipatable = true;
-    REQUIRE (rig.mounts.load (holo, R"JSON({"FULL_PATH": "/track", "GODOT": {"GET": "/get {address}"}, "CONTENTS": {"1": {"FULL_PATH": "/track/1", "CONTENTS": {"gain": {"FULL_PATH": "/track/1/gain", "TYPE": "f", "ACCESS": 3, "VALUE": [0.0]}}}}})JSON").ok);
-    rig.sender.setMounts (&rig.mounts);
+            tree::MountDeclaration holo;
+            holo.id = "HOLO0001";
+            holo.prefix = "/track";
+            holo.namespaceFile = "namespaces/holo.json";
+            holo.transport = "tcp";
+            holo.host = "127.0.0.1";
+            holo.port = 9000;
+            holo.readback = "get";
+            holo.rx = true;
+            holo.anticipatable = true;
+            REQUIRE (rig.mounts.load (holo, R"JSON({"FULL_PATH": "/track", "GODOT": {"GET": "/get {address}"}, "CONTENTS": {"1": {"FULL_PATH": "/track/1", "CONTENTS": {"gain": {"FULL_PATH": "/track/1/gain", "TYPE": "f", "ACCESS": 3, "VALUE": [0.0]}}}}})JSON").ok);
+            rig.sender.setMounts (&rig.mounts);
 
-    //  And in the show, where a cue may only wait for a device that can be asked.
-    {
-        const auto declared = rig.document.createMount (holo.prefix, holo.namespaceFile);
-        REQUIRE (declared.ok);
-        REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/port", "9000").ok);
-        REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/readback", "get").ok);
-    }
+            //  And in the show, where a cue may only wait for a device that can be asked.
+            {
+                const auto declared = rig.document.createMount (holo.prefix, holo.namespaceFile);
+                REQUIRE (declared.ok);
+                REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/port", "9000").ok);
+                REQUIRE (rig.document.setAttribute ("/godot/mount/" + declared.id + "/readback", "get").ok);
+            }
 
-    auto questions = 0, writes = 0;
-    rig.sender.setLinkSink ([&questions, &writes] (const std::string&, const std::vector<std::uint8_t>& bytes)
-    {
-        const auto said = osc::decode (bytes.data(), bytes.size());
-        ++(said.ok && said.packet.address == "/get" ? questions : writes);
-        return true;
-    });
+            auto questions = 0, writes = 0;
+            rig.sender.setLinkSink ([&questions, &writes] (const std::string&, const std::vector<std::uint8_t>& bytes)
+            {
+                const auto said = osc::decode (bytes.data(), bytes.size());
+                ++(said.ok && said.packet.address == "/get" ? questions : writes);
+                return true;
+            });
 
-    const auto scene = rig.document.createCue (rig.listId, rig.index++, "group", "Scene").id;
-    const auto header = rig.document.createRole (scene, "header");
-    REQUIRE (header.ok);
-    const auto cueId = rig.document.createCue (header.id, 0, "osc", "Gain").id;
-    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/address", "/track/1/gain").ok);
-    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/value", "f:-6").ok);
-    REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").ok);
-    REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), scene).ok);
+            const auto scene = rig.document.createCue (rig.listId, rig.index++, "group", "Scene").id;
+            const auto header = rig.document.createRole (scene, "header");
+            REQUIRE (header.ok);
+            const auto cueId = rig.document.createCue (header.id, 0, "osc", "Gain").id;
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/address", "/track/1/gain").ok);
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/value", "f:-6").ok);
+            REQUIRE (rig.document.setAttribute ("/godot/cue/" + cueId + "/wait", "verified").ok);
+            REQUIRE (rig.document.setAttribute (cue::standbyAddressOf (rig.listId), scene).ok);
 
-    const auto answers = [&rig] (float value, int ticks)
-    {
-        rig.mounts.noteReadback ("/track/1/gain", osc::Values { osc::Value::float32 (value) });
+            const auto answers = [&rig] (float value, int ticks)
+            {
+                rig.mounts.noteReadback ("/track/1/gain", osc::Values { osc::Value::float32 (value) });
 
-        for (int n = 0; n < ticks; ++n)
-            rig.tickOnce();
-    };
+                for (int n = 0; n < ticks; ++n)
+                    rig.tickOnce();
+            };
 
-    for (int n = 0; n < 40; ++n)
-        rig.tickOnce();
+            for (int n = 0; n < 40; ++n)
+                rig.tickOnce();
 
-    REQUIRE (questions == 2);
-    answers (had, 2);
-    REQUIRE (writes == 1);
-    REQUIRE (rig.runOf (cueId) != nullptr);
-    REQUIRE_FALSE (rig.runOf (cueId)->isFinished());
+            REQUIRE (questions == (isBackup ? 0 : 2));
+            answers (had, 2);
+            REQUIRE (writes == (isBackup ? 0 : 1));
+            REQUIRE (rig.runOf (cueId) != nullptr);
+            REQUIRE_FALSE (rig.runOf (cueId)->isFinished());
 
-    //  The second answer.
-    answers (had, 3);
+            //  The second answer.
+            answers (had, 3);
 
-    if (had < -5.0f)
-    {
-        CHECK (rig.runOf (cueId)->state == cue::runState::done);
-        return;
-    }
+            if (had < -5.0f)
+            {
+                CHECK (rig.runOf (cueId)->state == cue::runState::done);
+                continue;
+            }
 
-    REQUIRE_FALSE (rig.runOf (cueId)->isFinished());
+            REQUIRE_FALSE (rig.runOf (cueId)->isFinished());
 
-    //  Asked again, half a second after it last was: what it says now is of the value written.
-    for (int n = 0; n < 30; ++n)
-        rig.tickOnce();
+            //  Asked again, half a second after it last was: what it says now is of the value written.
+            for (int n = 0; n < 30; ++n)
+                rig.tickOnce();
 
-    CHECK (questions >= 3);
+            CHECK (questions >= (isBackup ? 0 : 3));
 
-    if (had < -3.5f)
-    {
-        answers (had, 3);
-        CHECK (rig.runOf (cueId)->state == cue::runState::failed);
-        CHECK (rig.runOf (cueId)->error == cue::oscError::disagreed);
-    }
-    else
-    {
-        answers (-6.0f, 3);
-        CHECK (rig.runOf (cueId)->state == cue::runState::done);
-    }
+            if (had < -3.5f)
+            {
+                answers (had, isBackup ? 45 : 3);       // a backup waits half a second for another before it believes it
+                CHECK (rig.runOf (cueId)->state == cue::runState::failed);
+                CHECK (rig.runOf (cueId)->error == cue::oscError::disagreed);
+            }
+            else
+            {
+                answers (-6.0f, 3);
+                CHECK (rig.runOf (cueId)->state == cue::runState::done);
+            }
+        }
 }
 
 //==============================================================================
@@ -5207,8 +5220,6 @@ TEST_CASE ("prepare: a slow device that answers a question put before the write 
     anything that could refuse it - so its cues end as they would have where
     the bytes left: `done`, no `not-sent` (nothing was switched off), never
     `send-failed`. Each case holds the sender and the Runner as serve does. */
-#include <wfg/engine/pair/Hold.h>
-
 TEST_CASE ("hold: a held OSC cue over UDP - the socket hears nothing, and the run ends done, sent and unwarned")
 {
     NetworkRig rig;

@@ -191,6 +191,14 @@ namespace wfg::cue
             2026-12-28, 5). */
         int questions = 0;
 
+        /*  ON A FOLLOWING BACKUP, WHICH ASKS NOTHING, the main's questions are not
+            counted (audit 2027-01-02, C46): a read that took long enough for a second
+            one is followed by an answer or more of the old value, and each is passed
+            over while another may still come. How long the read took, and when the old
+            value was last said since the write, in ticks; -1 for never. */
+        int readTicks = 0;
+        int oldSaidAt = -1;
+
         //  --- verified only ------------------------------------------------
         /** The node being watched, and what it was written with. */
         std::string address;

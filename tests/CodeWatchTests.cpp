@@ -1099,6 +1099,38 @@ TEST_CASE ("code watch: one frame that cannot be read, whichever it is, is no ch
         }
 }
 
+TEST_CASE ("code watch: one frame that cannot be read in the first second, before the count is known, is no locate either (audit 2027-01-02, C68)")
+{
+    for (const auto rate : { Rate::fps25, Rate::fps30, Rate::fps24 })
+        for (int lost = 0; lost < nominalOf (rate) * 2; ++lost)
+        {
+            CAPTURE (std::string (wordOf (rate)));
+            CAPTURE (lost);
+            LtcLine line;
+            line.rate = rate;
+            line.fps = static_cast<double> (nominalOf (rate));
+            line.first = frameNamed ("01:00:00:00", rate);
+            Watching one { CodeWatch::Kind::ltc, rate };
+
+            for (std::int64_t n = 1; n < 400; ++n)
+            {
+                while (line.heardWholeAt (line.next) <= static_cast<double> (n * perTick))
+                {
+                    if (const auto frame = line.frameAt (line.next); line.next != lost)
+                        one.watch.hear (frame);
+
+                    ++line.next;
+                }
+
+                one.sayAt (n);
+            }
+
+            INFO (one.spelled());
+            CHECK (one.count (CodeTurn::jumped) == 1u);
+            CHECK (one.heard.back().said.map.unit.rate == std::optional<Rate> (rate));
+        }
+}
+
 TEST_CASE ("code watch: a DAW stopped and saying where it is parked has stopped (audit 2026-12-27, audio-4)")
 {
     Watching watching { CodeWatch::Kind::mtc };

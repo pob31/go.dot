@@ -112,6 +112,7 @@
 #include <wfg/client/ui/TypedBox.h>
 #include <wfg/engine/Engine.h>
 #include <wfg/engine/app/OnScreen.h>
+#include <wfg/engine/app/PressTime.h>
 #include <wfg/engine/app/Spaces.h>
 #include <wfg/engine/audio/CompressedSound.h>
 #include <wfg/engine/audio/MediaInfo.h>
@@ -131,6 +132,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <iostream>
@@ -4798,7 +4800,8 @@ namespace wfg::client
                 find out what it did. */
             void panic()
             {
-                const auto now = static_cast<std::int64_t> (juce::Time::getMillisecondCounter());
+                //  When it was pressed, not when this came to it: two a second apart are two Esc, however busy the window was.
+                const auto now = static_cast<std::int64_t> (juce::Time::getMillisecondCounter()) - std::llround (wfg::app::pressAgeMs());
 
                 if (panicPresses.press (now))
                 {

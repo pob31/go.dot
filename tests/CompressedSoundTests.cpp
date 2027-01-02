@@ -320,3 +320,87 @@ TEST_CASE ("mp3 to WAV: a file with a hole in it is never half of itself without
     else
         CHECK (wav.why.find ("reading it stopped at") != std::string::npos);
 }
+
+TEST_CASE ("mp3 to WAV: a file that begins in the middle of a frame is at its own speed, whatever that piece of one looks like (audit 2027-01-02, C69)")
+{
+    const auto sound = [] { std::vector<char> out; add (out, frame (Version::one, 128), 800); return out; }();
+    const auto seconds = 800.0 * 1152.0 / 44100.0;
+
+    //  A piece of a frame that holds four bytes like a header: of another rate, or of one channel.
+    std::vector<char> otherRate (300, 0x11), oneChannel (300, 0x11);
+    const unsigned char at32[4] { 0xff, 0xfb, 0x98, 0x00 }, mono[4] { 0xff, 0xfb, 0x90, 0xc0 };
+    std::copy (at32, at32 + 4, reinterpret_cast<unsigned char*> (otherRate.data()) + 40);
+    std::copy (mono, mono + 4, reinterpret_cast<unsigned char*> (oneChannel.data()) + 40);
+
+    //  Two tags, the second with a cover larger than the decoder looks over; and as much of nothing.
+    const auto tag = [] (int size)
+    {
+        std::vector<char> out (static_cast<std::size_t> (size + 10), 0x22);
+        const char head[10] { 'I', 'D', '3', 3, 0, 0, static_cast<char> ((size >> 21) & 0x7f), static_cast<char> ((size >> 14) & 0x7f),
+                              static_cast<char> ((size >> 7) & 0x7f), static_cast<char> (size & 0x7f) };
+        std::copy (head, head + 10, out.begin());
+        return out;
+    };
+    auto covered = tag (200);
+    add (covered, tag (90000));
+
+    for (const auto& front : { otherRate, oneChannel, covered, std::vector<char> (50000, 0x33), tag (90000), std::vector<char> {} })
+    {
+        CAPTURE (front.size());
+        auto file = front;
+        add (file, sound);
+        CHECK (lengthOf (file).samples == 800 * 1152);
+        CHECK (lengthOf (file).sampleRate == 44100);
+        CHECK (lengthOf (file).channels == 2);
+        CHECK (lengthOf (file).firstFrameAt == static_cast<std::int64_t> (front.size()));
+        CHECK (lengthOf (file).missing == 0);
+
+        const auto wav = convert (file);
+        INFO (wav.why);
+
+        //  Core Audio has its own idea of what comes in front, and may refuse it.
+        if (wav.ok)
+        {
+            CHECK (wav.rate == doctest::Approx (44100.0));
+            CHECK (wav.seconds == doctest::Approx (seconds).epsilon (0.01));
+        }
+#if ! JUCE_MAC
+        CHECK (wav.ok);
+#endif
+    }
+}
+
+TEST_CASE ("mp3 to WAV: a hole the decoder jumps is said, and a tag between two files is none (audit 2027-01-02, C71)")
+{
+    std::vector<char> half;
+    add (half, frame (Version::one, 32), 1000);         // twenty-six seconds
+    auto file = half;
+    add (file, std::vector<char> (30000, 0));           // and seven and a half of nothing
+    add (file, half);
+
+    const auto length = lengthOf (file);
+    CHECK (length.samples == 2000 * 1152);
+    CHECK (static_cast<double> (length.missing) / 44100.0 == doctest::Approx (30000.0 * 8.0 / 32000.0).epsilon (0.02));
+    CHECK (static_cast<double> (length.holeAt) / 44100.0 == doctest::Approx (1000.0 * 1152.0 / 44100.0).epsilon (0.01));
+
+    const auto wav = convert (file);
+
+    if (! wav.ok)
+        CHECK (wav.why.find ("hole of 7.5 s in it, 26.1 s in") != std::string::npos);
+#if ! JUCE_MAC
+    CHECK_FALSE (wav.ok);
+#endif
+
+    //  Two songs put one after the other, the second with a cover of its own.
+    auto two = half;
+    std::vector<char> cover (20010, 0x22);
+    const char head[10] { 'I', 'D', '3', 3, 0, 0, 0, 1, 28, 32 };      // 20000 in four times seven bits
+    std::copy (head, head + 10, cover.begin());
+    add (two, cover);
+    add (two, half);
+    CHECK (lengthOf (two).missing == 0);
+    CHECK (lengthOf (two).samples == 2000 * 1152);
+
+    //  And a file of sound with nothing missing, a few bytes short of a frame here and there aside.
+    CHECK (lengthOf (half).missing == 0);
+}

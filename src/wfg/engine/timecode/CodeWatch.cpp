@@ -222,15 +222,23 @@ namespace wfg::timecode
         placesHeard = 0;
     }
 
-    void CodeWatch::noteField (int field, bool rightAfter) noexcept
+    void CodeWatch::noteField (int field, int framesSince) noexcept
     {
         /*  A NUMBER LARGER THAN ANY YET IS BELIEVED BESIDE ITS NEIGHBOUR (audit
             2026-12-26, B26): one frame misread as 28 in a code of 25 made it
             count to 30 for as long as it ran. The first frame of all has no
             neighbour, and is taken. */
+        const auto rightAfter = framesSince == 1;
         const auto followsOn = previousField >= 0 && std::abs (field - previousField) == 1;
 
-        if (previousField < 0 || followsOn)
+        /*  OR BY ITS OWN TIME, where one or two between them could not be read (audit
+            2027-01-02, C68): two numbers on, and it began two frames after. A code of 25
+            whose frame 23 was lost in its first second, before the count was known, was
+            numbered at 24 for a second - two locates, each stopping what chases it. */
+        const auto fitsItsTime = previousField >= 0 && framesSince > 1 && framesSince <= 3
+                                   && std::abs (field - previousField) == framesSince;
+
+        if (previousField < 0 || followsOn || fitsItsTime)
             largestField = std::max (largestField, field);
 
         /*  AND A WHOLE SECOND HEARD FRAME BY FRAME, WRAP TO WRAP, SAYS THE COUNT
@@ -316,10 +324,12 @@ namespace wfg::timecode
 
         //  Half as far again as a frame lasts: a frame that could not be read leaves twice that.
         const auto begins = static_cast<double> (frame.startSample) + static_cast<double> (frame.startFraction);
-        const auto rightAfter = previousStart.has_value() && frame.bitPeriod > 0.0
-                                  && std::abs (begins - *previousStart) < 1.5 * 80.0 * frame.bitPeriod;
+        const auto apart = previousStart.has_value() && frame.bitPeriod > 0.0
+                             ? std::abs (begins - *previousStart) / (80.0 * static_cast<double> (frame.bitPeriod)) : 0.0;
+        const auto framesSince = ! previousStart.has_value() || ! (frame.bitPeriod > 0.0) || ! (apart < 100.0) ? 0
+                                   : apart < 1.5 ? 1 : static_cast<int> (std::lround (apart));
 
-        noteField (frame.label.frames, rightAfter);
+        noteField (frame.label.frames, framesSince);
         previousStart = begins;
 
         if (const auto counting = ltcCounting (frame.drop); ! haveCounting || counting != countingRate)

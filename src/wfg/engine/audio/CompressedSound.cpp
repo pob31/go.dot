@@ -110,7 +110,29 @@ namespace wfg::audio
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
 
-        const std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (source) };
+        std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (source) };
+
+        /*  THE DECODER FROM THE FIRST TRUE FRAME (audit 2027-01-02, C69), for a file that
+            begins with something else: it looks no further than 32 KB for one. */
+        const auto fromItsFirstFrame = [&source] (const MpegLength& length) -> std::unique_ptr<juce::AudioFormatReader>
+        {
+            auto from = std::make_unique<juce::FileInputStream> (source);
+
+            if (length.samples == 0 || ! from->openedOk())
+                return nullptr;
+
+            return std::unique_ptr<juce::AudioFormatReader> { juce::MP3AudioFormat().createReaderFor (
+                       new juce::SubregionStream (from.release(), length.firstFrameAt, -1, true), true) };
+        };
+
+        const auto countedIn = [&source]
+        {
+            juce::FileInputStream bytes (source);
+            return bytes.openedOk() ? mpegLengthOf (bytes) : MpegLength {};
+        };
+
+        if (reader == nullptr && extensionOf (source.getFileName().toStdString()) == ".mp3")
+            reader = fromItsFirstFrame (countedIn());
 
         if (reader == nullptr || reader->numChannels == 0 || reader->sampleRate <= 0.0)
             return failed ("nothing on this machine reads it as sound", true);
@@ -119,18 +141,33 @@ namespace wfg::audio
             short, or refused, where the guess was out (proofread 2026-12-28,
             B8). Core Audio's reader has another name and needs no help. */
         auto counted = false;
+        MpegLength length;
 
         if (reader->getFormatName() == juce::MP3AudioFormat().getFormatName())
         {
-            juce::FileInputStream bytes (source);
+            length = countedIn();
 
-            if (bytes.openedOk())
-                if (const auto length = mpegLengthOf (bytes);
-                    length.samples > 0 && juce::approximatelyEqual (reader->sampleRate, static_cast<double> (length.sampleRate)))
-                {
-                    reader->lengthInSamples = length.samples;
-                    counted = true;
-                }
+            const auto agrees = [&length] (const juce::AudioFormatReader& one)
+            {
+                return juce::approximatelyEqual (one.sampleRate, static_cast<double> (length.sampleRate))
+                         && static_cast<int> (one.numChannels) == length.channels;
+            };
+
+            /*  ITS RATE AND ITS CHANNELS are the first frame's, and the decoder takes them
+                from the first four bytes that look like one's (audit 2027-01-02, C69): in a
+                file cut out of a stream, a piece of a frame. Seven seconds and a half of
+                sound came in as five. Read again from the first frame that is one - and where
+                that says otherwise still, or there is none, it is not read here: a guess of
+                either is a file at the wrong speed that is said to be right. */
+            if (length.samples > 0 && (! agrees (*reader) || length.isLookedFor))
+                if (auto again = fromItsFirstFrame (length))
+                    reader = std::move (again);
+
+            if (length.samples == 0 || ! agrees (*reader))
+                return failed ("its frames cannot be read as sound", true);
+
+            reader->lengthInSamples = length.samples;
+            counted = true;
         }
 
         const juce::TemporaryFile part (target, juce::TemporaryFile::useHiddenFile);
@@ -221,6 +258,14 @@ namespace wfg::audio
                                    + juce::String (static_cast<double> (reader->lengthInSamples) / reader->sampleRate, 1).toStdString()
                                    + " s");
             }
+
+            /*  A HOLE THE DECODER JUMPED (audit 2027-01-02, C71) is closed up, and all that
+                comes after it early: said as a file that ends too soon is, by the same rule.
+                Two minutes of speech came in eight seconds short, and was called done. */
+            if (counted && length.missing > std::max (std::min (static_cast<juce::int64> (reader->sampleRate * 2.0), reader->lengthInSamples / 50),
+                                                      juce::int64 { 10 * 1152 }))
+                return failed ("it has a hole of " + juce::String (static_cast<double> (length.missing) / reader->sampleRate, 1).toStdString()
+                               + " s in it, " + juce::String (static_cast<double> (length.holeAt) / reader->sampleRate, 1).toStdString() + " s in");
 
             if (! writer->flush() || onDisk->getStatus().failed() || ! holdsFrames (part.getFile(), framesOut, channels, bits))
                 return failed ("writing it stopped part of the way - the disk may be full");

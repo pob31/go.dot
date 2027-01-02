@@ -448,7 +448,7 @@ namespace wfg::cue
             const auto element = node.getType().toString().toStdString();
             const auto id = node[idProperty].toString().toStdString();
 
-            const auto length = lengthOf (node);
+            const auto length = lengthAt (node, timing);
 
             Placed entry;
             entry.node = node;
@@ -550,8 +550,7 @@ namespace wfg::cue
                 {
                     here.known = true;
                     here.origin = memberTiming.origin;
-                    here.at = (timeline ? memberTiming.at : running)
-                                + reader.number (child, "cue", "preWait");
+                    here.at = (timeline ? memberTiming.at : running) + waitOf (child, "preWait");
                 }
 
                 if (child.hasType ("Video"))
@@ -566,7 +565,7 @@ namespace wfg::cue
                         The members before it keep their seconds - they were
                         computed before the unknown - and the rest fall back
                         to rows, which is the conservative direction. */
-                    const auto memberLength = lengthOf (child);
+                    const auto memberLength = lengthAt (child, here);
 
                     if (! memberLength.has_value())
                     {
@@ -578,7 +577,7 @@ namespace wfg::cue
                         GJ.7): the next member starts that much before this one
                         ends, its waits after - as the Runner places it. */
                     running = here.at + *memberLength
-                                + reader.number (child, "cue", "postWait")
+                                + waitOf (child, "postWait")
                                 - joinOverlap (node, child, nextEnabled (members, index), memberLength);
                 }
             }
@@ -722,6 +721,37 @@ namespace wfg::cue
                     return true;
 
             return false;
+        }
+
+        //  One of a member's waits, which a switched-off one has none of: it takes no turn (audit 2027-01-02, C50).
+        double waitOf (const juce::ValueTree& member, const char* wait) const
+        {
+            return reader.flag (member, "cue", "enabled") ? reader.number (member, "cue", wait) : 0.0;
+        }
+
+        /*  A STOP THAT FADES TAKES NO TIME OVER WHAT IS OVER (audit 2027-01-02, C50): it
+            has nothing to bring down, and ends there and then. Whether that is so at a
+            second, where the cue it is aimed at ended before it in the same scene. */
+        bool stopsNothing (const juce::ValueTree& node, double at, std::optional<double> itsTargetEnded) const
+        {
+            return itsTargetEnded.has_value() && *itsTargetEnded <= at + 1.0e-6 && node.hasType ("Transport")
+                     && reader.text (node, "transport", "verb") == "fade";
+        }
+
+        /** `lengthOf`, of a cue the walk has given a start. */
+        std::optional<double> lengthAt (const juce::ValueTree& node, const Timing& timing) const
+        {
+            if (timing.known && node.hasType ("Transport"))
+            {
+                const auto target = reader.text (node, "transport", "target");
+
+                for (const auto& entry : placed)
+                    if (entry.id == target && entry.timed && ! entry.goesRound && entry.chain == timing.origin
+                          && stopsNothing (node, timing.at, entry.to))
+                        return 0.0;
+            }
+
+            return lengthOf (node);
         }
 
         /*  How long a cue takes, in seconds, or nothing when the document
@@ -949,21 +979,25 @@ namespace wfg::cue
                 if (isCueElement (child.getType().toString()) && ! followsItsMovie (child))
                     members.push_back (child);
 
+            std::map<std::string, double> ends;
+
             for (std::size_t index = 0; index < members.size(); ++index)
             {
                 const auto& child = members[index];
-                const auto length = lengthOf (child);
+                const auto begins = (timeline ? 0.0 : running) + waitOf (child, "preWait");
+                const auto target = child.hasType ("Transport") ? ends.find (reader.text (child, "transport", "target")) : ends.end();
+                const auto length = target != ends.end() && stopsNothing (child, begins, target->second) ? std::optional<double> (0.0)
+                                                                                                        : lengthOf (child);
 
                 if (! length.has_value())
                     return std::nullopt;
 
-                const auto begins = (timeline ? 0.0 : running)
-                                      + reader.number (child, "cue", "preWait");
-
-                furthest = std::max (furthest, begins + *length);
+                //  And over once the wait written after its last member has run, as it is when it plays (audit 2027-01-02, C50).
+                furthest = std::max (furthest, begins + *length + waitOf (child, "postWait"));
+                ends[child[idProperty].toString().toStdString()] = begins + *length;
 
                 if (! timeline)
-                    running = begins + *length + reader.number (child, "cue", "postWait")
+                    running = begins + *length + waitOf (child, "postWait")
                                 - joinOverlap (node, child, nextEnabled (members, index), length);
             }
 

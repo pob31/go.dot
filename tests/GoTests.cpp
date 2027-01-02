@@ -799,6 +799,89 @@ TEST_CASE ("beat grid: a scene taken back by Doh! before its bar waits for the n
     }
 }
 
+TEST_CASE ("beat grid: a song on the bar that is loaded into its middle, or carried on after a Doh!, has its bars where its top was (audit 2027-01-02, C47)")
+{
+    //  A bar is two seconds here. However the song comes to start part way, the next one lands on one of ITS bars.
+    for (const auto* how : { "from its top", "loaded", "loaded in a second range", "after a Doh!" })
+    {
+        const std::string word { how };
+        CAPTURE (word);
+        GridRig rig;
+        const std::map<std::string, double> lengths { { "thunder.wav", 600.0 } };
+        rig.runner.setMediaDurations (&lengths);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.mediaId + "/quantise", "bar").ok);
+        REQUIRE (rig.document.setAttribute ("/godot/cue/" + rig.secondId + "/quantise", "bar").ok);
+        auto into = 0.0;        // the song's own second as it is launched
+        std::int64_t launched = 0;
+
+        const auto run = [&rig] (int ticks)
+        {
+            for (int n = 0; n < ticks; ++n)
+            {
+                rig.tickOnce();
+                rig.audio.completeArms (rig.engine);
+            }
+        };
+
+        const auto launchAfter = [&] (const auto& press)
+        {
+            const auto before = rig.audio.launches.size();
+            press();
+            rig.audio.completeArms (rig.engine);
+            REQUIRE (rig.tickUntil ([&] { return rig.audio.launches.size() > before; }));
+            rig.audio.playing.insert (rig.audio.launches.back().first);
+            return rig.audio.launches.back().second;
+        };
+
+        if (word == "from its top")
+        {
+            launched = rig.fire (rig.mediaId);
+        }
+        else if (word == "after a Doh!")
+        {
+            const auto first = rig.fire (rig.mediaId);
+            run (65);
+            const auto taken = rig.audio.samples;
+            REQUIRE (rig.submitAndTick ("go.doh").rejected == 0);
+            rig.audio.playing.clear();
+            run (60);
+            launched = launchAfter ([&] { REQUIRE (rig.submitAndTick ("go").rejected == 0); });
+            const auto* resumed = rig.runs.liveRunOf (rig.mediaId);
+            REQUIRE (resumed != nullptr);
+            into = resumed->startOffset > 0.0 ? resumed->startOffset : 0.0;
+            CHECK (into > 1.0);
+            CHECK (into < static_cast<double> (taken - first) / 48000.0 + 0.1);
+        }
+        else
+        {
+            if (word == "loaded in a second range")
+            {
+                rig.audio.slots = 2;
+                const auto first = rig.document.createRange (rig.mediaId, 0.0, 3.0);
+                REQUIRE (first.ok);
+                REQUIRE (rig.document.setAttribute ("/godot/range/" + first.id + "/loops", "3").ok);
+                REQUIRE (rig.document.createRange (rig.mediaId, 100.0, 200.0).ok);
+            }
+
+            rig.setStandby (rig.mediaId);
+            REQUIRE (rig.submitAndTick ("list.aim", { osc::Value::string (rig.listId), osc::Value::string (rig.mediaId), osc::Value::float64 (30.5) }).rejected == 0);
+            REQUIRE (rig.submitAndTick ("list.loadToTime", { osc::Value::string (rig.listId) }).rejected == 0);
+            run (5);
+            launched = launchAfter ([&] { REQUIRE (rig.submitAndTick ("go").rejected == 0); });
+            into = 30.5;
+        }
+
+        REQUIRE (rig.runner.gridLive());
+        run (30);
+        const auto second = rig.fire (rig.secondId);
+        const auto apart = static_cast<double> (second - launched) / 48000.0 + into;
+        const auto bars = apart / 2.0;
+        INFO ("the second starts " << bars << " bars after the first one's top");
+        CHECK (std::abs (bars - std::round (bars)) < 0.001);
+        CHECK (bars - into / 2.0 < 2.0);
+    }
+}
+
 TEST_CASE ("beat grid: a cue that does not ask never waits, and the grid is not live once its runs are gone")
 {
     GridRig rig;
@@ -26074,6 +26157,209 @@ TEST_CASE ("seek: what a later GO had made of a member's level goes with it wher
         rig.seek (scene, 3.0);
         rig.play (0.1);
         CHECK (rig.levelOf (rig.middle) == doctest::Approx (0.0));
+    }
+}
+
+TEST_CASE ("load: a scene is where it is when it plays - a member switched off, a stop with nothing to fade, the last wait, a bed called off in its own (audit 2027-01-02, C50)")
+{
+    /*  Each scene played from its top, and loaded at the same second: what runs then is
+        the same, as far into itself. Every sound is four seconds long. */
+    for (const auto* how : { "switched off", "nothing to fade", "nothing to fade, a scene deeper", "the last wait", "called off" })
+    {
+        const std::string word { how };
+        CAPTURE (word);
+        const auto isNested = word.find ("deeper") != std::string::npos;
+
+        struct Seen
+        {
+            std::map<std::string, double> into;     // what sounds, and its second
+            bool isSceneOn = false;
+            int over = 0;                           // the ticks until the scene is
+        };
+
+        const auto look = [&] (bool isLoaded, double second)
+        {
+            JumpRig rig;
+            rig.clockRuns = true;
+            const auto set = [&rig] (const std::string& id, const char* row, const std::string& value)
+            { REQUIRE (rig.document.setAttribute ("/godot/cue/" + id + "/" + row, value).ok); };
+            const auto scene = rig.document.createCue (rig.listId, 2, "group", "Looked at").id;
+            auto inside = scene;
+            set (scene, "mode", "sequence");
+            set (scene, "advance", "auto");
+
+            if (isNested)
+            {
+                inside = rig.document.createCue (scene, 0, "group", "Inner").id;
+                set (inside, "mode", "sequence");
+                set (inside, "advance", "auto");
+            }
+
+            const auto sound = [&] (const std::string& under, int at, const char* name)
+            {
+                const auto id = rig.document.createCue (under, at, "media", name).id;
+                set (id, "file", "thunder.wav");
+                return id;
+            };
+
+            const auto first = sound (inside, 0, "First");
+
+            if (word == "switched off")
+            {
+                const auto off = sound (inside, 1, "Off");
+                set (off, "enabled", "false");
+                set (off, "preWait", "3");
+                set (off, "postWait", "2");
+                sound (inside, 2, "Then");
+            }
+            else if (word.rfind ("nothing to fade", 0) == 0)
+            {
+                const auto stop = rig.document.createCue (inside, 1, "transport", "Out").id;
+                set (stop, "verb", "fade");
+                set (stop, "target", first);
+                set (stop, "duration", "3");
+                sound (scene, isNested ? 1 : 2, "Then");
+            }
+            else if (word == "the last wait")
+            {
+                set (first, "postWait", "3");
+            }
+            else
+            {
+                set (scene, "mode", "timeline");
+                set (first, "preWait", "3");
+                const auto stop = rig.document.createCue (scene, 1, "transport", "Off it").id;
+                set (stop, "target", first);
+                set (stop, "preWait", "1");
+                const auto last = sound (scene, 2, "Then");
+                set (last, "preWait", "2");
+            }
+
+            const auto run = [&rig] (int ticks)
+            {
+                for (int n = 0; n < ticks; ++n)
+                {
+                    rig.tickOnce();
+                    rig.audio.completeArms (rig.engine);
+
+                    //  Heard from its launch to the fourth second of its file.
+                    for (const auto& one : rig.runs.all())
+                        if (one.kind == "media" && one.track >= 0 && one.launchedAtSample > 0 && ! one.isFinished())
+                        {
+                            if (one.position < 4.0)
+                                rig.audio.playing.insert (one.track);
+                            else
+                                rig.audio.playing.erase (one.track);
+                        }
+                }
+            };
+
+            if (isLoaded)
+            {
+                REQUIRE (rig.jumpTo (scene, second).rejected == 0);
+                run (10);
+            }
+            else
+            {
+                rig.setStandby (scene);
+                rig.submitAndTick ("go");
+                run (static_cast<int> (second * 50.0) + 10);
+            }
+
+            Seen seen;
+
+            for (const auto& one : rig.runs.all())
+                if (one.kind == "media" && one.state == cue::runState::playing)
+                    seen.into[rig.document.findById (one.cue)[juce::Identifier ("name")].toString().toStdString()] = one.position;
+
+            const auto isOn = [&]
+            {
+                for (const auto& one : rig.runs.all())
+                    if (one.cue == scene && ! one.isFinished() && ! one.onlyPrepared())
+                        return true;
+
+                return false;
+            };
+
+            seen.isSceneOn = isOn();
+
+            while (seen.over < 1000 && isOn())
+            {
+                run (1);
+                ++seen.over;
+            }
+
+            return seen;
+        };
+
+        const auto second = word == "the last wait" ? 5.5 : word == "called off" ? 4.0 : 5.0;
+        const auto played = look (false, second), loaded = look (true, second);
+        INFO ("played: " << played.into.size() << " sounding, over in " << played.over << "; loaded: " << loaded.into.size() << ", " << loaded.over);
+        CHECK (played.isSceneOn);
+        CHECK (loaded.isSceneOn);
+        CHECK (played.into.size() == loaded.into.size());
+
+        for (const auto& [name, into] : played.into)
+        {
+            CAPTURE (name);
+            CHECK (loaded.into.count (name) == 1u);
+
+            if (loaded.into.count (name) != 0)
+                CHECK (std::abs (loaded.into.at (name) - into) < 0.35);        // a tick or two at each start, played
+        }
+
+        CHECK (std::abs (played.over - loaded.over) < 15);
+    }
+}
+
+TEST_CASE ("load: a loaded scene fired by name plays from its second, and a cue fired tonight and loaded past its end is over at the GO (audit 2027-01-02, C51)")
+{
+    JumpRig rig;
+    const auto run = [&rig] (int ticks)
+    {
+        for (int n = 0; n < ticks; ++n)
+        {
+            rig.tickOnce();
+            rig.audio.completeArms (rig.engine);
+        }
+    };
+
+    SUBCASE ("fired by name")
+    {
+        REQUIRE (rig.loadAt (rig.scene, 3.0).rejected == 0);
+        run (10);
+        REQUIRE (rig.submitAndTick ("cue.fire", { osc::Value::string (rig.scene) }).rejected == 0);
+        run (20);
+        const auto* scene = rig.liveRunOf (rig.scene);
+        REQUIRE (scene != nullptr);
+        CHECK (scene->state == cue::runState::playing);
+        CHECK (scene->position == doctest::Approx (3.4).epsilon (0.05));
+        REQUIRE (rig.liveRunOf (rig.early) != nullptr);
+        CHECK (rig.liveRunOf (rig.early)->startOffset == doctest::Approx (3.0));
+        REQUIRE (rig.liveRunOf (rig.middle) != nullptr);
+        CHECK (rig.liveRunOf (rig.middle)->startOffset == doctest::Approx (1.0));
+        REQUIRE (rig.liveRunOf (rig.late) != nullptr);
+        CHECK (rig.liveRunOf (rig.late)->state == cue::runState::waiting);
+
+        //  Nothing is loaded any more, and nothing of it was launched twice.
+        CHECK_FALSE (rig.runner.listState().loadedOf (rig.listId).isSet());
+        CHECK (rig.audio.launches.size() == 2u);
+    }
+
+    SUBCASE ("past its end")
+    {
+        rig.setStandby (rig.scene);
+        rig.submitAndTick ("go");
+        run (20);
+        REQUIRE (rig.liveRunOf (rig.scene) != nullptr);
+        REQUIRE (rig.loadAt (rig.scene, 30.0).rejected == 0);
+        run (5);
+        const auto launches = rig.audio.launches.size();
+        REQUIRE (rig.submitAndTick ("go").rejected == 0);
+        run (20);
+        CHECK (rig.audio.launches.size() == launches);
+        CHECK (rig.liveRunOf (rig.scene) == nullptr);
+        CHECK (rig.document.getAttribute (cue::standbyAddressOf (rig.listId)) == std::optional<std::string> (rig.after));
     }
 }
 

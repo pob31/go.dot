@@ -23,10 +23,6 @@ namespace wfg::audio
 {
     namespace
     {
-        /*  As far as JUCE's decoder looks for a frame before it gives up
-            (juce_MP3AudioFormat.cpp, scanForNextFrameHeader): what lies
-            further is there, and would not be read. */
-        constexpr std::int64_t furthest = 32768;
 
         //  What every frame of one sound has in common: the version, the layer and the sample rate, with the sync.
         constexpr std::uint32_t alike = 0xfffe0c00;
@@ -37,6 +33,7 @@ namespace wfg::audio
             std::int64_t bytes = 0;
             int samples = 0;
             int sampleRate = 0;
+            int channels = 2;
             int tableAt = 0;       ///< where a Xing or Info table is, if this frame is one; nought where it cannot be
         };
 
@@ -69,6 +66,7 @@ namespace wfg::audio
             Frame frame;
             frame.kind = word & alike;
             frame.sampleRate = rates[rate] / (version == 3 ? 1 : version == 2 ? 2 : 4);
+            frame.channels = mono ? 1 : 2;
 
             if (layer == 1)
             {
@@ -97,27 +95,48 @@ namespace wfg::audio
 
             MpegLength measure()
             {
-                auto at = afterTheTag();
-                std::int64_t counted = 0, promised = 0;
+                std::int64_t at = 0;
+                std::int64_t counted = 0, promised = 0, inFrames = 0;
                 std::optional<Frame> first;
+                MpegLength length;
 
                 for (;;)
                 {
                     auto frame = frameAt (at);
 
                     //  After another frame its place is proof enough. Found by looking, it has to have another after it.
-                    if (! frame || (first && frame->kind != first->kind) || (! first && ! another (at, *frame)))
+                    if (! frame || (first && frame->kind != first->kind) || (! first && ! another (at, *frame, 1)))
                     {
-                        /*  WHERE THE FIRST IS, as far as the decoder looks. After
-                            it, to the end of the file: a hole wider than that - a
-                            bad copy, or a second file with a cover of its own put
-                            after the first - is one the decoder stops at, and what
-                            lies beyond is counted so that the conversion says it
-                            stopped short, and is not taken for the end. */
-                        const auto next = lookFrom (at, first, first ? total : furthest);
+                        //  A tag, in front or between two files put together: it says its own size.
+                        if (const auto tag = tagAt (at); tag > 0)
+                        {
+                            length.isLookedFor = length.isLookedFor || (! first && at > 0);
+                            at += tag;
+                            continue;
+                        }
+
+                        /*  To the end of the file: a hole wider than the decoder looks
+                            over - a bad copy - is one it stops at, and what lies beyond is
+                            counted so that the conversion says it stopped short, and is not
+                            taken for the end. And for the first, which is found here and
+                            handed to the decoder (C69), two more have to be after it. */
+                        const auto next = lookFrom (at, first, first ? 1 : 2);
 
                         if (next < 0)
                             break;
+
+                        length.isLookedFor = length.isLookedFor || ! first;
+
+                        if (first && inFrames > 0)
+                        {
+                            //  The frames before it, the one in the front of a table among them, say how large one is here.
+                            const auto frames = static_cast<double> (next - at) * static_cast<double> (counted) / static_cast<double> (inFrames);
+
+                            if (length.missing == 0)
+                                length.holeAt = counted * first->samples;
+
+                            length.missing += static_cast<std::int64_t> (frames * first->samples);
+                        }
 
                         at = next;
                         frame = frameAt (at);
@@ -126,25 +145,32 @@ namespace wfg::audio
                     if (at + frame->bytes > total)
                         break;
 
-                    if (first)
-                        ++counted;
-                    else if (const auto table = tableIn (at, *frame))
+                    const auto table = first ? std::optional<std::int64_t> {} : tableIn (at, *frame);
+
+                    if (table.has_value())
+                    {
                         promised = *table;
+                    }
                     else
+                    {
                         ++counted;
+                        inFrames += frame->bytes;
+                    }
 
                     if (! first)
+                    {
                         first = frame;
+                        length.firstFrameAt = at;
+                    }
 
                     at += frame->bytes;
                 }
-
-                MpegLength length;
 
                 if (first)
                 {
                     length.samples = std::max (counted, promised) * first->samples;
                     length.sampleRate = first->sampleRate;
+                    length.channels = first->channels;
                 }
 
                 return length;
@@ -162,16 +188,33 @@ namespace wfg::audio
                 return frameFrom (static_cast<std::uint32_t> (bytes.readIntBigEndian()));
             }
 
-            bool another (std::int64_t at, const Frame& frame)
+            /** Whether so many more like it follow on, or the file ends with one of them. */
+            bool another (std::int64_t at, Frame frame, int many)
             {
-                const auto after = frameAt (at + frame.bytes);
-                return at + frame.bytes == total || (after && after->kind == frame.kind);
+                const auto kind = frame.kind;
+
+                for (; many > 0; --many)
+                {
+                    at += frame.bytes;
+
+                    if (at == total)
+                        return true;
+
+                    const auto after = frameAt (at);
+
+                    if (! after || after->kind != kind)
+                        return false;
+
+                    frame = *after;
+                }
+
+                return true;
             }
 
-            //  The next frame that is one, from a byte that begins none. Less than nought where there is none in reach.
-            std::int64_t lookFrom (std::int64_t from, const std::optional<Frame>& like, std::int64_t reach)
+            //  The next frame that is one, from a byte that begins none. Less than nought where there is none.
+            std::int64_t lookFrom (std::int64_t from, const std::optional<Frame>& like, int followed)
             {
-                const auto last = std::min (from + reach, total - 4);
+                const auto last = total - 4;
                 std::uint32_t word = 0;
                 bytes.setPosition (from);
 
@@ -188,7 +231,7 @@ namespace wfg::audio
                     if (! frame || (like && frame->kind != like->kind))
                         continue;
 
-                    if (another (at, *frame))
+                    if (another (at, *frame, followed))
                         return at;
 
                     bytes.setPosition (read + 1);
@@ -216,18 +259,28 @@ namespace wfg::audio
                 return frames <= total / 24 ? frames : 0;
             }
 
-            //  An ID3v2 tag in front, which gives its own size in four times seven bits.
-            std::int64_t afterTheTag()
+            /*  The size of the tag that begins here, or nought for none: an ID3v2, which gives
+                its own in four times seven bits; the old one of 128 bytes, at the end of a
+                file; an APE one's header, whose size leaves itself out. */
+            std::int64_t tagAt (std::int64_t at)
             {
-                std::uint8_t head[10] {};
+                std::uint8_t head[16] {};
 
-                if (! bytes.setPosition (0) || bytes.read (head, 10) != 10
-                      || head[0] != 'I' || head[1] != 'D' || head[2] != '3'
-                      || ((head[6] | head[7] | head[8] | head[9]) & 0x80) != 0)
+                if (at + 16 > total || ! bytes.setPosition (at) || bytes.read (head, 16) != 16)
                     return 0;
 
-                return 10 + ((std::int64_t { head[6] } << 21) | (std::int64_t { head[7] } << 14)
-                              | (std::int64_t { head[8] } << 7) | std::int64_t { head[9] });
+                if (head[0] == 'I' && head[1] == 'D' && head[2] == '3' && ((head[6] | head[7] | head[8] | head[9]) & 0x80) == 0)
+                    return 10 + ((std::int64_t { head[6] } << 21) | (std::int64_t { head[7] } << 14)
+                                  | (std::int64_t { head[8] } << 7) | std::int64_t { head[9] });
+
+                if (head[0] == 'T' && head[1] == 'A' && head[2] == 'G')
+                    return 128;
+
+                if (std::equal (head, head + 8, "APETAGEX"))
+                    return 32 + (std::int64_t { head[12] } | (std::int64_t { head[13] } << 8)
+                                  | (std::int64_t { head[14] } << 16) | (std::int64_t { head[15] } << 24));
+
+                return 0;
             }
         };
     }

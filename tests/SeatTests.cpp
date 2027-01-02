@@ -3654,86 +3654,90 @@ TEST_CASE ("seat: what a load has made ready stays ready through a seat, under t
 {
     INFO ("locale in effect: " << std::string (wfgtest::appliedLocaleName()));
 
-    doc::ShowDocument made;
-    const auto list = made.createList ("Sound").id;
-    auto inAScene = false;
+    for (const auto inAScene : { false, true })
+        for (const auto* how : { "seated while it waits", "twice", "the leader's GO, which the follower missed" })
+        {
+            const std::string word { how };
+            CAPTURE (word);
+            CAPTURE (inAScene);
+            doc::ShowDocument made;
+            const auto list = made.createList ("Sound").id;
+            const auto scene = inAScene ? made.createCue (list, 0, "group", "Scene").id : std::string {};
 
-    SUBCASE ("a sound")     { }
-    SUBCASE ("a scene")     { inAScene = true; }
+            if (inAScene)
+                setRow (made, scene, "mode", "timeline");
 
-    const auto scene = inAScene ? made.createCue (list, 0, "group", "Scene").id : std::string {};
+            const auto song = made.createCue (inAScene ? scene : list, 0, "media", "Song").id;
+            setRow (made, song, "file", "song.wav");
+            REQUIRE (! made.createCue (list, 99, "memo", "After").id.empty());
+            REQUIRE (made.setAttribute ("/godot/list/goDebounce", "0").ok);
+            const auto aim = inAScene ? scene : song;
 
-    if (inAScene)
-        setRow (made, scene, "mode", "timeline");
+            SeatPair two { doc::CanonicalXml::write (made), { { "song.wav", 600.0 } } };
+            two.step (5);
 
-    const auto song = made.createCue (inAScene ? scene : list, 0, "media", "Song").id;
-    setRow (made, song, "file", "song.wav");
-    REQUIRE (! made.createCue (list, 99, "memo", "After").id.empty());
-    REQUIRE (made.setAttribute ("/godot/list/goDebounce", "0").ok);
-    const auto aim = inAScene ? scene : song;
+            for (auto* machine : { &two.leader, &two.follower })
+                two.tell (*machine, "node.set", { s (cue::standbyAddressOf (list)), s (aim) });
 
-    SeatPair two { doc::CanonicalXml::write (made), { { "song.wav", 600.0 } } };
-    two.step (5);
+            two.step (10);
 
-    for (auto* machine : { &two.leader, &two.follower })
-        two.tell (*machine, "node.set", { s (cue::standbyAddressOf (list)), s (aim) });
+            //  A record of the leader's as the follower has it: with the names it used.
+            const auto both = [&two] (const std::string& command, const std::vector<osc::Value>& args)
+            {
+                two.tell (two.leader, command, args);
+                two.leader.tickOnce (++two.tick);
+                const auto records = recordsOf (two.leader.engine, command);
+                REQUIRE_FALSE (records.empty());
+                two.tell (two.follower, command, records.back().args);
+                two.follower.tickOnce (two.tick + two.apart);
+            };
 
-    two.step (10);
+            both ("list.aim", { s (list), s (aim), osc::Value::float64 (30.0) });
+            both ("list.loadToTime", { s (list) });
+            two.step (20);
+            REQUIRE (two.leader.runs.liveRunOf (song) != nullptr);
+            REQUIRE (two.follower.runs.liveRunOf (song) != nullptr);
+            const auto ready = two.leader.runs.liveRunOf (song)->id;
+            REQUIRE (two.follower.runs.liveRunOf (song)->id == ready);
 
-    //  A record of the leader's as the follower has it: with the names it used.
-    const auto both = [&two] (const std::string& command, const std::vector<osc::Value>& args)
-    {
-        two.tell (two.leader, command, args);
-        two.leader.tickOnce (++two.tick);
-        const auto records = recordsOf (two.leader.engine, command);
-        REQUIRE_FALSE (records.empty());
-        two.tell (two.follower, command, records.back().args);
-        two.follower.tickOnce (two.tick + two.apart);
-    };
+            const auto isForgotten = word.rfind ("the leader", 0) == 0;
 
-    both ("list.aim", { s (list), s (aim), osc::Value::float64 (30.0) });
-    both ("list.loadToTime", { s (list) });
-    two.step (20);
-    REQUIRE (two.leader.runs.liveRunOf (song) != nullptr);
-    REQUIRE (two.follower.runs.liveRunOf (song) != nullptr);
-    const auto ready = two.leader.runs.liveRunOf (song)->id;
-    REQUIRE (two.follower.runs.liveRunOf (song)->id == ready);
+            if (isForgotten)
+            {
+                two.tell (two.leader, "go", {});
+                two.step (5);
+            }
+            else if (word == "twice")
+            {
+                two.seat();
+                two.step (10);
+            }
 
-    auto isForgotten = false;
+            two.seat();
+            two.step (10);
 
-    SUBCASE ("seated while it waits")                       { two.seat(); }
-    SUBCASE ("and once more")                               { two.seat(); two.step (10); two.seat(); }
-    SUBCASE ("the leader's GO, which the follower missed")
-    {
-        two.tell (two.leader, "go", {});
-        two.step (5);
-        two.seat();
-        isForgotten = true;
-    }
+            if (! isForgotten)
+            {
+                REQUIRE (two.follower.runs.liveRunOf (song) != nullptr);
+                CHECK (two.follower.runs.liveRunOf (song)->id == ready);
 
-    two.step (10);
+                both ("go", {});
+            }
 
-    if (! isForgotten)
-    {
-        REQUIRE (two.follower.runs.liveRunOf (song) != nullptr);
-        CHECK (two.follower.runs.liveRunOf (song)->id == ready);
+            two.step (40);
+            REQUIRE (two.leader.runOf (song) == ready);
+            CHECK (SeatPair::runOn (two.leader, song).position > 30.0);
+            CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+            CHECK (two.secondsApart (song) < 0.05);
+            CHECK (two.differs() == "");
 
-        both ("go", {});
-    }
+            //  And the next time it is fired both draw the same names.
+            for (auto* machine : { &two.leader, &two.follower })
+                two.tell (*machine, "cue.fire", { s (song) });
 
-    two.step (40);
-    REQUIRE (two.leader.runOf (song) == ready);
-    CHECK (SeatPair::runOn (two.leader, song).position > 30.0);
-    CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
-    CHECK (two.secondsApart (song) < 0.05);
-    CHECK (two.differs() == "");
-
-    //  And the next time it is fired both draw the same names.
-    for (auto* machine : { &two.leader, &two.follower })
-        two.tell (*machine, "cue.fire", { s (song) });
-
-    two.step (40);
-    CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+            two.step (40);
+            CHECK (spelled (liveLines (two.follower.runs)) == spelled (liveLines (two.leader.runs)));
+        }
 }
 
 TEST_CASE ("seat: a microphone being faded out is faded out on a follower that joins during it (audit 2027-01-02, C55)")

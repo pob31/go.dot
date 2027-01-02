@@ -170,6 +170,13 @@ namespace wfg::net
             anything is asked of it, and again after any that could not be. */
         bool reachable = false;
 
+        /*  With Rx off (`stayReachable`): when the requests' connection was made, when the
+            device was last known to be there, whether it closes each one after its answer,
+            and how long to wait before the next try. */
+        Clock::time_point madeAt {}, knownAt {};
+        bool closesEach = false;
+        std::chrono::milliseconds pause = firstPause;
+
         void setState (const char* now, std::string problem)
         {
             const std::lock_guard<std::mutex> held (lock);
@@ -343,6 +350,8 @@ namespace wfg::net
                         keep ("error", path, problem);
                         return;
                     }
+
+                    madeAt = Clock::now();
                 }
 
                 if (! requests->write (requestText (method, path, body, {})))
@@ -366,6 +375,10 @@ namespace wfg::net
                     keep ("error", path, problem);
                     return;
                 }
+
+                closesEach = head->closes;
+                knownAt = Clock::now();
+                pause = firstPause;
 
                 if (head->closes)
                     requests.reset();
@@ -395,33 +408,65 @@ namespace wfg::net
             proof - a station may close one left idle - so it is dialled again at
             once, and what is asked meanwhile goes out on the new one. Bytes
             nobody asked for are an end too: they would be read as the next
-            answer. */
+            answer.
+
+            ONE THAT CLOSES EACH AFTER ITS ANSWER leaves none to read (audit
+            2027-01-02, C67), and was never known to be gone: one is made every ten
+            seconds, to see that it can be, and let go of. And ONE THAT TAKES A
+            CONNECTION AND DROPS IT - at its limit of sessions, or starting up - is
+            not reached: it was dialled again at once, eighteen times a second. */
         void stayReachable()
         {
+            constexpr auto standing = std::chrono::seconds (1);
+            constexpr auto unheard = std::chrono::seconds (10);
             std::string unasked;
+            std::string problem;
+            const auto now = Clock::now();
 
-            if (requests == nullptr || requests->read (unasked, 0) == 0)
+            if (requests == nullptr ? now - knownAt < unheard : requests->read (unasked, 0) == 0)
             {
+                if (requests != nullptr && now - madeAt >= standing)
+                    pause = firstPause;
+
                 waitFor (std::chrono::milliseconds (50));
                 return;
             }
 
-            std::string problem;
-            requests = openTrusted (problem);
-            requestBuffer.clear();
+            const auto isDropped = requests != nullptr && ! closesEach && now - madeAt < standing;
+            requests.reset();
 
-            if (requests != nullptr)
-                return;
+            if (isDropped)
+            {
+                problem = "the device closes each connection as it is made";
+            }
+            else
+            {
+                requests = openTrusted (problem);
+                requestBuffer.clear();
+                madeAt = knownAt = Clock::now();
+
+                if (requests != nullptr)
+                {
+                    if (closesEach)
+                        requests.reset();
+
+                    return;
+                }
+            }
 
             reachable = false;
             setState ("retrying", problem);
             forgetOutgoing();
+
+            if (isDropped)
+            {
+                waitFor (pause, false);
+                pause = std::min (pause * 2, longestPause);
+            }
         }
 
         void run()
         {
-            auto pause = firstPause;
-
             while (! stopping)
             {
                 if (wanted.rx && stream == nullptr)
@@ -462,8 +507,9 @@ namespace wfg::net
                         continue;
                     }
 
+                    //  The pause is as it was until this one has stood, or answered.
                     reachable = true;
-                    pause = firstPause;
+                    madeAt = knownAt = Clock::now();
                     setState ("open", {});
                 }
 
