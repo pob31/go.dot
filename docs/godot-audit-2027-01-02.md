@@ -90,11 +90,12 @@ scripts/check-comments.py` and the `strict` preset.
 
 **What this audit ran**, at `bb36ec93` on Linux: the Debug build, the unit files of each area, the page's 210 tests,
 `blackbox.authoring-pair`, and some of the window's tests, which are Windows' in CI and do run on Linux under Xvfb. And the
-unit suite built with AddressSanitizer and UndefinedBehaviorSanitizer, which CI does not do: six of its ten parts were over
-when this was written, and no memory error was found in them. UBSan names one line of Go.dot's own, `VideoRegion.h:744`, a
-copy of no bytes from an empty text, which does no harm. Three cases fail there and are not faults: two need the allocation
-counter, which such a build leaves out (`AudioTests.cpp:9032`, `:9248`), and one times a movie's first picture on a build
-several times slower (`VideoHostTests.cpp:4325`).
+whole unit suite in the C locale, built with AddressSanitizer and UndefinedBehaviorSanitizer, which CI does not do: no memory
+error. UBSan names one line of Go.dot's own, `VideoRegion.h:744`, a copy of no bytes from an empty text, which does no harm,
+and three in JUCE's reading of JSON and writing of JPEG. Nine cases did not pass there and are not faults: seven need the
+allocation counter, which this build left out (`AudioTests.cpp`), one times a movie's first picture on a build several times
+slower (`VideoHostTests.cpp:4325`), and one reads a patched JUCE file that this audit had put back while the suite ran
+(`ToolchainTests.cpp:254`). Leaks were not looked for.
 
 **What needs a particular machine to be seen:**
 
