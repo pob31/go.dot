@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/document/Template.h>
 
 #include <wfg/engine/app/OpenShows.h>
@@ -374,7 +375,7 @@ namespace wfg::doc::Template
         void copyIfMissing (const juce::File& from, const juce::File& to)
         {
             if (from.existsAsFile() && ! to.existsAsFile() && to.getParentDirectory().createDirectory())
-                from.copyFileTo (to);
+                audio::copyWhole (from, to);
         }
 
         /*  AND THE FONTS ITS TEXT CUES ARE SET IN (proofread 2026-12-28,

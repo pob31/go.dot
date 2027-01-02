@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/tree/PresetScanner.h>
 
 #include <wfg/engine/json/JsonValue.h>
@@ -123,10 +124,7 @@ namespace wfg::tree
         if (! folder.createDirectory())
             return "could not make the folder " + folderPath;
 
-        juce::TemporaryFile temporary (target);
-
-        if (! temporary.getFile().replaceWithData (written.data(), written.size())
-            || ! temporary.overwriteTargetFileWithTemporary())
+        if (! audio::writeWhole (target, written.data(), written.size()))
             return "could not write " + target.getFullPathName().toStdString();
 
         savedAs = save.slug + "@" + std::to_string (version);
@@ -140,12 +138,7 @@ namespace wfg::tree
         if (target.existsAsFile())
             return {};
 
-        juce::TemporaryFile temporary (target);
-
-        if (target.getParentDirectory().createDirectory()
-            && temporary.getFile().replaceWithText (juce::String::fromUTF8 (keep.text.data(),
-                                                                            static_cast<int> (keep.text.size())))
-            && temporary.overwriteTargetFileWithTemporary())
+        if (target.getParentDirectory().createDirectory() && audio::writeWhole (target, keep.text.data(), keep.text.size()))
             return {};
 
         return "could not write " + keep.file + " into the show: the device made from it works until the show is"

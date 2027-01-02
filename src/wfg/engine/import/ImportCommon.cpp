@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/import/ImportCommon.h>
 
 #include <wfg/engine/audio/CompressedSound.h>
@@ -373,7 +374,7 @@ namespace wfg::import
             if (say)
                 say ("copying " + name);
 
-            placed.copyFailed = ! source.copyFileTo (destination);
+            placed.copyFailed = ! audio::copyWhole (source, destination);
 
             //  Cut short, on a full disk say: no sound to leave there (audit 2026-12-26, B148).
             if (placed.copyFailed)

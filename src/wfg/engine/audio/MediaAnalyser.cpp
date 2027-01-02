@@ -15,6 +15,7 @@
 */
 
 #include <wfg/engine/audio/MediaAnalyser.h>
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/command/CommandRegistry.h>
 #include <wfg/engine/video/Movie.h>
 #include <wfg/engine/video/StripAnalysis.h>
@@ -90,10 +91,7 @@ namespace wfg::audio
             if (cached != juce::File() && cached.getParentDirectory().createDirectory())
             {
                 const auto bytes = video::strip::encode (*strip);
-                const auto part = cached.withFileExtension ("tms.part");
-
-                if (part.replaceWithData (bytes.data(), bytes.size()))
-                    part.moveFileTo (cached);
+                writeWhole (cached, bytes.data(), bytes.size());
             }
 
             return strip;

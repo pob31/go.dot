@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/tree/MountFetcher.h>
 
 #include <wfg/engine/Engine.h>
@@ -212,11 +213,8 @@ namespace wfg::tree
 
         const auto folder = request.bundleFolder.getChildFile ("namespaces");
         const auto target = request.bundleFolder.getChildFile (fileFor (request.mountId));
-        juce::TemporaryFile temporary (target);
 
-        if (! folder.createDirectory()
-            || ! temporary.getFile().replaceWithData (reply.body.data(), reply.body.size())
-            || ! temporary.overwriteTargetFileWithTemporary())
+        if (! folder.createDirectory() || ! audio::writeWhole (target, reply.body.data(), reply.body.size()))
         {
             outcome.problem = "could not write " + target.getFullPathName().toStdString();
             return outcome;
@@ -266,12 +264,7 @@ namespace wfg::tree
         /*  ATOMICALLY: a temporary beside the target, then moved over it - so a
             reader of the bundle never sees half a description, and a failure
             leaves the old one whole. */
-        juce::TemporaryFile temporary (target);
-
-        if (! folder.createDirectory()
-            || ! temporary.getFile().replaceWithText (juce::String::fromUTF8 (reply.body.data(),
-                                                                              static_cast<int> (reply.body.size())))
-            || ! temporary.overwriteTargetFileWithTemporary())
+        if (! folder.createDirectory() || ! audio::writeWhole (target, reply.body.data(), reply.body.size()))
         {
             outcome.problem = "could not write " + target.getFullPathName().toStdString();
             return outcome;

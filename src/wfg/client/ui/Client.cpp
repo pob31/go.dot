@@ -116,6 +116,7 @@
 #include <wfg/engine/audio/CompressedSound.h>
 #include <wfg/engine/audio/MediaInfo.h>
 #include <wfg/engine/audio/TakePictures.h>
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/cue/GroupMode.h>
 #include <wfg/engine/import/FileSearch.h>
 #include <wfg/engine/plugin/ChildLaunch.h>
@@ -6556,13 +6557,9 @@ namespace wfg::client
 
                         ++found;
                         const auto target = media.getChildFile (juce::String::fromUTF8 (file.c_str()));
-                        const auto part = target.getSiblingFile (target.getFileName() + ".tmp-found");
 
-                        if (target.getParentDirectory().createDirectory()
-                              && source.copyFileTo (part) && part.moveFileTo (target))
+                        if (target.getParentDirectory().createDirectory() && audio::copyWhole (source, target))
                             ++copied;
-                        else
-                            part.deleteFile();
                     }
 
                     juce::MessageManager::callAsync ([this, safe, folder, found, copied, files = named.size()]

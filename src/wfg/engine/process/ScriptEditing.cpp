@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/process/ScriptEditing.h>
 #include <wfg/engine/process/EditorDesk.h>
 #include <wfg/engine/process/SavedAt.h>
@@ -109,10 +110,7 @@ namespace wfg::process::scriptedit
             return opening ? opening (file) : std::string {};
 
         (void) fileOf (files).createDirectory();
-        //  JUCE deletes a file replaced with no bytes: an empty script is a file made empty.
-        const auto written = text.empty() ? (fileOf (file).deleteFile() && fileOf (file).create().wasOk())
-                                          : fileOf (file).replaceWithData (text.data(), text.size());
-        if (! written)
+        if (! audio::writeWhole (fileOf (file), text.data(), text.size()))
             return "the script could not be written to " + file;
 
         out[cueId] = Out { file, savedAt (file), text, 0 };

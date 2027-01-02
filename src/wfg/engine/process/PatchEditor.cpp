@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/process/PatchEditor.h>
 #include <wfg/engine/process/EditorDesk.h>
 #include <wfg/engine/process/SavedAt.h>
@@ -540,7 +541,7 @@ namespace wfg::process::editor
             return problem;
         }
 
-        if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str()), false, false, "\n"))
+        if (! audio::writeWhole (file, text.data(), text.size()))
             return "the patch could not be written to " + file.getFullPathName().toStdString();
 
         //  Asked to open the patch afresh when it changed here since Pd had it.

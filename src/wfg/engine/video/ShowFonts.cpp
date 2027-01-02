@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/video/ShowFonts.h>
 
 #include <wfg/engine/command/CommandRegistry.h>
@@ -151,7 +152,7 @@ namespace wfg::video
                 continue;
 
             if (const auto target = placeFor (file, into); ! target.existsAsFile() && into.createDirectory())
-                file.copyFileTo (target);
+                audio::copyWhole (file, target);
         }
     }
 
@@ -471,7 +472,7 @@ namespace wfg::video
                 copied.push_back (target.getFileName().toStdString());
                 continue;
             }
-            if (! source.copyFileTo (target))
+            if (! audio::copyWhole (source, target))
                 return done ("failed", source.getFileName().toStdString() + " could not be copied into the show");
             copied.push_back (target.getFileName().toStdString());
         }

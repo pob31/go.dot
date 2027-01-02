@@ -374,6 +374,25 @@ TEST_CASE ("event queue: a flood does not push out a GO given by a cue's own key
     CHECK (queue.droppedCount() == 47u);
 }
 
+TEST_CASE ("event queue: nor a cue's key from the window or a deck, its being let go, a cue fired by name, or a stop of one run (audit 2027-01-02, C45)")
+{
+    for (const auto* command : { "trigger.fire", "trigger.release", "cue.fire", "cue.press", "run.stop", "run.kill", "run.pauseAll", "run.playAll" })
+    {
+        CAPTURE (std::string (command));
+        EventQueue queue { 4 };
+        queue.submit (Event { "window", command, { osc::Value::string ("CU000001") } });
+
+        for (int i = 0; i < 50; ++i)
+            queue.submit (Event { "udp:10.0.0.9:9000", "node.set", { osc::Value::int32 (i) } });
+
+        std::vector<Entry> drained;
+        queue.drainInto (drained);
+
+        REQUIRE_FALSE (drained.empty());
+        CHECK (std::get<Event> (drained.front()).command == command);
+    }
+}
+
 TEST_CASE ("event queue: many producers, one consumer, nothing lost")
 {
     /*  The real shape: the OSCQuery server threads, the UDP receiver and the

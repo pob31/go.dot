@@ -18,6 +18,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace wfg::audio
@@ -32,5 +33,67 @@ namespace wfg::audio
     inline bool holdsFrames (const juce::File& file, std::int64_t frames, int channels, int bitsPerSample)
     {
         return file.getSize() >= frames * channels * (bitsPerSample / 8);
+    }
+
+    /*  THE SAME OF A FILE WRITTEN OR COPIED WHOLE (audit 2027-01-02, C37, C38). JUCE's
+        `replaceWithData` and `replaceWithText` throw away the result of their own
+        write and answer whether the temporary could be moved, so on a full disk the
+        file was replaced by one cut short, or of nought bytes, and said to be kept.
+        Its `copyFileTo` on Linux compares what it READ with the size of the source.
+        Both asked of the disk here, beside the target, and what was there before
+        stays when it did not go. */
+    inline juce::File besideFor (const juce::File& target)
+    {
+        return target.getSiblingFile (target.getFileName() + ".tmp-" + juce::Uuid().toString().substring (0, 8));
+    }
+
+    /*  Put in the target's place, tried a few times as JUCE's temporary files are:
+        a virus scanner may hold either of them for a moment. */
+    inline bool putInPlace (const juce::File& part, const juce::File& target)
+    {
+        for (int tries = 5; --tries >= 0;)
+        {
+            if (part.replaceFileIn (target))
+                return true;
+
+            if (tries > 0)
+                juce::Thread::sleep (100);
+        }
+
+        part.deleteFile();
+        return false;
+    }
+
+    inline bool writeWhole (const juce::File& target, const void* data, std::size_t bytes)
+    {
+        const auto part = besideFor (target);
+        auto whole = false;
+
+        {
+            juce::FileOutputStream out (part);
+            whole = ! out.failedToOpen() && (bytes == 0 || out.write (data, bytes));
+            out.flush();
+            whole = whole && ! out.getStatus().failed();
+        }
+
+        if (whole && part.getSize() == static_cast<std::int64_t> (bytes))
+            return putInPlace (part, target);
+
+        part.deleteFile();
+        return false;
+    }
+
+    inline bool copyWhole (const juce::File& source, const juce::File& target)
+    {
+        if (source == target)
+            return source.existsAsFile();
+
+        const auto part = besideFor (target);
+
+        if (source.copyFileTo (part) && part.getSize() == source.getSize())
+            return putInPlace (part, target);
+
+        part.deleteFile();
+        return false;
     }
 }

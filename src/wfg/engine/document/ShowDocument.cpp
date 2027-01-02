@@ -1763,6 +1763,10 @@ namespace wfg::doc
     {
         for (const auto& value : step.values)
         {
+            //  Where an output or an input starts is worked out from all of them, and nobody's word (C27).
+            if (value.property.toString() == "firstChannel" && (value.node.hasType ("Bus") || value.node.hasType ("Input")))
+                continue;
+
             //  A value on something the step itself took away is part of that.
             if (std::any_of (step.removed.begin(), step.removed.end(),
                              [&] (const AgentStep::Child& r) { return inside (value.node, r.child); }))
@@ -4926,6 +4930,8 @@ namespace wfg::doc
         if (! audio::readPatch (getAttribute (std::string ("/godot/audio/") + rows.patch).value_or (std::string {}), patch))
             return out;
 
+        std::vector<BusShape> shapes;
+
         for (const auto& node : outputs ? busNodes() : inputNodes())
         {
             const auto id = node[idProperty].toString().toStdString();
@@ -4935,9 +4941,11 @@ namespace wfg::doc
                 return text.has_value() ? juce::String (*text).getIntValue() : otherwise;
             };
 
-            out[id] = hardwareOf ({ id, number ("width", 1), number ("firstChannel", 0) }, patch);
+            shapes.push_back ({ id, number ("width", 1), number ("firstChannel", 0) });
+            out.channels[id] = hardwareOf (shapes.back(), patch);
         }
 
+        out.isPacked = isPacked (shapes);
         return out;
     }
 
@@ -4962,8 +4970,9 @@ namespace wfg::doc
             shapes.push_back (std::move (shape));
         }
 
-        //  One written that way by hand is left as it is: both had the channel before the move.
-        if (! shared)
+        /*  A list the commands had kept without a gap has none after it either; one with
+            a hole in it is somebody's rig, and is laid out again only where two share. */
+        if (! shared && ! (before.isPacked && ! isPacked (shapes)))
             return;
 
         std::vector<int> patch;
@@ -4977,8 +4986,8 @@ namespace wfg::doc
         {
             const auto fits = [&shape] (const HardwareOf& seen)
             {
-                const auto found = seen.find (shape.id);
-                return found != seen.end() && static_cast<int> (found->second.size()) == shape.width ? &found->second : nullptr;
+                const auto found = seen.channels.find (shape.id);
+                return found != seen.channels.end() && static_cast<int> (found->second.size()) == shape.width ? &found->second : nullptr;
             };
 
             const auto* had = fits (before);
@@ -4987,7 +4996,7 @@ namespace wfg::doc
 
             //  Made wider or narrower by the move: what it had, and the rest after.
             if (had == nullptr && came == nullptr)
-                if (const auto found = before.find (shape.id); found != before.end())
+                if (const auto found = before.channels.find (shape.id); found != before.channels.end())
                     hardware.back().assign (found->second.begin(),
                                             found->second.begin() + std::min (static_cast<std::ptrdiff_t> (found->second.size()),
                                                                               static_cast<std::ptrdiff_t> (std::max (shape.width, 0))));
@@ -5008,6 +5017,8 @@ namespace wfg::doc
                 node.setProperty (juce::Identifier (row), toVar (value), nullptr);
         };
 
+        //  Nor does any of them count as written on since (`lastWriteInside`).
+        const auto stamps = lastShowWrite;
         historyMoving = true;
 
         for (std::size_t at = 0; at < laid.buses.size() && at < nodes.size(); ++at)
@@ -5020,6 +5031,7 @@ namespace wfg::doc
 
         historyMoving = false;
         movedRows.clear();
+        lastShowWrite = stamps;
 
         /*  WORKED OUT, AND SO NOBODY'S WRITE since a step of the agent's: what it left
             there is what is there now, or it could not be taken back. */

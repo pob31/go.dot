@@ -43,8 +43,15 @@
 #include <wfg/engine/document/RelaxNg.h>
 #include <wfg/engine/document/Schema.h>
 
+#include <wfg/engine/audio/WholeFile.h>
+
 #include <juce_core/juce_core.h>
 #include <juce_cryptography/juce_cryptography.h>
+
+#if JUCE_LINUX || JUCE_MAC
+ #include <csignal>
+ #include <sys/resource.h>
+#endif
 
 #include <algorithm>
 #include <cstddef>
@@ -1115,6 +1122,59 @@ TEST_CASE ("Bundle::carryMedia: a copy outside the show takes its own media and 
     CHECK_FALSE (archive.getChildFile ("escape.wav").exists());
     CHECK_FALSE (media.getChildFile ("gone.wav").exists());
     CHECK (tempsIn (media).empty());
+}
+
+TEST_CASE ("whole files: written and copied whole or not at all, and what was there stays when it did not go (audit 2027-01-02, C37, C38)")
+{
+    TempBundle temp { "Whole" };
+    const auto folder = temp.parent.getChildFile ("files");
+    REQUIRE (folder.createDirectory());
+    const auto source = folder.getChildFile ("rain.wav"), target = folder.getChildFile ("copy.wav");
+    const std::string sound (300000, 'x');
+    writeBytes (source, sound);
+    writeBytes (target, "the one before");
+
+    CHECK_FALSE (wfg::audio::copyWhole (folder.getChildFile ("gone.wav"), target));
+    CHECK (readBytes (target) == "the one before");
+    CHECK (wfg::audio::copyWhole (source, target));
+    CHECK (readBytes (target) == sound);
+    CHECK (wfg::audio::copyWhole (source, source));
+
+    CHECK (wfg::audio::writeWhole (target, "a\nb\n", 4));
+    CHECK (readBytes (target) == "a\nb\n");
+    CHECK (wfg::audio::writeWhole (target, nullptr, 0));
+    CHECK (target.existsAsFile());
+    CHECK (target.getSize() == 0);
+    CHECK_FALSE (wfg::audio::writeWhole (folder.getChildFile ("no").getChildFile ("folder").getChildFile ("x"), "x", 1));
+    CHECK (folder.getNumberOfChildFiles (juce::File::findFiles) == 2);
+
+   #if JUCE_LINUX || JUCE_MAC
+    /*  A DISK THAT TAKES PART OF THE WRITE IT FILLS ON, as a limit on the size of any
+        file this process writes: a write up to it goes in part, and the next not. */
+    writeBytes (target, "the one before");
+    writeBytes (folder.getChildFile ("media").getChildFile ("rain.wav"), sound);
+
+    struct rlimit before {};
+    REQUIRE (getrlimit (RLIMIT_FSIZE, &before) == 0);
+    auto small = before;
+    small.rlim_cur = 100000;
+    const auto handler = std::signal (SIGXFSZ, SIG_IGN);
+    REQUIRE (setrlimit (RLIMIT_FSIZE, &small) == 0);
+
+    const auto copied = wfg::audio::copyWhole (source, target);
+    const auto written = wfg::audio::writeWhole (target, sound.data(), sound.size());
+    const auto problems = Bundle::carryMedia (temp.parent.getChildFile ("Archive"), folder, { "rain.wav" });
+
+    setrlimit (RLIMIT_FSIZE, &before);
+    std::signal (SIGXFSZ, handler);
+
+    CHECK_FALSE (copied);
+    CHECK_FALSE (written);
+    CHECK (readBytes (target) == "the one before");
+    CHECK (problems.size() == 1u);
+    CHECK_FALSE (temp.parent.getChildFile ("Archive").getChildFile ("media").getChildFile ("rain.wav").exists());
+    CHECK (tempsIn (folder).empty());
+   #endif
 }
 
 TEST_CASE ("Bundle::carryMedia: a copy straight inside the show's folder carries only what it would not find around it")

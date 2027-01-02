@@ -17,6 +17,8 @@
 #include <wfg/engine/command/EventQueue.h>
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 
 namespace wfg
 {
@@ -43,10 +45,17 @@ namespace wfg
             if (event == nullptr)
                 return false;
 
-            //  And a cue's own key, which is a GO from that cue (proofread 2026-12-28, 01-cues 15).
+            /*  AND A CUE'S OWN KEY, which is a GO from that cue (proofread 2026-12-28,
+                01-cues 15): `trigger.fire` from the window and a deck, `go.from` from
+                a binding - only that one was kept (audit 2027-01-02, C45). Its being
+                let go, which stops a clip held by it; a cue fired by name; and the
+                running pane's own stops. */
+            constexpr std::array<std::string_view, 13> presses {
+                "go", "go.from", "go.doh", "trigger.fire", "trigger.release", "cue.fire", "cue.press",
+                "run.stopAll", "run.killAll", "run.stop", "run.kill", "run.pauseAll", "run.playAll" };
+
             return event->origin == origin::engine
-                     || event->command == "go" || event->command == "go.from" || event->command == "go.doh"
-                     || event->command == "run.stopAll" || event->command == "run.killAll";
+                     || std::find (presses.begin(), presses.end(), event->command) != presses.end();
         }
 
         template <typename T>

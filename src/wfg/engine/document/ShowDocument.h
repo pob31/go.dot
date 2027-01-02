@@ -1599,7 +1599,12 @@ namespace wfg::doc
             out again where a move of one of two histories has left two of them on one
             channel, each keeping what it had before the move, or as the move brought
             it back (audit 2027-01-02, C27). On no history: it is worked out. */
-        using HardwareOf = std::map<std::string, std::vector<int>>;
+        struct HardwareOf
+        {
+            std::map<std::string, std::vector<int>> channels;
+            bool isPacked = true;       ///< no gap in it: a list the layout commands have kept
+        };
+
         HardwareOf hardwareNow (LayoutSide side) const;
         void settleLayout (LayoutSide side, const HardwareOf& before, const HardwareOf& moved);
 

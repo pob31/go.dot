@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/document/Bundle.h>
 
 #include <wfg/engine/audio/MediaInfo.h>
@@ -1431,10 +1432,10 @@ namespace wfg::doc
             {
                 const auto aside = destination.getChildFile ("replaced");
                 auto kept = aside.createDirectory().wasOk()
-                              && there.copyFileTo (aside.getChildFile (there.getFileName()));
+                              && audio::copyWhole (there, aside.getChildFile (there.getFileName()));
 
                 if (const auto state = stateFile (destination); kept && state.existsAsFile())
-                    kept = state.copyFileTo (aside.getChildFile (state.getFileName()));
+                    kept = audio::copyWhole (state, aside.getChildFile (state.getFileName()));
 
                 if (! kept)
                     copyProblems.push_back ("could not keep the show already in "
@@ -1464,7 +1465,7 @@ namespace wfg::doc
             const auto to = into.getChildFile (juce::String (sound.relative));
             const auto temp = temporaryFor (to);
 
-            if (to.getParentDirectory().createDirectory().wasOk() && from.copyFileTo (temp) && temp.moveFileTo (to))
+            if (to.getParentDirectory().createDirectory().wasOk() && audio::copyWhole (from, temp) && temp.moveFileTo (to))
                 continue;
 
             temp.deleteFile();
@@ -1594,7 +1595,7 @@ namespace wfg::doc
                                        + made.getErrorMessage().toStdString());
 
         for (const auto& file : { showFile (folder), stateFile (folder) })
-            if (file.existsAsFile() && ! file.copyFileTo (aside.getChildFile (file.getFileName())))
+            if (file.existsAsFile() && ! audio::copyWhole (file, aside.getChildFile (file.getFileName())))
                 return ReadResult::failed ("could not set " + file.getFullPathName().toStdString() + " aside in "
                                            + aside.getFullPathName().toStdString() + "; nothing was taken");
 

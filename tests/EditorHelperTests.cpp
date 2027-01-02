@@ -454,6 +454,32 @@ TEST_CASE ("editor helper: the whole state is kept a moment after the hand stops
         CHECK_FALSE (host.takeCapture().has_value());
     }
 
+    SUBCASE ("a state whose file is there and empty, or cut short, is written again (audit 2027-01-02, C37)")
+    {
+        host.poke (-1, 0.0f);
+        const auto first = capture (8000);
+        REQUIRE (first.has_value());
+        const auto file = stateFile (first->stateFile);
+        const auto whole = file.loadFileAsString();
+        REQUIRE (whole.contains ("pad=1"));
+
+        //  As a full disk left it; and the same state again, of another cue.
+        REQUIRE (file.deleteFile());
+        REQUIRE (file.create().wasOk());
+        REQUIRE (file.getSize() == 0);
+
+        host.setSubject (subjectOf ("CUE00003", "FX000003", { 0.5f, 0.0f }));
+        REQUIRE (waitFor (host, [&] { return host.subjectTaken() == 2u; }));
+        quietly (500);
+        host.poke (-1, 0.0f);
+        const auto again = capture (8000);
+        REQUIRE (again.has_value());
+        CHECK (stateFile (again->stateFile).loadFileAsString().contains ("pad="));
+
+        if (again->stateFile == first->stateFile)
+            CHECK (file.loadFileAsString() == whole);
+    }
+
     /*  THE FOLDER NOT TO BE WRITTEN, THEN WRITTEN AGAIN (proofread 2026-12-28,
         04-sound 3 and 5): a file stands where the show's states would go. What
         is kept is read on the way out, which tries again at once. */

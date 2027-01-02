@@ -913,7 +913,7 @@ namespace wfg::audio
             const auto partial = target.getSiblingFile ("." + target.getFileName() + ".part");
             partial.deleteFile();
 
-            if (! render.copyFileTo (partial))
+            if (! copyWhole (render, partial))
             {
                 partial.deleteFile();
                 problem = "the bounce could not be written";

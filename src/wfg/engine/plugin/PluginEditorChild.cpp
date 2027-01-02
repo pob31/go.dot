@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/plugin/ProcessUtil.h>     // <windows.h>, lean, before JUCE on Windows
 #include <wfg/engine/plugin/PluginEditorChild.h>
 #include <wfg/engine/app/OnScreen.h>
@@ -775,16 +776,11 @@ namespace wfg::plugin
                 folder.createDirectory();
                 const auto file = folder.getChildFile (name);
 
-                if (file.existsAsFile())
-                    return true;
-
-                const auto temp = folder.getChildFile (name + ".tmp-" + juce::String (process::currentId()));
-
-                if (temp.replaceWithData (state.getData(), state.getSize()) && temp.moveFileTo (file))
-                    return true;
-
-                temp.deleteFile();
-                return false;
+                /*  WHOLE, BY THE DISK'S OWN WORD (audit 2027-01-02, C37): on a full one the
+                    name was given to a file of nought bytes, said to be kept, and never
+                    written again, since it was there. */
+                return (file.existsAsFile() && file.getSize() == static_cast<std::int64_t> (state.getSize()))
+                         || audio::writeWhole (file, state.getData(), state.getSize());
             }
 
             bool mailboxFree() const

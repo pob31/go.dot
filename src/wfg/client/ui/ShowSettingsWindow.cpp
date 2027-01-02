@@ -30,6 +30,7 @@
 #include <wfg/client/model/TimeText.h>
 #include <wfg/client/model/Timecode.h>
 #include <wfg/client/model/Video.h>
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/plugin/ChildLaunch.h>
 #include <wfg/engine/surface/DeckPainter.h>
 #include <wfg/engine/video/Displays.h>
@@ -1144,11 +1145,13 @@ namespace wfg::client::ui
 
                 if (trim)
                 {
-                    /*  The number and nothing else, with a comma read as the
-                        point a French keyboard types; the engine refuses what
-                        is not a trim and the cell shows what it holds. */
-                    const auto number = juce::String (typed).replaceCharacter (',', '.')
-                                          .retainCharacters ("+-.0123456789");
+                    /*  Read as every level is (audit 2027-01-02, C41): a comma is a
+                        decimal point, and a minus pasted from a document or typed with
+                        Option on a Mac is a minus - taken for a stray character, -6
+                        was +6. What is no number writes nothing. */
+                    const auto read = spatcore::ui::typed::number (juce::String (typed));
+                    const auto number = read.has_value() ? juce::String (osc::formatDouble (std::round (static_cast<double> (*read) * 1.0e4) / 1.0e4))
+                                                         : juce::String();
 
                     //  One output of the matrix: its place in the matrix's list of them.
                     if (number.isNotEmpty() && output >= 0)
@@ -7024,7 +7027,7 @@ namespace wfg::client::ui
                                           folder.createDirectory();
                                           const auto copy = folder.getChildFile (file.getFileName());
 
-                                          if (! file.copyFileTo (copy) || ! safe->send)
+                                          if (! audio::copyWhole (file, copy) || ! safe->send)
                                               return;
 
                                           safe->send (gesture::setNode ("/godot/plugin/" + entry.id + "/preset",
@@ -7922,7 +7925,7 @@ namespace wfg::client::ui
                                           folder.createDirectory();
                                           const auto copy = folder.getChildFile (file.getFileName());
 
-                                          if (! file.copyFileTo (copy) || ! safe->send)
+                                          if (! audio::copyWhole (file, copy) || ! safe->send)
                                               return;
 
                                           safe->send (gesture::setNode ("/godot/plugin/" + entry.id + "/preset",

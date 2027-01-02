@@ -14,6 +14,7 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/import/AlsImport.h>
 
 #include <wfg/engine/cue/FadeShape.h>
@@ -1943,7 +1944,9 @@ namespace wfg::import::als
             {
                 const auto file = folder.getChildFile (juce::String::fromUTF8 (path.c_str()));
                 file.getParentDirectory().createDirectory();
-                file.replaceWithData (bytes.data(), bytes.size());
+
+                if (! audio::writeWhole (file, bytes.data(), bytes.size()))
+                    outcome.problems.push_back ("could not write " + path + " into the show");
             }
 
             if (! saved.ok)

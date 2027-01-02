@@ -12,6 +12,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <wfg/engine/audio/WholeFile.h>
 #include <wfg/engine/tree/PresetCommands.h>
 
 #include <wfg/engine/command/Command.h>
@@ -82,11 +83,8 @@ namespace wfg::tree
             if (target.existsAsFile())
                 return true;
 
-            juce::TemporaryFile temporary (target);
-
             return bundleFolder.getChildFile ("namespaces").createDirectory()
-                && temporary.getFile().replaceWithText (juce::String::fromUTF8 (text.data(), static_cast<int> (text.size())))
-                && temporary.overwriteTargetFileWithTemporary();
+                && audio::writeWhole (target, text.data(), text.size());
         }
 
         std::string attributeOf (const doc::ShowDocument& document, const std::string& address)
