@@ -967,6 +967,17 @@ namespace wfg::import::als
                 second one started by jumping back to it: a drone taken 5 dB down by
                 one scene leapt 5 dB up as the next began its fade out. `buried`: its
                 lane ends in silence, which no level lifts. */
+            /*  ONE CURVE OF A SOUND'S OWN TIME, as the scenes after its launch find it. */
+            struct Found
+            {
+                double db = 0.0;            ///< where it is for most of the sound: in a sum with another way
+                double upDb = 0.0;          ///< the same, above the bottom if it ever is: where nothing else is heard beside it
+                double endsDb = 0.0;        ///< and where it ends
+                bool goesOn = false;        ///< more of it is to come than a rest
+                bool wanders = false;       ///< and it is nowhere for half of the sound
+                bool isLoose = false;       ///< no lane carries it: its end is a fade fired with the sound
+            };
+
             struct Standing
             {
                 std::vector<Term> common;
@@ -974,13 +985,25 @@ namespace wfg::import::als
                 double sumDb = 0.0;
                 bool buried = false;
 
-                /*  WHAT EACH SEND'S OWN LANE SAYS BESIDE ITS ROW where the scenes after it
-                    find it, by its mix; what a lane takes to the bottom for good; and
-                    what one has more to come of (audit 2027-01-02, C28). */
+                /*  AND WHERE A LATER SCENE FINDS THE CURVES THE SOUND ENDS WITH (audit
+                    2027-01-02, C28; `foundOf`), by the mix they are read for - none for
+                    the level and for a switch - until another clip takes one over. For
+                    this sound alone: any other, and one launched later, finds a fader
+                    where its curve ENDS. And what each send's own lane says beside its
+                    row, there. */
+                std::map<std::string, std::map<Term, Found>> found;
                 std::map<std::string, double> lanedDb;
-                std::set<Term> drawnDown, goingOn;
-                std::set<Term> looseToCome;     ///< the same of a curve no lane carries, until another takes it over
-                std::set<Term> wandering;       ///< and of both, those that are nowhere for half of the sound
+
+                const Found* foundOn (const std::string& mixKey, const Term& term) const
+                {
+                    const auto of = found.find (mixKey);
+
+                    if (of == found.end())
+                        return nullptr;
+
+                    const auto one = of->second.find (term);
+                    return one != of->second.end() ? &one->second : nullptr;
+                }
             };
 
             std::map<std::string, Standing> standing;                           ///< by the sound's key
@@ -1001,6 +1024,7 @@ namespace wfg::import::als
                 std::string fade, name;     ///< its key, and what it is called
                 std::set<std::string> by;   ///< the tracks whose clips it is of
                 bool waits = false;
+                std::vector<Term> itsEnd {};    ///< of what, where it is the end of the sound itself, in silence
             };
 
             std::map<std::string, std::vector<Flight>> flights;                 ///< by the sound's key
@@ -1565,9 +1589,6 @@ namespace wfg::import::als
             {
                 std::vector<CurvePoint> points;
                 std::vector<double> drawn;      ///< the beats Live has a point at
-                double stands = 0.0;            ///< where the scenes after it find it (`standsOf`),
-                bool goesOn = false;            ///< and that is not where it has come to rest: more of it is to come,
-                bool wanders = false;           ///< nor where it is for half of the sound
             };
 
             /** `scale` is the beats of the room one of the clip's lasts. */
@@ -1685,40 +1706,39 @@ namespace wfg::import::als
                         put (beats + 1.0e-6, laws.silenceDb);
                 }
 
-                bend.stands = bend.points.back().db;
                 return bend;
             }
 
-            /*  WHERE THE SCENES AFTER IT FIND A CURVE (audit 2027-01-02, C28). Once it is over,
-                as a rule: each scene is read as fired when the curves of the one before it are.
-                But a curve drawn to the end of the sound it is on is only over when the sound
-                is. A song that fades out at its end, the commonest drawing there is, was taken
-                for silent from the next GO on, a minute in, and faded to nothing or stopped as
-                its bus moved.
+            /*  WHERE THE SCENES AFTER A SOUND'S LAUNCH FIND A CURVE IT ENDS WITH (audit
+                2027-01-02, C28). Each scene is read as fired when the curves of the one
+                before it are over. But a curve drawn to the end of a sound is only over when
+                the sound is. A song that fades out at its end, the commonest drawing there
+                is, was taken for silent from the next GO on, a minute in, and faded to
+                nothing or stopped as its bus moved.
 
-                So a sound's own curve is where it ends only if it has been there for half of
-                the clip or more; and else where it holds longest above the bottom, or its
-                highest where it never holds. A loop's is never over, and always the latter.
-                What is launched with a sound, on a bus it goes through, is where it stands for
-                half of that sound's time, if it does, as its end then is the sound's. `lasts`
-                is that time, in beats of the room. And whether more of it is to come. */
-            void standsOf (const Bend& read, Bend& bend, double lasts, bool isSwitch, bool isItsOwn, bool loops) const
+                So `db` is where it ends only if it has been there for half of the sound or
+                more; and else where it holds longest above the bottom, or its highest where
+                it never holds. A loop's is never over, and always the latter. Of another
+                clip launched with the sound, on a bus it goes through, it is where that
+                stands for half of the sound's time, if it does. And `upDb` is never the
+                bottom for one that is ever up: what moves beside a lane that has ended there
+                moves nothing anybody hears, and if it has not, it is right.
+
+                `lasts` is the sound's time, in beats of the room; the second of the pair the
+                beats it has been where it ends, by then. */
+            std::pair<State::Found, double> standsOf (const Bend& read, double lasts, bool isSwitch, bool isItsOwn, bool loops) const
             {
                 const auto& points = read.points;
-                const auto ends = points.back().db;
-                const auto stand = [&bend] (double db, bool goesOn, bool wanders)
-                {
-                    bend.stands = db;
-                    bend.goesOn = goesOn;
-                    bend.wanders = wanders;
-                };
+                State::Found found;
+                found.db = found.upDb = found.endsDb = points.back().db;
 
                 if (! std::isfinite (lasts) || lasts <= 1.0e-6 || holdsStill (read))
-                    return stand (ends, false, false);
+                    return { found, std::max (lasts, 0.0) };
 
                 const auto isUp = [&] (double db) { return isSwitch ? db >= 0.5 : db > unheardDb; };
                 const auto isOne = [&] (double a, double b) { return (! isUp (a) && ! isUp (b)) || (isUp (a) && isUp (b) && std::abs (a - b) <= 0.05); };
                 const auto until = lasts - 1.0e-6;
+                const auto ends = found.endsDb;
                 auto longestUp = 0.0, standsUp = ends, longest = 0.0, standsLongest = ends, atTheEnd = 0.0;
                 auto highest = points.front().db;
                 auto from = points.front().seconds;
@@ -1777,20 +1797,28 @@ namespace wfg::import::als
                 }
 
                 const auto half = lasts * 0.5;
+                const auto up = longestUp > 0.0 ? standsUp : isUp (highest) ? highest : ends;
 
                 if (isItsOwn)
                 {
-                    if (! loops && atTheEnd >= half)
-                        return stand (ends, false, false);
-
-                    return stand (longestUp > 0.0 ? standsUp : isUp (highest) ? highest : ends, true, loops || longestUp < half);
+                    if (loops || atTheEnd < half)
+                    {
+                        found.db = up;
+                        found.goesOn = true;
+                        found.wanders = loops || longestUp < half;
+                    }
                 }
 
                 //  One at the bottom for most of it, that rises at the end: still to come, and no reason to call it shut.
-                if (longest < half || isOne (standsLongest, ends))
-                    return stand (ends, false, false);
+                else if (longest >= half && ! isOne (standsLongest, ends))
+                {
+                    found.db = isUp (standsLongest) ? standsLongest : ends;
+                    found.goesOn = true;
+                    found.wanders = ! isUp (standsLongest);
+                }
 
-                stand (isUp (standsLongest) ? standsLongest : ends, true, ! isUp (standsLongest));
+                found.upDb = isUp (found.db) ? found.db : up;
+                return { found, atTheEnd };
             }
 
             static double bendAt (const Bend& bend, double beats)
@@ -1872,18 +1900,7 @@ namespace wfg::import::als
                         const auto term = termOf (target);
 
                         if (std::none_of (move.bends.begin(), move.bends.end(), [&term] (const auto& one) { return one.first == term; }))
-                        {
                             move.bends.emplace_back (term, bendOf (envelope, start, end, scale));
-
-                            if (! move.shapes)
-                            {
-                                //  A loop's from where it comes round to, whatever beat it starts on.
-                                const auto round = clip.loopOn ? std::min (start, clipBeats (clip, clip.loopStart)) : start;
-                                auto& bend = move.bends.back().second;
-                                standsOf (round < start ? bendOf (envelope, round, end, scale) : Bend (bend), bend, (end - round) * scale,
-                                          term.what == Parameter::active, true, clip.loopOn);
-                            }
-                        }
                         continue;
                     }
 
@@ -1937,27 +1954,6 @@ namespace wfg::import::als
                     move.eqSeconds = laws.sampleSeconds;
 
                 movesHere.push_back (std::move (move));
-            }
-
-            /*  And what is launched with a sound, on a bus or by a MIDI clip: found by the scenes
-                after it where it stands for most of the longest such sound. */
-            void standBeside (const std::map<std::string, std::pair<const Clip*, double>>& launchedHere)
-            {
-                for (auto& move : movesHere)
-                {
-                    if (! move.shapes || move.loops)
-                        continue;
-
-                    auto lasts = 0.0;
-
-                    for (const auto& [trackId, launched] : launchedHere)
-                        if (const auto* track = graph.track (trackId); track != nullptr && track->kind == Track::Kind::audio && ! isCarrier (*track)
-                                                                        && ! launched.first->loopOn && goesThrough (trackId, move.track))
-                            lasts = std::max (lasts, (clipBeats (*launched.first, launched.first->loopEnd) - launched.second) * roomBeatsOf (*launched.first));
-
-                    for (auto& [term, bend] : move.bends)
-                        standsOf (bend, bend, lasts, term.what == Parameter::active, false, false);
-                }
             }
 
             void gatherPulls()
@@ -2037,7 +2033,7 @@ namespace wfg::import::als
                 const Bend* bend = nullptr;
                 const Bend* loose = nullptr;
                 double heldDb = 0.0;
-                double standsDb = 0.0;      ///< where the scenes after this one find it
+                double foundDb = 0.0, foundUpDb = 0.0;      ///< on the lane, where the scenes after this one find it (`State::Found`)
                 double start = 0.0;         ///< the beat the sound starts from
 
                 double beatScale = 1.0;     ///< the beats of the room a beat of the sound lasts, from there (`roomBeatsOf`)
@@ -2056,7 +2052,55 @@ namespace wfg::import::als
                     (second reading 2026-12-28): a sound heard by itself and through a bus that
                     falls was 6 dB down for good once the bus had fallen. */
                 std::map<std::string, bool> summed {};
+
+                mutable std::map<const Bend*, std::pair<State::Found, double>> found {};     ///< as they were asked for (`foundOf`)
             };
+
+            /** Where the scenes after its launch find a curve of this one, on the time of this sound. */
+            const std::pair<State::Found, double>& foundOf (const Pull& pull, const Launch& sound) const
+            {
+                if (const auto known = sound.found.find (pull.bend); known != sound.found.end())
+                    return known->second;
+
+                const auto isSwitch = pull.term.what == Parameter::active;
+                const auto isItsOwn = pull.move->by == sound.track.id && ! isLive (sound.track);
+                const auto scale = roomBeatsOf (sound.clip);
+                const auto end = clipBeats (sound.clip, sound.clip.loopEnd);
+                const auto round = sound.clip.loopOn ? std::min (sound.start, clipBeats (sound.clip, sound.clip.loopStart)) : sound.start;
+                const auto* const envelope = isItsOwn && round < sound.start
+                                               ? envelopeOn (sound.clip, pull.term.trackId, pull.term.what, pull.term.send) : nullptr;
+
+                //  A loop's own from where it comes round to, whatever beat it starts on.
+                return sound.found.emplace (pull.bend, envelope != nullptr
+                                                         ? standsOf (bendOf (*envelope, round, end, scale), (end - round) * scale, isSwitch, true, true)
+                                                         : standsOf (*pull.bend, (end - sound.start) * scale, isSwitch, isItsOwn, sound.clip.loopOn))
+                                  .first->second;
+            }
+
+            /*  WHICH OF THEM A SOUND FINDS SO: what is on a lane of its own, which ends with
+                it - and there is none for a way that was shut as it started. And of what is
+                not, one that is on its way until the sound is over, or all but: a bed that
+                loops, a microphone and whatever is launched later play on past it, and find a
+                fader where its curve ends. */
+            std::optional<State::Found> foundBy (const Pull& pull, const Launch& sound, const std::string& mixKey, bool hasLane) const
+            {
+                if (isLive (sound.track))
+                    return std::nullopt;
+
+                const auto& [found, atTheEnd] = foundOf (pull, sound);
+
+                if (hasLane && pull.term.what != Parameter::active && isOnALane (pull, sound, mixKey))
+                    return found;
+
+                const auto lasts = (clipBeats (sound.clip, sound.clip.loopEnd) - sound.start) * roomBeatsOf (sound.clip);
+
+                if (sound.clip.loopOn || ! found.goesOn || ! (atTheEnd <= 0.1 * lasts))
+                    return std::nullopt;
+
+                auto loose = found;
+                loose.isLoose = true;
+                return loose;
+            }
 
             static constexpr double mostAFadeLifts = 12.0;      ///< over where a lane ends: as high as a row goes
 
@@ -2072,7 +2116,7 @@ namespace wfg::import::als
 
                 return pull.move->by == pull.move->track
                          && ! opens (pull.term, sound.scene, sound.until, sound.track.id,
-                                     std::min (pull.bend->points.back().db, pull.bend->stands) + mostAFadeLifts);
+                                     std::min (pull.bend->points.back().db, foundOf (pull, sound).first.db) + mostAFadeLifts);
             }
 
             /*  Whether a send two ways lead into can have its curves on a lane: none of them a
@@ -2109,7 +2153,7 @@ namespace wfg::import::als
                         if (pull != nullptr && pull->move->by != pull->move->track && ! holdsStill (*pull->bend))
                             return false;
 
-                        const auto endDb = pull != nullptr ? pull->bend->stands : heldDb (term);
+                        const auto endDb = pull != nullptr ? foundOf (*pull, sound).first.db : heldDb (term);
                         const auto topDb = std::max (endDb, peakLater (term, sound));
                         endsOn = endsOn && endDb > laws.floorDb + 0.01;
                         laterOn = laterOn && topDb > laws.floorDb + 0.01;
@@ -2148,7 +2192,7 @@ namespace wfg::import::als
             {
                 const auto& clip = sound.clip;
                 Source source;
-                source.heldDb = source.standsDb = heldDb (term);
+                source.heldDb = source.foundDb = source.foundUpDb = heldDb (term);
                 source.start = sound.start;
 
                 const auto* pull = pullOn (term);
@@ -2156,11 +2200,9 @@ namespace wfg::import::als
                 if (pull == nullptr)
                     return source;
 
-                source.standsDb = pull->bend->stands;
-
                 if ((pull->move->by != sound.track.id || isLive (sound.track)) && holdsStill (*pull->bend))
                 {
-                    source.heldDb = pull->bend->points.back().db;
+                    source.heldDb = source.foundDb = source.foundUpDb = pull->bend->points.back().db;
                     return source;
                 }
 
@@ -2169,6 +2211,9 @@ namespace wfg::import::als
                     source.loose = pull->bend;
                     return source;
                 }
+
+                source.foundDb = foundOf (*pull, sound).first.db;
+                source.foundUpDb = foundOf (*pull, sound).first.upDb;
 
                 if (pull->move->by == sound.track.id)
                 {
@@ -2226,8 +2271,8 @@ namespace wfg::import::als
                 return db;
             }
 
-            /** The same, where the scenes after this one find it. */
-            double standsSumDb (const std::vector<Source>& sources) const
+            /** The same, where the scenes after this one find it: with another way beside it in one send, or alone. */
+            double foundSumDb (const std::vector<Source>& sources, bool isSummed) const
             {
                 auto db = 0.0;
 
@@ -2236,13 +2281,40 @@ namespace wfg::import::als
                     if (source.loose != nullptr)
                         continue;
 
-                    if (source.standsDb <= laws.floorDb + 0.01)
+                    const auto value = isSummed ? source.foundDb : source.foundUpDb;
+
+                    if (value <= laws.floorDb + 0.01)
                         return laws.floorDb;
 
-                    db += source.standsDb;
+                    db += value;
                 }
 
                 return db;
+            }
+
+            /*  THE FOOT OF A SLOPE, where one of a path's curves is at the bottom of its fader
+                and on its way from it: minus seventy, and what the others take off it. Read as
+                minus seventy whatever stood beside it, a fade-in under a bus at -12 was some
+                decibels up on the way. A rest there is silence, and stays so. */
+            void slopesToTheirFeet (std::vector<std::pair<double, double>>& byBeat, const std::vector<Source>& sources, double besidesDb) const
+            {
+                std::vector<bool> isLow;
+
+                for (const auto& [beat, db] : byBeat)
+                    isLow.push_back (db <= laws.floorDb + 0.01);
+
+                for (std::size_t at = 0; at < byBeat.size(); ++at)
+                {
+                    if (! isLow[at] || ! ((at > 0 && ! isLow[at - 1]) || (at + 1 < isLow.size() && ! isLow[at + 1])))
+                        continue;
+
+                    auto db = besidesDb;
+
+                    for (const auto& source : sources)
+                        db += source.loose != nullptr ? 0.0 : std::max (valueOf (source, byBeat[at].first), laws.floorDb);
+
+                    byBeat[at].second = std::clamp (db, laws.silenceDb + 1.0, laws.floorDb);
+                }
             }
 
             /*  What the loose curves of a path come to once they are over: silence where one
@@ -2834,9 +2906,20 @@ namespace wfg::import::als
                     highestDb = std::max (highestDb, db);
 
                 const auto onLaneDb = std::max (gainDb - 12.0, std::min (0.0, 12.0 - highestDb));
+                std::vector<double> onTheLane;
 
-                for (auto& [beat, db] : levelByBeat)
-                    db += db > laws.floorDb + 0.01 ? onLaneDb : 0.0;
+                slopesToTheirFeet (levelByBeat, levelSources, 0.0);
+
+                //  And the foot of a slope with it: a rest at the bottom is silence, whatever is added.
+                for (std::size_t at = 0; at < levelByBeat.size(); ++at)
+                    if (const auto isRest = [&] (std::size_t n) { return n >= levelByBeat.size() || levelByBeat[n].second <= laws.floorDb + 0.01; };
+                        ! isRest (at) || (at > 0 && ! isRest (at - 1)) || ! isRest (at + 1))
+                        onTheLane.push_back (levelByBeat[at].second + onLaneDb);
+                    else
+                        onTheLane.push_back (levelByBeat[at].second);
+
+                for (std::size_t at = 0; at < levelByBeat.size(); ++at)
+                    levelByBeat[at].second = onTheLane[at];
 
                 auto levelLane = finished (onFile (clip, levelByBeat));
                 auto rowDb = gainDb - onLaneDb;     // as it would be, whatever a cue can give
@@ -2864,7 +2947,7 @@ namespace wfg::import::als
                     State::Standing stand;
                     stand.common = common;
                     stand.baseDb = rowDb;
-                    stand.sumDb = sound.levelLane.empty() ? sumDb (levelSources, from) : standsSumDb (levelSources);
+                    stand.sumDb = sound.levelLane.empty() ? sumDb (levelSources, from) : foundSumDb (levelSources, false);
 
                     if (stand.sumDb <= laws.floorDb + 0.01)
                     {
@@ -2876,18 +2959,17 @@ namespace wfg::import::als
                         stand.sumDb = 0.0;
                     }
 
-                    /*  What its lanes leave at the bottom for good, and whether one of them goes
-                        somewhere else at its end: the shared faders here, a send's below. */
-                    if (! sound.levelLane.empty())
-                        for (const auto& term : common)
-                            if (const auto* pull = pullOn (term); pull != nullptr && isOnALane (*pull, riding, {}))
-                            {
-                                if (pull->bend->goesOn)
-                                    stand.goingOn.insert (term);
+                    //  What the scenes after it find of its curves: the shared faders, and every switch. A send's, below.
+                    for (const auto& term : common)
+                        if (const auto* pull = pullOn (term))
+                            if (const auto found = foundBy (*pull, riding, {}, ! sound.levelLane.empty()))
+                                stand.found[{}][term] = *found;
 
-                                if (pull->bend->stands <= laws.floorDb + 0.01)
-                                    stand.drawnDown.insert (term);
-                            }
+                    for (const auto& path : every)
+                        for (const auto& id : switchesOn (path))
+                            if (const auto* pull = pullOn (switchOf (id)))
+                                if (const auto found = foundBy (*pull, riding, {}, false))
+                                    stand.found[{}][switchOf (id)] = *found;
 
                     state.standing[sound.key] = std::move (stand);
                     state.rows.erase (sound.key);
@@ -2989,6 +3071,9 @@ namespace wfg::import::als
                             loudest[mixKey] = { beat, db };
                     }
 
+                    if (pathSources.size() == 1)
+                        slopesToTheirFeet (sendByBeat, pathSources.front(), besidesDb.front() + (mix->aux || mixPaths.front()->straight ? 0.0 : mix->levelDb));
+
                     auto lane = onFile (clip, sendByBeat);
 
                     if (silentThroughout (lane, laws) || (faintWays.count (mixKey) != 0 && loudest.at (mixKey).second <= unheardDb))
@@ -3074,26 +3159,16 @@ namespace wfg::import::als
                         send.lane = std::move (lane);
 
                         //  And what the lane says where the scenes after this one find it.
-                        auto& stand = state.standing[sound.key];
                         auto gain = 0.0;
 
+                        //  Every way into it counted, as they are when a later scene asks (`outsOf`): one that is shut now may be opened.
+                        const auto isSummed = std::count_if (every.begin(), every.end(), [&mixKey] (const Path& path) { return path.mix == mixKey; }) > 1;
+
                         for (std::size_t at = 0; at < pathSources.size(); ++at)
-                            if (const auto db = standsSumDb (pathSources[at]); db > laws.floorDb + 0.01 && besidesDb[at] > laws.silenceDb + 0.01)
+                            if (const auto db = foundSumDb (pathSources[at], isSummed); db > laws.floorDb + 0.01 && besidesDb[at] > laws.silenceDb + 0.01)
                                 gain += gainOfDb (db + besidesDb[at] + (mix->aux || mixPaths[at]->straight ? 0.0 : mix->levelDb));
 
-                        stand.lanedDb[mixKey] = gain > 0.0 ? decibels (gain, laws) : laws.silenceDb;
-
-                        for (const auto* path : mixPaths)
-                            for (const auto& term : path->terms)
-                                if (const auto* pull = pullOn (term); pull != nullptr && std::find (common.begin(), common.end(), term) == common.end()
-                                                                        && isOnALane (*pull, riding, mixKey))
-                                {
-                                    if (pull->bend->goesOn)
-                                        stand.goingOn.insert (term);
-
-                                    if (pull->bend->stands <= laws.floorDb + 0.01)
-                                        stand.drawnDown.insert (term);
-                                }
+                        state.standing[sound.key].lanedDb[mixKey] = gain > 0.0 ? decibels (gain, laws) : laws.silenceDb;
                     }
 
                     sound.sends.push_back (std::move (send));
@@ -3129,21 +3204,23 @@ namespace wfg::import::als
                         return valueOf (source, at != loudest.end() ? at->second.first : from);
                     };
 
-                    auto outs = outsOf (track.id, common, laid);
+                    auto outs = outsOf (track.id, common, laid, nullptr);
                     outs.level.fixedDb = rowDb;
 
                     for (const auto& path : every)
                         for (const auto& term : path.terms)
-                            if (const auto* pull = pullOn (term); pull != nullptr)
+                            if (const auto* pull = pullOn (term); pull != nullptr && std::find (common.begin(), common.end(), term) == common.end())
                             {
-                                auto& stand = state.standing[sound.key];
+                                const auto* const send = sendOf (sound, path.mix);
 
-                                if (pull->bend->goesOn && ! isOnALane (*pull, riding, path.mix))
-                                    stand.looseToCome.insert (term);
-
-                                if (pull->bend->wanders)
-                                    stand.wandering.insert (term);
+                                if (const auto found = foundBy (*pull, riding, path.mix, send != nullptr && ! send->lane.empty()))
+                                    state.standing[sound.key].found[path.mix][term] = *found;
                             }
+
+                    for (const auto& [mixKey, terms] : state.standing[sound.key].found)
+                        for (const auto& [term, found] : terms)
+                            if (const auto* pull = pullOn (term); pull != nullptr && found.isLoose)
+                                outs.later.emplace (pull->bend, found);
 
                     for (const auto& [mixKey, at] : loudest)
                         outs.lanedDb[mixKey] = at.second;
@@ -3171,6 +3248,10 @@ namespace wfg::import::als
                                             laws.silenceDb);
                     sound.sends.push_back (std::move (send));
                 }
+
+                //  A curve on a lane is one of those a later scene is read after.
+                curvesSeen = curvesSeen || ! sound.levelLane.empty()
+                               || std::any_of (sound.sends.begin(), sound.sends.end(), [] (const SendOut& send) { return ! send.lane.empty(); });
 
                 //  --- Its devices, and the ones on its path ------------------------
                 /*  OF THE WAYS IT IS HEARD BY (audit 2026-12-27, import-4): the cue
@@ -3493,6 +3574,7 @@ namespace wfg::import::als
 
                 bool heardBefore = false;               ///< as the scene found it: heard,
                 bool wayBefore = false, onBefore = false;   ///< a way at all, and switched on
+                bool isOver = false;                    ///< closed by then by the sound's own clip, on its lane
             };
 
             struct Outs
@@ -3501,9 +3583,10 @@ namespace wfg::import::als
                 std::vector<Way> ways;
                 std::map<std::string, std::vector<std::size_t>> byMix;
                 std::map<std::string, double> lanedDb;  ///< what a send's own lane says beside its row
+                std::map<const Bend*, State::Found> later;  ///< of a sound launched here, what no lane carries and ends with it
             };
 
-            void place (Way& way, const Term& term, const std::optional<double>& laid) const
+            void place (Way& way, const Term& term, const std::optional<double>& laid, double standsDb) const
             {
                 const auto isSend = term.what == Parameter::send;
 
@@ -3514,20 +3597,39 @@ namespace wfg::import::als
                         return;
                     }
 
-                if (const auto db = laid.has_value() ? *laid : heldDb (term); db <= laws.floorDb + 0.01)
+                if (const auto db = laid.has_value() ? *laid : standsDb; db <= laws.floorDb + 0.01)
                     (isSend ? way.sendShut : way.faderShut) = true;
                 else
                     way.fixedDb += db;
             }
 
-            /** `laid` is what a term is on the cue already, by its lane, or nothing where it is still to be followed. */
+            /** Where a playing sound finds a term no clip of this scene moves: `isSummed` with another way beside it. */
+            double foundDb (const State::Standing* stood, const std::string& mixKey, const Term& term, bool isSummed) const
+            {
+                const auto* const found = stood != nullptr ? stood->foundOn (mixKey, term) : nullptr;
+                return found == nullptr ? heldDb (term) : isSummed ? found->db : found->upDb;
+            }
+
+            bool isFoundOn (const State::Standing* stood, const std::string& trackId) const
+            {
+                const auto* const found = stood != nullptr ? stood->foundOn ({}, switchOf (trackId)) : nullptr;
+                return found == nullptr ? isHeldOn (trackId) : found->db >= 0.5;
+            }
+
+            /*  `laid` is what a term is on the cue already, by its lane, or nothing where it is
+                still to be followed. `stood`, of a sound that plays, is what it stands on. */
             template <typename Laid>
-            Outs outsOf (const std::string& trackId, const std::vector<Term>& common, const Laid& laid) const
+            Outs outsOf (const std::string& trackId, const std::vector<Term>& common, const Laid& laid, const State::Standing* stood) const
             {
                 Outs outs;
 
                 for (const auto& term : common)
-                    place (outs.level, term, laid (term, std::string()));
+                    place (outs.level, term, laid (term, std::string()), foundDb (stood, {}, term, false));
+
+                std::map<std::string, int> into;
+
+                for (const auto& path : waysFrom (trackId))
+                    ++into[path.mix];
 
                 for (const auto& path : waysFrom (trackId))
                 {
@@ -3549,22 +3651,26 @@ namespace wfg::import::als
 
                     for (const auto& term : path.terms)
                     {
-                        const auto up = heldDb (term) > laws.floorDb + 0.01;
+                        const auto isCommon = std::find (common.begin(), common.end(), term) != common.end();
+                        const auto key = isCommon ? std::string() : path.mix;
+                        const auto isSummed = into[path.mix] > 1;
+                        const auto up = foundDb (stood, key, term, true) > laws.floorDb + 0.01;
                         way.heardBefore = way.heardBefore && up;
                         way.wayBefore = way.wayBefore && (up || term.what != Parameter::send);
+                        way.isOver = way.isOver || (! up && pullOn (term) == nullptr && stood != nullptr && stood->foundOn (key, term) != nullptr);
 
-                        if (std::find (common.begin(), common.end(), term) == common.end())
-                            place (way, term, laid (term, path.mix));
+                        if (! isCommon)
+                            place (way, term, laid (term, path.mix), foundDb (stood, key, term, isSummed));
                     }
 
                     for (const auto& id : switchesOn (path))
                     {
-                        way.onBefore = way.onBefore && isHeldOn (id);
+                        way.onBefore = way.onBefore && isFoundOn (stood, id);
 
                         if (const auto* pull = pullOn (switchOf (id)); pull != nullptr)
                             way.switches.push_back (pull);
                         else
-                            way.off = way.off || ! isHeldOn (id);
+                            way.off = way.off || ! isFoundOn (stood, id);
                     }
 
                     way.heardBefore = way.heardBefore && way.onBefore;
@@ -3597,8 +3703,8 @@ namespace wfg::import::als
                 return std::max (db, laws.silenceDb);
             }
 
-            //  The same, where the scenes after this one find it.
-            double standsDb (const Way& way) const
+            //  The same, where the scenes after the one that launches a sound find it (`Outs::later`).
+            double laterDb (const Outs& outs, const Way& way, bool isSummed) const
             {
                 if (way.sendShut || way.faderShut)
                     return laws.silenceDb;
@@ -3608,36 +3714,25 @@ namespace wfg::import::als
                 for (const auto* pulls : { &way.faders, &way.sends })
                     for (const auto* pull : *pulls)
                     {
-                        if (pull->bend->stands <= laws.floorDb + 0.01)
+                        const auto later = outs.later.find (pull->bend);
+                        const auto value = later == outs.later.end() ? pull->bend->points.back().db : isSummed ? later->second.db : later->second.upDb;
+
+                        if (value <= laws.floorDb + 0.01)
                             return laws.silenceDb;
 
-                        db += pull->bend->stands;
+                        db += value;
                     }
 
                 return std::max (db, laws.silenceDb);
             }
 
-            static bool standsOn (const Way& way)
+            static bool isOnLater (const Outs& outs, const Way& way)
             {
-                return ! way.off && std::all_of (way.switches.begin(), way.switches.end(),
-                                                 [] (const Pull* pull) { return pull->bend->stands >= 0.5; });
-            }
-
-            bool standsOff (const Outs& outs) const
-            {
-                const auto isWay = [this] (const Way& way)
+                return ! way.off && std::all_of (way.switches.begin(), way.switches.end(), [&outs] (const Pull* pull)
                 {
-                    return ! way.sendShut && std::none_of (way.sends.begin(), way.sends.end(), [this] (const Pull* pull)
-                                                           { return pull->bend->stands <= laws.floorDb + 0.01; });
-                };
-
-                return std::any_of (outs.ways.begin(), outs.ways.end(), isWay)
-                         && std::none_of (outs.ways.begin(), outs.ways.end(), [&] (const Way& way) { return isWay (way) && standsOn (way); });
-            }
-
-            static bool anyGoesOn (const std::set<const Bend*>& bends)
-            {
-                return std::any_of (bends.begin(), bends.end(), [] (const Bend* bend) { return bend->goesOn; });
+                    const auto later = outs.later.find (pull->bend);
+                    return (later == outs.later.end() ? pull->bend->points.back().db : later->second.db) >= 0.5;
+                });
             }
 
             static bool isOnAt (const Way& way, double beats)
@@ -4108,7 +4203,11 @@ namespace wfg::import::als
                 stopped, as Live cuts it there - and when this scene moves the same
                 thing: a bus dipped by one scene came back up in the middle of the next,
                 which had kept it down. A curve two clips have a hand in goes on while
-                either does. */
+                either does.
+
+                BUT NOT THE END OF THE SOUND ITSELF, where that is silence (audit 2027-01-02,
+                C28): whatever its level is moved to meanwhile, it still fades out there,
+                unless a clip of this scene has what it follows. */
             void callOff (int sceneIndex, const Scene& scene, const Sound& sound, const std::vector<Made>& made, Step& step)
             {
                 const auto waiting = state.flights.find (sound.key);
@@ -4121,6 +4220,12 @@ namespace wfg::import::als
                     const auto ended = [&] (const std::string& by) { return endedHere.count (by) != 0; };
                     const auto again = std::any_of (made.begin(), made.end(), [&flight] (const Made& one) { return one.what == flight.what; });
                     const auto over = std::all_of (flight.by.begin(), flight.by.end(), ended);
+
+                    const auto isItsEnd = ! over && ! flight.itsEnd.empty()
+                                            && std::none_of (flight.itsEnd.begin(), flight.itsEnd.end(), [this] (const Term& term) { return pullOn (term) != nullptr; });
+
+                    if (isItsEnd)
+                        return false;
 
                     //  One already on its way is taken over by the fade that follows it.
                     if (over || (again && flight.waits))
@@ -4145,7 +4250,7 @@ namespace wfg::import::als
 
             /*  Whether what silences a sound at the end of this scene is undone by a clip
                 of a later one, while the sound still plays in Live. */
-            bool comesBack (const Track& track, int sceneIndex) const
+            bool comesBack (const Track& track, int sceneIndex, const State::Standing* stood) const
             {
                 const auto until = endsAt (track, sceneIndex);
                 const auto itsOwn = isLive (track) ? std::string() : track.id;
@@ -4161,8 +4266,9 @@ namespace wfg::import::als
                     for (const auto& term : path.terms)
                     {
                         const auto* pull = pullOn (term);
+                        const auto isShared = stood != nullptr && std::find (stood->common.begin(), stood->common.end(), term) != stood->common.end();
 
-                        if ((pull != nullptr ? pull->bend->points.back().db : heldDb (term)) <= laws.floorDb + 0.01
+                        if ((pull != nullptr ? pull->bend->points.back().db : foundDb (stood, isShared ? std::string() : path.mix, term, true)) <= laws.floorDb + 0.01
                               && ! opens (term, sceneIndex, until, itsOwn))
                             return false;
                     }
@@ -4171,7 +4277,7 @@ namespace wfg::import::als
                     {
                         const auto* pull = pullOn (switchOf (id));
 
-                        if (! (pull != nullptr ? onAt (*pull->bend, afterwards) : isHeldOn (id))
+                        if (! (pull != nullptr ? onAt (*pull->bend, afterwards) : isFoundOn (stood, id))
                               && ! opens (switchOf (id), sceneIndex, until, itsOwn))
                             return false;
                     }
@@ -4234,20 +4340,46 @@ namespace wfg::import::als
                                              { return std::find (open->second.begin(), open->second.end(), term) != open->second.end(); });
                 };
 
-                const auto stood = state.standing.find (sound.key);
-                const auto hasStood = stood != state.standing.end();
+                const auto stands = state.standing.find (sound.key);
+                const auto* const stood = launched || stands == state.standing.end() ? nullptr : &stands->second;
 
-                const auto goesOn = ! launched && hasStood && ! stood->second.goingOn.empty();
+                //  What of its own time is still to come, and what of that another clip takes over here.
+                auto fadesOut = false, hasLooseEnd = false, isTakenOver = false;
 
-                if (goesOn && ! sound.loops && state.endSaid.insert (sound.key).second)
-                    note (Note::Kind::info, "\"" + sound.name + "\" has a curve drawn to its very end: this scene, and any after it, is read "
-                                            "as fired before that, and the end of the curve still comes");
+                if (stood != nullptr)
+                    for (const auto& [mixKey, terms] : stood->found)
+                        for (const auto& [term, found] : terms)
+                            if (found.goesOn)
+                            {
+                                fadesOut = fadesOut || found.endsDb <= (term.what == Parameter::active ? 0.5 : laws.floorDb + 0.01);
+                                hasLooseEnd = hasLooseEnd || found.isLoose;
+                                isTakenOver = isTakenOver || (! found.isLoose && pullOn (term) != nullptr);
+                            }
+
+                if (fadesOut && ! sound.loops && state.endSaid.insert (sound.key).second)
+                    note (Note::Kind::info, "\"" + sound.name + "\" fades out at its very end: this scene, and any after it, is read as fired "
+                                            "before that" + (hasLooseEnd ? ", and where one of them moves it, its end may be cut short there" : ""));
 
                 /*  A LANE IS THE SOUND'S FOR AS LONG AS IT PLAYS: where another clip takes over
                     what it draws, Live lets go of it and the show does not. */
-                if (goesOn && std::any_of (stood->second.goingOn.begin(), stood->second.goingOn.end(), [this] (const Term& term) { return pullOn (term) != nullptr; }))
+                if (isTakenOver)
                     note (Note::Kind::approximated, "another clip takes over a fader \"" + sound.name + "\" has a curve of its own on: Live lets go of "
                                                     "the curve there, and here the cue keeps it, " + (sound.loops ? "at every pass" : "to its end"));
+
+                //  Brought up by this scene, where its own lane has taken it to the bottom for good.
+                const auto isLifted = [&] (const std::string& mixKey)
+                {
+                    if (stood == nullptr)
+                        return false;
+
+                    const auto of = stood->found.find (mixKey);
+
+                    return of != stood->found.end() && std::any_of (of->second.begin(), of->second.end(), [this] (const auto& one)
+                    {
+                        return one.first.what != Parameter::active && ! one.second.goesOn && one.second.endsDb <= laws.floorDb + 0.01
+                                 && pullOn (one.first) != nullptr;
+                    });
+                };
 
                 //  --- Its level: the faders every way crosses, and silence where every way is off --
                 {
@@ -4270,18 +4402,7 @@ namespace wfg::import::als
                     if (itTurns || isCaught)
                         collectSwitches (bends, one);
 
-                    /*  SILENT BY ITS OWN CLIP'S LANE, WHATEVER THEY DO: its row is left alone,
-                        for nobody knows that the lane got there, and a row at silence is
-                        silence for good (audit 2027-01-02, C28). */
-                    const auto staysShut = ! launched && hasStood
-                                             && std::any_of (stood->second.common.begin(), stood->second.common.end(), [&] (const Term& term)
-                                                             { return stood->second.drawnDown.count (term) != 0 && pullOn (term) == nullptr; });
-
-                    if (staysShut && byFader && state.endSaid.insert (sound.key + ":silent").second)
-                        note (Note::Kind::info, "\"" + sound.name + "\" is silent by then, as its own clip draws it: what this scene does to "
-                                                "the faders it goes through is not on it");
-
-                    if (! staysShut && (byFader || itTurns || isCaught || (launched && offBefore)))
+                    if (byFader || itTurns || isCaught || (launched && offBefore))
                     {
                         const auto moments = momentsOf (bends, turns, false);
                         const auto drawing = drawn (moments, [&] (std::size_t n)
@@ -4304,7 +4425,7 @@ namespace wfg::import::als
                                                             + osc::formatDouble (std::round (wanted * 10.0) / 10.0)
                                                             + " dB, and a cue's level stops at +12: it is quieter here than in Live");
 
-                        if (! launched && hasStood && stood->second.buried && wanted > laws.floorDb + 0.01)
+                        if (stood != nullptr && (stood->buried || isLifted ({})) && wanted > laws.floorDb + 0.01)
                             note (Note::Kind::approximated, "\"" + sound.name + "\"'s lane ends in silence and this clip brings "
                                                             "it back in Live: a level cannot lift a lane's silence, so it stays "
                                                             "silent until the lane's end is redrawn");
@@ -4313,8 +4434,17 @@ namespace wfg::import::als
 
                         if (auto fade = levelFade (drawing, now, forced, one.turns); fade.has_value())
                         {
-                            rows[one.what] = ! anyGoesOn (bends) ? fade->levelDb
-                                           : standsOff (outs) ? laws.silenceDb : clampDb (standsDb (outs.level), laws.silenceDb);
+                            rows[one.what] = fade->levelDb;
+
+                            //  Or where the scenes after this one find it, which is not the end of the sound.
+                            if (std::any_of (bends.begin(), bends.end(), [&outs] (const Bend* bend) { return outs.later.count (bend) != 0; }))
+                            {
+                                const auto isAWay = [this] (const Way& way) { return ! way.sendShut; };
+                                const auto isOff = std::any_of (outs.ways.begin(), outs.ways.end(), isAWay)
+                                                     && std::none_of (outs.ways.begin(), outs.ways.end(), [&] (const Way& way) { return isAWay (way) && isOnLater (outs, way); });
+                                rows[one.what] = isOff ? laws.silenceDb : clampDb (laterDb (outs, outs.level, false), laws.silenceDb);
+                            }
+
                             one.fade = std::move (*fade);
 
                             if (isCaught && ! byFader)
@@ -4332,7 +4462,7 @@ namespace wfg::import::als
                         }
                     }
 
-                    if (itTurns && ! staysShut)
+                    if (itTurns)
                         note (Note::Kind::info, offAfter ? "switched off by the clip: \"" + sound.name + "\" is faded to silence and "
                                                            "kept running, as Live's mute keeps the track live (BDV)"
                                                          : "switched on by the clip: \"" + sound.name + "\" is faded back to its level (BDV)");
@@ -4418,7 +4548,7 @@ namespace wfg::import::als
                         continue;
                     }
 
-                    if (lanedDb <= laws.floorDb + 0.01)
+                    if (lanedDb <= laws.floorDb + 0.01 || (ways.size() == 1 && isLifted (mixKey)))
                     {
                         if (byFader || ! bends.empty())
                             note (Note::Kind::approximated, "\"" + sound.name + "\"'s send to \"" + mix->name + "\" ends in silence, as "
@@ -4451,17 +4581,17 @@ namespace wfg::import::als
                     makeSends (one, drawing, sound, rows, launched, isCutShort (one) && ! launched, wavers, made);
 
                     //  And where the scenes after this one find it, which is not always where it ends.
-                    if (made.size() > madeBefore && anyGoesOn (bends))
+                    if (made.size() > madeBefore && std::any_of (bends.begin(), bends.end(), [&outs] (const Bend* bend) { return outs.later.count (bend) != 0; }))
                     {
                         auto db = laws.silenceDb, gain = 0.0;
                         auto heard = 0;
 
                         for (const auto* way : ways)
-                            if (const auto stands = standsDb (*way); standsOn (*way) && stands > laws.silenceDb + 0.01)
+                            if (const auto later = laterDb (outs, *way, ways.size() > 1); isOnLater (outs, *way) && later > laws.silenceDb + 0.01)
                             {
                                 ++heard;
-                                gain += gainOfDb (stands);
-                                db = stands;
+                                gain += gainOfDb (later);
+                                db = later;
                             }
 
                         rows[mixKey] = heard == 0 ? laws.silenceDb
@@ -4469,16 +4599,16 @@ namespace wfg::import::als
                     }
 
                     //  Nor what a loop's own lane, playing on, makes of a sum of two paths - or any curve still to come to its end.
-                    if (! launched && hasStood && ways.size() > 1)
+                    if (stood != nullptr && ways.size() > 1)
                     {
                         auto isToCome = false, wanders = false;
 
-                        for (const auto& path : waysFrom (track.id))
-                            for (const auto& term : path.mix == mixKey ? path.terms : std::vector<Term> {})
-                                if (stood->second.goingOn.count (term) != 0 || stood->second.looseToCome.count (term) != 0)
+                        if (const auto of = stood->found.find (mixKey); of != stood->found.end())
+                            for (const auto& [term, found] : of->second)
+                                if (found.goesOn)
                                 {
                                     isToCome = true;
-                                    wanders = wanders || stood->second.wandering.count (term) != 0;
+                                    wanders = wanders || found.wanders;
                                 }
 
                         if (isToCome)
@@ -4526,17 +4656,6 @@ namespace wfg::import::als
                                                              { return pull->bend->points.back().db <= laws.floorDb + 0.01; });
                     };
 
-                    /*  Nor where its own clip's curve is what has closed another: it runs on,
-                        silent, to its own end, for nobody knows that it got there (audit
-                        2027-01-02, C28). */
-                    const auto& every = waysFrom (track.id);
-                    const auto byItsOwn = hasStood && std::any_of (every.begin(), every.end(), [&] (const Path& path)
-                    {
-                        const auto* mix = mixNamed (path.mix);
-                        return mix != nullptr && (mix->pair >= 0 || mix->aux)
-                                 && std::any_of (path.terms.begin(), path.terms.end(), [&] (const Term& term) { return stood->second.drawnDown.count (term) != 0; });
-                    });
-
                     const auto levelShut = shutByAFader (outs.level);
                     auto moved = ! outs.level.faders.empty(), switched = false;
 
@@ -4546,20 +4665,32 @@ namespace wfg::import::als
                         switched = switched || ! way.switches.empty();
                     }
 
-                    if (moved && ! switched && ! byItsOwn && (levelShut || sound.directOut.empty())
+                    /*  One closed by its own clip long before is closed (audit 2027-01-02, C28),
+                        though nobody knows that it got there: said. */
+                    const auto isClosed = [&] (const Way& way)
+                    { return way.isOver || (isWayAt (way, afterwards) && ! way.off ? levelShut || shutByAFader (way) : ! way.heardBefore); };
+
+                    if (moved && ! switched && (levelShut || sound.directOut.empty())
                           && std::any_of (outs.ways.begin(), outs.ways.end(), [] (const Way& way) { return way.heardBefore; })
-                          && std::all_of (outs.ways.begin(), outs.ways.end(), [&] (const Way& way)
-                                          { return isWayAt (way, afterwards) && ! way.off ? levelShut || shutByAFader (way) : ! way.heardBefore; })
-                          && ! comesBack (track, sceneIndex))
+                          && std::all_of (outs.ways.begin(), outs.ways.end(), isClosed)
+                          && ! comesBack (track, sceneIndex, stood))
+                    {
+                        if (std::any_of (outs.ways.begin(), outs.ways.end(), [] (const Way& way) { return way.isOver; }))
+                            note (Note::Kind::info, "\"" + sound.name + "\" is stopped as its last way out closes: its own clip has closed another by then, "
+                                                    "and this scene is read as fired after that");
+
                         std::max_element (made.begin(), made.end(), [] (const Made& a, const Made& b)
                                           { return a.fade.wait + a.fade.duration < b.fade.wait + b.fade.duration; })->fade.stopWhenDone = true;
+                    }
                 }
 
                 if (! launched)
                     callOff (sceneIndex, scene, sound, made, step);
 
-                if (! launched && hasStood)
-                    std::erase_if (state.standing.at (sound.key).looseToCome, [this] (const Term& term) { return pullOn (term) != nullptr; });
+                //  And what this scene has taken over is found where its clips leave it.
+                if (! launched && stands != state.standing.end())
+                    for (auto& [mixKey, terms] : stands->second.found)
+                        std::erase_if (terms, [this] (const auto& one) { return pullOn (one.first) != nullptr; });
 
                 //  --- Into the step ------------------------------------------------
                 const auto base = launched ? "fade:" + scene.id + ":" + track.id + ":in" : keyFor (scene, track.id, sound);
@@ -4581,7 +4712,14 @@ namespace wfg::import::als
                     fade.target = sound.key;
 
                     if (const auto waits = fade.wait > 0.0005; waits || one.turns)
-                        state.flights[sound.key].push_back ({ one.what, fade.key, fade.name, one.by, waits });
+                    {
+                        const auto isItsEnd = launched && waits && ((one.what.empty() && fade.levelDb <= laws.silenceDb + 0.01)
+                                                                      || (! one.what.empty() && fade.sends.at (one.what) <= laws.floorDb + 0.01))
+                                                && ! one.terms.empty()
+                                                && std::all_of (one.terms.begin(), one.terms.end(), [&] (const Term& term)
+                                                                { const auto* pull = pullOn (term); return pull != nullptr && outs.later.count (pull->bend) != 0; });
+                        state.flights[sound.key].push_back ({ one.what, fade.key, fade.name, one.by, waits, isItsEnd ? one.terms : std::vector<Term> {} });
+                    }
 
                     if (fade.wait + fade.duration > laws.sampleSeconds + 1.0e-6)
                     {
@@ -4627,6 +4765,12 @@ namespace wfg::import::als
                 }
 
                 return reading;
+            }
+
+            static const SendOut* sendOf (const Sound& sound, const std::string& mixKey)
+            {
+                const auto found = std::find_if (sound.sends.begin(), sound.sends.end(), [&mixKey] (const SendOut& one) { return one.mix == mixKey; });
+                return found != sound.sends.end() ? &*found : nullptr;
             }
 
             /** What the open ways into one mix make of its send, where no switch has a hand in it. */
@@ -4891,14 +5035,13 @@ namespace wfg::import::als
             }
 
             /*  WHERE A SCENE LEAVES THE MIXER once its clips have played (QU's third
-                law): each curve's last value, or where the clip's end cuts it - unless that
-                is the end of the sound itself (`standsOf`). */
+                law): each curve's last value, or where the clip's end cuts it. */
             void settle()
             {
                 for (const auto& [term, pull] : pulled)
                 {
                     auto& held = state.held[term.trackId];
-                    const auto value = pull.bend->stands;
+                    const auto value = pull.bend->points.back().db;
 
                     if (term.what == Parameter::volume)
                         held.volumeDb = std::max (value, laws.floorDb);
@@ -4931,7 +5074,8 @@ namespace wfg::import::als
                 }
                 else if (const auto stood = state.standing.find (sound.key); stood != state.standing.end())
                 {
-                    auto outs = outsOf (trackId, stood->second.common, [] (const Term&, const std::string&) { return std::optional<double> {}; });
+                    auto outs = outsOf (trackId, stood->second.common, [] (const Term&, const std::string&) { return std::optional<double> {}; },
+                                        &stood->second);
                     outs.level.fixedDb += stood->second.baseDb - stood->second.sumDb;
 
                     //  A lane holds a level of its own, beside the row a fade moves.
@@ -5398,7 +5542,6 @@ namespace wfg::import::als
                             if (const auto launched = launchedHere.find (track.id); launched != launchedHere.end())
                                 addMove (track, track.id, *launched->second.first);
 
-                    standBeside (launchedHere);
                     gatherPulls();
 
                     /*  A LIVE INPUT NOT YET RUNNING, its track on, is fired here
